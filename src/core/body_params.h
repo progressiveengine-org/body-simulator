@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "core/invariants.h"
@@ -308,6 +309,7 @@ struct BodyGenome {
   uint8_t pathology_layer_count = 0u;
   TemporalMicroAnatomySpec temporal_micro{};
   BodyPhenotypeParams phenotype{};
+  std::string preset_id{};  // Optional named character preset identifier (empty for neutral baseline!)
 };
 
 /// Appends an additional condition to `BodyGenome::pathology_layers` (returns false if stack is full).

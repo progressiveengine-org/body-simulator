@@ -353,10 +353,10 @@ void HairBuildState::build_scalp_layer() {
               const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0028f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0022f) * std::sin(t * kPi);
               const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * weave_amp + rand_signed(seed + 19u) * 0.0009f) * std::sin(t * kPi);
               const float lock_loft = is_flyaway
-                                          ? (0.0006f + 0.0012f * rand01(seed + 31u)) * std::sin(t * kPi)
-                                          : ((lock_crest * 0.0034f - 0.00020f + 0.0072f * top_apex + (is_cross_strand ? 0.0006f : 0.0f)) * std::sin(t * kPi * 0.94f));
+                                          ? (0.0005f + 0.0010f * rand01(seed + 31u)) * std::sin(t * kPi)
+                                          : ((lock_crest * 0.0026f - 0.00020f + 0.0018f * top_apex + (is_cross_strand ? 0.0005f : 0.0f)) * std::sin(t * kPi * 0.94f));
               const float radial_off = off_blend +
-                                       ((0.00022f + lift * 0.85f + lock_loft) * env_t + (is_flyaway ? 0.0012f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
+                                       ((0.00022f + lift * 0.52f + lock_loft) * env_t + (is_flyaway ? 0.0010f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
               V3 q = head_c + dt * (r_surf + std::max(0.0f, radial_off));
               const float sway_w = (temple_lat * 0.008f + front_z_w * 0.010f) * std::sin(t * kPi * 0.85f) * h_scale;
               q = q + side_v * (((diag_conv + lock_wave + clump_pull + cross_drift) * env_t) + weave * h_scale)
@@ -546,37 +546,43 @@ void HairBuildState::build_scalp_layer() {
                                         : 0.0f;
             const float lay_clr = (is_lukas_sweep ? ((root_p.x < eff_part_x ? 0.0024f : 0.0012f) + (root_p.x < eff_part_x ? 0.0175f : 0.0080f) * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) + (root_p.x < eff_part_x ? 0.0135f : 0.0040f) * smoothstep01(0.35f, 0.88f, t) * std::sin(std::min(1.0f, t) * kPi * 0.92f)) : (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f))) * clr_scale * h_scale + (is_flyaway ? (is_lukas_sweep ? 0.0014f : 0.0025f) * h_scale : 0.0f) + lat_fluff;
             if (style == HairStylePreset::KiraWavyEspresso) {
-              // Phase K9/K19/K23/K25 Authentic Voluminous Windswept 2B Espresso Blowout (`v209` 10mm RED=REF lock!):
-              // Bouncy sunlit top-left/center crown wave (`+34.5 mm` arch + `+10 mm` top lift -> closes +12 mm RED crown gap!)
-              const float left_arch = smoothstep01(0.038f * h_scale, -0.048f * h_scale, root_p.x) *
+              // Phase K26 Voluminous Windswept 2B Espresso Blowout (`back_full_2k.png` + `portrait 2K` + Round 2 1:1 lock!):
+              // - Left-swept crown wave arch (+36.5 mm) + soft top volume (+11.5 mm) matching off-center part `-0.020 m`
+              // - Natural 2B S-wave waves down crown/shoulders (`15.5 rad` frequency, cohesive 14-ribbon clumping)
+              // - Lush back-occiput wave swell behind shoulders (`z < head_c.z - 20 mm`), giving full 24-28 cm width in
+              //   `back_full_2k.png` without right-side helmet bulge!
+              const float left_arch = smoothstep01(0.036f * h_scale, -0.048f * h_scale, root_p.x) *
                                       smoothstep01(head_c.y + 0.014f * h_scale, head_c.y + 0.068f * h_scale, root_p.y);
               const float top_boost = smoothstep01(head_c.y + 0.056f * h_scale, head_c.y + 0.095f * h_scale, root_p.y) *
                                       (1.0f - smoothstep01(0.030f * h_scale, 0.068f * h_scale, std::fabs(root_p.x)));
-              const float crown_loft = (0.0032f + 0.0335f * left_arch + 0.0105f * top_boost) *
+              const float crown_loft = (0.0036f + 0.0365f * left_arch + 0.0115f * top_boost) *
                                        std::sin(std::min(1.0f, t * 1.65f) * kPi) * h_scale;
               const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
-              const float lock_grp = std::floor(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 4.2f);
-              const float grp_ph = lock_grp * 1.95f + curl_ph * 0.32f;
+              const float lock_grp = std::floor(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 4.5f);
+              const float grp_ph = lock_grp * 1.85f + curl_ph * 0.28f;
               const float wave_amp = smoothstep01(0.14f, 0.58f, t) * h_scale;
-              const float s_wave_dx = std::cos(t * 16.0f + grp_ph) * 0.0115f * (16.0f * inv_steps) * wave_amp;
-              const float s_wave_dz = -std::sin(t * 14.0f + grp_ph) * 0.0075f * (14.0f * inv_steps) * wave_amp;
-              const float shoulder_flare = side_sign * (0.005f + 0.009f * left_arch) * inv_steps * smoothstep01(0.36f, 0.94f, t) * h_scale;
-              nxt.x += shoulder_flare + s_wave_dx;
+              const float s_wave_dx = std::cos(t * 15.5f + grp_ph) * 0.0125f * (15.5f * inv_steps) * wave_amp;
+              const float s_wave_dz = -std::sin(t * 13.5f + grp_ph) * 0.0085f * (13.5f * inv_steps) * wave_amp;
+              const float shoulder_flare = side_sign * (0.0055f + 0.0105f * left_arch) * inv_steps * smoothstep01(0.36f, 0.94f, t) * h_scale;
+              const float back_w = smoothstep01(head_c.z - 0.020f * h_scale, head_c.z - 0.072f * h_scale, root_p.z);
+              const float back_fan = side_sign * (0.018f * back_w) * inv_steps * smoothstep01(0.24f, 0.82f, t) * h_scale;
+              nxt.x += shoulder_flare + back_fan + s_wave_dx;
               nxt.z += s_wave_dz +
-                       0.024f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) *
+                       0.022f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) *
                            inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
-                // Phase K20 Sleek viewer-RIGHT crown hug (`0.14f` for x > +6 mm) eliminates +25 mm right-side helmet bulge!
+                // Sleek viewer-RIGHT crown hug (`0.14f` for x > +6 mm) keeps off-center part silhouette crisp
                 const float side_clr = (root_p.x > 0.006f * h_scale) ? 0.14f : 0.44f;
                 const float right_tuck_x = (root_p.x > 0.010f * h_scale && nxt.x > 0.068f * h_scale)
-                                               ? ((nxt.x - 0.068f * h_scale) * 0.34f * smoothstep01(0.05f, 0.55f, t))
+                                               ? ((nxt.x - 0.068f * h_scale) * 0.32f * smoothstep01(0.05f, 0.55f, t))
                                                : 0.0f;
+                // Natural 2B wave width on posterior occiput (`back_full_2k.png` +-14-16 cm)
+                const float occipit_widen = (root_p.z < head_c.z - 0.030f * h_scale) ? 0.011f * back_w * smoothstep01(0.25f, 0.70f, t) : 0.0f;
                 nxt.x -= right_tuck_x;
+                nxt.x += (nxt.x >= 0.0f ? 1.0f : -1.0f) * occipit_widen;
                 nxt = collider.push_outside(nxt, lay_clr * side_clr + crown_loft);
               } else {
-                // Phase K12/K22 Smooth Shoulder & Clavicle Cascade Clearance: keep viewer-left locks flowing forward
-                // over the halter bust while draping viewer-right locks (`nxt.x > 0.085 m`) cleanly BEHIND Kira's
-                // bare sunlit left deltoid/upper arm (100% kills stray dark hair strands clipping across her left arm!)
+                // Smooth Shoulder & Clavicle Cascade Clearance (keeps bust drape forward & right deltoid arm clean!)
                 const float below_ch = clamp01((head_c.y - 0.135f * h_scale - nxt.y) / (0.22f * h_scale));
                 const float min_side_x = (0.068f + 0.028f * below_ch) * h_scale;
                 if (std::fabs(nxt.x) < min_side_x && nxt.z > head_c.z - 0.04f * h_scale) {

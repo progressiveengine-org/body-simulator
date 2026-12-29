@@ -144,6 +144,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           const float thigh_sc = std::clamp(static_cast<float>(ph.thigh_fullness_scale), 0.75f, 1.35f) - 1.0f;
           const float b_ptos_b = std::clamp(static_cast<float>(ph.breast_ptosis_bias), -0.50f, 1.50f);
           const float b_up_b   = std::clamp(static_cast<float>(ph.breast_upper_pole_bias), -1.0f, 1.0f);
+          const bool is_kira_sat  = (genome.preset_id == "kira_neumann");
+          const bool is_lukas_sat = (genome.preset_id == "lukas_weber");
 
           for (size_t i = 0; i < nv; ++i) {
             const uint8_t pr = pr_clean[i];
@@ -287,6 +289,38 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 live_shift += (0.0125f * broad_dome + 0.0095f * med_upper - 0.0032f * cone_soft) * full_b * bw_z * st_scale;
               }
             }
+            if (is_kira_sat) {
+              // Round 2.4 Kira Neumann 4-view silhouette lock: athletic rounded glutes + natural lower-rounded C-cup!
+              if (pr == 0u || pr == 3u || pr == 4u) {
+                const float st_n = std::max(0.5f, st_scale);
+                const float yn_g = p_anthro[i].y / st_n;
+                const float zn_g = p_anthro[i].z / st_n;
+                const float axn_g = std::fabs(p_anthro[i].x) / st_n;
+                const float k_glute_dome = std::exp(-std::pow((yn_g - 0.808f) / 0.044f, 2.0f)) *
+                                           smoothstep01(-0.020f, -0.062f, zn_g) *
+                                           smoothstep01(0.000f, 0.020f, axn_g);
+                const float k_sacrum_trim = std::exp(-std::pow((yn_g - 0.935f) / 0.038f, 2.0f)) *
+                                            smoothstep01(-0.045f, -0.090f, zn_g) *
+                                            smoothstep01(0.000f, 0.018f, axn_g);
+                live_shift += (0.0135f * k_glute_dome - 0.0150f * k_sacrum_trim) * st_scale;
+              }
+              if (pr == 0u) {
+                const float st_n = std::max(0.5f, st_scale);
+                const float yn_b = p_anthro[i].y / st_n;
+                const float zn_b = p_anthro[i].z / st_n;
+                const float axn_b = std::fabs(p_anthro[i].x) / st_n;
+                const float k_lower_bust = std::exp(-std::pow((yn_b - 1.172f) / 0.034f, 2.0f)) *
+                                           smoothstep01(0.025f, 0.075f, zn_b) *
+                                           (1.0f - smoothstep01(0.075f, 0.140f, axn_b)) * breast_w;
+                const float chest_w = smoothstep01(1.20f, 1.26f, yn_b) *
+                                      (1.0f - smoothstep01(1.35f, 1.40f, yn_b)) *
+                                      smoothstep01(0.010f, 0.048f, zn_b) *
+                                      (1.0f - smoothstep01(0.090f, 0.155f, axn_b));
+                const float k_upper_slope = std::exp(-std::pow((yn_b - 1.308f) / 0.038f, 2.0f)) * chest_w;
+                const float k_mid_pole    = std::exp(-std::pow((yn_b - 1.232f) / 0.026f, 2.0f)) * chest_w;
+                live_shift += (0.0095f * k_lower_bust - 0.0195f * k_upper_slope - 0.0075f * k_mid_pole) * st_scale;
+              }
+            }
             // Smooth whole-upper-arm slender contour without creating a sharp deltoid shelf step at y = 1.22!
             if (!is_male && waist_tap > 0.45f && (pr == 1u || pr == 2u)) {
               const float slim_arm = clamp01((waist_tap - 0.45f) / 0.40f);
@@ -296,6 +330,50 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             }
 
             V3 cand = p_anthro[i] + n_anthro[i] * live_shift;
+            if (is_lukas_sat) {
+              // Round 2 Lukas Weber 4-view male athletic V-taper, flat abdomen, quad sweep & lean calf/ankle lock
+              const float st_n = std::max(0.5f, st_scale);
+              const float yn_l = p_anthro[i].y / st_n;
+              const float axn_l = std::fabs(p_anthro[i].x) / st_n;
+              const float zn_l = p_anthro[i].z / st_n;
+              const float sgn_x_l = (p_anthro[i].x >= 0.0f) ? 1.0f : -1.0f;
+              if (pr == 0u) {
+                const float pec_lat = std::exp(-std::pow((yn_l - 1.335f) / 0.062f, 2.0f)) *
+                                      smoothstep01(0.085f, 0.145f, axn_l) * (1.0f - smoothstep01(0.185f, 0.230f, axn_l));
+                const float lat_v   = std::exp(-std::pow((yn_l - 1.235f) / 0.072f, 2.0f)) *
+                                      smoothstep01(0.070f, 0.130f, axn_l) * (1.0f - smoothstep01(0.165f, 0.210f, axn_l));
+                const float waist_c = std::exp(-std::pow((yn_l - 1.125f) / 0.055f, 2.0f)) *
+                                      smoothstep01(0.060f, 0.115f, axn_l);
+                const float hip_lat = std::exp(-std::pow((yn_l - 0.920f) / 0.055f, 2.0f)) *
+                                      smoothstep01(0.075f, 0.130f, axn_l);
+                const float glute_l = std::exp(-std::pow((yn_l - 0.915f) / 0.048f, 2.0f)) *
+                                      smoothstep01(0.030f, 0.085f, axn_l) * (1.0f - smoothstep01(0.135f, 0.175f, axn_l));
+                cand.x += sgn_x_l * (0.0080f * pec_lat + 0.0045f * lat_v - 0.0035f * waist_c +
+                                     0.0110f * hip_lat + 0.0125f * glute_l) * st_n;
+                const float pec_z = std::exp(-std::pow((yn_l - 1.295f) / 0.052f, 2.0f)) *
+                                    smoothstep01(0.015f, 0.060f, axn_l) * (1.0f - smoothstep01(0.130f, 0.175f, axn_l)) *
+                                    smoothstep01(0.015f, 0.060f, zn_l);
+                const float abd_z = std::exp(-std::pow((yn_l - 1.080f) / 0.068f, 2.0f)) *
+                                    smoothstep01(-0.008f, 0.035f, zn_l) * (1.0f - smoothstep01(0.090f, 0.140f, axn_l));
+                const float hip_a = std::exp(-std::pow((yn_l - 0.900f) / 0.055f, 2.0f)) *
+                                    smoothstep01(0.015f, 0.055f, zn_l) * (1.0f - smoothstep01(0.095f, 0.145f, axn_l));
+                const float lumb_z = std::exp(-std::pow((yn_l - 1.075f) / 0.065f, 2.0f)) *
+                                     smoothstep01(-0.020f, -0.060f, zn_l) * (1.0f - smoothstep01(0.100f, 0.150f, axn_l));
+                const float glute_z = std::exp(-std::pow((yn_l - 0.895f) / 0.058f, 2.0f)) *
+                                      smoothstep01(-0.025f, -0.075f, zn_l) * (1.0f - smoothstep01(0.135f, 0.175f, axn_l));
+                cand.z += (0.0190f * pec_z + 0.0135f * abd_z + 0.0125f * hip_a -
+                           0.0140f * lumb_z - 0.0170f * glute_z) * st_n;
+              } else if (pr == 3u || pr == 4u) {
+                const float quad_r = std::exp(-std::pow((yn_l - 0.690f) / 0.085f, 2.0f));
+                const float quad_z = std::exp(-std::pow((yn_l - 0.690f) / 0.095f, 2.0f)) * smoothstep01(0.005f, 0.045f, zn_l);
+                const float ham_z  = std::exp(-std::pow((yn_l - 0.630f) / 0.085f, 2.0f)) * smoothstep01(-0.005f, -0.045f, zn_l);
+                const float knee_t = std::exp(-std::pow((yn_l - 0.505f) / 0.055f, 2.0f));
+                const float calf_t = std::exp(-std::pow((yn_l - 0.395f) / 0.055f, 2.0f));
+                const float ank_t  = std::exp(-std::pow((yn_l - 0.185f) / 0.070f, 2.0f));
+                cand.x += n_anthro[i].x * (0.0090f * quad_r - 0.0040f * knee_t - 0.0095f * calf_t - 0.0055f * ank_t) * st_n;
+                cand.z += n_anthro[i].z * (0.0075f * quad_z - 0.0065f * ham_z) * st_n;
+              }
+            }
             if (breast_w > 0.01f) {
               if (std::fabs(b_ptos_b) > 0.02f) {
                 cand.y -= 0.018f * b_ptos_b * breast_w * st_scale;
@@ -307,8 +385,15 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 const float sgn_x_b = (p_anthro[i].x >= 0.0f) ? 1.0f : -1.0f;
                 const float cup_lift = std::exp(-std::pow((axn_m - 0.088f) / 0.054f, 2.0f)) *
                                        std::exp(-std::pow((yn_m - 1.240f) / 0.056f, 2.0f)) * bw_z;
-                cand.y += 0.0065f * full_lift * cup_lift * st_scale;
+                cand.y += (is_kira_sat ? 0.0010f : 0.0065f) * full_lift * cup_lift * st_scale;
                 cand.x -= sgn_x_b * 0.0045f * full_lift * cup_lift * st_scale;
+              }
+              if (is_kira_sat) {
+                const float yn_m = p_anthro[i].y / std::max(0.5f, st_scale);
+                const float axn_m = std::fabs(p_anthro[i].x) / std::max(0.5f, st_scale);
+                const float k_settle = std::exp(-std::pow((axn_m - 0.078f) / 0.048f, 2.0f)) *
+                                       std::exp(-std::pow((yn_m - 1.190f) / 0.038f, 2.0f)) * bw_z;
+                cand.y -= 0.0045f * k_settle * st_scale;
               }
               // Stage 4.18 Mid-Adult Cooper's Ligament Gravitational Relaxation (26 -> 64y, strictly 0 at 23y!):
               // Smoothly couples physiological `mammary_ptosis_mm` into upper-pole Mallucci 45:55 slope

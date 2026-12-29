@@ -1112,11 +1112,11 @@ void attach_hero_handheld_clipboard_after_pose(
         }
       }
     }
-    // Place clipboard back slightly in front of local chest/coat AND behind/inside the right curled palm so palm cradles it!
+    // Place clipboard cleanly in front of local chest/coat AND curled right fingers (prevents finger poke-through!)
     const V3 ctr{
         clip_cx,
         clip_cy,
-        std::max(hand_r.z - 0.015f * h_scale, coat_front_z + 0.007f * h_scale),
+        std::max(hand_r.z + 0.014f * h_scale, coat_front_z + 0.010f * h_scale),
     };
     // Clockwise tilt matching Ref 1 (~30 deg): top-left to bottom-right long axis angled ~32 deg from vertical
     const V3 ax_r = norm3({0.82f, -0.55f,  0.14f});

@@ -303,6 +303,7 @@ void apply_genotype_to_body_genome(BodyGenome& genome, const HumanGenotype& gt) 
   genome.metabolic.body_fat_fraction = ph.derived_body_fat_fraction;
   genome.physiology.dermal_blood_volume_fraction =
       std::clamp(0.012 + 0.024 * static_cast<double>(ph.dermal_hemoglobin_base_01), 0.008, 0.065);
+  genome.preset_id = gt.preset_id;
   if (gt.preset_id == "hannah_moeller") {
     // Athletic hourglass somatotype calibrated 1:1 across all 4 views to `front_body_swimsuit_2k.png`,
     // `back_body_swimsuit_2k.png`, `left_side_body_swimsuit_full_leg_2k.png` & `right_side_body_swimsuit_full_leg_2k.png`:
@@ -313,6 +314,24 @@ void apply_genotype_to_body_genome(BodyGenome& genome, const HumanGenotype& gt) 
     genome.phenotype.thigh_fullness_scale = 1.24;
     genome.phenotype.breast_volume_scale = 1.32;
     genome.phenotype.breast_upper_pole_bias = 0.60;
+  } else if (gt.preset_id == "kira_neumann") {
+    // Round 2.4 athletic slender hourglass Kira Neumann somatotype (locked against 4-view transparent refs):
+    // flat taut midriff, narrow 24.2 cm waist, rounded athletic glutes, natural lower-rounded C-cup, athletic skater legs!
+    genome.phenotype.waist_taper_bias = 0.85;
+    genome.phenotype.gynoid_android_bias = -0.25;
+    genome.phenotype.gluteal_projection_scale = 1.55;
+    genome.phenotype.thigh_fullness_scale = 1.14;
+    genome.phenotype.breast_volume_scale = 1.25;
+    genome.phenotype.breast_upper_pole_bias = 0.14;
+    genome.phenotype.breast_ptosis_bias = 0.28;
+  } else if (gt.preset_id == "lukas_weber") {
+    // Round 2 athletic lean male V-taper calibrated 1:1 across all 4 barefoot white swim-shorts 2K views
+    genome.phenotype.waist_taper_bias = 0.10;
+    genome.phenotype.gynoid_android_bias = -0.05;
+    genome.phenotype.gluteal_projection_scale = 1.04;
+    genome.phenotype.thigh_fullness_scale = 1.00;
+    genome.phenotype.breast_volume_scale = 0.0;
+    genome.phenotype.breast_upper_pole_bias = 0.0;
   }
 }
 
@@ -343,9 +362,9 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.height_m = 1.81;
       g.snps = {2, 2, 2, 0, 0, 1, 2, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0};
       g.markings = {0.18f, 0.18f, 0.0f, 0.0f, 0.0f};
-      g.polygenic_muscle_z = -0.35f;
-      g.polygenic_adiposity_z = -0.58f;
-      g.polygenic_frame_z = -0.45f;
+      g.polygenic_muscle_z = 0.85f;
+      g.polygenic_adiposity_z = -0.95f;
+      g.polygenic_frame_z = -0.30f;
       g.beard_grooming_01 = 0.05f;
       break;
 
@@ -849,9 +868,9 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       // warm olive-amber-hazel eyes (HERC2 AG + OCA2 R419Q), lush wavy deep espresso-chocolate hair (TCHH/PRSS53 2B)
       g.snps = {1, 2, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 2, 0, 0};
       g.markings = {0.18f, 0.92f, 0.0f, 0.0f, 0.04f};
-      g.polygenic_muscle_z = 0.55f;
-      g.polygenic_adiposity_z = -0.58f;
-      g.polygenic_frame_z = -0.22f;
+      g.polygenic_muscle_z = 0.85f;
+      g.polygenic_adiposity_z = -1.95f;
+      g.polygenic_frame_z = -0.20f;
       break;
   }
   return g;

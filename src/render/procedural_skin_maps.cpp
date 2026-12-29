@@ -3,6 +3,7 @@
 #include "render/hannah_pigment_profile.h"
 #include "render/kira_pigment_profile.h"
 #include "render/lukas_pigment_profile.h"
+#include "render/sabine_pigment_profile.h"
 
 #include <algorithm>
 #include <array>
@@ -327,6 +328,7 @@ ProceduralSkinMapParams build_procedural_skin_map_params(
   p.is_hannah_1to1 = (genotype.preset_id == "hannah_moeller");
   p.is_kira_1to1 = (genotype.preset_id == "kira_neumann");
   p.is_lukas_1to1 = (genotype.preset_id == "lukas_weber");
+  p.is_sabine_1to1 = (genotype.preset_id == "sabine_sova2");
   p.age_years = clampf(static_cast<float>(genome.age_years), 18.0f, 95.0f);
   p.melanin_01 = clampf(skin_phys.shader.pigment[0], 0.014f, 0.46f);
   p.pheomelanin_01 = clampf(skin_phys.shader.pigment[1], 0.01f, 0.20f);
@@ -374,19 +376,23 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
   // Phase H11/K1: Pre-splat Hannah's 500 or Kira's 520 lighting-invariant 8K biophysical freckles & nevi in UV space!
   std::vector<uint8_t> h_spot_eu;
   std::vector<uint8_t> h_spot_ph;
-  const bool use_hero_spots = (p.is_hannah_1to1 && p.freckle_01 > 0.05f) || p.is_kira_1to1 || p.is_lukas_1to1;
+  const bool use_hero_spots = (p.is_hannah_1to1 && p.freckle_01 > 0.05f) || p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1;
   if (use_hero_spots) {
     h_spot_eu.assign(N, 0u);
     h_spot_ph.assign(N, 0u);
     const float f_rf = static_cast<float>(R);
     const float inv_rf = 1.0f / f_rf;
-    const size_t n_sp = p.is_kira_1to1 ? kira_pigment::kNumSpots : (p.is_lukas_1to1 ? lukas_pigment::kNumSpots : hannah_pigment::kNumSpots);
+    const size_t n_sp = p.is_kira_1to1 ? kira_pigment::kNumSpots
+                        : (p.is_lukas_1to1 ? lukas_pigment::kNumSpots
+                        : (p.is_sabine_1to1 ? sabine_pigment::kNumSpots : hannah_pigment::kNumSpots));
     for (size_t si = 0; si < n_sp; ++si) {
       uint16_t u16 = 0u, v16 = 0u; uint8_t r8 = 0u, eu8 = 0u, ph8 = 0u;
       if (p.is_kira_1to1) {
         const auto& sp = kira_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
       } else if (p.is_lukas_1to1) {
         const auto& sp = lukas_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
+      } else if (p.is_sabine_1to1) {
+        const auto& sp = sabine_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
       } else {
         const auto& sp = hannah_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
       }
@@ -740,7 +746,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float n_fin = vnoise2(u * 120.0f, v * 120.0f, p.seed + 709u);
 
       // Base epidermal melanin variation (rich organic multi-frequency mottle + gentle natural sun-kissed T-zone!)
-      const bool has_hero_mac = p.is_hannah_1to1 || p.is_kira_1to1 || p.is_lukas_1to1;
+      const bool has_hero_mac = p.is_hannah_1to1 || p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1;
       float mac_d_mel = 0.0f, mac_d_hb = 0.0f, mac_d_ven = 0.0f, mac_f_dens = 0.0f, mac_env = 0.0f;
       if (p.is_hannah_1to1) {
         const auto s = hannah_pigment::sample_macro_chromophores(u, v);
@@ -750,6 +756,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
       } else if (p.is_lukas_1to1) {
         const auto s = lukas_pigment::sample_macro_chromophores(u, v);
+        mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
+      } else if (p.is_sabine_1to1) {
+        const auto s = sabine_pigment::sample_macro_chromophores(u, v);
         mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
       }
       float pheo_bal = 0.50f;
@@ -769,13 +778,13 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
         // Phase H42 Delicate Luminous Amber Ephelides across nose, cheeks & lateral malar (softened 3.45 -> 2.45 for fair skin!)
         const float han_fr_zone = 0.70f + 0.86f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.85f + medial_cheek_m * 1.25f + malar_m * 1.32f + forehead_m * 0.42f);
-        mel += sp_eu * (p.is_lukas_1to1 ? 4.50f : (p.is_kira_1to1 ? 5.10f : (2.45f * han_fr_zone)));
-        pheo_bal += sp_ph * (p.is_lukas_1to1 ? 3.60f : (p.is_kira_1to1 ? 3.85f : (2.65f * han_fr_zone))) - mac_d_ven * 1.20f * non_lip;
+        mel += sp_eu * (p.is_lukas_1to1 ? 4.50f : (p.is_kira_1to1 ? 5.10f : (p.is_sabine_1to1 ? 4.40f : (2.45f * han_fr_zone))));
+        pheo_bal += sp_ph * (p.is_lukas_1to1 ? 3.60f : (p.is_kira_1to1 ? 3.85f : (p.is_sabine_1to1 ? 4.35f : (2.65f * han_fr_zone)))) - mac_d_ven * 1.20f * non_lip;
         // Phase H45 Pure 3-View 8K Ear-to-Ear Fused Freckle Cloud (`Front 8K + Left 8K + Right Best-Skin 8K`):
         // Uses authentic ear-to-ear `mac_f_dens` (`U=0.16..0.84`) + 720 real Hessian-detected freckles & nevi
         // directly from `hannah_pigment_profile.h` (100% eliminates synthetic lateral-cheek freckle boxes!)
         const float micro_env = clamp01(mac_f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
-        if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1 || p.is_lukas_1to1)) {
+        if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;
           const float f_warp_v = v + (n_fin - 0.5f) * 0.006f - (n_med - 0.5f) * 0.002f;
           const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
@@ -787,10 +796,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.40f + 0.60f * vf4.cell_id)
                                : 0.0f;
           const float cloud_m = smoothstep01(0.34f, 0.74f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.24f;
-          const float k_m_gain = p.is_kira_1to1 ? 0.66f : (p.is_lukas_1to1 ? 0.42f : 0.28f);
+          const float k_m_gain = p.is_kira_1to1 ? 0.66f : (p.is_lukas_1to1 ? 0.42f : (p.is_sabine_1to1 ? 0.38f : 0.28f));
           mel += clamp01(b3 * 0.50f + b4 * 0.22f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
-          if (p.is_kira_1to1 || p.is_lukas_1to1) {
-            pheo_bal += clamp01(b3 * 0.42f + b4 * 0.24f) * micro_env * (p.is_kira_1to1 ? 0.18f : 0.14f);
+          if (p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1) {
+            pheo_bal += clamp01(b3 * 0.42f + b4 * 0.24f) * micro_env * (p.is_kira_1to1 ? 0.18f : (p.is_sabine_1to1 ? 0.22f : 0.14f));
           }
         }
       } else {

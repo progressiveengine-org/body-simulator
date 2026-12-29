@@ -126,4 +126,20 @@ void apply_kira_1to1_vertex_sculpt(
     float w_ear,
     bool is_upper_lip) noexcept;
 
+/// Sub-millimeter 1:1 Lukas Weber (#01) craniofacial sculpt (morph=1, rig=1).
+void apply_lukas_1to1_vertex_sculpt(
+    const FaceHeadState& st,
+    V3& p,
+    float sx,
+    float ax,
+    float ant_mask,
+    float w_head_zone,
+    float w_lid_up,
+    float w_lid_lo,
+    float w_lips,
+    float w_corner,
+    float w_ear,
+    float au25_lips_part,
+    float au26_jaw_drop) noexcept;
+
 }  // namespace bs::anatomy::face_detail

@@ -28,8 +28,13 @@ void HairBuildState::build_eyebrows_layer() {
     const bool parsed_brow_cp = parse_character_genotype_preset(genotype.preset_id, brow_cp);
     const bool is_hannah_brows = (parsed_brow_cp && brow_cp == CharacterGenotypePreset::HannahMoeller);
     const bool is_kira_brows   = (parsed_brow_cp && brow_cp == CharacterGenotypePreset::KiraNeumann);
-    // Phase H14 / K1 1:1 REF Eyebrow Arch: bold low medial head rising cleanly along European arch!
+    const bool is_lukas_brows  = (parsed_brow_cp && brow_cp == CharacterGenotypePreset::LukasWeber);
+    // Phase H14 / K1 / L1 1:1 REF Eyebrow Arch
     auto eval_brow_arch_y = [&](float tb, float sx_b) noexcept -> float {
+      if (is_lukas_brows) {
+        const float flat_arch = 0.00065f * std::sin(std::pow(tb, 1.15f) * kPi * 0.85f) - 0.00030f * tb * tb;
+        return eye_y_ref + (0.0105f + flat_arch) * hs;
+      }
       if (is_male) {
         const float ac = 0.0020f * std::sin(std::pow(tb, 1.15f) * kPi * 0.90f) - 0.0014f * tb * tb -
                          0.0005f * (1.0f - tb) * (1.0f - tb);
@@ -110,7 +115,9 @@ void HairBuildState::build_eyebrows_layer() {
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
     // Phase H51/K26 Natural Brows: Airy golden-blonde Hannah (`4400`) vs lush rich espresso Kira (`8600`)!
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_hannah_brows ? 4400.0f : (is_kira_brows ? 8600.0f : 7200.0f)))) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f
+                                             : (is_lukas_brows ? 5800.0f
+                                                               : (is_male ? 5200.0f : (is_hannah_brows ? 4400.0f : (is_kira_brows ? 8600.0f : 7200.0f))))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -136,22 +143,23 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology && !is_male && (ax_r < min_brow_x * hs || ax_r > max_brow_x * hs)) continue;
         const float ax_01 = clamp01((ax_r - min_brow_x * hs) / ((is_male ? 0.0445f : (max_brow_x - min_brow_x)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0052f : (is_hannah_brows ? 0.0043f : 0.0040f))) *
-                             (0.92f + (is_male ? 0.12f : 0.12f) * std::sin(ax_01 * kPi * 0.75f)) *
-                             (1.0f - (is_male ? 0.64f : (is_kira_brows ? 0.68f : 0.72f)) * ax_01 * ax_01) * hs;
+        const float half_h = is_lukas_brows
+                                 ? (0.0052f * (1.0f - 0.56f * ax_01 * ax_01) * hs)
+                                 : ((is_male ? 0.0044f : (is_kira_brows ? 0.0052f : (is_hannah_brows ? 0.0043f : 0.0040f))) *
+                                    (0.92f + 0.12f * std::sin(ax_01 * kPi * 0.75f)) *
+                                    (1.0f - (is_male ? 0.64f : (is_kira_brows ? 0.68f : 0.72f)) * ax_01 * ax_01) * hs);
         const float dy_b = std::fabs(r0.y - arch_y);
-        // Smooth Gaussian perimeter feathering + airy upward-feathered medial head (eliminates boxy medial block!)
-        // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
         if (!opt.preserve_morph_topology) {
           const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.12f);
-          const float v_edge = (v_norm < 1.18f) ? std::exp(-v_norm * v_norm * (is_male ? 1.65f : 2.15f)) : 0.0f;
-          const float med_fade = (is_male ? 0.05f : (is_kira_brows ? 0.24f : (is_hannah_brows ? 0.10f : 0.18f))) +
-                                 (is_male ? 0.95f : (is_kira_brows ? 0.76f : (is_hannah_brows ? 0.90f : 0.82f))) * smoothstep01(0.0f, is_male ? 0.38f : (is_kira_brows ? 0.28f : 0.30f), ax_01);
-          // Phase H37/K24/K26 Progressive outer-tail attenuation (`0.50..1.0`) matching each brow volume profile
-          const float tail_fade = (1.0f - (is_male ? 0.56f : (is_kira_brows ? 0.66f : (is_hannah_brows ? 0.76f : 0.74f))) * smoothstep01(is_male ? 0.68f : (is_kira_brows ? 0.54f : 0.50f), 1.0f, ax_01)) *
+          const float v_edge = (v_norm < 1.18f) ? std::exp(-v_norm * v_norm * (is_lukas_brows ? 1.55f : (is_male ? 1.65f : 2.15f))) : 0.0f;
+          const float med_fade = (is_lukas_brows ? 0.38f : (is_male ? 0.05f : (is_kira_brows ? 0.24f : (is_hannah_brows ? 0.10f : 0.18f)))) +
+                                 (is_lukas_brows ? 0.78f : (is_male ? 0.95f : (is_kira_brows ? 0.76f : (is_hannah_brows ? 0.90f : 0.82f)))) *
+                                     smoothstep01(0.0f, is_lukas_brows ? 0.22f : (is_male ? 0.38f : (is_kira_brows ? 0.28f : 0.30f)), ax_01);
+          const float tail_fade = (1.0f - (is_lukas_brows ? 0.52f : (is_male ? 0.56f : (is_kira_brows ? 0.66f : (is_hannah_brows ? 0.76f : 0.74f)))) *
+                                              smoothstep01(is_lukas_brows ? 0.72f : (is_male ? 0.68f : (is_kira_brows ? 0.54f : 0.50f)), 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
-          if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * (is_male ? 1.18f : 1.05f)) continue;
+          if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * (is_lukas_brows ? 1.38f : (is_male ? 1.18f : 1.05f))) continue;
         }
 
         // Natural follicle gap across Maxim Walter's healed diagonal left eyebrow scar (`x ~ +0.030`)!
@@ -180,26 +188,23 @@ void HairBuildState::build_eyebrows_layer() {
         const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * (is_male ? 0.026f : 0.022f));
         const V3 curve_drop = norm3(V3{sx * 0.32f, -0.82f - 0.16f * v_rel, -0.18f});
 
-        // Phase H46 Long Silky Flowing Eyebrow Hairs (`10.2 mm`, 4 smooth curve segments -> kills dotted stipple in 4x macro!)
-        const float b_len = (is_male ? 0.0086f : (is_kira_brows ? 0.0098f : (is_hannah_brows ? 0.0102f : 0.0092f))) * (0.74f + 0.42f * rand01(seed + 4u)) *
+        const float b_len = (is_lukas_brows ? 0.0078f : (is_male ? 0.0086f : (is_kira_brows ? 0.0098f : (is_hannah_brows ? 0.0102f : 0.0092f)))) * (0.74f + 0.42f * rand01(seed + 4u)) *
                             (1.0f - 0.28f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
-          // Natural graceful 3D layered arch loft over skin (eliminates flat parallel comb-scratches at 2K macro!)
           const float bend = (0.14f + 0.14f * smoothstep01(0.18f, 0.78f, ax_01)) * b_len * u * u;
           const V3 q = r0 + tang_dir * (b_len * u) + curve_drop * bend +
                        rn * ((is_male ? 0.00028f : 0.00038f) * std::sin(u * kPi) * h_scale);
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Continuous feathery 45-74 um female brow hairs with tapered medial head + delicate wispy lateral tail!
         const float med_fine = 0.82f + 0.18f * smoothstep01(0.0f, 0.28f, ax_01);
         const float tail_fine = 1.0f - (is_hannah_brows ? 0.34f : (is_kira_brows ? 0.16f : 0.18f)) * smoothstep01(0.55f, 1.0f, ax_01);
-        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000058f : 0.000078f))) * med_fine * tail_fine * shaft_scale * h_scale;
+        const float r_brow = (is_lukas_brows ? 0.000102f : (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000058f : 0.000078f)))) * med_fine * tail_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
-            0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
+            is_lukas_brows ? 0.155f : 0.185f, is_lukas_brows ? 0.245f : 0.285f, rand_signed(seed + 5u) * 0.04f);
         ++res.eyebrow_strands;
       }
     }
@@ -390,17 +395,20 @@ void HairBuildState::build_eyelashes_layer() {
 
 void HairBuildState::build_beard_layer() {
   // ============================================================================================
-  // 4. `Hair_FacialBeard` — Adult Male Androgenic Stubble, Mustache & Trimmed Beard
+  // 4. `Hair_FacialBeard` -- Adult Male Androgenic Stubble, Mustache & Trimmed Beard
   // ============================================================================================
+  CharacterGenotypePreset beard_cp{};
+  const bool is_lukas_beard = (parse_character_genotype_preset(genotype.preset_id, beard_cp) &&
+                               beard_cp == CharacterGenotypePreset::LukasWeber);
   groom = (opt.beard_override_01 >= 0.0f) ? clamp01(opt.beard_override_01) : clamp01(genotype.beard_grooming_01);
-  if (opt.include_beard && !opt.preserve_morph_topology && is_male && groom > 0.08f) {
+  const float eff_groom = (is_lukas_beard && opt.beard_override_01 < 0.0f) ? 0.14f : groom;
+  if (opt.include_beard && !opt.preserve_morph_topology && is_male && eff_groom > 0.08f) {
     ProceduralBoneMesh beard_mesh{};
     beard_mesh.fma_id = "FMA54240";
     beard_mesh.name = "Hair_FacialBeard";
     beard_mesh.material = BoneMaterialKind::HairStrand;
     beard_mesh.hounsfield_units = 62.0f;
 
-    // Stage 4.15 (v123) Continuous Barycentric Beard & Stubble (ZERO vertex-grid sewing-pin rows!)
     TriSurfaceSampler beard_samp{};
     const float mouth_y_ref = live_mouth_ctr.y;
     const float mouth_z_ref = live_mouth_ctr.z;
@@ -413,8 +421,24 @@ void HairBuildState::build_beard_layer() {
         const float w_avg = (static_cast<float>(atlas->follicles[a * 4u + 3u]) +
                              static_cast<float>(atlas->follicles[b * 4u + 3u]) +
                              static_cast<float>(atlas->follicles[c * 4u + 3u])) / (3.0f * 255.0f);
-        if (w_avg < 0.26f) continue;
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
+        if (is_lukas_beard) {
+          const float lx_l = ctr.x / (0.037f * hs_b);
+          const float ly_l = (ctr.y - mouth_y_ref) / (0.0145f * hs_b);
+          if (ctr.z > mouth_z_ref - 0.024f * hs_b && (lx_l * lx_l + ly_l * ly_l) < 1.08f) continue;
+          const float dy_l = (mouth_y_ref - ctr.y) / hs_b;
+          const float ax_n = std::fabs(ctr.x) / hs_b;
+          const float w_must = (dy_l > -0.013f && dy_l < 0.001f && ax_n < 0.034f) ? 1.0f : 0.0f;
+          const float w_chin = (dy_l > 0.017f && dy_l < 0.044f && ax_n < 0.031f) ? 1.0f : 0.0f;
+          const float w_jaw = (dy_l > 0.002f && dy_l < 0.030f && ax_n > 0.026f && ax_n < 0.064f)
+                                  ? smoothstep01(0.064f, 0.046f, ax_n) * 0.85f
+                                  : 0.0f;
+          const float reg_w = std::max(w_must, std::max(w_chin, w_jaw));
+          if (reg_w < 0.15f || w_avg < 0.18f) continue;
+          beard_samp.add_tri(a, b, c, f_pos, reg_w * (0.55f + 0.45f * w_avg));
+          continue;
+        }
+        if (w_avg < 0.26f) continue;
         const float lx = ctr.x / (0.036f * hs_b);
         const float ly = (ctr.y - mouth_y_ref) / (0.0135f * hs_b);
         if (ctr.z > mouth_z_ref - 0.028f * hs_b && (lx * lx + ly * ly) < 1.0f) continue;
@@ -422,18 +446,52 @@ void HairBuildState::build_beard_layer() {
       }
     }
 
-    // Dual-layer beard: (A) tight short jaw-hugging under-stubble + (B) longer gently curled & swept outer beard!
+    if (is_lukas_beard && !beard_samp.empty()) {
+      const size_t n_luke_stub = static_cast<size_t>(std::max(1600.0f, 4400.0f * dens_sc));
+      std::vector<V3> spine;
+      for (size_t bi = 0; bi < n_luke_stub; ++bi) {
+        const uint32_t seed = 0xBEA7u + static_cast<uint32_t>(bi * 374761393u);
+        const auto smp = beard_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 3u);
+        const V3 r0 = smp.pos;
+        const V3 rn = smp.nrm;
+        const float lx = r0.x / (0.036f * hs_b);
+        const float ly = (r0.y - mouth_y_ref) / (0.0140f * hs_b);
+        if (r0.z > mouth_z_ref - 0.026f * hs_b && (lx * lx + ly * ly) < 1.05f) continue;
+        if (rand01(seed + 19u) > 0.68f) continue;
+        const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
+        const bool is_mustache = (r0.y > mouth_y_ref + 0.002f * h_scale && std::fabs(r0.x) < 0.034f * h_scale);
+        const V3 raw_flow = is_mustache
+                                ? V3{sx * (0.66f + 0.20f * rand01(seed + 4u)), -0.72f, 0.08f}
+                                : V3{sx * 0.16f + rand_signed(seed + 4u) * 0.15f, -0.97f, -0.02f};
+        const V3 grain = norm3(raw_flow - rn * (dot3(raw_flow, rn) * 0.94f) + rn * 0.055f);
+        const float b_len = (0.00072f + 0.00088f * rand01(seed + 3u)) * (0.74f + 0.42f * smp.weight_01) * h_scale;
+        spine.clear();
+        spine.push_back(r0);
+        spine.push_back(r0 + grain * (b_len * 0.55f) + rn * (0.00014f * h_scale));
+        spine.push_back(r0 + grain * b_len + rn * (0.00006f * h_scale));
+        const uint8_t b_mat = pick_strand_mat(seed, r0, true);
+        const float r_b = (0.000044f + 0.000024f * rand01(seed + 6u)) * shaft_scale * h_scale;
+        emit_native_hair_curve(beard_mesh, spine, r_b, b_mat, 4u, 4u, 1.0f,
+                               0.34f, 0.58f, rand_signed(seed + 7u) * 0.07f);
+        ++res.beard_strands;
+      }
+      res.total_vertices_added += beard_mesh.positions.size() / 3u;
+      res.total_triangles_added += beard_mesh.indices.size() / 3u;
+      ++res.layers_built;
+      skel.parts.push_back(std::move(beard_mesh));
+      return;
+    }
+
     const float beard_curl = (gp.hair_curl == HairCurlClass::Type1A) ? 0.08f
                            : (gp.hair_curl == HairCurlClass::Type1B) ? 0.18f
                            : (gp.hair_curl == HairCurlClass::Type2A) ? 0.34f
                            : (gp.hair_curl == HairCurlClass::Type2B) ? 0.52f
                            : (gp.hair_curl == HairCurlClass::Type2C) ? 0.72f : 0.90f;
-    const bool is_trimmed_beard = (groom >= 0.45f);
-    const float full_beard_01 = smoothstep01(0.55f, 0.92f, groom);
-    // Stage 4.39 Natural Fine Designer Stubble (6400 fine directional hairs vs sparse thick ticks on Nico/Timur!)
-    const size_t n_stubble = static_cast<size_t>(std::max(1200.0f, (is_trimmed_beard ? 3600.0f : 6400.0f) * (0.68f + 0.32f * groom) * dens_sc));
+    const bool is_trimmed_beard = (eff_groom >= 0.45f);
+    const float full_beard_01 = smoothstep01(0.55f, 0.92f, eff_groom);
+    const size_t n_stubble = static_cast<size_t>(std::max(1200.0f, (is_trimmed_beard ? 3600.0f : 6400.0f) * (0.68f + 0.32f * eff_groom) * dens_sc));
     const size_t n_outer   = is_trimmed_beard
-                                 ? static_cast<size_t>(std::max(1000.0f, (4200.0f + 2600.0f * full_beard_01) * (0.65f + 0.35f * groom) * dens_sc))
+                                 ? static_cast<size_t>(std::max(1000.0f, (4200.0f + 2600.0f * full_beard_01) * (0.65f + 0.35f * eff_groom) * dens_sc))
                                  : 0u;
     const size_t n_total   = n_stubble + n_outer;
     if (!beard_samp.empty()) {
@@ -444,21 +502,18 @@ void HairBuildState::build_beard_layer() {
         const auto smp = beard_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 3u);
         const V3 r0 = smp.pos;
         const V3 rn = smp.nrm;
-        // Strict vermilion lip & oral commissure exclusion on exact barycentric sample point!
         const float lx = r0.x / (0.036f * hs_b);
         const float ly = (r0.y - mouth_y_ref) / (0.0138f * hs_b);
         if (r0.z > mouth_z_ref - 0.028f * hs_b && (lx * lx + ly * ly) < 1.0f) continue;
 
         const float f_mask = smp.weight_01;
-        // Smooth organic feathering along upper cheek border & lower neck line (ZERO stamped hard mask!)
         if (rand01(seed + 19u) > smoothstep01(0.24f, 0.72f, f_mask) * 1.15f) continue;
 
-        // Volumetric chin & mandibular fullness for heavy full beards (`groom >= 0.70`, e.g. Viktor, Hannes, Kemal!)
         const float chin_zone = smoothstep01(mouth_y_ref - 0.004f * h_scale, mouth_y_ref - 0.052f * h_scale, r0.y);
         const float full_len_boost = full_beard_01 * (0.0085f + 0.0175f * chin_zone);
-        const float b_len = (is_outer ? (0.0052f + 0.0076f * groom + full_len_boost)
-                                      : (is_trimmed_beard ? (0.0018f + 0.0028f * groom + 0.0022f * full_beard_01)
-                                                          : (0.0012f + 0.0022f * groom))) *
+        const float b_len = (is_outer ? (0.0052f + 0.0076f * eff_groom + full_len_boost)
+                                      : (is_trimmed_beard ? (0.0018f + 0.0028f * eff_groom + 0.0022f * full_beard_01)
+                                                          : (0.0012f + 0.0022f * eff_groom))) *
                             (0.62f + 0.50f * f_mask) * (0.72f + 0.48f * rand01(seed + 3u)) * h_scale;
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
@@ -466,7 +521,6 @@ void HairBuildState::build_beard_layer() {
         const V3 raw_flow = is_mustache
                                 ? V3{sx * (0.58f + 0.22f * rand01(seed + 4u)), -0.78f, 0.08f}
                                 : V3{sx * 0.14f + rand_signed(seed + 4u) * 0.14f, -0.97f, -0.04f + 0.14f * full_beard_01 * chin_zone};
-        // Hug mandibular tangent tightly on stubble; loft naturally outward on dense full beards!
         const float loft_n = is_outer ? (0.09f + 0.14f * full_beard_01 * (0.4f + 0.6f * chin_zone)) : 0.06f;
         const V3 grain = norm3(raw_flow - rn * (dot3(raw_flow, rn) * (0.94f - 0.14f * full_beard_01)) + rn * loft_n);
         const V3 curl_lat = norm3(cross3(grain, rn));
@@ -483,7 +537,6 @@ void HairBuildState::build_beard_layer() {
         }
 
         const uint8_t b_mat = pick_strand_mat(seed, r0, true);
-        // Volumetric clumped beard ribbons for full beards so skin NEVER shows as patchy dots at portrait distance!
         const float r_b = (is_outer ? (0.000185f + 0.00046f * full_beard_01 * (0.75f + 0.35f * chin_zone))
                                     : ((is_trimmed_beard ? 0.000120f : 0.000078f) + 0.00018f * full_beard_01)) * shaft_scale * h_scale;
         emit_tapered_strand_tube(

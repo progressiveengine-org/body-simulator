@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Phase C3: Physical Tailored Garment Finishing Implementation.
+ *
+ * Implements:
+ *   - Material-calibrated finite fabric hem thickness (1.0-3.2 mm across knits, wool, denim, cotton)
+ *   - Asymmetric 3D raised flat-felled tailoring seams with needle-dimple micro-relief & puckering
+ *   - Twin-needle parallel topstitch / overlock relief beads (4-8 mm from open hems & cuffs)
+ *   - Rounded 3D folded/turned hem profile with inner rolled lip, crease shadow AO & organic waviness
  */
 #include "anatomy/clothing/cloth_tailoring_finish.h"
 
@@ -27,16 +33,32 @@ bool is_textile_material(uint8_t m_raw) noexcept {
 }
 
 float hem_thickness_for_mat(uint8_t m_raw) noexcept {
+  // Physical single-layer cloth thickness in meters (1.4-3.2 mm).
   const auto m = static_cast<BoneMaterialKind>(m_raw);
   switch (m) {
-    case BoneMaterialKind::ClothLayer0Heavy:    return 0.0028f;  // Heavy wool coat / parka / leather jacket
-    case BoneMaterialKind::ClothLayer1Knit:     return 0.0026f;  // Chunky ribbed knit cardigan / sweater
-    case BoneMaterialKind::ClothLayer2Trousers: return 0.0022f;  // Raw denim / canvas cargo hem
-    case BoneMaterialKind::ClothLayer0Cotton:   return 0.0019f;  // Field jacket / hoodie
-    case BoneMaterialKind::ClothLayer3Accent:   return 0.0021f;  // Apron / tactical vest / sash
+    case BoneMaterialKind::ClothLayer0Heavy:    return 0.0032f;  // Heavy wool coat / parka / leather jacket
+    case BoneMaterialKind::ClothLayer1Knit:     return 0.0028f;  // Chunky ribbed knit cardigan / sweater
+    case BoneMaterialKind::ClothLayer2Trousers: return 0.0024f;  // Raw 14 oz denim / canvas cargo hem
+    case BoneMaterialKind::ClothLayer3Accent:   return 0.0022f;  // Tactical vest / apron / sash
+    case BoneMaterialKind::ClothLayer0Cotton:   return 0.0020f;  // Field jacket / hoodie
     case BoneMaterialKind::ClothLayer1Shirt:
-    default:                                    return 0.0015f;  // Cotton tee / scrub / tank / blouse
+    default:                                    return 0.0014f;  // Cotton tee / scrub / blouse
   }
+}
+
+/// Preserves the `ClothLayer1Knit` ribbing vertex-AO sentinel band `[179..193]` (0.705..0.755 * 255)
+/// so micro-relief AO adjustments on knit garments never spuriously trigger or break 2x2 rib coloring.
+uint8_t adjust_textile_ao(uint8_t cur_raw, int delta, bool is_knit) noexcept {
+  if (delta == 0) return cur_raw;
+  int v = std::clamp(static_cast<int>(cur_raw) + delta, 92, 248);
+  if (is_knit) {
+    if (cur_raw >= 179u && cur_raw <= 193u) {
+      v = std::clamp(v, 179, 193);
+    } else if (v >= 179 && v <= 193) {
+      v = (delta < 0) ? 178 : 194;
+    }
+  }
+  return static_cast<uint8_t>(v);
 }
 
 void recompute_part_normals(ProceduralBoneMesh& part) {
@@ -49,8 +71,12 @@ void recompute_part_normals(ProceduralBoneMesh& part) {
     const uint32_t ic = part.indices[t + 2u];
     if (ia >= nv || ib >= nv || ic >= nv) continue;
     const float ax = part.positions[ia * 3u], ay = part.positions[ia * 3u + 1u], az = part.positions[ia * 3u + 2u];
-    const float e1x = part.positions[ib * 3u] - ax, e1y = part.positions[ib * 3u + 1u] - ay, e1z = part.positions[ib * 3u + 2u] - az;
-    const float e2x = part.positions[ic * 3u] - ax, e2y = part.positions[ic * 3u + 1u] - ay, e2z = part.positions[ic * 3u + 2u] - az;
+    const float e1x = part.positions[ib * 3u] - ax;
+    const float e1y = part.positions[ib * 3u + 1u] - ay;
+    const float e1z = part.positions[ib * 3u + 2u] - az;
+    const float e2x = part.positions[ic * 3u] - ax;
+    const float e2y = part.positions[ic * 3u + 1u] - ay;
+    const float e2z = part.positions[ic * 3u + 2u] - az;
     const float nx = e1y * e2z - e1z * e2y;
     const float ny = e1z * e2x - e1x * e2z;
     const float nz = e1x * e2y - e1y * e2x;
@@ -61,7 +87,9 @@ void recompute_part_normals(ProceduralBoneMesh& part) {
     }
   }
   for (size_t i = 0u; i < nv; ++i) {
-    const float nx = part.normals[i * 3u], ny = part.normals[i * 3u + 1u], nz = part.normals[i * 3u + 2u];
+    const float nx = part.normals[i * 3u];
+    const float ny = part.normals[i * 3u + 1u];
+    const float nz = part.normals[i * 3u + 2u];
     const float l = std::sqrt(nx * nx + ny * ny + nz * nz);
     if (l > 1e-8f) {
       part.normals[i * 3u] = nx / l;
@@ -73,6 +101,13 @@ void recompute_part_normals(ProceduralBoneMesh& part) {
       part.normals[i * 3u + 2u] = 0.0f;
     }
   }
+}
+
+int64_t hash_cell_3d(int ix, int iy, int iz) noexcept {
+  const int64_t kx = static_cast<int64_t>(ix + 100000);
+  const int64_t ky = static_cast<int64_t>(iy + 100000);
+  const int64_t kz = static_cast<int64_t>(iz + 100000);
+  return ((kx & 0x1FFFFFLL) << 42) | ((ky & 0x1FFFFFLL) << 21) | (kz & 0x1FFFFFLL);
 }
 
 }  // namespace
@@ -88,6 +123,8 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
       opt.outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
     return rep;
   }
+
+  const float t_scale = std::clamp(opt.hem_thickness_scale, 0.4f, 2.0f);
 
   for (auto& part : skel.parts) {
     if (part.name != "Clothing_BaseLayer" &&
@@ -112,7 +149,7 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
 
     bool modified = false;
 
-    // 1. Sculpt 3D raised flat-felled tailoring seams + subtle sinusoidal stitch puckering!
+    // 1. Sculpt 3D raised asymmetric flat-felled tailoring seams + stitch puckering & needle dimples.
     const bool suppress_center_placket =
         (opt.outfit == CharacterOutfitPreset::LukasCouncilCoat && part.name == "Clothing_BaseLayer") ||
         (opt.outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) ||
@@ -131,51 +168,87 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
         const float ny = part.normals[i * 3u + 1u];
         const float nz = part.normals[i * 3u + 2u];
 
-        // Lateral torso side-seam & trouser outseam (`|nz| < 0.14`, `|nx| > 0.85`)
+        // Lateral torso side-seam & trouser outseam (`|nz| < 0.16`, `|nx| > 0.76`)
         float seam_w = 0.0f;
-        if (std::fabs(nz) < 0.15f && std::fabs(nx) > 0.78f && std::fabs(px) > 0.055f) {
-          seam_w = std::max(seam_w, 1.0f - std::fabs(nz) / 0.15f);
+        float along_phase = 0.0f;
+        if (std::fabs(nz) < 0.16f && std::fabs(nx) > 0.76f && std::fabs(px) > 0.055f) {
+          const float w = 1.0f - std::fabs(nz) / 0.16f;
+          if (w > seam_w) {
+            seam_w = w;
+            along_phase = py * 1280.0f + px * 310.0f;
+          }
         }
-        // Top shoulder seam on upper torso garments (`ny > 0.72` near `|nz| < 0.20`)
-        if (!is_lower && ny > 0.72f && std::fabs(nz) < 0.22f && std::fabs(px) > 0.06f && std::fabs(px) < 0.21f) {
-          seam_w = std::max(seam_w, (1.0f - std::fabs(nz) / 0.22f) * 0.90f);
+        // Top shoulder seam on upper torso garments (`ny > 0.70` near `|nz| < 0.23`)
+        if (!is_lower && ny > 0.70f && std::fabs(nz) < 0.23f && std::fabs(px) > 0.06f && std::fabs(px) < 0.21f) {
+          const float w = (1.0f - std::fabs(nz) / 0.23f) * 0.90f;
+          if (w > seam_w) {
+            seam_w = w;
+            along_phase = px * 1220.0f + py * 240.0f;
+          }
         }
-        // Anterior center-front placket stitch line ONLY on button-front woven shirts (NEVER pullover knits/scrubs!)
+        // Anterior center-front placket stitch line ONLY on button-front woven shirts
         if (!is_lower && !is_knit_v && !suppress_center_placket && nz > 0.65f && std::fabs(px) < 0.018f) {
-          seam_w = std::max(seam_w, (1.0f - std::fabs(px) / 0.018f) * 0.75f);
+          const float w = (1.0f - std::fabs(px) / 0.018f) * 0.76f;
+          if (w > seam_w) {
+            seam_w = w;
+            along_phase = py * 1260.0f + px * 360.0f;
+          }
+        }
+        // Set-in sleeve armscye seam ridge (`|px| ~ 0.12..0.215`, anterior/lateral upper torso)
+        if (!is_lower && ny > -0.28f && ny < 0.36f && nz > 0.15f &&
+            std::fabs(px) > 0.125f && std::fabs(px) < 0.205f && std::fabs(nx) > 0.55f) {
+          const float ax_dist = std::fabs(std::fabs(px) - 0.164f);
+          if (ax_dist < 0.020f) {
+            const float w = (1.0f - ax_dist / 0.020f) * 0.78f;
+            if (w > seam_w) {
+              seam_w = w;
+              along_phase = py * 1240.0f + nz * 420.0f;
+            }
+          }
         }
 
         if (seam_w > 0.08f) {
-          // Flat-felled double-turn ridge (+0.85 mm) with subtle 15 mm wavelength sewing-thread pucker!
+          // 15 mm tension pucker + 4.9 mm lockstitch needle-dimple relief!
           const float pucker = 0.5f + 0.5f * std::sin(py * 420.0f + px * 110.0f);
-          const float ridge_m = seam_w * (0.00072f + 0.00032f * pucker);
+          const float stitch_wave = std::sin(along_phase);
+          const float needle_dimple = std::max(0.0f, -stitch_wave);
+          const float thread_crest = std::max(0.0f, stitch_wave);
+          // Asymmetric stepped flat-felled ridge (+0.78 mm base + stepped lap shelf + stitch relief)
+          const float lap_shelf = 0.00024f * smoothstep01(0.05f, 0.28f, seam_w);
+          const float ridge_m = seam_w * (0.00072f + 0.00030f * pucker + lap_shelf +
+                                          0.00018f * thread_crest - 0.00016f * needle_dimple);
           part.positions[i * 3u]      += nx * ridge_m;
           part.positions[i * 3u + 1u] += ny * ridge_m;
           part.positions[i * 3u + 2u] += nz * ridge_m;
           if (has_ao) {
-            // Micro-groove shadow right along seam flank
-            const int cur = static_cast<int>(part.vertex_ao[i]);
-            part.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur - static_cast<int>(seam_w * 14.0f), 40, 255));
+            const int ao_delta = static_cast<int>(std::lround(
+                seam_w * (-18.0f - 14.0f * needle_dimple + 5.0f * thread_crest)));
+            part.vertex_ao[i] = adjust_textile_ao(part.vertex_ao[i], ao_delta, is_knit_v);
           }
           ++rep.seam_verts_sculpted;
+          if (needle_dimple > 0.25f || thread_crest > 0.35f) {
+            ++rep.puckered_dimples_sculpted;
+          }
           seam_modified = true;
           modified = true;
         }
       }
-      // Recompute smooth shell normals strictly BEFORE hem bevel extrusion so 90-deg turned hems NEVER
-      // average sideways/inward normals back onto front lapels, collars, or sleeve cuffs (zero dark rim bands!)
-      if (seam_modified) {
-        recompute_part_normals(part);
-      }
     }
 
-    // 2. Watertight Finite Turned-Hem Bevel Extrusion on Open Textile Boundary Edges with Split Crisp Rim Normals!
-    if (opt.extrude_hem_thickness) {
-      struct DirectedEdge {
-        uint32_t u = 0u;
-        uint32_t v = 0u;
-        uint32_t count = 0u;
-      };
+    // 2. Collect open boundary edges on textile shell components BEFORE topstitch & hem extrusion.
+    struct DirectedEdge {
+      uint32_t u = 0u;
+      uint32_t v = 0u;
+      uint32_t count = 0u;
+    };
+    struct BoundaryVertLink {
+      uint32_t nb[2] = {0u, 0u};
+      uint8_t cnt = 0u;
+    };
+    std::vector<std::pair<uint32_t, uint32_t>> boundary_edges;
+    std::vector<BoundaryVertLink> bnd_links;
+
+    if (opt.extrude_hem_thickness || opt.emit_topstitch_relief) {
       std::unordered_map<uint64_t, DirectedEdge> edge_counts;
       edge_counts.reserve(nt0 * 2u);
 
@@ -203,82 +276,327 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
         add_edge(c, a);
       }
 
-      std::vector<std::pair<uint32_t, uint32_t>> boundary_edges;
       boundary_edges.reserve(edge_counts.size() / 8u);
       for (const auto& kv : edge_counts) {
-        if (kv.second.count == 1u) boundary_edges.emplace_back(kv.second.u, kv.second.v);
+        if (kv.second.count == 1u) {
+          boundary_edges.emplace_back(kv.second.u, kv.second.v);
+        }
+      }
+    }
+
+    // 3. Automatic Twin-Needle Topstitch / Overlock Relief Beads (4-8 mm parallel to open hems & cuffs)
+    //    plus delicate hem-stitch puckering & fold-crevice AO along finished boundaries!
+    if (opt.emit_topstitch_relief && !boundary_edges.empty()) {
+      bnd_links.assign(nv0, {});
+      for (const auto& [u, v] : boundary_edges) {
+        auto link_uv = [&](uint32_t a, uint32_t b) {
+          auto& bl = bnd_links[a];
+          if (bl.cnt < 2u) {
+            bl.nb[bl.cnt++] = b;
+          }
+        };
+        link_uv(u, v);
+        link_uv(v, u);
       }
 
-      if (!boundary_edges.empty()) {
-        auto push_rim_vert = [&](uint32_t src_v, float inward_d, const float rim_n[3], int ao_drop) -> uint32_t {
-          const uint32_t nv_new = static_cast<uint32_t>(part.positions.size() / 3u);
-          const float snx = part.normals[src_v * 3u];
-          const float sny = part.normals[src_v * 3u + 1u];
-          const float snz = part.normals[src_v * 3u + 2u];
-          part.positions.push_back(part.positions[src_v * 3u] - snx * inward_d);
-          part.positions.push_back(part.positions[src_v * 3u + 1u] - sny * inward_d);
-          part.positions.push_back(part.positions[src_v * 3u + 2u] - snz * inward_d);
-          part.normals.push_back(rim_n[0]);
-          part.normals.push_back(rim_n[1]);
-          part.normals.push_back(rim_n[2]);
+      // 3D spatial hash of boundary vertices for fast O(1) distance queries (12 mm cell grid).
+      constexpr float kCell = 0.012f;
+      constexpr float kInvCell = 1.0f / kCell;
+      constexpr float kMaxSearch = 0.0105f;
+      constexpr float kMaxSearch2 = kMaxSearch * kMaxSearch;
+      std::unordered_map<int64_t, std::vector<uint32_t>> bcell;
+      bcell.reserve(boundary_edges.size());
+      float bmin_x = 1e9f, bmin_y = 1e9f, bmin_z = 1e9f;
+      float bmax_x = -1e9f, bmax_y = -1e9f, bmax_z = -1e9f;
+      std::vector<uint8_t> bnd_seen(nv0, 0u);
 
-          if (has_ao) {
-            const int inner_ao = std::clamp(static_cast<int>(part.vertex_ao[src_v]) - ao_drop, 48, 232);
-            part.vertex_ao.push_back(static_cast<uint8_t>(inner_ao));
+      for (const auto& [u, v] : boundary_edges) {
+        for (uint32_t vi : {u, v}) {
+          if (bnd_seen[vi]) continue;
+          bnd_seen[vi] = 1u;
+          const float px = part.positions[vi * 3u];
+          const float py = part.positions[vi * 3u + 1u];
+          const float pz = part.positions[vi * 3u + 2u];
+          bmin_x = std::min(bmin_x, px - kMaxSearch);
+          bmin_y = std::min(bmin_y, py - kMaxSearch);
+          bmin_z = std::min(bmin_z, pz - kMaxSearch);
+          bmax_x = std::max(bmax_x, px + kMaxSearch);
+          bmax_y = std::max(bmax_y, py + kMaxSearch);
+          bmax_z = std::max(bmax_z, pz + kMaxSearch);
+          const int ix = static_cast<int>(std::floor(px * kInvCell));
+          const int iy = static_cast<int>(std::floor(py * kInvCell));
+          const int iz = static_cast<int>(std::floor(pz * kInvCell));
+          bcell[hash_cell_3d(ix, iy, iz)].push_back(vi);
+        }
+      }
+
+      bool topstitch_modified = false;
+      for (size_t i = 0u; i < nv0; ++i) {
+        if (bnd_seen[i]) continue;  // Boundary edge root belongs to rolled hem lip, not parallel topstitch.
+        const uint8_t vm = has_vm ? part.vertex_material[i] : def_m;
+        if (!is_textile_material(vm)) continue;
+        const float px = part.positions[i * 3u];
+        const float py = part.positions[i * 3u + 1u];
+        const float pz = part.positions[i * 3u + 2u];
+        if (px < bmin_x || px > bmax_x || py < bmin_y || py > bmax_y || pz < bmin_z || pz > bmax_z) {
+          continue;
+        }
+
+        const int cx = static_cast<int>(std::floor(px * kInvCell));
+        const int cy = static_cast<int>(std::floor(py * kInvCell));
+        const int cz = static_cast<int>(std::floor(pz * kInvCell));
+        uint32_t best_b = 0xFFFFFFFFu;
+        float best_d2 = 1e9f;
+        for (int dz = -1; dz <= 1; ++dz) {
+          for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+              const auto it = bcell.find(hash_cell_3d(cx + dx, cy + dy, cz + dz));
+              if (it == bcell.end()) continue;
+              for (uint32_t bv : it->second) {
+                const float ddx = part.positions[bv * 3u] - px;
+                const float ddy = part.positions[bv * 3u + 1u] - py;
+                const float ddz = part.positions[bv * 3u + 2u] - pz;
+                const float d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+                if (d2 < best_d2) {
+                  best_d2 = d2;
+                  best_b = bv;
+                }
+              }
+            }
           }
-          if (has_vm) part.vertex_material.push_back(part.vertex_material[src_v]);
-          if (has_uv) {
-            part.vertex_uv.push_back(part.vertex_uv[src_v * 2u]);
-            part.vertex_uv.push_back(part.vertex_uv[src_v * 2u + 1u]);
+        }
+        if (best_b == 0xFFFFFFFFu || best_d2 > kMaxSearch2) continue;
+
+        // Refine distance to incident boundary edge segments for exact perpendicular spacing & arc phase.
+        const auto& bl = bnd_links[best_b];
+        float d_m = std::sqrt(best_d2);
+        float s_m = px + py * 1.37f + pz * 0.83f;
+        if (bl.cnt > 0u) {
+          const float bx = part.positions[best_b * 3u];
+          const float by = part.positions[best_b * 3u + 1u];
+          const float bz = part.positions[best_b * 3u + 2u];
+          float refined_d2 = best_d2;
+          for (uint8_t k = 0u; k < bl.cnt; ++k) {
+            const uint32_t nb = bl.nb[k];
+            const float ax = part.positions[nb * 3u] - bx;
+            const float ay = part.positions[nb * 3u + 1u] - by;
+            const float az = part.positions[nb * 3u + 2u] - bz;
+            const float al2 = ax * ax + ay * ay + az * az;
+            if (al2 < 1e-10f) continue;
+            const float dx = px - bx;
+            const float dy = py - by;
+            const float dz = pz - bz;
+            const float t_proj = std::clamp((dx * ax + dy * ay + dz * az) / al2, 0.0f, 1.0f);
+            const float qx = bx + ax * t_proj - px;
+            const float qy = by + ay * t_proj - py;
+            const float qz = bz + az * t_proj - pz;
+            const float e2 = qx * qx + qy * qy + qz * qz;
+            if (e2 < refined_d2) {
+              refined_d2 = e2;
+              d_m = std::sqrt(e2);
+              const float al = std::sqrt(al2);
+              s_m = (bx * ax + by * ay + bz * az) / al + t_proj * al + (dx * (-ay) + dy * ax + dz * 0.41f) * 320.0f;
+            }
           }
-          if (has_fb) {
-            part.vertex_fiber_oct.push_back(part.vertex_fiber_oct[src_v * 2u]);
-            part.vertex_fiber_oct.push_back(part.vertex_fiber_oct[src_v * 2u + 1u]);
-          }
-          if (has_ja) part.vertex_joint_id.push_back(part.vertex_joint_id[src_v]);
-          if (has_jb) part.vertex_joint_id_b.push_back(part.vertex_joint_id_b[src_v]);
-          if (has_jw) part.vertex_joint_w_a.push_back(part.vertex_joint_w_a[src_v]);
-          return nv_new;
+        }
+
+        const auto mat_k = static_cast<BoneMaterialKind>(vm);
+        const bool is_knit_v = (mat_k == BoneMaterialKind::ClothLayer1Knit);
+        const bool is_heavy_v = (mat_k == BoneMaterialKind::ClothLayer0Heavy ||
+                                 mat_k == BoneMaterialKind::ClothLayer2Trousers);
+        const float d1 = (is_heavy_v ? 0.0050f : (is_knit_v || mat_k == BoneMaterialKind::ClothLayer3Accent
+                                                      ? 0.0044f
+                                                      : 0.0038f)) * t_scale;
+        const float d2 = (is_heavy_v ? 0.0072f : (is_knit_v || mat_k == BoneMaterialKind::ClothLayer3Accent
+                                                      ? 0.0062f
+                                                      : 0.0054f)) * t_scale;
+        const float sig = 0.00062f * t_scale;
+        const float bead_amp = (is_heavy_v ? 0.00032f : 0.00025f) * t_scale;
+
+        const float g1 = std::exp(-0.5f * std::pow((d_m - d1) / sig, 2.0f));
+        const float g2 = std::exp(-0.5f * std::pow((d_m - d2) / sig, 2.0f));
+        const float bead = std::max(g1, g2);
+        const float d_mid = 0.5f * (d1 + d2);
+        const float inter_stitch = std::exp(-0.5f * std::pow((d_m - d_mid) / (0.00062f * t_scale), 2.0f));
+        const float hem_shadow = std::exp(-0.5f * std::pow((d_m - 0.0017f * t_scale) / (0.0012f * t_scale), 2.0f));
+
+        if (bead < 0.08f && inter_stitch < 0.12f && hem_shadow < 0.15f) continue;
+
+        // Lockstitch thread dash along the seam/hems + needle puncture crater between dashes!
+        const float dash = 0.5f + 0.5f * std::sin(s_m * 1160.0f + d_m * 220.0f);
+        const float puncture = std::max(0.0f, 0.42f - dash * 1.15f);
+        const float disp_m = bead * (bead_amp * 0.36f + bead_amp * 0.86f * dash - bead_amp * 0.52f * puncture) -
+                             inter_stitch * (0.00013f * t_scale) -
+                             hem_shadow * (0.00011f * t_scale);
+
+        const float nx = part.normals[i * 3u];
+        const float ny = part.normals[i * 3u + 1u];
+        const float nz = part.normals[i * 3u + 2u];
+        part.positions[i * 3u]      += nx * disp_m;
+        part.positions[i * 3u + 1u] += ny * disp_m;
+        part.positions[i * 3u + 2u] += nz * disp_m;
+
+        if (has_ao) {
+          const float ao_delta_f = bead * (-8.0f + 18.0f * dash - 22.0f * puncture) -
+                                   inter_stitch * 12.0f - hem_shadow * 16.0f;
+          part.vertex_ao[i] = adjust_textile_ao(part.vertex_ao[i],
+                                                static_cast<int>(std::lround(ao_delta_f)), is_knit_v);
+        }
+        ++rep.topstitch_relief_verts;
+        if (bead > 0.30f && puncture > 0.12f) {
+          ++rep.puckered_dimples_sculpted;
+        }
+        topstitch_modified = true;
+        modified = true;
+      }
+      if (topstitch_modified) {
+        seam_modified = true;
+      }
+    }
+
+    // Recompute smooth shell normals strictly BEFORE hem bevel/lip extrusion so 3D turned hems NEVER
+    // average sideways/inward normals back onto front lapels, collars, or sleeve cuffs (zero dark rim bands!)
+    if (seam_modified) {
+      recompute_part_normals(part);
+    }
+
+    // 4. Watertight Rounded 3D Folded/Turned Hem Extrusion on Open Textile Boundary Edges
+    //    with 5-station rolled profile, crease shadow AO & organic hem-stitch waviness!
+    if (opt.extrude_hem_thickness && !boundary_edges.empty()) {
+      auto push_hem_station = [&](uint32_t src_v, float out_d, float in_d,
+                                  float rmx, float rmy, float rmz,
+                                  float n_out0, float n_out1, float n_out2,
+                                  int ao_drop) -> uint32_t {
+        const uint32_t nv_new = static_cast<uint32_t>(part.positions.size() / 3u);
+        const float snx = part.normals[src_v * 3u];
+        const float sny = part.normals[src_v * 3u + 1u];
+        const float snz = part.normals[src_v * 3u + 2u];
+        part.positions.push_back(part.positions[src_v * 3u]     + rmx * out_d - snx * in_d);
+        part.positions.push_back(part.positions[src_v * 3u + 1u] + rmy * out_d - sny * in_d);
+        part.positions.push_back(part.positions[src_v * 3u + 2u] + rmz * out_d - snz * in_d);
+        part.normals.push_back(n_out0);
+        part.normals.push_back(n_out1);
+        part.normals.push_back(n_out2);
+
+        if (has_ao) {
+          const int cur_ao = static_cast<int>(part.vertex_ao[src_v]);
+          const int inner_ao = std::clamp(cur_ao - ao_drop, 42, 242);
+          part.vertex_ao.push_back(static_cast<uint8_t>(inner_ao));
+        }
+        if (has_vm) part.vertex_material.push_back(part.vertex_material[src_v]);
+        if (has_uv) {
+          part.vertex_uv.push_back(part.vertex_uv[src_v * 2u]);
+          part.vertex_uv.push_back(part.vertex_uv[src_v * 2u + 1u]);
+        }
+        if (has_fb) {
+          part.vertex_fiber_oct.push_back(part.vertex_fiber_oct[src_v * 2u]);
+          part.vertex_fiber_oct.push_back(part.vertex_fiber_oct[src_v * 2u + 1u]);
+        }
+        if (has_ja) part.vertex_joint_id.push_back(part.vertex_joint_id[src_v]);
+        if (has_jb) part.vertex_joint_id_b.push_back(part.vertex_joint_id_b[src_v]);
+        if (has_jw) part.vertex_joint_w_a.push_back(part.vertex_joint_w_a[src_v]);
+        return nv_new;
+      };
+
+      const bool with_rolled_lip = opt.emit_rolled_hem_lip;
+      for (const auto& [u, v] : boundary_edges) {
+        const uint8_t vmu = has_vm ? part.vertex_material[u] : def_m;
+        const uint8_t vmv = has_vm ? part.vertex_material[v] : def_m;
+        const float tu = hem_thickness_for_mat(vmu) * t_scale;
+        const float tv = hem_thickness_for_mat(vmv) * t_scale;
+
+        // True outward rim normal `e_uv x (+n_avg)` pointing strictly away from cloth interior.
+        const float ux = part.positions[u * 3u], uy = part.positions[u * 3u + 1u], uz = part.positions[u * 3u + 2u];
+        const float vx = part.positions[v * 3u], vy = part.positions[v * 3u + 1u], vz = part.positions[v * 3u + 2u];
+        const float ex = vx - ux, ey = vy - uy, ez = vz - uz;
+        const float nxm = 0.5f * (part.normals[u * 3u] + part.normals[v * 3u]);
+        const float nym = 0.5f * (part.normals[u * 3u + 1u] + part.normals[v * 3u + 1u]);
+        const float nzm = 0.5f * (part.normals[u * 3u + 2u] + part.normals[v * 3u + 2u]);
+        float rmx = ey * nzm - ez * nym;
+        float rmy = ez * nxm - ex * nzm;
+        float rmz = ex * nym - ey * nxm;
+        const float rl = std::sqrt(rmx * rmx + rmy * rmy + rmz * rmz);
+        if (rl > 1e-7f) {
+          rmx /= rl; rmy /= rl; rmz /= rl;
+        } else {
+          rmx = nxm; rmy = nym; rmz = nzm;
+        }
+        // Normalize mid front normal for clean blending
+        const float mnl = std::sqrt(nxm * nxm + nym * nym + nzm * nzm);
+        const float fnx = (mnl > 1e-7f) ? (nxm / mnl) : 0.0f;
+        const float fny = (mnl > 1e-7f) ? (nym / mnl) : 1.0f;
+        const float fnz = (mnl > 1e-7f) ? (nzm / mnl) : 0.0f;
+
+        auto blend_nrm = [](float fx, float fy, float fz, float rx, float ry, float rz,
+                            float wf, float wr, float out_n[3]) {
+          float x = fx * wf + rx * wr;
+          float y = fy * wf + ry * wr;
+          float z = fz * wf + rz * wr;
+          const float l = std::sqrt(x * x + y * y + z * z);
+          if (l > 1e-7f) { x /= l; y /= l; z /= l; } else { x = fx; y = fy; z = fz; }
+          out_n[0] = x; out_n[1] = y; out_n[2] = z;
         };
 
-        for (const auto& [u, v] : boundary_edges) {
-          const uint8_t vmu = has_vm ? part.vertex_material[u] : def_m;
-          const uint8_t vmv = has_vm ? part.vertex_material[v] : def_m;
-          const float tu = hem_thickness_for_mat(vmu) * std::clamp(opt.hem_thickness_scale, 0.4f, 2.0f);
-          const float tv = hem_thickness_for_mat(vmv) * std::clamp(opt.hem_thickness_scale, 0.4f, 2.0f);
+        // Organic hem-stitch waviness along edge length (breaks rigid machined edge)
+        const float wave_u = std::sin((ux + uy * 1.13f + uz * 0.71f) * 520.0f) * 0.00016f +
+                             std::cos((ux * 0.83f - uz) * 360.0f) * 0.00009f;
+        const float wave_v = std::sin((vx + vy * 1.13f + vz * 0.71f) * 520.0f) * 0.00016f +
+                             std::cos((vx * 0.83f - vz) * 360.0f) * 0.00009f;
+        const float wu = wave_u * t_scale;
+        const float wv = wave_v * t_scale;
 
-          // Compute exact outward bevel-edge normal `(e_uv x (-n_avg))` without polluting front shell normals!
-          const float ex = part.positions[v * 3u] - part.positions[u * 3u];
-          const float ey = part.positions[v * 3u + 1u] - part.positions[u * 3u + 1u];
-          const float ez = part.positions[v * 3u + 2u] - part.positions[u * 3u + 2u];
-          const float nxm = 0.5f * (part.normals[u * 3u] + part.normals[v * 3u]);
-          const float nym = 0.5f * (part.normals[u * 3u + 1u] + part.normals[v * 3u + 1u]);
-          const float nzm = 0.5f * (part.normals[u * 3u + 2u] + part.normals[v * 3u + 2u]);
-          float rnx = ey * (-nzm) - ez * (-nym);
-          float rny = ez * (-nxm) - ex * (-nzm);
-          float rnz = ex * (-nym) - ey * (-nxm);
-          const float rl = std::sqrt(rnx * rnx + rny * rny + rnz * rnz);
-          float rim_n[3] = {nxm, nym, nzm};
-          if (rl > 1e-7f) {
-            rim_n[0] = rnx / rl;
-            rim_n[1] = rny / rl;
-            rim_n[2] = rnz / rl;
-          }
-          // Blend slightly toward front normal on outer bevel lip for realistic soft cloth hem roll highlight!
-          float outer_n[3] = {rim_n[0] * 0.72f + nxm * 0.28f, rim_n[1] * 0.72f + nym * 0.28f, rim_n[2] * 0.72f + nzm * 0.28f};
-          const float ol = std::sqrt(outer_n[0] * outer_n[0] + outer_n[1] * outer_n[1] + outer_n[2] * outer_n[2]);
-          if (ol > 1e-7f) { outer_n[0] /= ol; outer_n[1] /= ol; outer_n[2] /= ol; }
-
-          const uint32_t uo = push_rim_vert(u, 0.0f, outer_n, 8);
-          const uint32_t vo = push_rim_vert(v, 0.0f, outer_n, 8);
-          const uint32_t ui = push_rim_vert(u, tu, rim_n, 28);
-          const uint32_t vi = push_rim_vert(v, tv, rim_n, 28);
-
-          // Outward-facing edge rim quad closing the open garment hem cleanly
-          part.indices.push_back(uo); part.indices.push_back(vi); part.indices.push_back(vo);
+        if (!with_rolled_lip) {
+          // Compact 2-station fallback bevel if rolled lip disabled
+          float outer_n[3], rim_n[3];
+          blend_nrm(fnx, fny, fnz, rmx, rmy, rmz, 0.28f, 0.72f, outer_n);
+          rim_n[0] = rmx; rim_n[1] = rmy; rim_n[2] = rmz;
+          const uint32_t uo = push_hem_station(u, 0.0f, 0.0f, rmx, rmy, rmz, outer_n[0], outer_n[1], outer_n[2], 8);
+          const uint32_t vo = push_hem_station(v, 0.0f, 0.0f, rmx, rmy, rmz, outer_n[0], outer_n[1], outer_n[2], 8);
+          const uint32_t ui = push_hem_station(u, 0.0f, tu, rmx, rmy, rmz, rim_n[0], rim_n[1], rim_n[2], 28);
+          const uint32_t vi = push_hem_station(v, 0.0f, tv, rmx, rmy, rmz, rim_n[0], rim_n[1], rim_n[2], 28);
+          // Strictly outward CCW winding (`(ui - uo) x (vo - uo) = +rim_n`)
+          part.indices.push_back(uo); part.indices.push_back(ui); part.indices.push_back(vo);
           part.indices.push_back(uo); part.indices.push_back(ui); part.indices.push_back(vi);
           ++rep.hem_bevel_edges;
           rep.hem_bevel_tris_added += 2u;
+          rep.rolled_hem_lip_verts += 4u;
+        } else {
+          // 5-station rounded 3D folded/turned hem profile:
+          //   k=0: outer seam root (0, 0)
+          //   k=1: rounded outer hem roll belly (+0.22*t out, 0.18*t in)
+          //   k=2: outer turn crease crown (+0.10*t out, 0.72*t in)
+          //   k=3: inner rounded return lip (-0.16*t out, 1.10*t in)
+          //   k=4: folded inner hem tuck-back edge (-0.74*t out, 1.36*t in)
+          constexpr int kStations = 5;
+          constexpr float kOutF[kStations] = {0.00f, 0.22f, 0.10f, -0.16f, -0.74f};
+          constexpr float kInF[kStations]  = {0.00f, 0.18f, 0.72f,  1.10f,  1.36f};
+          constexpr float kWaveF[kStations] = {0.35f, 1.00f, 0.72f, 0.45f, 0.22f};
+          constexpr int kAoDrop[kStations] = {-2, 4, 14, 30, 52};
+          constexpr float kSkinF[kStations] = {0.86f, 0.36f, -0.20f, -0.84f, -0.96f};
+          constexpr float kRimF[kStations]  = {0.50f, 0.93f,  0.98f,  0.54f, -0.14f};
+
+          float sn[kStations][3];
+          for (int k = 0; k < kStations; ++k) {
+            blend_nrm(fnx, fny, fnz, rmx, rmy, rmz, kSkinF[k], kRimF[k], sn[k]);
+          }
+
+          uint32_t hu[kStations];
+          uint32_t hv[kStations];
+          for (int k = 0; k < kStations; ++k) {
+            const float wave_off = 0.5f * (wu + wv) * kWaveF[k];
+            hu[k] = push_hem_station(u, kOutF[k] * tu + wave_off, kInF[k] * tu,
+                                     rmx, rmy, rmz, sn[k][0], sn[k][1], sn[k][2], kAoDrop[k]);
+            hv[k] = push_hem_station(v, kOutF[k] * tv + wave_off, kInF[k] * tv,
+                                     rmx, rmy, rmz, sn[k][0], sn[k][1], sn[k][2], kAoDrop[k]);
+          }
+          for (int k = 0; k + 1 < kStations; ++k) {
+            // Strictly outward CCW winding matching `dprof x e_uv = dout*n + din*rm`!
+            part.indices.push_back(hu[k]);     part.indices.push_back(hu[k + 1]); part.indices.push_back(hv[k]);
+            part.indices.push_back(hu[k + 1]); part.indices.push_back(hv[k + 1]); part.indices.push_back(hv[k]);
+          }
+          ++rep.hem_bevel_edges;
+          rep.hem_bevel_tris_added += 8u;
+          rep.rolled_hem_lip_verts += 10u;
         }
         modified = true;
       }

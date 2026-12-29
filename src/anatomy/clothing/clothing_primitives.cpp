@@ -312,6 +312,460 @@ void emit_thick_cloth_sheet(
   }
 }
 
+// ============================================================================================
+// Atelier-Grade 3D Fasteners, Zippers, Flat-Felled Seams & Tied Drawstring Knot Primitives
+// ============================================================================================
+
+/// Emits a sculpted 4-hole dished horn/metal button with concave rim lip, recessed thread pits,
+/// and real crossed 3D X-stitches seated through the holes (or 2-hole / tack button when `four_hole=false`).
+void emit_sculpted_dish_button(
+    ProceduralBoneMesh& dst,
+    const V3& center,
+    const V3& axis_out,
+    const V3& up_hint,
+    float radius_m,
+    uint8_t btn_mat,
+    uint8_t thread_mat,
+    uint8_t joint_id,
+    float ao_01,
+    bool four_hole) {
+  const float r = std::max(0.0015f, radius_m);
+  const V3 az = norm3(axis_out);
+  V3 ref = up_hint;
+  if (std::fabs(dot3(az, ref)) > 0.92f || len3(ref) < 1e-5f) {
+    ref = (std::fabs(az.y) < 0.85f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f};
+  }
+  const V3 ux = norm3(cross3(ref, az));  // In-plane tangent (right-handed: ux x uy = az)
+  const V3 uy = norm3(cross3(az, ux));
+
+  // 1. Sculpted stepped rim skirt + concave dished body
+  emit_cylinder(dst, center - az * (0.08f * r), center + az * (0.14f * r),
+                r * 0.84f, r * 0.98f, 14, true, btn_mat, joint_id, ao_01 * 0.82f);
+  // Raised outer rim lip ring
+  {
+    std::vector<V3> rim;
+    constexpr int kS = 14;
+    rim.reserve(kS);
+    const float r_rim = r * 0.88f;
+    const float r_tube = r * 0.15f;
+    for (int s = 0; s < kS; ++s) {
+      const float a = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kS);
+      rim.push_back(center + az * (0.14f * r) + ux * (std::cos(a) * r_rim) + uy * (std::sin(a) * r_rim));
+    }
+    emit_tube(dst, rim, r_tube, r_tube, 7, true, btn_mat, joint_id, ao_01);
+  }
+  // Inner dished basin (slightly recessed rim wall + central floor)
+  emit_cylinder(dst, center + az * (0.12f * r), center + az * (0.23f * r),
+                r * 0.80f, r * 0.68f, 14, true, btn_mat, joint_id, ao_01 * 0.94f);
+  emit_cylinder(dst, center + az * (0.16f * r), center + az * (0.20f * r),
+                r * 0.56f, r * 0.52f, 12, true, btn_mat, joint_id, ao_01 * 0.76f);
+
+  // 2. Recessed thread holes + real crossed 3D thread X-stitches
+  const float hole_off = four_hole ? (0.24f * r) : (0.22f * r);
+  const float hole_z = 0.205f * r;
+  const float hole_r = 0.115f * r;
+  const float thr_r = 0.090f * r;
+
+  auto emit_hole_pit = [&](const V3& hc) {
+    emit_cylinder(dst, hc + az * (hole_z - 0.04f * r), hc + az * (hole_z + 0.02f * r),
+                  hole_r, hole_r * 0.90f, 7, true, btn_mat, joint_id, 0.18f);
+  };
+
+  if (four_hole) {
+    const V3 h00 = center - ux * hole_off - uy * hole_off;
+    const V3 h10 = center + ux * hole_off - uy * hole_off;
+    const V3 h11 = center + ux * hole_off + uy * hole_off;
+    const V3 h01 = center - ux * hole_off + uy * hole_off;
+    emit_hole_pit(h00);
+    emit_hole_pit(h10);
+    emit_hole_pit(h11);
+    emit_hole_pit(h01);
+
+    // Diagonal X-stitch 1: h00 <-> h11 (sits over center cross)
+    // Diagonal X-stitch 2: h01 <-> h10 (sits neatly underneath at slightly lower arch)
+    auto emit_cross_thread = [&](const V3& a, const V3& b, float arch_lift) {
+      const V3 p0 = a + az * (hole_z - 0.02f * r);
+      const V3 p1 = a * 0.72f + b * 0.28f + az * (hole_z + arch_lift * 0.85f);
+      const V3 p2 = (a + b) * 0.50f + az * (hole_z + arch_lift);
+      const V3 p3 = a * 0.28f + b * 0.72f + az * (hole_z + arch_lift * 0.85f);
+      const V3 p4 = b + az * (hole_z - 0.02f * r);
+      emit_tube(dst, {p0, p1, p2, p3, p4}, thr_r, thr_r * 0.92f, 7, false,
+                thread_mat, joint_id, 0.90f, true);
+    };
+    emit_cross_thread(h01, h10, 0.085f * r);
+    emit_cross_thread(h00, h11, 0.145f * r);
+  } else {
+    // 2-hole jeans tack / snap button: twin side pits + crisp central stitch bar + domed shank cap
+    const V3 hl = center - ux * (0.30f * r);
+    const V3 hr = center + ux * (0.30f * r);
+    emit_hole_pit(hl);
+    emit_hole_pit(hr);
+    const V3 p0 = hl + az * (hole_z - 0.01f * r);
+    const V3 p1 = center + az * (hole_z + 0.11f * r);
+    const V3 p2 = hr + az * (hole_z - 0.01f * r);
+    emit_tube(dst, {p0, p1, p2}, thr_r, thr_r * 0.92f, 7, false, thread_mat, joint_id, 0.92f, true);
+    // Center raised embossed rivet boss
+    emit_cylinder(dst, center + az * (0.16f * r), center + az * (0.30f * r),
+                  r * 0.24f, r * 0.18f, 10, true, btn_mat, joint_id,
+                  (btn_mat == static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware)) ? 0.86f : ao_01 * 0.92f);
+  }
+}
+
+/// Emits a tailored keyhole buttonhole with recessed dark keyhole interior, raised cloth welt lips,
+/// and radial overcast 3D thread bar-tack stitches wrapping around both the slit and round eye.
+void emit_overcast_keyhole_buttonhole(
+    ProceduralBoneMesh& dst,
+    const V3& center,
+    const V3& along_dir,
+    const V3& normal_out,
+    const V3& up_dir,
+    float half_len_m,
+    float slit_half_w_m,
+    uint8_t cloth_mat,
+    uint8_t thread_mat,
+    uint8_t joint_id,
+    float ao_01) {
+  const float hl = std::max(0.0025f, half_len_m);
+  const float hw = std::max(0.0005f, slit_half_w_m);
+  const V3 nz = norm3(normal_out);
+  const V3 ax = norm3(along_dir);
+  V3 ay = up_dir - ax * dot3(up_dir, ax) - nz * dot3(up_dir, nz);
+  if (len3(ay) < 1e-5f) {
+    ay = cross3(nz, ax);
+  } else {
+    ay = norm3(ay);
+  }
+  // Ensure right-handed `(ax, ay, nz)` for emit_box
+  if (dot3(cross3(ax, ay), nz) < 0.0f) {
+    ay = ay * -1.0f;
+  }
+
+  const V3 eye_c = center - ax * (hl * 0.54f);
+  const float eye_r = hw * 1.72f;
+
+  // 1. Dark recessed keyhole slit & round eye cavity
+  emit_box(dst, center + ax * (hl * 0.45f) + nz * (0.00010f), ax, ay, nz,
+           {hl * 0.70f, hw * 0.78f, 0.00032f}, cloth_mat, joint_id, 0.22f);
+  emit_cylinder(dst, eye_c - nz * (0.00030f), eye_c + nz * (0.00024f),
+                eye_r * 0.94f, eye_r * 0.94f, 12, true, cloth_mat, joint_id, 0.20f);
+
+  // 2. Raised cloth welt lips flanking the slit
+  for (float sgn : {-1.0f, 1.0f}) {
+    std::vector<V3> lip;
+    lip.reserve(4u);
+    for (int k = 0; k < 4; ++k) {
+      const float u = static_cast<float>(k) / 3.0f;
+      const V3 pos = eye_c + ax * (hl * 0.42f + hl * 1.42f * u) + ay * (sgn * hw * 1.18f) + nz * (0.00055f);
+      lip.push_back(pos);
+    }
+    emit_tube(dst, lip, hw * 0.92f, hw * 0.52f, 6, false, cloth_mat, joint_id, ao_01 * 0.96f, true);
+  }
+
+  // 3. Radial overcast thread bar-tack stitches around the slit
+  const int n_slit_tacks = static_cast<int>(std::clamp(std::round(hl * 1500.0f), 7.0f, 13.0f));
+  const float thr_r = std::max(0.00026f, hw * 0.34f);
+  for (int i = 0; i < n_slit_tacks; ++i) {
+    const float u = (static_cast<float>(i) + 0.5f) / static_cast<float>(n_slit_tacks);
+    const float s_along = hl * (0.04f + 0.98f * u);
+    const V3 base = center + ax * (s_along - hl * 0.12f);
+    const V3 p_top = base + ay * (hw * 1.55f) + nz * (0.00072f);
+    const V3 p_mid = base + nz * (0.00128f);
+    const V3 p_bot = base - ay * (hw * 1.55f) + nz * (0.00072f);
+    emit_tube(dst, {p_top, p_mid, p_bot}, thr_r, thr_r * 0.90f, 5, false,
+              thread_mat, joint_id, 0.92f, true);
+  }
+
+  // 4. Radial overcast thread bar-tacks fanning around the round keyhole eye
+  const int n_eye_tacks = 10;
+  for (int i = 0; i < n_eye_tacks; ++i) {
+    const float frac = (static_cast<float>(i) + 0.5f) / static_cast<float>(n_eye_tacks);
+    const float ang = kPi * (0.62f + 0.76f * frac);  // Back semicircle around medial eye
+    const V3 rad = ax * std::cos(ang) + ay * std::sin(ang);
+    const V3 p_in = eye_c + rad * (eye_r * 0.42f) + nz * (0.00070f);
+    const V3 p_arch = eye_c + rad * (eye_r * 0.78f) + nz * (0.00125f);
+    const V3 p_out = eye_c + rad * (eye_r * 1.18f) + nz * (0.00048f);
+    emit_tube(dst, {p_in, p_arch, p_out}, thr_r * 0.96f, thr_r * 0.88f, 5, false,
+              thread_mat, joint_id, 0.90f, true);
+  }
+
+  // 5. Lateral end bartack cluster
+  const V3 end_c = center + ax * (hl * (1.12f - 0.12f)) + nz * (0.00065f);
+  emit_box(dst, end_c, ax, ay, nz, {0.00072f, hw * 1.25f, 0.00038f},
+           thread_mat, joint_id, 0.88f);
+}
+
+/// Emits a realistic metal/Vislon zipper assembly along a 3D placket spine:
+/// woven tape edges, dark interlocking rail shadow, alternating staggered sculpted metal teeth,
+/// beveled slider body and articulated hanging pull tab.
+void emit_metal_zipper_assembly(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& spine,
+    const V3& normal_out,
+    float tooth_pitch_m,
+    uint8_t tape_mat,
+    uint8_t metal_mat,
+    uint8_t joint_id,
+    float ao_01) {
+  const size_t n = spine.size();
+  if (n < 2u) return;
+  const V3 nz = norm3(normal_out);
+  std::vector<float> s_arr(n, 0.0f);
+  for (size_t i = 1u; i < n; ++i) {
+    s_arr[i] = s_arr[i - 1u] + len3(spine[i] - spine[i - 1u]);
+  }
+  const float total_len = s_arr.back();
+  if (total_len < 0.006f) return;
+
+  auto sample_spine = [&](float s, V3& out_p, V3& out_t) {
+    s = std::clamp(s, 0.0f, total_len);
+    size_t seg = 0u;
+    while (seg + 2u < n && s_arr[seg + 1u] < s) ++seg;
+    const float l_seg = std::max(1e-7f, s_arr[seg + 1u] - s_arr[seg]);
+    const float u = std::clamp((s - s_arr[seg]) / l_seg, 0.0f, 1.0f);
+    out_p = spine[seg] * (1.0f - u) + spine[seg + 1u] * u;
+    out_t = norm3(spine[seg + 1u] - spine[seg]);
+  };
+
+  // 1. Woven zipper tape edges flanking the interlocking center rail
+  const float pitch = std::max(0.0014f, tooth_pitch_m);
+  const float scale_p = pitch / 0.0024f;
+  const float tape_off = 0.0025f * scale_p;
+  for (float side : {-1.0f, 1.0f}) {
+    std::vector<V3> tape_line(n);
+    for (size_t i = 0; i < n; ++i) {
+      const V3 tb = (i == 0u) ? (spine[1] - spine[0])
+                              : ((i + 1u == n) ? (spine[n - 1u] - spine[n - 2u]) : (spine[i + 1u] - spine[i - 1u]));
+      const V3 lat = norm3(cross3(nz, tb));
+      tape_line[i] = spine[i] + lat * (side * tape_off) - nz * 0.00018f;
+    }
+    emit_tube(dst, tape_line, 0.00145f * scale_p, 0.00054f, 6, false, tape_mat, joint_id, 0.84f, true);
+  }
+
+  // 2. Dark central rail seam shadow cord
+  {
+    std::vector<V3> rail(n);
+    for (size_t i = 0; i < n; ++i) rail[i] = spine[i] + nz * 0.00038f;
+    emit_tube(dst, rail, 0.00062f * scale_p, 0.00044f, 5, false, metal_mat, joint_id, 0.26f, true);
+  }
+
+  // 3. Individual alternating staggered interlocking metal teeth along the zipper track
+  const int n_teeth = std::clamp(static_cast<int>(std::floor(total_len / pitch)), 6, 160);
+  const float ds = total_len / static_cast<float>(n_teeth);
+  const bool is_hero_metal = (metal_mat == static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware));
+  for (int ti = 0; ti < n_teeth; ++ti) {
+    const float s = (static_cast<float>(ti) + 0.5f) * ds;
+    V3 tc{};
+    V3 tang{};
+    sample_spine(s, tc, tang);
+    const V3 lat = norm3(cross3(nz, tang));  // lat x nz = +tang
+    const float side = ((ti & 1) == 0) ? 1.0f : -1.0f;
+    const float out_stagger = ((ti & 1) == 0) ? 0.00078f : 0.00056f;
+    const float tooth_w = 0.00110f * scale_p;
+    const float x_half = 0.50f * tooth_w;
+    const float z_half = ds * 0.38f;
+    const V3 tooth_c = tc + lat * (side * (0.32f * tooth_w)) + nz * out_stagger;
+    const float tooth_ao = is_hero_metal
+                               ? (((ti & 1) == 0) ? 0.86f : 0.59f)
+                               : (ao_01 * (((ti & 1) == 0) ? 0.92f : 0.74f));
+    // Sculpted interlocking tooth body + bright top crown bead
+    emit_box(dst, tooth_c, lat, nz, tang,
+             {x_half, 0.00046f, z_half}, metal_mat, joint_id, tooth_ao);
+    emit_box(dst, tooth_c + nz * 0.00040f, lat, nz, tang,
+             {x_half * 0.64f, 0.00020f, z_half * 0.68f}, metal_mat, joint_id,
+             is_hero_metal ? (((ti & 1) == 0) ? 0.93f : 0.66f) : std::min(0.96f, ao_01 * 1.02f));
+  }
+
+  // 4. Sculpted slider body + articulated hanging pull tab at the top stop
+  const float s_slider = std::clamp(total_len - 0.015f, total_len * 0.72f, total_len);
+  V3 sl_pos{};
+  V3 sl_tang{};
+  sample_spine(s_slider, sl_pos, sl_tang);
+  const V3 sl_lat = norm3(cross3(nz, sl_tang));  // sl_lat x nz = +sl_tang
+  const float sl_ao = is_hero_metal ? std::clamp(ao_01, 0.78f, 0.92f) : 0.90f;
+  const float sl_sc = scale_p;
+
+  // Wide trapezoidal slider carriage
+  emit_box(dst, sl_pos + nz * (0.00115f * sl_sc) - sl_tang * (0.0028f * sl_sc), sl_lat, nz, sl_tang,
+           {0.0024f * sl_sc, 0.00110f * sl_sc, 0.0034f * sl_sc}, metal_mat, joint_id, sl_ao * 0.94f);
+  // Raised slider bridge / crown
+  emit_box(dst, sl_pos + nz * (0.00225f * sl_sc) + sl_tang * (0.0010f * sl_sc), sl_lat, nz, sl_tang,
+           {0.0017f * sl_sc, 0.00085f * sl_sc, 0.0024f * sl_sc}, metal_mat, joint_id, sl_ao * 1.02f);
+  // Pull-tab hinge lug cylinder (sits on lower face of slider)
+  const V3 lug_c = sl_pos + nz * (0.00255f * sl_sc) - sl_tang * (0.0036f * sl_sc);
+  emit_cylinder(dst, lug_c - sl_lat * (0.0014f * sl_sc), lug_c + sl_lat * (0.0014f * sl_sc),
+                0.00095f * sl_sc, 0.00095f * sl_sc, 8, true, metal_mat, joint_id, sl_ao);
+
+  // Hanging pull tab descending along `-sl_tang` (gravity) and projecting outward along `+nz`
+  {
+    const V3 p_hinge0 = lug_c + sl_tang * (0.0014f * sl_sc) + nz * (0.0003f * sl_sc);
+    const V3 p_hinge1 = lug_c - sl_tang * (0.0014f * sl_sc) + nz * (0.0003f * sl_sc);
+    const V3 p_mid    = lug_c - sl_tang * (0.0054f * sl_sc) + nz * (0.0011f * sl_sc);
+    const V3 p_mid2   = lug_c - sl_tang * (0.0092f * sl_sc) + nz * (0.0018f * sl_sc);
+    const V3 p_tip    = lug_c - sl_tang * (0.0060f * sl_sc) + nz * (0.0024f * sl_sc);
+    const V3 p_under  = lug_c - sl_tang * (0.0018f * sl_sc) + nz * (0.0020f * sl_sc);
+    const float pr = 0.00090f * sl_sc;
+    // Flat perforated hanging pull-paddle loop
+    emit_tube(dst, {p_hinge0, p_mid, p_mid2, p_tip, p_under, p_hinge1},
+              pr, pr * 0.64f, 6, false, metal_mat, joint_id, sl_ao * 0.90f, true);
+    // Solid grip paddle tongue hanging below the loop opening
+    const V3 grip_c = lug_c - sl_tang * (0.0112f * sl_sc) + nz * (0.00185f * sl_sc);
+    emit_box(dst, grip_c, sl_lat, nz, sl_tang,
+             {0.00125f * sl_sc, 0.00042f * sl_sc, 0.00195f * sl_sc}, metal_mat, joint_id, sl_ao * 0.96f);
+  }
+}
+
+/// Emits a 3D asymmetric stepped flat-felled lapped seam with twin parallel raised stitch-thread
+/// beads and periodic sewing-pucker relief along any 3D garment polyline.
+void emit_flat_felled_seam_beads(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& spine,
+    const V3& normal_out,
+    float half_width_m,
+    uint8_t cloth_mat,
+    uint8_t thread_mat,
+    uint8_t joint_id,
+    float ao_outer) {
+  const size_t n = spine.size();
+  if (n < 2u) return;
+  const V3 nz = norm3(normal_out);
+  const float hw = std::max(0.0012f, half_width_m);
+
+  std::vector<V3> lap_sp, bead_a, bead_b, groove_sp;
+  std::vector<float> r_lap(n), t_lap(n), r_thr(n), t_thr(n), r_grv(n), t_grv(n);
+  lap_sp.reserve(n);
+  bead_a.reserve(n);
+  bead_b.reserve(n);
+  groove_sp.reserve(n);
+
+  float s_acc = 0.0f;
+  for (size_t i = 0; i < n; ++i) {
+    if (i > 0u) s_acc += len3(spine[i] - spine[i - 1u]);
+    const V3 tb = (i == 0u) ? (spine[1] - spine[0])
+                            : ((i + 1u == n) ? (spine[n - 1u] - spine[n - 2u]) : (spine[i + 1u] - spine[i - 1u]));
+    const V3 tang = norm3(tb);
+    const V3 lat = norm3(cross3(nz, tang));
+    // Periodic lockstitch pucker (~4.2 mm pitch)
+    const float pucker = 0.5f + 0.5f * std::sin(s_acc * 1480.0f);
+    const float crest = 0.70f + 0.42f * pucker;
+
+    // Stepped lap fold on +lat side, twin parallel topstitch beads, and dark flank groove on -lat flap edge
+    lap_sp.push_back(spine[i] + lat * (hw * 0.28f) + nz * (0.00042f + 0.00024f * pucker));
+    groove_sp.push_back(spine[i] - lat * (hw * 0.92f) - nz * 0.00018f);
+    bead_a.push_back(spine[i] - lat * (hw * 0.46f) + nz * (0.00058f + 0.00014f * pucker));
+    bead_b.push_back(spine[i] + lat * (hw * 0.78f) + nz * (0.00062f + 0.00014f * pucker));
+    r_lap[i] = hw * 0.68f;
+    t_lap[i] = 0.00052f * (0.88f + 0.24f * pucker);
+    r_thr[i] = 0.00040f * crest;
+    t_thr[i] = 0.00038f * crest;
+    r_grv[i] = hw * 0.16f;
+    t_grv[i] = 0.00034f;
+  }
+
+  emit_tube_var(dst, groove_sp, r_grv, t_grv, 5, false, cloth_mat, joint_id, ao_outer * 0.66f, true);
+  emit_tube_var(dst, lap_sp, r_lap, t_lap, 6, false, cloth_mat, joint_id, ao_outer * 0.96f, true);
+  emit_tube_var(dst, bead_a, r_thr, t_thr, 5, false, thread_mat, joint_id, 0.92f, true);
+  emit_tube_var(dst, bead_b, r_thr, t_thr, 5, false, thread_mat, joint_id, 0.92f, true);
+}
+
+/// Emits a realistic tied drawstring overhand/barrel knot with optional tied bow loops,
+/// trailing braided cord tails, and crimped metal/plastic aglets with dome end tips.
+void emit_tied_drawstring_knot_and_aglet(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& cord_spine,
+    const V3& pull_dir,
+    const V3& side_dir,
+    const V3& normal_out,
+    float cord_radius_m,
+    uint8_t cord_mat,
+    uint8_t aglet_mat,
+    uint8_t joint_id,
+    bool with_bow_loops) {
+  if (cord_spine.empty()) return;
+  const float cr = std::max(0.0006f, cord_radius_m);
+  const V3 kp = cord_spine.back();
+  const V3 p_dn = norm3(pull_dir);
+  const V3 nz = norm3(normal_out);
+  V3 sx = side_dir - p_dn * dot3(side_dir, p_dn) - nz * dot3(side_dir, nz);
+  sx = (len3(sx) > 1e-5f) ? norm3(sx) : norm3(cross3(p_dn, nz));
+  const V3 nz_p = norm3(cross3(sx, p_dn));  // Right-handed `(sx, p_dn, nz_p)`
+
+  // 1. Tightly wrapped overhand/barrel knot helix + pinched dark inner core
+  {
+    constexpr int kTurnsSeg = 18;
+    std::vector<V3> helix;
+    helix.reserve(kTurnsSeg + 1);
+    const float coil_r = cr * 1.42f;
+    const float knot_h = cr * 4.1f;
+    for (int k = 0; k <= kTurnsSeg; ++k) {
+      const float t = static_cast<float>(k) / static_cast<float>(kTurnsSeg);
+      const float ang = t * 2.25f * 2.0f * kPi + 0.4f;
+      const float dz = (t - 0.5f) * knot_h;
+      helix.push_back(kp + p_dn * dz + sx * (std::cos(ang) * coil_r) + nz_p * (std::sin(ang) * coil_r));
+    }
+    emit_tube(dst, helix, cr * 0.90f, cr * 0.90f, 7, false, cord_mat, joint_id, 0.86f, true);
+    // Core shadow cylinder inside knot wrap for deep crease contact shading
+    emit_cylinder(dst, kp - p_dn * (cr * 1.9f), kp + p_dn * (cr * 1.9f),
+                  cr * 1.30f, cr * 1.22f, 8, true, cord_mat, joint_id, 0.60f);
+    // Gathered entry collar where cord enters knot
+    emit_cylinder(dst, kp - p_dn * (cr * 2.9f), kp - p_dn * (cr * 1.5f),
+                  cr * 0.96f, cr * 1.36f, 8, true, cord_mat, joint_id, 0.80f);
+  }
+
+  // 2. Optional twin tied bow ear loops (hoodie/lace bow; each ear stays strictly on its own side `sgn`)
+  if (with_bow_loops) {
+    for (float sgn : {-1.0f, 1.0f}) {
+      constexpr int kBowN = 12;
+      std::vector<V3> loop;
+      loop.reserve(kBowN + 1);
+      for (int k = 0; k <= kBowN; ++k) {
+        const float u = static_cast<float>(k) / static_cast<float>(kBowN);
+        const float ang = u * 2.0f * kPi;
+        const float lobe = 0.5f - 0.5f * std::cos(ang);       // 0 at ends, 1 at outer bow ear
+        const float out_x = sgn * cr * (1.15f + 8.20f * lobe);
+        const float droop = -cr * (2.40f * lobe);              // gentle gravity droop of ear
+        const float arch  = cr * (1.75f * std::sin(ang) + 0.45f * lobe);
+        loop.push_back(kp + sx * out_x + p_dn * droop + nz_p * arch);
+      }
+      emit_tube(dst, loop, cr * 0.86f, cr * 0.68f, 7, false, cord_mat, joint_id, 0.88f, true);
+    }
+  }
+
+  // 3. Twin hanging braided tails ending in crimped metal/plastic aglets
+  const float tail_len = (with_bow_loops ? cr * 16.5f : cr * 22.0f);
+  for (float sgn : {-1.0f, 1.0f}) {
+    constexpr int kTailN = 6;
+    std::vector<V3> tail;
+    tail.reserve(kTailN + 1);
+    for (int k = 0; k <= kTailN; ++k) {
+      const float u = static_cast<float>(k) / static_cast<float>(kTailN);
+      const float sway = std::sin(u * 2.0f * kPi + (sgn > 0.0f ? 0.3f : 1.1f)) * (cr * 0.85f) * u;
+      const float lat_x = sgn * (cr * (1.15f + 2.35f * u)) + sway;
+      const float down_y = -(cr * 1.2f + tail_len * u);
+      const float z_off = cr * 0.55f * std::sin(u * kPi) + cr * 0.15f;
+      tail.push_back(kp + sx * lat_x + p_dn * down_y + nz_p * z_off);
+    }
+    emit_tube(dst, tail, cr * 0.88f, cr * 0.88f, 6, false, cord_mat, joint_id, 0.86f, true);
+
+    // Crimped aglet sleeve at tail end
+    const V3 end_p = tail.back();
+    const V3 t_end = norm3(end_p - tail[tail.size() - 2u]);
+    const V3 ag0 = end_p - t_end * (cr * 2.2f);
+    const V3 ag1 = end_p + t_end * (cr * 4.8f);
+    emit_cylinder(dst, ag0, ag1, cr * 1.24f, cr * 1.02f, 10, true, aglet_mat, joint_id, 0.90f);
+    // Twin crimped compression ring ridges around aglet barrel
+    for (float frac : {0.28f, 0.68f}) {
+      const V3 rc = ag0 + (ag1 - ag0) * frac;
+      const V3 r0 = rc - t_end * (cr * 0.32f);
+      const V3 r1 = rc + t_end * (cr * 0.32f);
+      emit_cylinder(dst, r0, r1, cr * 1.36f, cr * 1.36f, 10, true, aglet_mat, joint_id,
+                    (frac < 0.5f) ? 0.80f : 0.94f);
+    }
+    // Polished rounded blunt end tip
+    emit_cylinder(dst, ag1 - t_end * (cr * 0.10f), ag1 + t_end * (cr * 1.15f),
+                  cr * 0.98f, cr * 0.42f, 10, true, aglet_mat, joint_id, 0.94f);
+  }
+}
+
 /// Emits a sculpted eyeglasses assembly (tortoiseshell OR thin wire rims + optical lenses + bridge + temple arms)
 /// locked accurately onto live `eye_l`, `eye_r`, and `nose_tip` landmarks!
 void emit_eyeglasses(
@@ -561,19 +1015,41 @@ void emit_sculpted_boots(
       }
       emit_tube(dst, collar, 0.0065f * h_scale, 0.0090f * h_scale, 8, true, sole_mat, j_foot, 0.78f);
     }
-    // 5 pairs of criss-cross boot laces & metallic eyelets ascending the instep/tongue
+    // 5 pairs of true criss-cross X-boot laces, metallic brass eyelets & tied boot-lace bow knot!
     for (int li = 0; li < 5; ++li) {
       const float t = static_cast<float>(li) / 4.0f;
       const float ly = (y_toe_top + 0.004f * h_scale) + t * (y_cuff - y_toe_top - 0.018f * h_scale);
       const float lz = (z0 + 0.168f * h_scale) - t * 0.046f * h_scale;
       const float lw = rx * (0.44f - 0.06f * t);
-      emit_cylinder(dst, {cx - lw, ly, lz}, {cx + lw, ly + 0.006f * h_scale, lz - 0.003f * h_scale},
-                    0.0022f * h_scale, 0.0022f * h_scale, 6, true, sole_mat, j_foot, 0.65f);
+      // Crossed X-lace pair across the instep tongue
+      emit_cylinder(dst, {cx - lw, ly, lz + 0.0012f * h_scale},
+                    {cx + lw, ly + 0.0055f * h_scale, lz - 0.0025f * h_scale},
+                    0.0018f * h_scale, 0.0018f * h_scale, 6, true, sole_mat, j_foot, 0.65f);
+      emit_cylinder(dst, {cx + lw, ly, lz + 0.0020f * h_scale},
+                    {cx - lw, ly + 0.0055f * h_scale, lz - 0.0032f * h_scale},
+                    0.0018f * h_scale, 0.0018f * h_scale, 6, true, sole_mat, j_foot, 0.74f);
       for (float es : {-1.0f, 1.0f}) {
         const V3 ep{cx + es * lw, ly, lz};
-        emit_cylinder(dst, ep - V3{0, 0, 0.002f * h_scale}, ep + V3{0, 0, 0.003f * h_scale},
-                      0.0028f * h_scale, 0.0028f * h_scale, 8, true, eye_mat, j_foot, 0.94f);
+        // Brass eyelet flange + dark hollow center hole
+        emit_cylinder(dst, ep - V3{0, 0, 0.0022f * h_scale}, ep + V3{0, 0, 0.0028f * h_scale},
+                      0.0032f * h_scale, 0.0030f * h_scale, 8, true, eye_mat, j_foot, 0.94f);
+        emit_cylinder(dst, ep - V3{0, 0, 0.0005f * h_scale}, ep + V3{0, 0, 0.0034f * h_scale},
+                      0.0012f * h_scale, 0.0012f * h_scale, 6, true, sole_mat, j_foot, 0.20f);
       }
+    }
+    // Tied boot-lace overhand knot + compact bow loops & twin crimped metal aglets at top eyelet!
+    {
+      const float ly_top = y_cuff - 0.016f * h_scale;
+      const float lz_top = z0 + 0.122f * h_scale;
+      const float lw_top = rx * 0.38f;
+      const std::vector<V3> lace_end = {
+          {cx - lw_top, ly_top + 0.004f * h_scale, lz_top},
+          {cx - lw_top * 0.35f, ly_top + 0.008f * h_scale, lz_top + 0.004f * h_scale},
+          {cx, ly_top + 0.008f * h_scale, lz_top + 0.006f * h_scale},
+      };
+      emit_tied_drawstring_knot_and_aglet(
+          dst, lace_end, {0.0f, -1.0f, 0.10f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.35f, 0.94f},
+          0.0022f * h_scale, sole_mat, eye_mat, j_foot, true);
     }
   }
 }
@@ -662,14 +1138,61 @@ void emit_waist_belt_over_garments(
   }
   const float belt_rad = (is_slim_canvas ? 0.0028f : 0.0052f) * h_scale;
   const float belt_h   = (is_slim_canvas ? 0.0155f : 0.020f) * h_scale;
+  const uint8_t belt_jid = is_slim_canvas ? 0u : 1u;
   emit_tube(dst, ring, belt_rad, belt_h, 8, true,
-            static_cast<uint8_t>(BoneMaterialKind::GearLeather), is_slim_canvas ? 0u : 1u, belt_ao);
+            static_cast<uint8_t>(BoneMaterialKind::GearLeather), belt_jid, belt_ao);
+
+  // Tailored twin edge-stitch piping & central stitch groove running around the leather waist belt
+  {
+    std::vector<V3> top_st, bot_st;
+    top_st.reserve(kS);
+    bot_st.reserve(kS);
+    const float edge_r = (is_slim_canvas ? 0.00085f : 0.00115f) * h_scale;
+    for (int i = 0; i < kS; ++i) {
+      const float a = -kPi + (static_cast<float>(i) + 0.5f) / static_cast<float>(kS) * 2.0f * kPi;
+      const float rr = r_bin[static_cast<size_t>(i)] + (extra_clr_m + belt_rad * 0.34f) * h_scale;
+      const float sx = std::sin(a), sz = std::cos(a);
+      top_st.push_back({sx * rr, y_b + belt_h * 0.64f, z_ctr + sz * rr});
+      bot_st.push_back({sx * rr, y_b - belt_h * 0.64f, z_ctr + sz * rr});
+    }
+    emit_tube(dst, top_st, edge_r, edge_r * 0.85f, 5, true,
+              static_cast<uint8_t>(BoneMaterialKind::GearLeather), belt_jid, std::min(0.95f, belt_ao + 0.06f));
+    emit_tube(dst, bot_st, edge_r, edge_r * 0.85f, 5, true,
+              static_cast<uint8_t>(BoneMaterialKind::GearLeather), belt_jid, std::min(0.95f, belt_ao + 0.06f));
+  }
 
   if (emit_buckle) {
     const float r_front = r_bin[kS / 2] + (extra_clr_m + 0.0052f) * h_scale;
-    emit_box(dst, {0.0f, y_b, z_ctr + r_front}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-             {0.025f * h_scale, 0.022f * h_scale, 0.0048f * h_scale},
-             static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 1u, 0.92f);
+    const V3 bc{0.0f, y_b, z_ctr + r_front};
+    const uint8_t m_hw = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+    // Open-frame rectangular brushed-metal belt buckle (4 sculpted frame bars + center prong bar!)
+    const float bw = 0.025f * h_scale;
+    const float bh = 0.022f * h_scale;
+    const float bar_t = 0.0032f * h_scale;
+    const float bar_z = 0.0038f * h_scale;
+    // Top & bottom horizontal frame rails
+    emit_box(dst, bc + V3{0.0f, bh, 0.0f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {bw, bar_t, bar_z}, m_hw, 1u, 0.92f);
+    emit_box(dst, bc + V3{0.0f, -bh, 0.0f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {bw, bar_t, bar_z}, m_hw, 1u, 0.88f);
+    // Left & right vertical frame rails
+    emit_box(dst, bc + V3{-bw + bar_t, 0.0f, 0.0f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {bar_t, bh + bar_t, bar_z}, m_hw, 1u, 0.90f);
+    emit_box(dst, bc + V3{bw - bar_t, 0.0f, 0.0f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {bar_t, bh + bar_t, bar_z}, m_hw, 1u, 0.90f);
+    // Center vertical buckle prong bar + beveled keeper tongue
+    emit_box(dst, bc + V3{-bw * 0.18f, 0.0f, bar_z * 0.40f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {bar_t * 0.85f, bh, bar_t * 0.80f}, m_hw, 1u, 0.95f);
+    // Keepers loop flanking belt front
+    for (float sx : {-1.0f, 1.0f}) {
+      const float ka = sx * 0.34f;
+      const float kr = r_bin[static_cast<size_t>(kS / 2 + static_cast<int>(sx * 6))] +
+                       (extra_clr_m + 0.0038f) * h_scale;
+      const V3 kc{std::sin(ka) * kr, y_b, z_ctr + std::cos(ka) * kr};
+      emit_box(dst, kc, {std::cos(ka), 0.0f, -std::sin(ka)}, {0, 1, 0}, {std::sin(ka), 0.0f, std::cos(ka)},
+               {0.0034f * h_scale, belt_h * 0.98f, 0.0028f * h_scale},
+               static_cast<uint8_t>(BoneMaterialKind::GearLeather), belt_jid, belt_ao * 0.94f);
+    }
   }
 
   if (cartridge_loops) {

@@ -204,6 +204,19 @@ void synthesize_optical_eye_atlas(
       lukas_teardrop_crypts[ci].depth = 0.90f + 0.10f * (static_cast<float>((ts >> 12u) & 63u) / 63.0f);
     }
   }
+  struct SabineTeardropCrypt { float ang, r, ra, rr, depth; };
+  std::array<SabineTeardropCrypt, 12> sabine_crypts{};
+  if (p.is_sabine_1to1) {
+    for (size_t ci = 0; ci < sabine_crypts.size(); ++ci) {
+      const uint32_t ts = hash_u32(p.seed ^ static_cast<uint32_t>(0x5A1B30E5u + static_cast<uint32_t>(ci * 23117u)));
+      sabine_crypts[ci].ang = (static_cast<float>(ci) / 12.0f) * 2.0f * kPi +
+                              (static_cast<float>(ts & 1023u) / 1024.0f - 0.5f) * 0.26f;
+      sabine_crypts[ci].r = 0.65f + 0.15f * (static_cast<float>((ts >> 10u) & 255u) / 255.0f);
+      sabine_crypts[ci].ra = 0.062f + 0.044f * (static_cast<float>((ts >> 18u) & 63u) / 63.0f);
+      sabine_crypts[ci].rr = 0.082f + 0.070f * (static_cast<float>((ts >> 24u) & 63u) / 63.0f);
+      sabine_crypts[ci].depth = 0.76f + 0.18f * (static_cast<float>((ts >> 12u) & 63u) / 63.0f);
+    }
+  }
 
   out_eye_rgba.resize(EN * 4u);
   const float inv_ER = 1.0f / static_cast<float>(ER);
@@ -527,6 +540,119 @@ void synthesize_optical_eye_atlas(
           cr_c = l_cr;
           cg_c = l_cg;
           cb_c = l_cb;
+        } else if (p.is_sabine_1to1) {
+          // Sabina Steinbach Sommer (#22 SabineSova2) 1:1 Cool Nordic Blue-Grey Iris
+          const float s_w1 = fbm2(ca * 3.4f + rn * 1.3f, sa * 3.4f + rn * 1.3f, p.seed + 2003u, 4);
+          const float s_w2 = fbm2(ca * 7.6f - rn * 2.1f, sa * 7.6f + rn * 2.1f, p.seed + 2017u, 3);
+          const float s_w3 = fbm2(ca * 15.5f + rn * 3.0f, sa * 15.5f - rn * 3.0f, p.seed + 2039u, 2);
+          const float s_ang1 = ang + (s_w1 - 0.5f) * 0.28f + (s_w2 - 0.5f) * 0.10f + std::sin(rn * 4.8f + s_w2 * 3.4f) * 0.036f;
+          const float s_ang2 = ang - (s_w2 - 0.5f) * 0.24f + (s_w3 - 0.5f) * 0.07f + std::cos(rn * 7.5f - s_w1 * 3.0f) * 0.030f;
+          const float s_ang3 = ang + (s_w1 - s_w2) * 0.18f + std::sin(rn * 12.0f + s_w3 * 3.4f) * 0.018f;
+
+          const float s_f_cloud = fbm2(ca * 5.2f + rn * 2.6f + s_w1 * 0.8f, sa * 5.2f + rn * 2.6f + s_w2 * 0.8f, p.seed + 2025u, 4);
+          const float s_f_deep  = fbm2(std::cos(s_ang1) * 11.0f + rn * 0.9f, std::sin(s_ang1) * 11.0f + rn * 0.9f, p.seed + 2029u, 3);
+          const float s_f_mid   = fbm2(std::cos(s_ang2) * 21.0f + rn * 1.4f, std::sin(s_ang2) * 21.0f - rn * 1.4f, p.seed + 2053u, 3);
+
+          const float s_rib_a = std::pow(1.0f - std::fabs(std::sin(s_ang1 * 10.5f + s_w2 * 2.6f + std::sin(rn * 4.6f) * 0.72f)), 1.15f);
+          const float s_rib_b = std::pow(1.0f - std::fabs(std::sin(s_ang2 * 21.0f - s_w1 * 2.7f + std::cos(rn * 6.2f) * 0.60f)), 1.28f);
+          const float s_rib_c = std::pow(1.0f - std::fabs(std::sin(s_ang3 * 40.0f + s_w2 * 2.8f)), 1.55f);
+          const float s_rad_env = smoothstep01(0.14f, 0.34f, rn) * (1.0f - smoothstep01(0.84f, 0.98f, rn));
+          const float s_trabec = clamp01(s_rib_a * 0.42f + s_rib_b * 0.34f + s_rib_c * 0.24f) * s_rad_env;
+
+          const float s_col_zig = (s_w1 - 0.5f) * 0.10f + (s_w2 - 0.5f) * 0.055f +
+                                  std::sin(ang * 11.0f + s_w1 * 3.0f) * 0.032f + std::cos(ang * 19.0f - s_w2 * 2.4f) * 0.016f;
+          const float s_col_r = 0.435f + s_col_zig;
+          const float s_col_crest  = std::exp(-std::pow((rn - s_col_r) / 0.052f, 2.0f)) * (0.58f + 0.42f * s_rib_b);
+          const float s_col_halo   = std::exp(-std::pow((rn - (s_col_r + 0.045f)) / 0.092f, 2.0f));
+          const float s_col_trough = std::exp(-std::pow((rn - (s_col_r + 0.125f)) / 0.048f, 2.0f));
+          const float s_arch = std::exp(-std::pow((rn - (s_col_r + 0.040f * std::sin(ang * 13.0f + s_w1 * 3.6f))) / 0.028f, 2.0f)) *
+                               (0.45f + 0.55f * s_rib_c);
+          const float s_furrows = std::pow(0.5f + 0.5f * std::sin(rn * 22.0f + s_w1 * 2.2f), 5.0f) * smoothstep01(0.52f, 0.90f, rn);
+
+          const float s_fibers_raw = clamp01(s_f_cloud * 0.28f + s_f_deep * 0.14f + s_f_mid * 0.14f + s_trabec * 0.40f + s_arch * 0.14f);
+          const float s_fibers_s = smoothstep01(0.14f, 0.86f, s_fibers_raw);
+
+          float s_crypt_k = 0.0f;
+          if (rn > 0.22f && rn < 0.94f) {
+            for (const auto& cr : crypts) {
+              float da = std::fabs(ang - cr.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float dc = std::hypot(da / cr.ra, (rn - cr.r) / cr.rr);
+              if (dc < 1.85f) s_crypt_k = std::max(s_crypt_k, std::exp(-dc * dc * 1.90f) * cr.depth);
+            }
+          }
+          if (rn > 0.50f && rn < 0.95f) {
+            for (const auto& tc : sabine_crypts) {
+              float da = std::fabs(ang - tc.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float taper = 0.52f + 0.68f * smoothstep01(tc.r - tc.rr, tc.r + tc.rr * 0.8f, rn);
+              const float dc = std::hypot(da / (tc.ra * taper), (rn - tc.r) / tc.rr);
+              if (dc < 2.0f) s_crypt_k = std::max(s_crypt_k, std::exp(-dc * dc * 1.65f) * tc.depth);
+            }
+          }
+          const float s_bridge = clamp01(s_rib_c * 0.34f + s_arch * 0.42f);
+          const float s_crypt_vis = s_crypt_k * (1.0f - s_bridge * 0.62f);
+
+          const float s_coll  = smoothstep01(0.26f, 0.38f, rn) * (1.0f - smoothstep01(0.48f, 0.60f, rn));
+          const float s_outer = smoothstep01(0.44f, 0.62f, rn) * (1.0f - smoothstep01(0.74f, 0.90f, rn));
+          const float s_ruff_r = 0.285f + (s_w1 - 0.5f) * 0.075f + (s_w2 - 0.5f) * 0.042f + std::sin(ang * 17.0f + s_w1 * 4.0f) * 0.022f;
+          const float s_pup_ruff = smoothstep01(0.105f, 0.155f, rn) * (1.0f - smoothstep01(s_ruff_r - 0.045f, s_ruff_r + 0.055f, rn));
+
+          const float s_floor_r = 0.032f + 0.018f * s_outer;
+          const float s_floor_g = 0.039f + 0.024f * s_outer;
+          const float s_floor_b = 0.044f + 0.030f * s_outer;
+
+          const float s_fiber_r = 0.086f + 0.044f * s_outer + 0.092f * s_coll;
+          const float s_fiber_g = 0.104f + 0.064f * s_outer + 0.088f * s_coll;
+          const float s_fiber_b = 0.126f + 0.088f * s_outer + 0.078f * s_coll;
+
+          const float s_kfib = 0.24f + 0.84f * std::pow(s_fibers_s, 0.90f);
+          float s_cr = ((1.0f - s_kfib) * s_floor_r + s_kfib * s_fiber_r) * (1.0f + 0.03f * s_coll - 0.03f * s_outer);
+          float s_cg = ((1.0f - s_kfib) * s_floor_g + s_kfib * s_fiber_g) * (1.0f + 0.04f * s_coll + 0.03f * s_outer);
+          float s_cb = ((1.0f - s_kfib) * s_floor_b + s_kfib * s_fiber_b) * (1.0f + 0.05f * s_coll + 0.05f * s_outer);
+
+          const float s_crest = s_col_crest * 0.72f + s_col_halo * 0.26f + s_arch * 0.28f;
+          s_cr += s_crest * (0.036f + 0.024f * s_outer);
+          s_cg += s_crest * (0.042f + 0.030f * s_outer);
+          s_cb += s_crest * (0.046f + 0.036f * s_outer);
+
+          const float s_top_outer = smoothstep01(0.28f, 0.85f, -sa) * std::exp(-std::pow((rn - 0.66f) / 0.13f, 2.0f));
+          const float s_sage_n = smoothstep01(0.55f, 0.80f, fbm2(ca * 14.0f + 2.3f, sa * 14.0f + 1.9f, p.seed + 2099u, 2) * 0.60f + s_rib_b * 0.40f);
+          const float s_sage_w = s_top_outer * s_sage_n * 0.20f;
+          s_cr = (1.0f - s_sage_w) * s_cr + s_sage_w * 0.150f;
+          s_cg = (1.0f - s_sage_w) * s_cg + s_sage_w * 0.154f;
+          s_cb = (1.0f - s_sage_w) * s_cb + s_sage_w * 0.128f;
+
+          s_cr *= (1.0f - s_col_trough * 0.15f);
+          s_cg *= (1.0f - s_col_trough * 0.13f);
+          s_cb *= (1.0f - s_col_trough * 0.10f);
+          const float s_dark_struct = clamp01(s_crypt_vis * 0.54f + s_furrows * 0.09f);
+          s_cr *= (1.0f - s_dark_struct * 0.72f);
+          s_cg *= (1.0f - s_dark_struct * 0.68f);
+          s_cb *= (1.0f - s_dark_struct * 0.64f);
+
+          const float s_ruff_w = s_pup_ruff * 0.82f;
+          s_cr = (1.0f - s_ruff_w) * s_cr + s_ruff_w * 0.024f;
+          s_cg = (1.0f - s_ruff_w) * s_cg + s_ruff_w * 0.032f;
+          s_cb = (1.0f - s_ruff_w) * s_cb + s_ruff_w * 0.040f;
+
+          const float s_caust = smoothstep01(0.06f, -0.24f, dy - dx * 0.35f) *
+                                (1.0f - smoothstep01(0.80f, 0.94f, rn)) * smoothstep01(0.18f, 0.42f, rn);
+          const float s_cboost = 1.0f + s_caust * 0.14f;
+          s_cr = std::min(0.38f, s_cr * s_cboost);
+          s_cg = std::min(0.42f, s_cg * s_cboost);
+          s_cb = std::min(0.48f, s_cb * s_cboost);
+
+          const float s_limb_r0 = 0.790f + (s_w1 - 0.5f) * 0.048f;
+          const float s_limbus = smoothstep01(s_limb_r0, s_limb_r0 + 0.095f, rn) * (1.0f - smoothstep01(0.985f, 1.085f, rn));
+          const float s_limb_w = s_limbus * 0.84f;
+          s_cr = (1.0f - s_limb_w) * s_cr + s_limb_w * 0.026f;
+          s_cg = (1.0f - s_limb_w) * s_cg + s_limb_w * 0.036f;
+          s_cb = (1.0f - s_limb_w) * s_cb + s_limb_w * 0.050f;
+
+          cr_c = s_cr;
+          cg_c = s_cg;
+          cb_c = s_cb;
         } else {
           const float sup_olive = smoothstep01(-0.20f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.58f, 0.80f, rn));
           const float het_m = clamp01(collarette * 0.68f + sup_olive * 0.50f) * amb_w * (0.68f + 0.32f * w2);
@@ -535,7 +661,7 @@ void synthesize_optical_eye_atlas(
           cb_c = lerpf(cb_c, 0.21f, het_m * 0.44f);
         }
 
-        if (!p.is_kira_1to1 && !p.is_lukas_1to1) {
+        if (!p.is_kira_1to1 && !p.is_lukas_1to1 && !p.is_sabine_1to1) {
           // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
           const float w_nod_w = light_eye *
                                 std::exp(-std::pow((rn - 0.74f) / 0.065f, 2.0f)) *

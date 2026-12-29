@@ -4,6 +4,7 @@
  * Boiled Wool / Ripstop Tactical Vest / Waffle Thermal / Heather Marl Sweater / Denim / Cotton Scrubs,
  * Birch Plywood, Matte Black Tactical Nylon/Rubber & Brushed Steel Hardware for CPU Path Tracer.
  */
+#include "render/pathtracer/pt_cloth_microyarn.h"
 #include "render/pathtracer/pt_math_bvh.h"
 
 namespace bs::render::pt_detail {
@@ -503,8 +504,9 @@ bool eval_pt_textile_or_gear_material(
       base_c = base_c * (1.0f - 0.32f * grime);
     }
 
-    // Align textile micro-bump tangent frame cleanly to world vertical (`+Y`) so horizontal thermal ribs,
-    // vertical knit V-wales, denim twill & cotton laundry creases catch crisp directional raking light!
+    // Align textile micro-bump tangent frame cleanly to world vertical (`+Y`) and layer analytical
+    // physical-meter Micro-Yarn, 3-Ply Twist, Knit-Loop & Charlie Fuzz BSDF (`pt_cloth_microyarn.h`)
+    // seamlessly with macro drape folds, denim wear/stitching & heather marl!
     V3 t_tx{}, b_tx{};
     if (std::fabs(hit.n_shade.y) < 0.92f) {
       t_tx = norm3(cross3({0.0f, 1.0f, 0.0f}, hit.n_shade));
@@ -514,19 +516,51 @@ bool eval_pt_textile_or_gear_material(
       t_tx = ob.t;
       b_tx = ob.b;
     }
-    sp.bump_n = norm3(hit.n_shade + t_tx * (wv_u * 0.078f) + b_tx * (wv_v * 0.064f));
-    sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.005f, 0.95f);
-    sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
+    const bool is_ripstop_my = (m == M::ClothLayer0Heavy &&
+                                opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
+                                opt.cloth.cloth_color1[0] > 0.55f);
+    const bool is_olive_my = (m == M::ClothLayer1Knit && base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
+    const bool is_denim_my = (m == M::ClothLayer2Trousers && base_luma <= 0.58f && !(base_c.y > base_c.z * 1.15f && base_luma < 0.28f));
+    const bool is_light_denim_my = (is_denim_my && base_luma > 0.11f && base_c.z > base_c.x * 1.40f);
+    bs::render::pt::ClothMicroYarnParams mp{};
+    mp.topology = (m == M::ClothLayer0Heavy)
+                      ? (is_ripstop_my ? bs::render::pt::ClothWeaveTopology::TechnicalRipstopShell
+                                       : bs::render::pt::ClothWeaveTopology::BoiledWoolMelton)
+                  : (m == M::ClothLayer1Knit) ? bs::render::pt::ClothWeaveTopology::ChunkyRibKnit2x2
+                  : is_denim_my ? bs::render::pt::ClothWeaveTopology::TwillDenim2x2
+                  : (m == M::ClothLayer1Shirt && base_luma > 0.56f) ? bs::render::pt::ClothWeaveTopology::PlainWeave1x1
+                  : bs::render::pt::ClothWeaveTopology::FineJerseyKnit;
+    mp.base_color = base_c;
+    mp.n_geom = hit.n_shade;
+    mp.t_u = t_tx;
+    mp.t_v = b_tx;
+    const float ref_r_my = std::max(0.06f, std::hypot(hit.pos.x, hit.pos.z));
+    bs::render::pt::cloth_microyarn_uv_cylindrical(hit.pos, ref_r_my, 0.0f, mp.u_m, mp.v_m);
+    mp.pixel_footprint_m = bs::render::pt::cloth_microyarn_pixel_footprint(hit, opt);
+    mp.heather_marl_01 = (m == M::ClothLayer1Knit && !is_olive_my) ? 0.55f : 0.0f;
+    if (is_denim_my) {
+      mp.warp_color = base_c;
+      mp.weft_color = is_light_denim_my ? V3{0.62f, 0.65f, 0.70f} : V3{0.42f, 0.43f, 0.45f};
+    }
+    const bs::render::pt::ClothMicroYarnEval ce = bs::render::pt::eval_cloth_microyarn(mp);
+    sp.tangent = ce.t_yarn;
+    sp.anisotropy = ce.anisotropy;
+    sp.spec_weight = ce.spec_weight;
+    sp.bump_n = norm3(ce.bump_n + t_tx * (wv_u * 0.052f) + b_tx * (wv_v * 0.044f));
+    sp.albedo = clamp_v3(lerp3(base_c, ce.albedo, 0.55f) * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.005f, 0.95f);
+    const float base_r = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
+    sp.roughness = std::clamp(0.55f * base_r + 0.45f * ce.roughness, 0.28f, 0.96f);
     // Preserve deep rich navy wool chroma under warm sunlight while catching authentic boiled-wool nap sheen!
     if (is_lukas_wool_coat) {
-      sp.sheen_weight = 0.48f;
+      sp.sheen_weight = std::max(0.48f, ce.fuzz_weight * 0.85f);
       sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.18f, 0.34f}, 0.54f);
     } else if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
-      sp.sheen_weight = 0.40f;
+      sp.sheen_weight = std::max(0.40f, ce.fuzz_weight * 0.80f);
       sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.20f, 0.36f}, 0.52f);
     } else {
-      sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
-      sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);
+      const float base_sh = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
+      sp.sheen_weight = std::clamp(0.50f * base_sh + 0.50f * ce.fuzz_weight, 0.15f, 0.88f);
+      sp.sheen_tint = lerp3(ce.fuzz_tint, {0.95f, 0.95f, 0.96f}, 0.35f);
     }
     return true;
   }

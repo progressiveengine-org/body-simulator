@@ -129,7 +129,10 @@ inline LayerQueryResult query_layer_contact(
   for (uint32_t k = beg; k < end; ++k) {
     const ColliderTri& tr = tris[cell_tris[k]];
     if (tr.layer != target_layer) continue;
-    if (dot3(cloth_n_hint, tr.n) < -0.18f) continue;
+    // Strict front-face alignment guard: prevents outer garments from colliding with perpendicular
+    // collar/pocket/hem thickness caps or solidified back-faces of inner clothing layers (kills exploded spikes!)
+    const float min_ndot = (target_layer == 0u) ? 0.08f : 0.36f;
+    if (dot3(cloth_n_hint, tr.n) < min_ndot) continue;
     // Conservative AABB-sphere lower-bound pruning before Voronoi point-on-triangle distance
     const V3 dctr = p - tr.ctr;
     const float lb = len3(dctr) - std::sqrt(tr.aabb_r2) - clear_m;
@@ -378,10 +381,11 @@ bool ClothContactGrid::resolve_multilayer_contact(
     if (!qr.found) continue;
 
     out_max_pen_m = std::max(out_max_pen_m, qr.pen_m);
-    // Allow deeper single-step correction across multiple layers while clamping per-iteration jump safely
-    const float push = std::min(qr.pen_m, 0.028f);
-    p = p + qr.n * push;
-    apply_coulomb_tangent_friction(p, p_prev, qr.n, push, friction_mu, static_ratio);
+    // Smooth capped per-substep outward lift blended with garment normal (eliminates explosive 28 mm sideways spikes!)
+    const float push = std::min(qr.pen_m, (layer == 0u) ? 0.012f : 0.0075f);
+    const V3 push_dir = norm3(qr.n * 0.72f + cloth_n_hint * 0.28f);
+    p = p + push_dir * push;
+    apply_coulomb_tangent_friction(p, p_prev, push_dir, push, friction_mu, static_ratio);
     hit_mask |= static_cast<uint8_t>(1u << layer);
     any_hit = true;
   }

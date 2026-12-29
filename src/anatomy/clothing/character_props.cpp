@@ -961,13 +961,22 @@ void emit_character_signature_props(
               const float px = ref->positions[i * 3u];
               const float py = ref->positions[i * 3u + 1u];
               const float pz = ref->positions[i * 3u + 2u];
-              if (pz > 0.02f * h_scale && std::fabs(px - xw) <= tx && std::fabs(py - yw) <= ty) {
+              if (pz > 0.01f * h_scale && std::fabs(px - xw) <= tx && std::fabs(py - yw) <= ty) {
                 z_found = std::max(z_found, pz);
               }
             }
-            if (z_found > 0.02f * h_scale) break;
+            if (z_found > 0.01f * h_scale) break;
           }
-          const float z = (z_found > 0.02f * h_scale) ? z_found : (fb_h * h_scale);
+          if (z_found <= 0.01f * h_scale) {
+            // Fall back to live skin substrate (upper chest / clavicle / anterior neck) before using a constant!
+            const float tx_s = tx * 1.45f, ty_s = ty * 1.65f;
+            for (const V3& sp : sub.pos) {
+              if (sp.z > -0.02f * h_scale && std::fabs(sp.x - xw) <= tx_s && std::fabs(sp.y - yw) <= ty_s) {
+                z_found = std::max(z_found, sp.z);
+              }
+            }
+          }
+          const float z = (z_found > -0.02f * h_scale) ? z_found : (fb_h * h_scale);
           return z + pad_h * h_scale;
         };
         // Exact-surface-first `low_z`: hugs Kira's narrow 24.1 cm athletic waist (`low_mesh` & skin) with ZERO floating gap!
@@ -1113,42 +1122,50 @@ void emit_character_signature_props(
                       static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.96f, true);
           }
           const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
-          // Phase K26 Broad Ribbed White Halter Straps anchored at outer-top of fuller C-cup (`xh = 0.082, yh = 1.338`)
-          // using tight local mesh sampling (`front_z_tight`) so they hug upper bust -> collarbone -> nape with ZERO float!
+          // Phase K26/K27 Broad Ribbed White Halter Straps anchored at outer-top of C-cup (`xh = 0.082, yh = 1.338`)
+          // sampling live cloth + clavicle/neck skin substrate with C1 endpoint lock into neck collar (ZERO throat zigzag!)
           {
-            auto strap_z = [&](float x_h, float y_h) -> float {
-              const float zb = front_z_tight(x_h, y_h, 0.018f, 0.011f, 0.112f, 0.0032f);
-              const float zs = front_z_tight(x_h * 0.90f, y_h - 0.012f, 0.016f, 0.010f, 0.112f, 0.0032f);
-              return std::max(zb, zs);
+            const float inv_h = 1.0f / std::max(0.1f, h_scale);
+            const float ang_start = 0.28f * kPi;
+            const float rx_end = (na.rx + 0.0035f * h_scale) * 1.03f;
+            const float rz_end = na.rz + 0.0045f * h_scale;
+            const float x_join_pos = (na.cx + std::sin(ang_start) * rx_end) * inv_h;
+            const float x_join_neg = (na.cx - std::sin(ang_start) * rx_end) * inv_h;
+            const float y_join = ((na.y_base + 0.018f * h_scale) - 0.026f * h_scale) * inv_h;
+            const float z_join = na.cz + std::cos(ang_start) * rz_end + 0.004f * h_scale;
+            auto strap_z = [&](float x_h, float y_h, float u_to_neck) -> float {
+              const float zb = front_z_tight(x_h, y_h, 0.020f, 0.014f, z_join * inv_h, 0.0030f);
+              const float zs = front_z_tight(x_h * 0.92f, y_h - 0.010f, 0.018f, 0.012f, z_join * inv_h, 0.0030f);
+              const float z_surf = std::max(zb, zs);
+              const float blend_neck = smoothstep01(0.62f, 1.0f, u_to_neck);
+              return z_surf * (1.0f - blend_neck) + z_join * blend_neck;
             };
             std::vector<V3> h_neck;
-            const float y_join = (na.y_base / std::max(0.1f, h_scale)) - 0.004f;
-            const float x_join = (na.rx / std::max(0.1f, h_scale)) * 0.88f;
             for (int s_i = 0; s_i < 8; ++s_i) {
               const float u = static_cast<float>(s_i) / 8.0f;
-              const float xh = 0.082f + (x_join * 0.82f - 0.082f) * std::pow(u, 0.90f);
+              const float xh = 0.082f + (x_join_pos - 0.082f) * std::pow(u, 0.92f);
               const float yh = 1.338f + (y_join - 1.338f) * u;
-              h_neck.push_back({xh * h_scale, yh * h_scale, strap_z(xh, yh)});
+              h_neck.push_back({xh * h_scale, yh * h_scale, strap_z(xh, yh, u)});
             }
             constexpr int kHN = 20;
             for (int k = 0; k <= kHN; ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(kHN);
-              const float ang = 0.28f * kPi + u * 1.44f * kPi;  // +50 deg (+X,+Z) -> 180 deg (-Z nape) -> 310 deg (-X,+Z)
+              const float ang = ang_start + u * (2.0f * kPi - 2.0f * ang_start);
               const float end_t = std::pow(std::fabs(u - 0.5f) * 2.0f, 1.85f);
               const float r_x = (na.rx + 0.0035f * h_scale) * (1.0f + 0.03f * end_t);
               const float r_z = na.rz + 0.0045f * h_scale;
               const float px = na.cx + std::sin(ang) * r_x;
               const float py = (na.y_base + 0.018f * h_scale) - 0.026f * end_t * h_scale;
-              const float pz = na.cz + std::cos(ang) * r_z + 0.008f * end_t * h_scale;
+              const float pz = na.cz + std::cos(ang) * r_z + 0.004f * end_t * h_scale;
               h_neck.push_back({px, py, pz});
             }
             for (int s_i = 1; s_i <= 8; ++s_i) {
               const float u = static_cast<float>(s_i) / 8.0f;
-              const float xh = -x_join * 0.82f + (-0.082f + x_join * 0.82f) * std::pow(u, 1.15f);
+              const float xh = x_join_neg + (-0.082f - x_join_neg) * std::pow(u, 1.08f);
               const float yh = y_join + (1.338f - y_join) * u;
-              h_neck.push_back({xh * h_scale, yh * h_scale, strap_z(xh, yh)});
+              h_neck.push_back({xh * h_scale, yh * h_scale, strap_z(xh, yh, 1.0f - u)});
             }
-            emit_tube(props, h_neck, 0.0032f * h_scale, 0.0158f * h_scale, 8, false, tie_mat, 2u, 0.84f, true);
+            emit_tube(props, h_neck, 0.0030f * h_scale, 0.0148f * h_scale, 8, false, tie_mat, 2u, 0.84f, true);
           }
           // Phase K26 Sculpted Ribbed Cotton Keyhole Bow-Tie + Hanging Ribbon Tails (Ref 1 & portrait 2K 1:1!)
           {

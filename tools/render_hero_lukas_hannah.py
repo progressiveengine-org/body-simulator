@@ -86,7 +86,7 @@ def main() -> int:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v223"
+    tag = pos_args[0] if len(pos_args) > 0 else "v224"
     spp = pos_args[1] if len(pos_args) > 1 else "40"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
@@ -174,13 +174,13 @@ def main() -> int:
         ("hannah_side", "08 Hannah Left Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
                        "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
-                       "--yaw", "83", "--pitch", "0", "--cam-y", "0.680", "--cam-z", "-0.012",
-                       "--dist", "1.55", "--fov", "9.55", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hside]),
+                       "--yaw", "86", "--pitch", "0", "--cam-y", "0.680", "--cam-z", "-0.022",
+                       "--dist", "1.82", "--fov", "11.2", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hside]),
         ("hannah_side_right", "09 Hannah Right Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.30",
-                       "--yaw", "-83", "--pitch", "0", "--cam-y", "0.672", "--cam-z", "-0.002",
-                       "--dist", "0.84", "--fov", "16.0", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hsider]),
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.22",
+                       "--yaw", "-86", "--pitch", "0", "--cam-y", "0.680", "--cam-z", "-0.022",
+                       "--dist", "1.82", "--fov", "11.2", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hsider]),
         ("hannah_back", "10 Hannah Back View Occiput/Ponytail (1024x1152, 8K hair)",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
                        "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
@@ -346,7 +346,7 @@ def main() -> int:
     swim_items = [
         (lbl, pth)
         for lbl, pth in [
-            ("1. Hannah Front White One-Piece (v223)", p_hswim),
+            ("1. Hannah Front White One-Piece (v224)", p_hswim),
             ("2. Hannah Full-Body Front & Legs", p_hfull),
             ("3. Hannah Left Side Straps & Legs", p_hsleg),
             ("4. Hannah Back Racerback & Glutes", p_hbsw),

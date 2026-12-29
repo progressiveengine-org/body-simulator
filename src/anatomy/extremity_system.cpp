@@ -580,35 +580,85 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         atlas_cuff_ctr = atlas_cuff_ctr + rigid_shift;
       }
 
-      // Stage 2: Exact 0.00 mm continuous open-boundary-edge cuff position, normal & joint-weight weld onto
-      // live `Skin_IntegumentLimbs` wrist/ankle open rim (kills overhanging dark wrist rim flaps & cracks!)
+      // Stage 2: Exact 0.00 mm 360-deg bijective polar-angle open-boundary-edge cuff weld onto live
+      // `Skin_IntegumentLimbs` wrist/ankle rim (prevents greedy nearest-point collapse onto one half of the rim!)
       struct Match { V3 pos; V3 delta; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; };
       std::vector<Match> matches;
       matches.reserve(cuff_ids.size());
+      // Compute live open-loop centroid for exact angular ray-segment correspondence around the cuff
+      V3 open_ctr = atlas_cuff_ctr;
+      {
+        V3 osum{};
+        size_t ocnt = 0u;
+        for (const auto& [ca, cb] : local_open_edges) {
+          const V3 mid = (limb_cands[ca].pos + limb_cands[cb].pos) * 0.5f;
+          if (std::fabs(mid.y - atlas_cuff_ctr.y) <= 0.048f * h_scale) {
+            osum = osum + mid;
+            ++ocnt;
+          }
+        }
+        if (ocnt >= 6u) open_ctr = osum * (1.0f / static_cast<float>(ocnt));
+      }
       for (uint32_t ci : cuff_ids) {
         float best_d2 = 1e9f;
         V3 best_p{};
         V3 best_n{};
         size_t best_idx = 0u;
         bool matched_edge = false;
-        for (const auto& [ca, cb] : local_open_edges) {
-          const V3 pa = limb_cands[ca].pos;
-          const V3 pb = limb_cands[cb].pos;
-          const V3 ab = pb - pa;
-          const float ab2 = dot3(ab, ab);
-          const float t_e = (ab2 > 1e-10f) ? clamp01(dot3(pts[ci] - pa, ab) / ab2) : 0.0f;
-          const V3 q = pa + ab * t_e;
-          const V3 diff = q - pts[ci];
-          const float d2 = dot3(diff, diff);
-          if (d2 < best_d2) {
-            best_d2 = d2;
-            best_p = q;
-            best_n = norm3(limb_cands[ca].nrm * (1.0f - t_e) + limb_cands[cb].nrm * t_e);
-            best_idx = (t_e < 0.5f) ? ca : cb;
-            matched_edge = true;
+        const float dx_c = pts[ci].x - atlas_cuff_ctr.x;
+        const float dz_c = pts[ci].z - atlas_cuff_ctr.z;
+        const float r_c = std::hypot(dx_c, dz_c);
+        if (r_c > 1e-4f && !local_open_edges.empty()) {
+          // Cast 2D radial ray from `open_ctr` at the cuff vertex's exact polar angle `(dx_c, dz_c)`
+          // to intersect the opposite boundary edge on the open limb cuff (guaranteed 360-deg bijective weld!)
+          const float rx = dx_c / r_c;
+          const float rz = dz_c / r_c;
+          float best_ray_score = 1e9f;
+          for (const auto& [ca, cb] : local_open_edges) {
+            const V3 pa = limb_cands[ca].pos;
+            const V3 pb = limb_cands[cb].pos;
+            if (std::fabs(0.5f * (pa.y + pb.y) - open_ctr.y) > 0.052f * h_scale) continue;
+            const float ax = pa.x - open_ctr.x, az = pa.z - open_ctr.z;
+            const float ex = pb.x - pa.x, ez = pb.z - pa.z;
+            const float denom = rx * ez - rz * ex;
+            if (std::fabs(denom) < 1e-8f) continue;
+            const float t_ray = (ax * ez - az * ex) / denom;
+            const float u_seg = (ax * rz - az * rx) / denom;
+            if (t_ray > 0.002f * h_scale && t_ray < 0.085f * h_scale && u_seg >= -0.04f && u_seg <= 1.04f) {
+              const float uc = clamp01(u_seg);
+              const V3 q = pa + (pb - pa) * uc;
+              const float score = std::fabs(t_ray - r_c) + 0.35f * std::fabs(q.y - pts[ci].y);
+              if (score < best_ray_score) {
+                best_ray_score = score;
+                best_p = q;
+                best_n = norm3(limb_cands[ca].nrm * (1.0f - uc) + limb_cands[cb].nrm * uc);
+                best_idx = (uc < 0.5f) ? ca : cb;
+                best_d2 = dot3(q - pts[ci], q - pts[ci]);
+                matched_edge = true;
+              }
+            }
           }
         }
-        if (!matched_edge || best_d2 > 0.032f * 0.032f) {
+        if (!matched_edge) {
+          for (const auto& [ca, cb] : local_open_edges) {
+            const V3 pa = limb_cands[ca].pos;
+            const V3 pb = limb_cands[cb].pos;
+            const V3 ab = pb - pa;
+            const float ab2 = dot3(ab, ab);
+            const float t_e = (ab2 > 1e-10f) ? clamp01(dot3(pts[ci] - pa, ab) / ab2) : 0.0f;
+            const V3 q = pa + ab * t_e;
+            const V3 diff = q - pts[ci];
+            const float d2 = dot3(diff, diff);
+            if (d2 < best_d2) {
+              best_d2 = d2;
+              best_p = q;
+              best_n = norm3(limb_cands[ca].nrm * (1.0f - t_e) + limb_cands[cb].nrm * t_e);
+              best_idx = (t_e < 0.5f) ? ca : cb;
+              matched_edge = true;
+            }
+          }
+        }
+        if (!matched_edge || best_d2 > 0.045f * 0.045f) {
           for (size_t li = 0; li < limb_cands.size(); ++li) {
             const V3 diff = limb_cands[li].pos - pts[ci];
             const float d2 = dot3(diff, diff);
@@ -620,7 +670,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             }
           }
         }
-        if (best_d2 < 0.062f * 0.062f) {
+        if (best_d2 < 0.068f * 0.068f) {
           const auto& lc = limb_cands[best_idx];
           const V3 seated_pos = (limb_has_n && len3(best_n) > 0.5f)
                                     ? (best_p + norm3(best_n) * (0.00010f * h_scale))
@@ -869,7 +919,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         skirt_id[li] = static_cast<int32_t>(nid);
         const V3 p{mesh.positions[li * 3u], mesh.positions[li * 3u + 1u], mesh.positions[li * 3u + 2u]};
         const V3 n{mesh.normals[li * 3u], mesh.normals[li * 3u + 1u], mesh.normals[li * 3u + 2u]};
-        const V3 ps = p + V3{0.0f, 0.0120f * h_scale, 0.0f} - n * (0.00045f * h_scale);
+        const V3 ps = p + V3{0.0f, 0.0080f * h_scale, 0.0f} - n * (0.0018f * h_scale);
         mesh.positions.push_back(ps.x);
         mesh.positions.push_back(ps.y);
         mesh.positions.push_back(ps.z);

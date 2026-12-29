@@ -375,17 +375,26 @@ void build_deep_fascia_shell(AttachContext& ctx, EnvelopeContext& env) {
                                       p_ref[i].y < 0.855f * st_scale &&
                                       p_ref[i].z < 0.088f * st_scale);
         if (is_cuff[i]) {
-          s_in = -0.022f * st_scale;
-          s_out = 0.014f * st_scale;
+          if (pr == 1u || pr == 2u) {
+            // Keep distal wrist cuff tightly registered to anatomical MakeHuman BENV0002 oval
+            // (prevents asymmetrical medial pull vs lateral miss that flared wrists into wide bell-bottoms!)
+            s_in = -0.0045f * st_scale;
+            s_out = 0.0055f * st_scale;
+          } else {
+            s_in = -0.022f * st_scale;
+            s_out = 0.014f * st_scale;
+          }
         } else if (is_perineal_mid) {
           s_in = is_male ? (-0.012f * st_scale) : (-0.008f * st_scale);
           s_out = is_male ? (0.012f * st_scale) : (0.008f * st_scale);
         } else if (pr == 1u || pr == 2u) {
-          // Smooth distal-forearm wrist taper (`y = 0.88..1.08`): eliminates the 32 mm cliff step between
-          // `is_cuff` (14 mm) and `cuff_ring == 1` (46 mm) that flared the lower forearm into a maroon overhang!
-          const float wr_tap = smoothstep01(0.88f * st_scale, 1.08f * st_scale, p_ref[i].y);
-          const float wr_base = (is_male ? 0.020f : 0.014f) * st_scale;
-          s_out = wr_base + (s_out - wr_base) * wr_tap;
+          // Smooth distal-forearm wrist taper (`y = 0.88..1.08`) on BOTH `s_in` and `s_out`:
+          // guarantees graceful slender anatomical wrist taper with ZERO asymmetric lateral bell-bottom flare!
+          const float wr_tap = smoothstep01(0.885f * st_scale, 1.08f * st_scale, p_ref[i].y);
+          const float wr_out_base = (is_male ? 0.008f : 0.006f) * st_scale;
+          const float wr_in_base = -0.0055f * st_scale;
+          s_out = wr_out_base + (s_out - wr_out_base) * wr_tap;
+          s_in = wr_in_base + (s_in - wr_in_base) * wr_tap;
           const float side_s = (pr == 1u) ? 1.0f : -1.0f;
           if (n_probe[i].x * side_s < -0.20f && p_ref[i].y > 1.14f * st_scale && p_ref[i].y < 1.33f * st_scale) {
             s_out = std::min(s_out, 0.012f * st_scale);

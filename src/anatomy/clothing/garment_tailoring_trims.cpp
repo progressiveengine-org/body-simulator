@@ -8,6 +8,30 @@
 
 namespace bs::anatomy::clothing_detail {
 
+// Forward declarations of upgraded fasteners/trims implemented in `clothing_primitives.cpp`.
+void emit_sculpted_dish_button(
+    ProceduralBoneMesh& dst, const V3& center, const V3& axis_out, const V3& up_hint,
+    float radius_m, uint8_t btn_mat, uint8_t thread_mat, uint8_t joint_id,
+    float ao_01, bool four_hole);
+void emit_overcast_keyhole_buttonhole(
+    ProceduralBoneMesh& dst, const V3& center, const V3& along_dir, const V3& normal_out,
+    const V3& up_dir, float half_len_m, float slit_half_w_m, uint8_t cloth_mat,
+    uint8_t thread_mat, uint8_t joint_id, float ao_01);
+void emit_metal_zipper_assembly(
+    ProceduralBoneMesh& dst, const std::vector<V3>& spine, const V3& normal_out,
+    float tooth_pitch_m, uint8_t tape_mat, uint8_t metal_mat, uint8_t joint_id, float ao_01);
+void emit_flat_felled_seam_beads(
+    ProceduralBoneMesh& dst, const std::vector<V3>& spine, const V3& normal_out,
+    float half_width_m, uint8_t cloth_mat, uint8_t thread_mat, uint8_t joint_id, float ao_outer);
+void emit_tied_drawstring_knot_and_aglet(
+    ProceduralBoneMesh& dst, const std::vector<V3>& cord_spine, const V3& pull_dir,
+    const V3& side_dir, const V3& normal_out, float cord_radius_m, uint8_t cord_mat,
+    uint8_t aglet_mat, uint8_t joint_id, bool with_bow_loops);
+
+}  // namespace bs::anatomy::clothing_detail
+
+namespace bs::anatomy::clothing_detail {
+
 void emit_tailored_collar(
     ProceduralBoneMesh& dst,
     const NeckAnchor& na,
@@ -160,19 +184,25 @@ void emit_tailored_collar(
     }
     emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0085f * h_scale, cmat, 3u, 0.86f, 0.82f, false);
 
-    // Optional braided cotton hoodie drawstrings hanging down anterior chest (`#06 Timur`)
+    // Optional braided cotton hoodie drawstrings hanging down anterior chest (`#06 Timur`, `#09 Jonas`)
+    // with realistic tied overhand knot / bow loops & crimped metal/plastic aglets!
     if (gs.hood_drawstrings) {
       for (float sx : {-1.0f, 1.0f}) {
         std::vector<V3> ds;
         for (int k = 0; k <= 10; ++k) {
           const float u = static_cast<float>(k) / 10.0f;
-          const float sway = sx * (0.022f + 0.006f * std::sin(u * kPi)) * h_scale;
+          const float sway = sx * (0.022f + 0.0055f * std::sin(u * kPi * 1.15f)) * h_scale;
           const float y = (na.y_base - 0.004f * h_scale) - u * 0.145f * h_scale;
           const float z = na.cz + rz0 + (0.016f + 0.030f * smoothstep01(0.0f, 0.45f, u)) * h_scale;
           ds.push_back({na.cx + sway, y, z});
         }
-        emit_tube(dst, ds, 0.0024f * h_scale, 0.0024f * h_scale, 6, false,
-                  static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 2u, 0.84f, true);
+        const uint8_t cord_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+        emit_tube(dst, ds, 0.0024f * h_scale, 0.0024f * h_scale, 6, false, cord_mat, 2u, 0.84f, true);
+        // Tied drawstring overhand knot + twin aglets at tail tip (`+X` bow loops, `-X` knotted twin tails)
+        emit_tied_drawstring_knot_and_aglet(
+            dst, ds, {0.0f, -1.0f, 0.0f}, {sx, 0.0f, 0.18f}, {0.0f, 0.0f, 1.0f},
+            0.0022f * h_scale, cord_mat, static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware),
+            2u, sx > 0.0f);
       }
     }
     return;
@@ -294,7 +324,7 @@ void emit_patch_pocket(
   emit_tube(dst, slit, 0.0016f * h_scale, 0.0020f * h_scale, 6, false, mat, pkt_jid, 0.36f, true);
 
   if (!with_flap) {
-    // Crisp folded top hem band along open utility pocket rim
+    // Crisp folded top hem band along open utility pocket rim + double-needle pocket perimeter topstitching
     std::vector<V3> rim;
     const float rim_y = cy + hh * 0.84f;
     for (int c = 0; c <= kU; ++c) {
@@ -304,6 +334,23 @@ void emit_patch_pocket(
       rim.push_back({px, rim_y, zs + 0.0038f * h_scale});
     }
     emit_tube(dst, rim, 0.0022f * h_scale, 0.0048f * h_scale, 6, false, mat, pkt_jid, 0.90f, true);
+    // Perimeter double-needle stitched flange along open utility pocket (chest & hip pockets)
+    emit_flat_felled_seam_beads(dst, rim, {0.0f, 0.0f, 1.0f}, 0.0022f * h_scale,
+                                mat, mat, pkt_jid, 0.88f);
+    for (float side : {-1.0f, 1.0f}) {
+      std::vector<V3> pside;
+      pside.reserve(static_cast<size_t>(kV + 1));
+      for (int r = 0; r <= kV; ++r) {
+        const float fv = static_cast<float>(r) / static_cast<float>(kV);
+        const float corner_taper = (fv < 0.28f) ? (0.76f + 0.24f * (fv / 0.28f)) : 1.0f;
+        const float px = cx + side * hw * corner_taper;
+        const float py = cy + (-1.0f + 2.0f * fv) * hh;
+        const float zs = z_grid[static_cast<size_t>(r * (kU + 1) + ((side < 0.0f) ? 0 : kU))];
+        pside.push_back({px, py, zs + 0.0022f * h_scale});
+      }
+      emit_flat_felled_seam_beads(dst, pside, {0.0f, 0.0f, 1.0f}, 0.0018f * h_scale,
+                                  mat, mat, pkt_jid, 0.86f);
+    }
     return;
   }
 
@@ -332,9 +379,25 @@ void emit_patch_pocket(
   if (btn_mat != 0u) {
     const float by = cy + hh * 0.60f;
     const float bz = z_grid[static_cast<size_t>(kV * (kU + 1) + (kU / 2))];
-    const V3 bp{cx, by, bz + 0.0066f * h_scale};
-    emit_cylinder(dst, bp, bp + V3{0.0f, 0.0f, 0.0028f * h_scale}, 0.0044f * h_scale, 0.0042f * h_scale,
-                  10, true, btn_mat, pkt_jid, 0.90f);
+    const V3 bp{cx, by, bz + 0.0060f * h_scale};
+    const bool is_metal = (btn_mat == static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware));
+    emit_sculpted_dish_button(dst, bp, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f},
+                              0.0048f * h_scale, btn_mat, mat, pkt_jid, 0.90f, !is_metal);
+  }
+  // Subtle stitched pocket border topstitching around the flap bottom & side edges
+  {
+    std::vector<V3> flap_edge;
+    flap_edge.reserve(static_cast<size_t>(kU + 1));
+    for (int c = 0; c <= kU; ++c) {
+      const float fu = static_cast<float>(c) / static_cast<float>(kU);
+      const float u_mid = 1.0f - std::fabs(fu - 0.5f) * 2.0f;
+      const float px = cx + (-0.96f + 1.92f * fu) * hw;
+      const float py = cy + hh * (0.48f - 0.14f * u_mid);
+      const float zs = z_grid[static_cast<size_t>(kV * (kU + 1) + c)];
+      flap_edge.push_back({px, py, zs + 0.0056f * h_scale});
+    }
+    emit_flat_felled_seam_beads(dst, flap_edge, {0.0f, 0.0f, 1.0f}, 0.0018f * h_scale,
+                                mat, mat, pkt_jid, 0.88f);
   }
 }
 
@@ -480,8 +543,11 @@ void emit_front_plackets_and_vneck(
           emit_tube(dst, hem_seg, 0.0014f * h_scale, 0.0036f * h_scale, 6, false, gs.primary_mat, 1u, 0.84f, true);
         }
       }
-      // Tailored coat buttons along right anterior placket (`-X`) + matching recessed horizontal buttonholes on `+X`!
+      // Tailored coat buttons along right anterior placket (`-X`) with sculpted 4-hole dished rim +
+      // real crossed X-stitches, paired with overcast keyhole buttonholes on `+X`!
       if (gs.emit_lapel_buttons) {
+        const bool is_metal_btn = (gs.button_mat == static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware));
+        const uint8_t thread_mat = gs.primary_mat;
         for (int bi = 0; bi < 4; ++bi) {
           const float by = (1.35f - static_cast<float>(bi) * 0.092f) * h_scale;
           if (by < (gs.y_bottom_h + 0.05f) * h_scale) break;
@@ -490,14 +556,15 @@ void emit_front_plackets_and_vneck(
                                   : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, by / h_scale)));
           const float bx = -(gap_h + 0.015f) * h_scale;
           const float bz = sample_garment_front_z(dst, bx, by, h_scale, 0.135f * h_scale);
-          emit_cylinder(dst, {bx, by, bz + 0.0022f * h_scale}, {bx, by, bz + 0.0080f * h_scale},
-                        0.0094f * h_scale, 0.0088f * h_scale, 14, true, gs.button_mat, 2u, gs.button_ao_01);
-          emit_cylinder(dst, {bx, by, bz + 0.0074f * h_scale}, {bx, by, bz + 0.0090f * h_scale},
-                        0.0068f * h_scale, 0.0062f * h_scale, 12, true, gs.button_mat, 2u, gs.button_ao_01 * 0.82f);
+          emit_sculpted_dish_button(
+              dst, {bx, by, bz + 0.0020f * h_scale}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f},
+              0.0094f * h_scale, gs.button_mat, thread_mat, 2u, gs.button_ao_01, !is_metal_btn);
           const float hx = +(gap_h + 0.015f) * h_scale;
           const float hz = sample_garment_front_z(dst, hx, by, h_scale, 0.135f * h_scale);
-          emit_box(dst, {hx, by, hz + 0.0036f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                   {0.0075f * h_scale, 0.0014f * h_scale, 0.0012f * h_scale}, gs.primary_mat, 2u, 0.38f);
+          emit_overcast_keyhole_buttonhole(
+              dst, {hx, by, hz + 0.0036f * h_scale}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+              {0.0f, 1.0f, 0.0f}, 0.0108f * h_scale, 0.0014f * h_scale,
+              gs.primary_mat, thread_mat, 2u, 0.84f);
         }
       }
     } else {
@@ -510,14 +577,12 @@ void emit_front_plackets_and_vneck(
         placket.push_back({0.0f, yh * h_scale, z_live + 0.0032f * h_scale});
       }
       emit_tube(dst, placket, 0.0038f * h_scale, 0.0125f * h_scale, 8, false, gs.primary_mat, 2u, 0.84f, true);
+      // Realistic interlocking metal/Vislon zipper tape + alternating teeth + slider body + hanging pull tab!
       std::vector<V3> zip_track = placket;
-      for (auto& zp_i : zip_track) zp_i.z += 0.0036f * h_scale;
-      emit_tube(dst, zip_track, 0.0014f * h_scale, 0.0020f * h_scale, 6, false,
-                static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.86f, true);
-      const V3 zp = placket.back();
-      emit_box(dst, zp + V3{0.0f, -0.012f * h_scale, 0.0052f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-               {0.0046f * h_scale, 0.0110f * h_scale, 0.0025f * h_scale},
-               static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.94f);
+      for (auto& zp_i : zip_track) zp_i.z += 0.0034f * h_scale;
+      emit_metal_zipper_assembly(
+          dst, zip_track, {0.0f, 0.0f, 1.0f}, 0.0025f * h_scale, gs.primary_mat,
+          static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.86f);
     }
   }
 
@@ -623,13 +688,16 @@ void emit_lower_waistband_hardware(
     fly.push_back({fx, fy, fz + 0.0032f * h_scale});
   }
   emit_tube(dst, fly, 0.0028f * h_scale, 0.0115f * h_scale, 6, false, gs.primary_mat, 0u, 0.72f, true);
+  // Flat-felled double-needle topstitching along the curved trouser J-fly
+  emit_flat_felled_seam_beads(dst, fly, {0.0f, 0.0f, 1.0f}, 0.0026f * h_scale,
+                              gs.primary_mat, gs.primary_mat, 0u, 0.84f);
   const float bz = sample_garment_front_z(dst, 0.0f, y_wb - 0.011f * h_scale, h_scale, wb_ctr.z + 0.120f * h_scale);
-  emit_cylinder(dst, {0.0f, y_wb - 0.011f * h_scale, bz + 0.0026f * h_scale},
-                {0.0f, y_wb - 0.011f * h_scale, bz + 0.0068f * h_scale},
-                0.0074f * h_scale, 0.0070f * h_scale, 12, true,
-                static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.90f);
+  emit_sculpted_dish_button(
+      dst, {0.0f, y_wb - 0.011f * h_scale, bz + 0.0022f * h_scale}, {0.0f, 0.0f, 1.0f},
+      {0.0f, 1.0f, 0.0f}, 0.0078f * h_scale,
+      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), gs.primary_mat, 0u, 0.90f, false);
 
-  // Curved tailored denim front scoop-pocket welts & tiny brushed-metal corner rivets (Lukas Ref 1 jeans!)
+  // Curved tailored denim front scoop-pocket welts with flat-felled twin topstitching & corner rivets (Lukas Ref 1!)
   for (float sx : {-1.0f, 1.0f}) {
     std::vector<V3> scoop;
     constexpr int kSP = 6;
@@ -640,7 +708,8 @@ void emit_lower_waistband_hardware(
       const float pz = sample_garment_front_z(dst, px, py, h_scale, wb_ctr.z + 0.105f * h_scale);
       scoop.push_back({px, py, pz + 0.0018f * h_scale});
     }
-    emit_tube(dst, scoop, 0.0018f * h_scale, 0.0042f * h_scale, 6, false, gs.primary_mat, 0u, 0.78f, true);
+    emit_flat_felled_seam_beads(dst, scoop, {0.0f, 0.0f, 1.0f}, 0.0024f * h_scale,
+                                gs.primary_mat, gs.primary_mat, 0u, 0.86f);
     const V3 rv_med = scoop.front();
     emit_cylinder(dst, rv_med + V3{0.0f, 0.0f, 0.0008f * h_scale}, rv_med + V3{0.0f, 0.0f, 0.0032f * h_scale},
                   0.0030f * h_scale, 0.0026f * h_scale, 8, true,

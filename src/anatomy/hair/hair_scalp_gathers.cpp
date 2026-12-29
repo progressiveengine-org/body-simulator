@@ -283,75 +283,137 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
 
 void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
                                               const ScalpStyleConfig& cfg) {
-  // Phase K9/K10 Bilateral Sunlit Chest-Draping 2B Espresso Wave Cascades (`KiraWavyEspresso`, Portrait + Full-Body 1:1!):
-  // ~320 viewer-LEFT lush sweeping locks + ~180 viewer-RIGHT soft shoulder locks cascading 36-52 cm past collarbones!
+  // Phase K26 Sunlit Cohesive 2B Espresso Wave Cascades + Face-Framing Tendrils (`KiraWavyEspresso`):
   if (!opt.preserve_morph_topology && style == HairStylePreset::KiraWavyEspresso) {
     for (int kside = 0; kside < 2; ++kside) {
-      const float ks = (kside == 0) ? -1.0f : 1.0f;  // -1 = viewer-LEFT lush cascade, +1 = viewer-RIGHT shoulder cascade
+      const float ks = (kside == 0) ? -1.0f : 1.0f;
       std::vector<uint32_t> front_v;
       front_v.reserve(160u);
       for (size_t i = 0; i < nv; ++i) {
         if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
         const V3& p = f_pos[i];
         const float sx_p = p.x * ks;
-        // Phase K17 Organic Outer-Temple 2B Wave Cascades (`sx_p > 64 mm`): removes the hard vertical `|x|=66mm` wall
-        // clamp that squashed framing locks into two flat vertical straight grey ribbon curtains in `v203`!
-        if (sx_p > 0.064f * h_scale && sx_p < 0.095f * h_scale &&
-            p.y > head_c.y + 0.012f * h_scale && p.y < head_c.y + 0.098f * h_scale &&
-            p.z > head_c.z - 0.024f * h_scale && atlas->follicles[i * 4u] >= 24u) {
+        if (sx_p > 0.063f * h_scale && sx_p < 0.095f * h_scale &&
+            p.y > head_c.y + 0.010f * h_scale && p.y < head_c.y + 0.098f * h_scale &&
+            p.z > head_c.z - 0.024f * h_scale && atlas->follicles[i * 4u] >= 22u) {
           front_v.push_back(static_cast<uint32_t>(i));
         }
       }
       if (!front_v.empty()) {
-        // Phase K17 Lush Asymmetric 2B Espresso Shoulder Cascades (viewer-LEFT lush 220 locks, viewer-RIGHT sleeker 135 locks!)
-        const size_t n_fl = static_cast<size_t>(std::max(72.0f, ((kside == 0) ? 220.0f : 135.0f) * dens_sc));
+        const size_t n_fl = static_cast<size_t>(std::max(84.0f, ((kside == 0) ? 236.0f : 156.0f) * dens_sc));
         std::vector<V3> fl_sp;
         std::vector<V3> sub_fl;
         for (size_t fi = 0; fi < n_fl; ++fi) {
           const uint32_t fseed = (kside == 0 ? 0x419Au : 0x52C3u) + static_cast<uint32_t>(fi * 2246822519u);
           const uint32_t vi = front_v[(fi * 374761393u) % front_v.size()];
           const V3 r0 = f_pos[vi] - f_nrm[vi] * (0.00018f * h_scale);
-          // Cohesive 2B wave clumps cascading organically around cheekbones & collarbones onto upper chest!
           const uint32_t grp = static_cast<uint32_t>(fi % 14u);
-          const float flen = ((kside == 0 ? 0.42f : 0.38f) + 0.16f * rand01(fseed + 1u)) * h_scale;
-          const float w_ph = static_cast<float>(grp) * 1.45f + rand_signed(fseed + 2u) * 0.42f;
-          const float cheek_sweep = ((kside == 0 ? 0.018f : 0.006f) + (kside == 0 ? 0.018f : 0.008f) * rand01(fseed + 3u)) * h_scale;
-          const float chest_fwd = ((fi % 4u != 0u) ? 0.052f : 0.016f) * h_scale;
+          const float flen = ((kside == 0 ? 0.45f : 0.41f) + 0.14f * rand01(fseed + 1u)) * h_scale;
+          const float w_ph = static_cast<float>(grp) * 1.38f + rand_signed(fseed + 2u) * 0.36f;
+          const float cheek_sweep = ((kside == 0 ? 0.017f : 0.008f) + (kside == 0 ? 0.018f : 0.010f) * rand01(fseed + 3u)) * h_scale;
+          const float chest_fwd = ((fi % 4u != 0u) ? 0.050f : 0.016f) * h_scale;
           fl_sp.clear();
           constexpr int kFS = 18;
           for (int k = 0; k <= kFS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kFS);
-            const float arch_up = ((kside == 0) ? 0.020f : 0.003f) * std::sin(std::min(1.0f, u * 2.4f) * kPi) * h_scale;
-            const float wave_x = std::sin(u * 4.8f * kPi + w_ph) * (kside == 0 ? 0.016f : 0.009f) * smoothstep01(0.10f, 0.60f, u) * h_scale;
-            const float wave_z = std::cos(u * 4.2f * kPi + w_ph) * 0.012f * smoothstep01(0.10f, 0.60f, u) * h_scale;
-            const float shld_drape = smoothstep01(0.36f, 0.90f, u);
-            const float cheek_arc = std::sin(std::min(1.0f, u * 1.65f) * kPi) * (kside == 0 ? 0.016f : 0.005f) * h_scale;
+            const float arch_up = ((kside == 0) ? 0.019f : 0.005f) * std::sin(std::min(1.0f, u * 2.3f) * kPi) * h_scale;
+            const float wave_fr_x = (kside == 0) ? 4.4f : 3.8f;
+            const float wave_amp_x = (kside == 0) ? 0.0185f : 0.0125f;
+            const float w_env = smoothstep01(0.08f, 0.56f, u) * (0.82f + 0.26f * std::sin(u * kPi));
+            const float wave_x = std::sin(u * wave_fr_x * kPi + w_ph) * wave_amp_x * w_env * h_scale;
+            const float wave_z = std::cos(u * (wave_fr_x - 0.6f) * kPi + w_ph) * 0.0125f * w_env * h_scale;
+            const float shld_drape = smoothstep01(0.34f, 0.88f, u);
+            const float cheek_arc = std::sin(std::min(1.0f, u * 1.60f) * kPi) * (kside == 0 ? 0.017f : 0.006f) * h_scale;
             V3 q{
-                r0.x + ks * (0.012f + cheek_sweep) * std::pow(u, 0.72f) + ks * (cheek_arc + 0.026f * shld_drape * h_scale) + wave_x,
-                r0.y + arch_up - flen * std::pow(u, 1.04f),
-                r0.z + 0.010f * std::sin(std::min(1.0f, u * 1.8f) * kPi) * h_scale - 0.022f * u * h_scale +
+                r0.x + ks * (0.011f + cheek_sweep) * std::pow(u, 0.72f) +
+                    ks * (cheek_arc + 0.024f * shld_drape * h_scale) + wave_x,
+                r0.y + arch_up - flen * std::pow(u, 1.03f),
+                r0.z + 0.011f * std::sin(std::min(1.0f, u * 1.8f) * kPi) * h_scale - 0.020f * u * h_scale +
                     chest_fwd * shld_drape + wave_z,
             };
             if (q.y > head_c.y - 0.135f * h_scale) {
-              // Organic smooth 3D head-collider deflection ONLY (zero flat vertical wall clamping!)
               q = collider.push_outside(q, (0.0045f + 0.0075f * std::sin(u * kPi)) * h_scale);
             }
             fl_sp.push_back(q);
+          }
+          if (fl_sp.size() >= 4u) {
+            auto sm = fl_sp;
+            for (size_t k = 1u; k + 1u < fl_sp.size(); ++k) {
+              sm[k] = fl_sp[k - 1u] * 0.25f + fl_sp[k] * 0.50f + fl_sp[k + 1u] * 0.25f;
+            }
+            fl_sp.swap(sm);
           }
           const uint8_t f_mat = pick_strand_mat(fseed, r0, false);
           sub_fl.resize(fl_sp.size());
           for (int fb = 0; fb < 4; ++fb) {
             const uint32_t bs = fseed ^ static_cast<uint32_t>((fb + 1) * 2654435761u);
             const float ba = static_cast<float>(fb) * (0.5f * kPi) + rand01(bs + 1u) * 0.9f;
-            const float boff = (0.0014f + 0.0028f * rand01(bs + 2u)) * h_scale;
-            const float br = (0.000110f + 0.000056f * rand01(bs + 3u)) * shaft_scale * h_scale;
+            const float boff = (0.0015f + 0.0028f * rand01(bs + 2u)) * h_scale;
+            const float br = (0.000112f + 0.000052f * rand01(bs + 3u)) * shaft_scale * h_scale;
             for (size_t k = 0; k < fl_sp.size(); ++k) {
               const float uk = static_cast<float>(k) / static_cast<float>(fl_sp.size() - 1u);
               const float env_f = 0.25f + 0.95f * std::sin(uk * kPi * 0.85f);
               sub_fl[k] = fl_sp[k] + V3{std::cos(ba) * boff * env_f, 0.0f, std::sin(ba) * boff * env_f * 0.72f};
             }
             emit_native_hair_curve(
-                scalp_mesh, sub_fl, br, f_mat, 4u, 2u, 0.52f, 0.38f, 0.76f, rand_signed(bs + 5u) * 0.12f);
+                scalp_mesh, sub_fl, br, f_mat, 4u, 2u, 0.52f, 0.42f, 0.88f, rand_signed(bs + 5u) * 0.14f);
+          }
+          ++res.scalp_strands;
+        }
+
+        // Phase K26 Soft Face-Framing Espresso Tendrils (6 graceful wispy tendrils/side hugging cheekbone/jawline)
+        constexpr int kKiraTendrils = 6;
+        for (int ti = 0; ti < kKiraTendrils; ++ti) {
+          const uint32_t tseed = 0x6B29u + static_cast<uint32_t>((kside * 32 + ti) * 2246822519u);
+          const uint32_t vi = front_v[(static_cast<size_t>(ti) * 2654435761u + 3u) % front_v.size()];
+          const V3 rn = f_nrm[vi];
+          const V3 r0 = f_pos[vi] - rn * (0.00015f * h_scale);
+          const float tlen = ((kside == 0 ? 0.19f : 0.15f) + 0.07f * rand01(tseed + 1u)) * h_scale;
+          const float tph = rand01(tseed + 2u) * 2.0f * kPi;
+          const float keep_in = (0.010f + 0.008f * rand01(tseed + 3u)) * h_scale;
+          const float out_curl = (0.009f + 0.007f * rand01(tseed + 4u)) * h_scale;
+          fl_sp.clear();
+          constexpr int kTS = 16;
+          for (int k = 0; k <= kTS; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kTS);
+            const float jaw_tuck = -keep_in * std::sin(std::min(1.0f, u * 1.65f) * kPi) * h_scale;
+            const float s_wave = out_curl * std::sin(u * 1.9f * kPi + tph) * smoothstep01(0.12f, 0.72f, u) * h_scale;
+            const float fwd_drift = (0.012f + 0.010f * std::sin(u * kPi)) * smoothstep01(0.20f, 0.85f, u) * h_scale;
+            V3 q{
+                r0.x + ks * (0.004f * u + jaw_tuck + s_wave),
+                r0.y - tlen * std::pow(u, 1.06f),
+                r0.z + fwd_drift - 0.006f * u * h_scale,
+            };
+            if (u > 0.05f && u < 0.88f) {
+              const float cw = smoothstep01(head_c.y - 0.155f * h_scale, head_c.y - 0.090f * h_scale, q.y);
+              if (cw > 1e-3f) {
+                const V3 qp = collider.push_outside(q, (0.0020f + 0.0024f * u) * h_scale);
+                q = q + (qp - q) * cw;
+              }
+            }
+            fl_sp.push_back(q);
+          }
+          for (int sm_i = 0; sm_i < 3 && fl_sp.size() >= 4u; ++sm_i) {
+            auto sm = fl_sp;
+            for (size_t k = 1u; k + 1u < fl_sp.size(); ++k) {
+              sm[k] = fl_sp[k - 1u] * 0.25f + fl_sp[k] * 0.50f + fl_sp[k + 1u] * 0.25f;
+            }
+            fl_sp.swap(sm);
+          }
+          const uint8_t t_mat = pick_strand_mat(tseed, r0, false);
+          for (int tf = 0; tf < 3; ++tf) {
+            const uint32_t ts = tseed ^ static_cast<uint32_t>((tf + 1) * 3266489917u);
+            std::vector<V3> tsp = fl_sp;
+            const float dx_j = rand_signed(ts + 1u) * 0.0018f * h_scale;
+            const float dz_j = rand_signed(ts + 2u) * 0.0014f * h_scale;
+            for (size_t k = 1u; k < tsp.size(); ++k) {
+              const float uk = static_cast<float>(k) / static_cast<float>(tsp.size() - 1u);
+              tsp[k].x += dx_j * uk;
+              tsp[k].z += dz_j * uk;
+            }
+            emit_native_hair_curve(
+                scalp_mesh, tsp, (0.000044f + 0.000020f * rand01(ts + 3u)) * shaft_scale * h_scale,
+                t_mat, 4u, 3u, 0.85f, 0.44f, 0.86f, rand_signed(ts + 4u) * 0.14f);
           }
           ++res.scalp_strands;
         }
@@ -934,7 +996,6 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           wisp_sp.clear();
           wisp_sp.push_back(rp_raw);
           constexpr int kAS = 7;
-          const float step_a = alen / static_cast<float>(kAS);
           for (int k = 1; k <= kAS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kAS);
             V3 q = wisp_sp.back();
