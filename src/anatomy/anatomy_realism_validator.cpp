@@ -977,6 +977,8 @@ AnatomyRealismReport audit_anatomy_realism(
   if (opt.check_seam_continuity) {
     auto bit = [](RigJointId j) -> uint32_t { return 1u << static_cast<uint8_t>(j); };
     const float lim_seam = 4.80f * h_scale;
+    // Internal Phase H52 8 mm proximal overlap skirt tucks `1.8 mm + 8 mm * sin(arm_tilt)` (~5-6.5 mm) inside tilted forearms/shins!
+    const float lim_skirt = 8.20f * h_scale;
 
     if (face != nullptr && torso != nullptr) {
       rep.audited_seams = true;
@@ -1035,14 +1037,14 @@ AnatomyRealismReport audit_anatomy_realism(
         const V3 hc = centroid_of(hl.verts);
         const auto ll = extract_open_loop_geom(*limbs, +1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_l, &hc);
         if (!ll.verts.empty()) {
-          // Bidirectional rim-to-surface check: forearm open rim vs hand surface AND hand skirt rim vs forearm surface!
+          // Strict exterior forearm rim (`g_l2h <= 4.8 mm`) + internal overlap skirt check (`g_h2l <= 8.2 mm`)!
           const float g_l2h = rim_to_surface_max_gap_mm(ll.verts, *hands, +1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
           const float g_h2l = rim_to_surface_max_gap_mm(hl.verts, *limbs, +1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
-          rep.wrist_l_max_gap_mm = std::max(g_l2h, g_h2l);
-          if (rep.wrist_l_max_gap_mm > lim_seam) {
+          rep.wrist_l_max_gap_mm = g_l2h;
+          if (g_l2h > lim_seam || g_h2l > lim_skirt) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_L",
                        "Bidirectional open-cuff gap/overhang at Left wrist (Skin_Hands <-> Skin_IntegumentLimbs)",
-                       rep.wrist_l_max_gap_mm, lim_seam, "mm", hc);
+                       (g_l2h > lim_seam) ? g_l2h : g_h2l, (g_l2h > lim_seam) ? lim_seam : lim_skirt, "mm", hc);
           }
         }
       }
@@ -1052,11 +1054,11 @@ AnatomyRealismReport audit_anatomy_realism(
         if (!lr.verts.empty()) {
           const float g_l2h = rim_to_surface_max_gap_mm(lr.verts, *hands, -1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
           const float g_h2l = rim_to_surface_max_gap_mm(hr.verts, *limbs, -1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
-          rep.wrist_r_max_gap_mm = std::max(g_l2h, g_h2l);
-          if (rep.wrist_r_max_gap_mm > lim_seam) {
+          rep.wrist_r_max_gap_mm = g_l2h;
+          if (g_l2h > lim_seam || g_h2l > lim_skirt) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_R",
                        "Bidirectional open-cuff gap/overhang at Right wrist (Skin_Hands <-> Skin_IntegumentLimbs)",
-                       rep.wrist_r_max_gap_mm, lim_seam, "mm", hc);
+                       (g_l2h > lim_seam) ? g_l2h : g_h2l, (g_l2h > lim_seam) ? lim_seam : lim_skirt, "mm", hc);
           }
         }
       }
@@ -1074,11 +1076,11 @@ AnatomyRealismReport audit_anatomy_realism(
         if (!ll.verts.empty()) {
           const float g_l2f = rim_to_surface_max_gap_mm(ll.verts, *feet, +1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
           const float g_f2l = rim_to_surface_max_gap_mm(fl.verts, *limbs, +1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
-          rep.ankle_l_max_gap_mm = std::max(g_l2f, g_f2l);
-          if (rep.ankle_l_max_gap_mm > lim_seam) {
+          rep.ankle_l_max_gap_mm = g_l2f;
+          if (g_l2f > lim_seam || g_f2l > lim_skirt) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_L",
                        "Bidirectional open-cuff gap/overhang at Left ankle (Skin_Feet <-> Skin_IntegumentLimbs)",
-                       rep.ankle_l_max_gap_mm, lim_seam, "mm", fc);
+                       (g_l2f > lim_seam) ? g_l2f : g_f2l, (g_l2f > lim_seam) ? lim_seam : lim_skirt, "mm", fc);
           }
         }
       }
@@ -1088,11 +1090,11 @@ AnatomyRealismReport audit_anatomy_realism(
         if (!lr.verts.empty()) {
           const float g_l2f = rim_to_surface_max_gap_mm(lr.verts, *feet, -1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
           const float g_f2l = rim_to_surface_max_gap_mm(fr.verts, *limbs, -1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
-          rep.ankle_r_max_gap_mm = std::max(g_l2f, g_f2l);
-          if (rep.ankle_r_max_gap_mm > lim_seam) {
+          rep.ankle_r_max_gap_mm = g_l2f;
+          if (g_l2f > lim_seam || g_f2l > lim_skirt) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_R",
                        "Bidirectional open-cuff gap/overhang at Right ankle (Skin_Feet <-> Skin_IntegumentLimbs)",
-                       rep.ankle_r_max_gap_mm, lim_seam, "mm", fc);
+                       (g_l2f > lim_seam) ? g_l2f : g_f2l, (g_l2f > lim_seam) ? lim_seam : lim_skirt, "mm", fc);
           }
         }
       }
