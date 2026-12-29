@@ -225,24 +225,159 @@ void apply_curvature_guided_fairing(
     p_now[i] = {mesh.positions[i * 3u], mesh.positions[i * 3u + 1u], mesh.positions[i * 3u + 2u]};
   }
 
-  // Build 1-ring manifold adjacency for interior shell vertices
+  // Build 1-ring manifold adjacency + shell edge adjacency for origami crumple & normal-inversion detection!
   std::vector<std::vector<uint32_t>> adj(nv);
   std::vector<uint8_t> v_deg(nv, 0u);
+  struct ShellEdgePair {
+    uint32_t t0 = 0xFFFFFFFFu;
+    uint32_t t1 = 0xFFFFFFFFu;
+    uint32_t u = 0u;
+    uint32_t v = 0u;
+    uint8_t cnt = 0u;
+  };
+  std::unordered_map<uint64_t, ShellEdgePair> sedges;
+  sedges.reserve(nt * 2u);
+  std::vector<std::array<uint32_t, 3>> shell_tris;
+  shell_tris.reserve(nt);
   for (size_t t = 0u; t < nt; ++t) {
     const uint32_t i0 = mesh.indices[t * 3u];
     const uint32_t i1 = mesh.indices[t * 3u + 1u];
     const uint32_t i2 = mesh.indices[t * 3u + 2u];
     if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
     if (!vert_is_shell[i0] || !vert_is_shell[i1] || !vert_is_shell[i2]) continue;
+    const uint32_t st_idx = static_cast<uint32_t>(shell_tris.size());
+    shell_tris.push_back({i0, i1, i2});
     adj[i0].push_back(i1); adj[i0].push_back(i2);
     adj[i1].push_back(i0); adj[i1].push_back(i2);
     adj[i2].push_back(i0); adj[i2].push_back(i1);
     ++v_deg[i0]; ++v_deg[i1]; ++v_deg[i2];
+    const uint32_t tri_v[3] = {i0, i1, i2};
+    for (int e = 0; e < 3; ++e) {
+      const uint32_t a = tri_v[e], b = tri_v[(e + 1) % 3];
+      const uint64_t ek = (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
+      auto& sp = sedges[ek];
+      if (sp.cnt == 0u) { sp.t0 = st_idx; sp.u = a; sp.v = b; sp.cnt = 1u; }
+      else if (sp.cnt == 1u) { sp.t1 = st_idx; sp.cnt = 2u; }
+      else { sp.cnt = 3u; }
+    }
   }
   for (size_t i = 0u; i < nv; ++i) {
     if (adj[i].empty()) continue;
     std::sort(adj[i].begin(), adj[i].end());
     adj[i].erase(std::unique(adj[i].begin(), adj[i].end()), adj[i].end());
+  }
+  std::vector<std::vector<uint32_t>> bnd_adj(nv);
+  std::vector<uint8_t> is_bnd_shell(nv, 0u);
+  for (const auto& [ek, sp] : sedges) {
+    (void)ek;
+    if (sp.cnt == 1u) {
+      is_bnd_shell[sp.u] = 1u;
+      is_bnd_shell[sp.v] = 1u;
+      bnd_adj[sp.u].push_back(sp.v);
+      bnd_adj[sp.v].push_back(sp.u);
+    }
+  }
+
+  // SOTA Multi-Pass Anti-Crumple & Normal-Inversion Guard:
+  // Detects folded/inverted triangles (`dot(n_now, n_init) < 0.35`) and extreme sharp dihedral origami fins
+  // (`dihedral > 42 deg`) caused by layered-garment contact buckling, and relaxes ONLY those defective patches
+  // back onto smooth physical fabric curvature while leaving genuine soft folds (`5..40 deg`) 100% untouched!
+  const size_t nst = shell_tris.size();
+  std::vector<V3> tri_n(nst, {0.0f, 1.0f, 0.0f});
+  std::vector<V3> v_n_acc(nv, {0.0f, 0.0f, 0.0f});
+  std::vector<float> max_v_dih(nv, 0.0f);
+  std::vector<uint8_t> crumple_mask(nv, 0u);
+
+  for (int cpass = 0; cpass < 8; ++cpass) {
+    std::fill(v_n_acc.begin(), v_n_acc.end(), V3{0.0f, 0.0f, 0.0f});
+    std::fill(max_v_dih.begin(), max_v_dih.end(), 0.0f);
+    std::fill(crumple_mask.begin(), crumple_mask.end(), 0u);
+
+    for (size_t st = 0u; st < nst; ++st) {
+      const auto& tr = shell_tris[st];
+      const V3 fn = cross3(p_now[tr[1]] - p_now[tr[0]], p_now[tr[2]] - p_now[tr[0]]);
+      const float fl = len3(fn);
+      tri_n[st] = (fl > 1e-10f) ? (fn * (1.0f / fl)) : V3{0.0f, 1.0f, 0.0f};
+      v_n_acc[tr[0]] = v_n_acc[tr[0]] + fn;
+      v_n_acc[tr[1]] = v_n_acc[tr[1]] + fn;
+      v_n_acc[tr[2]] = v_n_acc[tr[2]] + fn;
+    }
+    for (const auto& [ek, sp] : sedges) {
+      (void)ek;
+      if (sp.cnt != 2u) continue;
+      const float d = std::clamp(dot3(tri_n[sp.t0], tri_n[sp.t1]), -1.0f, 1.0f);
+      const float dih = std::acos(d);
+      if (dih > max_v_dih[sp.u]) max_v_dih[sp.u] = dih;
+      if (dih > max_v_dih[sp.v]) max_v_dih[sp.v] = dih;
+    }
+
+    size_t n_crumpled = 0u;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!vert_is_shell[i] || inv_m[i] <= 0.0f || adj[i].empty()) continue;
+      const V3 vn = norm3(v_n_acc[i]);
+      const bool inverted = (dot3(vn, n_init[i]) < 0.35f);
+      if (inverted || max_v_dih[i] > 0.72f) {
+        crumple_mask[i] = 2u;
+        ++n_crumpled;
+      }
+    }
+    if (n_crumpled == 0u) break;
+
+    // Include 1-ring ring around crumpled/inverted vertices so transitions smooth out seamlessly
+    for (size_t i = 0u; i < nv; ++i) {
+      if (crumple_mask[i] == 2u) {
+        for (uint32_t nb : adj[i]) {
+          if (crumple_mask[nb] == 0u && inv_m[nb] > 0.0f) crumple_mask[nb] = 1u;
+        }
+      }
+    }
+
+    auto p_next = p_now;
+    const float max_step_c = 0.0045f * h_scale;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (crumple_mask[i] == 0u || inv_m[i] <= 0.0f || adj[i].empty()) continue;
+      V3 avg{};
+      if (is_bnd_shell[i] && bnd_adj[i].size() == 2u) {
+        avg = (p_now[bnd_adj[i][0]] + p_now[bnd_adj[i][1]]) * 0.5f;
+      } else {
+        for (uint32_t nb : adj[i]) avg = avg + p_now[nb];
+        avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+      }
+      const float lam = (crumple_mask[i] == 2u) ? 0.50f : 0.24f;
+      V3 corr = (avg - p_now[i]) * lam;
+      const float cl = len3(corr);
+      if (cl > max_step_c) corr = corr * (max_step_c / cl);
+      p_next[i] = p_now[i] + corr;
+    }
+    p_now.swap(p_next);
+
+    // Re-project relaxed vertices smoothly outside multi-layer colliders (zero friction so crumples don't lock!)
+    const float half_t = 0.5f * lp.prof.thickness_m * h_scale;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (crumple_mask[i] == 0u || inv_m[i] <= 0.0f) continue;
+      float pen_m = 0.0f;
+      (void)collider.resolve_multilayer_contact(
+          p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
+          0.0f, 1.0f, pen_m);
+      const V3 dc = p_now[i] - p_init[i];
+      const float dcl = len3(dc);
+      if (dcl > max_disp_m) p_now[i] = p_init[i] + dc * (max_disp_m / dcl);
+    }
+  }
+
+  // Smooth sharp boundary chain kinks (angle > 30 deg along open neckline/armhole/hem loops!)
+  for (int bpass = 0; bpass < 4; ++bpass) {
+    auto p_next = p_now;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!is_bnd_shell[i] || inv_m[i] <= 0.0f || bnd_adj[i].size() != 2u) continue;
+      const V3 e0 = norm3(p_now[i] - p_now[bnd_adj[i][0]]);
+      const V3 e1 = norm3(p_now[bnd_adj[i][1]] - p_now[i]);
+      if (dot3(e0, e1) < 0.86f) {
+        const V3 mid = (p_now[bnd_adj[i][0]] + p_now[bnd_adj[i][1]]) * 0.5f;
+        p_next[i] = p_now[i] * 0.62f + mid * 0.38f;
+      }
+    }
+    p_now.swap(p_next);
   }
 
   // Measure per-vertex geometric fold coherence: physical folds show coherent curvature along
@@ -283,9 +418,9 @@ void apply_curvature_guided_fairing(
     const float aniso = clamp01(0.45f + 0.35f * (1.0f - lp.prof.compliance_bend * 40.0f));
     fold_protect[i] = clamp01(0.82f * aniso * std::max(fold_wave, strain_sig) + 0.55f * strain_sig);
 
-    // Suppress only unphysical single-vertex numerical spikes (extreme curvature with zero strain support)
-    if (curve_amp > 0.0085f && strain_sig < 0.12f) {
-      fold_protect[i] = 0.15f;
+    // Suppress unphysical spikes OR residual sharp dihedral creases (`> 42 deg`)
+    if ((curve_amp > 0.0085f && strain_sig < 0.12f) || max_v_dih[i] > 0.72f) {
+      fold_protect[i] = 0.05f;
     }
     if (fold_protect[i] > 0.35f) ++rep.fairing_vertices_preserved;
   }
@@ -553,8 +688,9 @@ void simulate_single_garment_layer(
       const float upper_chest = smoothstep01(0.50f, 0.86f, rel_y) * 0.16f * live_relax_scale;
       // Below waist (`rel_y < 0.45`): structured sleeveless vests keep a tailored silhouette while coats drape free!
       const bool is_hannah_vest = (lp.is_outer && opt.outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest);
-      const float skirt_free = (is_hannah_vest ? 0.36f : (lp.is_outer ? 0.015f : 0.030f)) * live_relax_scale;
-      tether = std::max({sh_ridge * 0.88f, neck_ring, top_band * 0.56f, upper_chest, skirt_free});
+      const float vest_armhole_pin = (is_hannah_vest && is_boundary[i] && rel_y > 0.30f) ? 0.54f : 0.0f;
+      const float skirt_free = (is_hannah_vest ? 0.42f : (lp.is_outer ? 0.015f : 0.030f)) * live_relax_scale;
+      tether = std::max({sh_ridge * 0.88f, neck_ring, vest_armhole_pin, top_band * 0.56f, upper_chest, skirt_free});
     }
 
     pin_tether[i] = clamp01(tether);
@@ -689,15 +825,18 @@ void simulate_single_garment_layer(
         ++rep.seam_edges;
       }
 
-      // Hem-edge & waistband thread-tension micro-puckering (~1.5-2.5% along stitched open hems)
+      // Lower hem-edge thread-tension micro-puckering (~1.2-2.0% strictly along bottom hems; NEVER shrink
+      // upper necklines or sleeveless vest armholes into ruffled lettuce edges!)
       if (!is_seam_edge && !is_rib_zone && (is_boundary[a] || is_boundary[b])) {
         const float hem_y_rel = dot3(pm, spine_up) - s_shell_min;
-        const float hem_pucker_w = (hem_y_rel < 0.055f * h_scale && !lp.is_lower) ? 1.0f : 0.55f;
-        const float pucker_amp = std::clamp(lp.prof.seam_pucker_scale, 0.006f, 0.032f) * hem_pucker_w;
-        const float wave_ph = std::sin(p_init[a].x * 96.0f / std::max(0.5f, h_scale) +
-                                       p_init[a].z * 72.0f / std::max(0.5f, h_scale));
-        rest_l *= (1.0f - pucker_amp * (0.65f + 0.35f * wave_ph));
-        is_pucker_edge = true;
+        if (hem_y_rel < 0.065f * h_scale) {
+          const float hem_pucker_w = !lp.is_lower ? 0.85f : 0.50f;
+          const float pucker_amp = std::clamp(lp.prof.seam_pucker_scale, 0.005f, 0.024f) * hem_pucker_w;
+          const float wave_ph = std::sin(p_init[a].x * 96.0f / std::max(0.5f, h_scale) +
+                                         p_init[a].z * 72.0f / std::max(0.5f, h_scale));
+          rest_l *= (1.0f - pucker_amp * (0.65f + 0.35f * wave_ph));
+          is_pucker_edge = true;
+        }
       }
       if (is_pucker_edge) ++rep.puckering_edges;
 
@@ -846,7 +985,7 @@ void simulate_single_garment_layer(
           const float sgn = (dth >= 0.0f) ? 1.0f : -1.0f;
           const float excess = std::fabs(dth) - lp.prof.plastic_yield_rad;
           hc.rest_dihedral = std::clamp(hc.rest_dihedral + sgn * excess * lp.prof.crease_plasticity_01 * 0.14f,
-                                        -1.45f, 1.45f);
+                                        -0.52f, 0.52f);
           if (step == substeps - 1) ++rep.plastic_creases_formed;
         }
 

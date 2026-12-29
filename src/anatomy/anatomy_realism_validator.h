@@ -52,6 +52,8 @@ enum class RealismIssueKind : uint8_t {
   BilateralAsymmetry = 8u,
   AnatomicalSeamGap = 9u,
   NasalDorsumDeformity = 10u,
+  BodyLimbSurfaceDefect = 11u,
+  ClothingSurfaceDefect = 12u,
 };
 
 struct RealismIssue {
@@ -72,6 +74,7 @@ struct AnatomyRealismOptions {
   bool check_anthropometry = true;      // Clinical adult cranial/facial through-distance bounds
   bool check_bilateral_symmetry = true; // L/R resting facial symmetry (skip on asymmetric smirk/pose!)
   bool check_seam_continuity = true;    // Bidirectional neck, L/R wrist & L/R ankle seam audit
+  bool check_body_limbs = true;         // Full-body limb bilateral symmetry & torso/limb spike guard
   bool allow_asymmetric_expression = false;
   bool emit_console_report = false;
   std::string context_label = "Subject";
@@ -127,6 +130,10 @@ struct AnatomyRealismReport {
   float ankle_l_max_gap_mm = 0.0f;
   float ankle_r_max_gap_mm = 0.0f;
 
+  // 7. Full-Body Torso & Limb Smoothness + Bilateral Symmetry metrics (mm)
+  float body_limb_asym_mm = 0.0f;       // Max L/R resting leg radial asymmetry across thigh/knee/calf
+  float body_max_spike_mm = 0.0f;       // Max 1-ring Laplacian spike on smooth torso/limb skin surfaces
+
   size_t error_count = 0u;
   size_t warning_count = 0u;
   std::vector<RealismIssue> issues;
@@ -148,5 +155,28 @@ size_t apply_smooth_zone_realism_guard(
     ProceduralSkeleton& skel,
     const BodyGenome& genome,
     int max_passes = 3);
+
+struct ClothingRealismReport {
+  bool valid_clothing = true;           // True iff zero RealismSeverity::Error clothing issues!
+  float clothing_score_0_100 = 100.0f;  // Composite [0..100] draped cloth smoothness score
+  size_t layers_audited = 0u;
+  size_t non_finite_verts = 0u;
+  size_t inverted_triangles = 0u;       // Main-shell faces flipped opposite adjacent face normals
+  float crumple_edge_pct = 0.0f;        // % of interior main-shell edges with dihedral > 65 deg
+  float extreme_crumple_110_pct = 0.0f; // % of interior main-shell edges with origami fold > 110 deg
+  float max_shell_dihedral_deg = 0.0f;
+  float max_cloth_spike_mm = 0.0f;      // Max 1-ring Laplacian tent-spike on interior cloth shell
+  size_t error_count = 0u;
+  size_t warning_count = 0u;
+  std::vector<RealismIssue> issues;
+};
+
+/// Audits draped cloth shells (`Clothing_BaseLayer`, `Clothing_LowerLayer`, `Clothing_OuterLayer`)
+/// for origami paper-fins, extreme dihedral crumples, inverted triangles, and tent spikes.
+[[nodiscard]] ClothingRealismReport audit_clothing_realism(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const std::string& context_label = "Subject",
+    bool emit_console_report = false);
 
 }  // namespace bs::anatomy

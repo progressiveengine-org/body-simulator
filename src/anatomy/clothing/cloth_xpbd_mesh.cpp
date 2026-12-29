@@ -360,26 +360,28 @@ FabricPhysicsProfile evaluate_fabric_physics_profile(
   if (mat == BoneMaterialKind::ClothLayer3Accent ||
       outfit == CharacterOutfitPreset::IngaPoliceTactical ||
       outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) {
+    // Structured woven ripstop / Cordura utility vest or canvas apron: crisp tailored drape,
+    // high bending resistance & low crease plasticity so outer vests NEVER buckle into origami fins!
     p.weave_class = FabricWeaveClass::CanvasApron;
-    p.areal_density_kg_m2 = 0.460f;
-    p.thickness_m = 0.0020f;
-    p.compliance_warp = 1.15e-6f;
-    p.compliance_weft = 1.95e-6f;
-    p.compliance_bias = 7.2e-6f;
-    p.compliance_bend = 0.0038f;
-    p.friction_mu = 0.62f;
-    p.cuff_rib_scale = 0.94f;
+    p.areal_density_kg_m2 = 0.420f;
+    p.thickness_m = 0.0018f;
+    p.compliance_warp = 1.05e-6f;
+    p.compliance_weft = 1.75e-6f;
+    p.compliance_bias = 6.2e-6f;
+    p.compliance_bend = 0.0015f;
+    p.friction_mu = 0.56f;
+    p.cuff_rib_scale = 0.96f;
     p.seam_stiffness_scale = 0.24f;
-    p.crease_plasticity_01 = 0.34f;
-    p.plastic_yield_rad = 0.22f;
-    p.compliance_warp_bend = 0.0032f;
-    p.compliance_weft_bend = 0.0046f;
-    p.shear_softening_01 = 0.11f;
-    p.rayleigh_damping = 0.25f;
-    p.strain_limit_01 = 0.10f;
-    p.seam_pucker_scale = 0.020f;
-    p.loft_m = 0.0015f;
-    p.static_friction_boost = 1.44f;
+    p.crease_plasticity_01 = 0.05f;
+    p.plastic_yield_rad = 0.58f;
+    p.compliance_warp_bend = 0.0013f;
+    p.compliance_weft_bend = 0.0018f;
+    p.shear_softening_01 = 0.08f;
+    p.rayleigh_damping = 0.28f;
+    p.strain_limit_01 = 0.09f;
+    p.seam_pucker_scale = 0.008f;
+    p.loft_m = 0.0014f;
+    p.static_friction_boost = 1.32f;
     return p;
   }
 

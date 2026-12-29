@@ -196,24 +196,30 @@ void FaceHeadState::weld_neck_collar() {
         }
       }
       if (!matches.empty()) {
-        const float feather_m = 0.036f * h_scale;
+        // Phase H60 Smooth C2 Distance-Weighted Collar Feathering (`feather_m = 0.065 m`):
+        // Eliminates the posterior nape shark-fin bulge & slanted diagonal seam crack seen in v228 profiles!
+        const float feather_m = 0.065f * h_scale;
         const float feather_m2 = feather_m * feather_m;
+        const float inv_s2 = 1.0f / (0.016f * 0.016f * h_scale * h_scale);
         for (size_t i = 0; i < nv; ++i) {
           if (pts[i].y > eye_y - 0.025f * h_scale) continue;
-          float best_d2 = feather_m2;
-          V3 best_del{0.0f, 0.0f, 0.0f};
+          float min_d2 = feather_m2;
+          V3 w_del{0.0f, 0.0f, 0.0f};
+          float w_sum = 0.0f;
           for (const auto& m : matches) {
             const V3 diff = pts[i] - m.pos;
             const float d2 = dot3(diff, diff);
-            if (d2 < best_d2) {
-              best_d2 = d2;
-              best_del = m.delta;
+            if (d2 < min_d2) min_d2 = d2;
+            if (d2 < feather_m2) {
+              const float kw = 1.0f / (1e-6f + d2 * inv_s2);
+              w_del = w_del + m.delta * kw;
+              w_sum += kw;
             }
           }
-          if (best_d2 < feather_m2) {
-            const float d = std::sqrt(best_d2);
+          if (min_d2 < feather_m2 && w_sum > 1e-6f) {
+            const float d = std::sqrt(min_d2);
             const float w = 1.0f - smoothstep01(0.0f, feather_m, d);
-            pts[i] = pts[i] + best_del * w;
+            pts[i] = pts[i] + (w_del * (1.0f / w_sum)) * w;
           }
         }
         // Phase K5 Zero-Poke-Through Neck Clearance: keep non-collar `Skin_HeadFace` neck vertices

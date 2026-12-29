@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "anatomy/anatomy_realism_validator.h"
+#include "anatomy/clothing_props_system.h"
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/extremity_atlas.h"
 #include "anatomy/extremity_system.h"
@@ -306,6 +307,62 @@ int main() {
       std::printf("[ADVERSARIAL 2G Saddle-Nose Crater] valid=%d nasDip=%.2fmm nasD2=%.2fmm errs=%zu\n",
                   static_cast<int>(rep.valid_realism), rep.nasal_dorsum_dip_mm, rep.nasal_dorsum_d2_mm, rep.error_count);
       expect(!rep.valid_realism, "Validator MUST reject crushed saddle-nose craters along nasal dorsum!");
+    }
+  }
+
+  // 2H. Inject Unilateral Right-Thigh Spike & Asymmetry (+18 mm lateral bulge at mid-thigh!)
+  {
+    auto sk_bad = sk_hannah_clean;
+    auto* limbs = find_part(sk_bad, "Skin_IntegumentLimbs");
+    if (limbs) {
+      const size_t nv = limbs->positions.size() / 3u;
+      const float y_th = 0.65f * static_cast<float>(bg_hannah.height_m / 1.74);
+      for (size_t i = 0u; i < nv; ++i) {
+        float& px = limbs->positions[i * 3u];
+        const float py = limbs->positions[i * 3u + 1u];
+        if (px < -0.02f && std::fabs(py - y_th) < 0.022f) {
+          px -= 0.018f * std::exp(-std::pow((py - y_th) / 0.008f, 2.0f));
+        }
+      }
+      bs::anatomy::AnatomyRealismOptions ropt{};
+      ropt.context_label = "InjectedThighAsymmetry";
+      const auto rep = bs::anatomy::audit_anatomy_realism(sk_bad, bg_hannah, ropt);
+      std::printf("[ADVERSARIAL 2H Thigh Spike/Asymmetry] valid=%d asym=%.2fmm spk=%.2fmm errs=%zu\n",
+                  static_cast<int>(rep.valid_realism), rep.body_limb_asym_mm, rep.body_max_spike_mm, rep.error_count);
+      expect(!rep.valid_realism, "Validator MUST reject unilateral thigh spikes and limb asymmetry!");
+    }
+  }
+
+  // 2I. Clothing Surface Realism Audit (Positive Dressed Hannah Vest + Adversarial Origami Paper-Fin Injection!)
+  {
+    const bs::HumanGenotype gt_h = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::HannahMoeller);
+    auto sk_dressed = sk_hannah_clean;
+    bs::anatomy::ClothingBuildOptions copt{};
+    copt.enable_cloth_xpbd = true;
+    copt.subdivide_cloth_4x = false;
+    copt.cloth_xpbd_substeps = 12;
+    (void)bs::anatomy::attach_clothing_and_props_to_skeleton(sk_dressed, bg_hannah, gt_h, copt);
+
+    const auto crep_clean = bs::anatomy::audit_clothing_realism(sk_dressed, bg_hannah, "HannahDressedClean", true);
+    expect(crep_clean.layers_audited >= 3u && crep_clean.valid_clothing,
+           "Clean dressed Hannah scrubs + navy vest MUST pass automated clothing realism audit!");
+
+    // Inject jagged +/-14 mm alternating origami paper-fins across Hannah's outer navy vest back!
+    auto sk_crumpled = sk_dressed;
+    if (auto* outer = find_part(sk_crumpled, "Clothing_OuterLayer")) {
+      const size_t nv = outer->positions.size() / 3u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const float px = outer->positions[i * 3u];
+        const float py = outer->positions[i * 3u + 1u];
+        float& pz = outer->positions[i * 3u + 2u];
+        if (pz < -0.02f && py > 1.02f && py < 1.38f && std::fabs(px) < 0.16f) {
+          const float sgn = ((i & 1u) == 0u) ? 1.0f : -1.0f;
+          pz += sgn * 0.015f;
+        }
+      }
+      const auto crep_bad = bs::anatomy::audit_clothing_realism(sk_crumpled, bg_hannah, "InjectedClothOrigamiCrumple", true);
+      expect(!crep_bad.valid_clothing,
+             "Clothing realism validator MUST reject jagged origami crumples & inverted triangles on garments!");
     }
   }
 

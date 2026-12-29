@@ -106,6 +106,7 @@ add_library(bs_core STATIC
   src/anatomy/soft_tissue_pose_deform.cpp
   src/anatomy/containment_audit.cpp
   src/anatomy/anatomy_realism_validator.cpp
+  src/anatomy/clothing_realism_validator.cpp
   src/anatomy/face/face_assembly.cpp
   src/anatomy/face/face_audit.cpp
   src/anatomy/face/face_eyes_and_gaze.cpp

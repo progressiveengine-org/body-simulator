@@ -1133,25 +1133,25 @@ void append_draped_garment(
 
       // Waist/belt cinch vertical tension pleats & diagonal cotton bust-to-belt creases (`yh ~ 0.90..1.30`)
       if (!is_arm && !gs.is_lower_garment && yh > 0.90f && yh < 1.30f) {
+        // Keep posterior inner-shirt pleats subtle so layered outer vests/jackets drape smoothly over the back!
+        const float back_calm = 0.28f + 0.72f * smoothstep01(-0.04f, 0.04f, p0.z / h_scale);
         const float belt_w = std::exp(-std::pow((yh - 1.02f) / (gs.belt_cinch_pleats ? 0.095f : 0.068f), 2.0f));
         const float ph_p = std::sin(yh * 24.0f + ang * 3.0f) * 0.9f;
         const float pleat = 0.5f + 0.36f * std::sin(ang * 17.0f + ph_p) + 0.14f * std::cos(ang * 29.0f - ph_p * 1.3f);
-        const float amp_p = gs.belt_cinch_pleats ? 0.0080f : 0.0034f;
+        const float amp_p = (gs.belt_cinch_pleats ? 0.0052f : 0.0032f) * back_calm;
         fold_disp += pleat * amp_p * belt_w;
-        crease_ao[li] += (1.0f - pleat) * (gs.belt_cinch_pleats ? 0.38f : 0.22f) * belt_w;
+        crease_ao[li] += (1.0f - pleat) * (gs.belt_cinch_pleats ? 0.34f : 0.22f) * belt_w * back_calm;
         if (gs.belt_cinch_pleats && yh > 1.00f && yh < 1.14f) {
-          // Soft horizontal cotton blouson tuck wave directly above the cinched black tactical waist belt!
           const float tuck_w = std::exp(-std::pow((yh - 1.045f) / 0.032f, 2.0f));
           const float tuck_r = 0.5f + 0.5f * std::sin(yh * 165.0f + std::sin(ang * 4.0f) * 1.1f);
-          fold_disp += tuck_r * 0.0046f * tuck_w;
-          crease_ao[li] += (1.0f - tuck_r) * 0.24f * tuck_w;
+          fold_disp += tuck_r * 0.0032f * tuck_w * back_calm;
+          crease_ao[li] += (1.0f - tuck_r) * 0.22f * tuck_w * back_calm;
         }
         if (gs.belt_cinch_pleats && yh > 1.10f && yh < 1.34f) {
-          // Crisp natural diagonal cotton poplin drape creases sweeping from bust & clavicles toward center waist (Ref 2/3!)
           const float diag_w = std::exp(-std::pow((yh - 1.21f) / 0.082f, 2.0f));
           const float diag_r = 0.5f + 0.5f * std::sin((yh * 76.0f + axh * 92.0f) + std::sin(ang * 3.0f) * 0.85f);
-          fold_disp += diag_r * 0.0064f * diag_w;
-          crease_ao[li] += (1.0f - diag_r) * 0.38f * diag_w;
+          fold_disp += diag_r * 0.0040f * diag_w * back_calm;
+          crease_ao[li] += (1.0f - diag_r) * 0.32f * diag_w * back_calm;
         }
       }
       // Crisp vertical cotton gravity drapery flutes hanging down open short sleeves (Hannah Ref 2 & 3!)
@@ -1311,12 +1311,13 @@ void append_draped_garment(
       // Phase H38 Skip thick jagged flange extrusion along ALL upper neckline edges (including collarless sleeveless
       // utility vests like Hannah's navy vest -> kills scalloped dark ruffles at bottom of `hannah_face_macro`!),
       // open-front plackets, and V-neck openings!
-      const bool skip_collar = (!gs.is_lower_garment && edge_ym > 1.38f && edge_ax < 0.155f &&
+      const bool skip_collar = (!gs.is_lower_garment && edge_ym > 1.37f &&
+                                edge_ax < (gs.sleeve_min_y_h >= 1.9f ? 0.195f : 0.155f) &&
                                 (gs.collar_style != CollarStyle::None || gs.open_front || gs.sleeve_min_y_h >= 1.9f));
       const bool skip_placket = (!gs.is_lower_garment && gs.open_front && edge_zm > 0.01f && edge_ym > gs.y_bottom_h + 0.015f);
       const bool skip_vneck = (!gs.is_lower_garment && gs.v_neck && edge_zm > 0.01f && edge_ym > 1.32f && edge_ax < 0.12f);
       const bool skip_vest_armhole = (!gs.is_lower_garment && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
-                                      edge_ym > 1.15f && edge_ax > 0.125f);
+                                      edge_ym > 1.02f && edge_ax > 0.110f);
       if (skip_collar || skip_placket || skip_vneck || skip_vest_armhole || (!gs.is_lower_garment && gs.offset_m < 0.0018f)) {
         e = e2;
         continue;

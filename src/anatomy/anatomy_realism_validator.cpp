@@ -1175,12 +1175,100 @@ AnatomyRealismReport audit_anatomy_realism(
     }
   }
 
+  // ============================================================================================
+  // PART C: Full-Body Limb Bilateral Symmetry & Torso/Limb Surface Spike Audit (T-Pose / A-Pose)
+  // ============================================================================================
+  if (opt.check_body_limbs && !opt.allow_asymmetric_expression && limbs != nullptr && !limbs->positions.empty()) {
+    const size_t lnv = limbs->positions.size() / 3u;
+    const size_t lnt = limbs->indices.size() / 3u;
+    // 7A. Resting L/R Leg Cross-Section Bilateral Width Symmetry at Thigh, Knee & Calf (`y = 0.65, 0.48, 0.30 * h_scale`)
+    constexpr float kLegSlices[3] = {0.65f, 0.48f, 0.30f};
+    V3 worst_la_p{};
+    for (float yh : kLegSlices) {
+      const float y_c = yh * h_scale;
+      const float band = 0.018f * h_scale;
+      float l_minx = 1e9f, l_maxx = -1e9f, r_minx = 1e9f, r_maxx = -1e9f;
+      size_t l_cnt = 0u, r_cnt = 0u;
+      for (size_t i = 0u; i < lnv; ++i) {
+        const float px = limbs->positions[i * 3u], py = limbs->positions[i * 3u + 1u];
+        if (std::fabs(py - y_c) > band) continue;
+        if (px > 0.005f * h_scale) { l_minx = std::min(l_minx, px); l_maxx = std::max(l_maxx, px); ++l_cnt; }
+        else if (px < -0.005f * h_scale) { r_minx = std::min(r_minx, -px); r_maxx = std::max(r_maxx, -px); ++r_cnt; }
+      }
+      if (l_cnt >= 8u && r_cnt >= 8u) {
+        const float asym_mm = std::fabs((l_maxx - l_minx) - (r_maxx - r_minx)) * 1000.0f;
+        if (asym_mm > rep.body_limb_asym_mm) {
+          rep.body_limb_asym_mm = asym_mm;
+          worst_la_p = {0.5f * (l_minx + l_maxx), y_c, 0.0f};
+        }
+      }
+    }
+    const float lim_la = 11.5f * h_scale;
+    if (rep.body_limb_asym_mm > lim_la) {
+      push_issue(rep, RealismIssueKind::BodyLimbSurfaceDefect, RealismSeverity::Error, "LimbBilateralSymmetry",
+                 "Excessive L/R bilateral leg cross-section asymmetry detected on Skin_IntegumentLimbs",
+                 rep.body_limb_asym_mm, lim_la, "mm", worst_la_p);
+    }
+
+    // 7B. Interior 1-Ring Laplacian Spike Detector across Skin_IntegumentLimbs & Skin_IntegumentTorso
+    V3 worst_sp_p{};
+    auto scan_body_spikes = [&](const ProceduralBoneMesh* m) {
+      if (!m || m->positions.empty() || m->indices.size() < 9u) return;
+      const size_t mnv = m->positions.size() / 3u;
+      const size_t mnt = m->indices.size() / 3u;
+      std::vector<std::vector<uint32_t>> adj(mnv);
+      std::vector<uint8_t> bnd(mnv, 0u);
+      std::vector<uint64_t> eds;
+      eds.reserve(mnt * 3u);
+      for (size_t t = 0u; t < mnt; ++t) {
+        const uint32_t a = m->indices[t * 3u], b = m->indices[t * 3u + 1u], c = m->indices[t * 3u + 2u];
+        if (a >= mnv || b >= mnv || c >= mnv) continue;
+        adj[a].push_back(b); adj[a].push_back(c);
+        adj[b].push_back(a); adj[b].push_back(c);
+        adj[c].push_back(a); adj[c].push_back(b);
+        eds.push_back(edge_key(a, b)); eds.push_back(edge_key(b, c)); eds.push_back(edge_key(c, a));
+      }
+      std::sort(eds.begin(), eds.end());
+      for (size_t e = 0u; e < eds.size();) {
+        size_t e2 = e + 1u;
+        while (e2 < eds.size() && eds[e2] == eds[e]) ++e2;
+        if (e2 - e == 1u) {
+          bnd[static_cast<uint32_t>(eds[e] >> 32u)] = 1u;
+          bnd[static_cast<uint32_t>(eds[e] & 0xFFFFFFFFu)] = 1u;
+        }
+        e = e2;
+      }
+      for (size_t i = 0u; i < mnv; ++i) {
+        if (bnd[i] || adj[i].size() < 6u) continue;
+        const V3 pi{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
+        // Exclude anatomical deep creases (axilla, inframammary, gluteal/crotch fork, ankles)
+        if (pi.y < 0.16f * h_scale || (pi.y > 0.72f * h_scale && pi.y < 0.86f * h_scale && std::fabs(pi.x) < 0.08f * h_scale)) continue;
+        std::sort(adj[i].begin(), adj[i].end());
+        adj[i].erase(std::unique(adj[i].begin(), adj[i].end()), adj[i].end());
+        if (adj[i].size() < 4u) continue;
+        V3 avg{};
+        for (uint32_t nb : adj[i]) avg = avg + V3{m->positions[nb * 3u], m->positions[nb * 3u + 1u], m->positions[nb * 3u + 2u]};
+        avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+        const float sp_mm = len3(pi - avg) * 1000.0f;
+        if (sp_mm > rep.body_max_spike_mm) { rep.body_max_spike_mm = sp_mm; worst_sp_p = pi; }
+      }
+    };
+    if (lnt > 30u) scan_body_spikes(limbs);
+    scan_body_spikes(torso);
+    const float lim_sp = 10.5f * h_scale;
+    if (rep.body_max_spike_mm > lim_sp) {
+      push_issue(rep, RealismIssueKind::BodyLimbSurfaceDefect, RealismSeverity::Error, "BodySurfaceSpike",
+                 "Unphysical localized skin spike detected on torso/limb integument surface",
+                 rep.body_max_spike_mm, lim_sp, "mm", worst_sp_p);
+    }
+  }
+
   if (opt.emit_console_report) {
     std::printf(
         "[REALISM AUDIT %s] %s score=%.1f/100 err=%zu warn=%zu | "
         "cheek(dip=%.2fmm d2=%.2fmm vdip=%.2fmm vd2=%.2fmm dih=%.1fdeg tort=%.2f) nose(dip=%.2fmm d2=%.2fmm) "
         "temple(d2=%.2fmm dih=%.1fdeg) jaw(dip=%.2fmm dih=%.1fdeg) | AP=%.1fmm W=%.1fmm CI=%.1f crn=%.1fmm | "
-        "seams(neck=%.2f wrL=%.2f wrR=%.2f anL=%.2f anR=%.2f mm)\n",
+        "body(asym=%.2fmm spk=%.2fmm) seams(neck=%.2f wrL=%.2f wrR=%.2f anL=%.2f anR=%.2f mm)\n",
         opt.context_label.c_str(), rep.valid_realism ? "PASS" : "FAIL",
         rep.realism_score_0_100, rep.error_count, rep.warning_count,
         rep.cheek_local_dip_mm, rep.cheek_wave_d2_mm, rep.cheek_vert_dip_mm, rep.cheek_vert_d2_mm,
@@ -1188,6 +1276,7 @@ AnatomyRealismReport audit_anatomy_realism(
         rep.temple_wave_d2_mm, rep.forehead_temple_max_dihedral_deg,
         rep.jaw_shelf_dip_mm, rep.jaw_chin_max_dihedral_deg,
         rep.cranial_ap_depth_mm, rep.cranial_width_mm, rep.cephalic_index, rep.crown_above_eye_mm,
+        rep.body_limb_asym_mm, rep.body_max_spike_mm,
         rep.neck_seam_max_gap_mm, rep.wrist_l_max_gap_mm, rep.wrist_r_max_gap_mm,
         rep.ankle_l_max_gap_mm, rep.ankle_r_max_gap_mm);
     for (const auto& iss : rep.issues) {

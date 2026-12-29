@@ -207,11 +207,11 @@ void apply_hannah_1to1_vertex_sculpt(
   const float fh_dome = smoothstep01(-0.112f * h_scale, -0.056f * h_scale, dy_eye) *
                         (1.0f - smoothstep01(-0.022f * h_scale, 0.004f * h_scale, dy_eye)) *
                         (1.0f - smoothstep01(0.036f * h_scale, 0.074f * h_scale, ax)) * ant_mask;
-  const float brow_boss_soft = std::exp(-std::pow((dy_eye + 0.009f * h_scale) / (0.011f * h_scale), 2.0f)) *
-                               (1.0f - smoothstep01(0.026f * h_scale, 0.056f * h_scale, ax)) * ant_mask;
-  const float brow_soft_fill = std::exp(-std::pow((dy_eye + 0.017f * h_scale) / (0.010f * h_scale), 2.0f)) *
-                               (1.0f - smoothstep01(0.020f * h_scale, 0.048f * h_scale, ax)) * ant_mask * lid_protect;
-  p.z += (0.0132f * fh_dome - 0.0018f * brow_boss_soft + 0.0022f * brow_soft_fill) * h_scale;
+  const float brow_boss_soft = std::exp(-std::pow((dy_eye + 0.012f * h_scale) / (0.013f * h_scale), 2.0f)) *
+                               (1.0f - smoothstep01(0.026f * h_scale, 0.058f * h_scale, ax)) * ant_mask;
+  const float brow_soft_fill = std::exp(-std::pow((dy_eye + 0.028f * h_scale) / (0.011f * h_scale), 2.0f)) *
+                               (1.0f - smoothstep01(0.020f * h_scale, 0.052f * h_scale, ax)) * ant_mask * lid_protect;
+  p.z += (0.0132f * fh_dome - 0.0032f * brow_boss_soft - 0.0024f * brow_soft_fill) * h_scale;
   const float nose_elong = std::exp(-std::pow((dy_eye - 0.042f * h_scale) / (0.020f * h_scale), 2.0f)) *
                            (1.0f - smoothstep01(0.018f * h_scale, 0.036f * h_scale, ax)) * ant_mask;
   p.y -= 0.0038f * nose_elong * h_scale;
@@ -241,12 +241,12 @@ void apply_hannah_1to1_vertex_sculpt(
                            std::exp(-std::pow((dy_eye - 0.0435f * h_scale) / (0.0078f * h_scale), 2.0f)) * ant_mask;
   p.x -= sx * 0.00065f * alar_w_fix * h_scale;
 
-  // 6. Unified C2 Posterior Cranium, Ear & Occiput Normalization (ZERO pre-auricular cliff, ZERO alien cone!)
+  // 6. Unified C2 Posterior Cranium, Ear, Occiput & Nape Normalization (ZERO pre-auricular cliff, ZERO nape bulge!)
   const float z_pivot = head_c.z + 0.036f * h_scale;
   const float d_post = std::max(0.0f, z_pivot - z0);
   if (d_post > 1e-5f) {
     const float t_post = smoothstep01(0.0f, 0.058f * h_scale, d_post);
-    const float occ_y_env = 1.0f - smoothstep01(0.045f * h_scale, 0.155f * h_scale, dy_eye);
+    const float occ_y_env = 1.0f - 0.58f * smoothstep01(0.060f * h_scale, 0.165f * h_scale, dy_eye);
     const float far_occ = smoothstep01(0.060f * h_scale, 0.155f * h_scale, d_post);
     p.z += (0.195f * d_post * t_post + 0.0100f * h_scale * far_occ) * occ_y_env * w_head_zone;
   }

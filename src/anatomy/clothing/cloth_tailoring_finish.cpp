@@ -36,13 +36,13 @@ float hem_thickness_for_mat(uint8_t m_raw) noexcept {
   // Physical single-layer cloth thickness in meters (1.4-3.2 mm).
   const auto m = static_cast<BoneMaterialKind>(m_raw);
   switch (m) {
-    case BoneMaterialKind::ClothLayer0Heavy:    return 0.0032f;  // Heavy wool coat / parka / leather jacket
-    case BoneMaterialKind::ClothLayer1Knit:     return 0.0028f;  // Chunky ribbed knit cardigan / sweater
-    case BoneMaterialKind::ClothLayer2Trousers: return 0.0024f;  // Raw 14 oz denim / canvas cargo hem
-    case BoneMaterialKind::ClothLayer3Accent:   return 0.0022f;  // Tactical vest / apron / sash
-    case BoneMaterialKind::ClothLayer0Cotton:   return 0.0020f;  // Field jacket / hoodie
+    case BoneMaterialKind::ClothLayer0Heavy:    return 0.0020f;  // Tailored ripstop shell / wool coat / parka hem
+    case BoneMaterialKind::ClothLayer1Knit:     return 0.0024f;  // Chunky ribbed knit cardigan / sweater
+    case BoneMaterialKind::ClothLayer2Trousers: return 0.0020f;  // Raw 14 oz denim / canvas cargo hem
+    case BoneMaterialKind::ClothLayer3Accent:   return 0.0018f;  // Tactical vest / apron / sash
+    case BoneMaterialKind::ClothLayer0Cotton:   return 0.0018f;  // Field jacket / hoodie
     case BoneMaterialKind::ClothLayer1Shirt:
-    default:                                    return 0.0014f;  // Cotton tee / scrub / blouse
+    default:                                    return 0.0013f;  // Cotton tee / scrub / blouse
   }
 }
 
@@ -240,26 +240,32 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
     struct DirectedEdge {
       uint32_t u = 0u;
       uint32_t v = 0u;
+      uint32_t opp = 0u;
       uint32_t count = 0u;
+    };
+    struct BoundaryEdgeRec {
+      uint32_t u = 0u;
+      uint32_t v = 0u;
+      uint32_t opp = 0u;
     };
     struct BoundaryVertLink {
       uint32_t nb[2] = {0u, 0u};
       uint8_t cnt = 0u;
     };
-    std::vector<std::pair<uint32_t, uint32_t>> boundary_edges;
+    std::vector<BoundaryEdgeRec> boundary_edges;
     std::vector<BoundaryVertLink> bnd_links;
 
     if (opt.extrude_hem_thickness || opt.emit_topstitch_relief) {
       std::unordered_map<uint64_t, DirectedEdge> edge_counts;
       edge_counts.reserve(nt0 * 2u);
 
-      auto add_edge = [&](uint32_t a, uint32_t b) {
+      auto add_edge = [&](uint32_t a, uint32_t b, uint32_t opp) {
         const uint32_t lo = std::min(a, b);
         const uint32_t hi = std::max(a, b);
         const uint64_t key = (static_cast<uint64_t>(lo) << 32u) | static_cast<uint64_t>(hi);
         auto it = edge_counts.find(key);
         if (it == edge_counts.end()) {
-          edge_counts.emplace(key, DirectedEdge{a, b, 1u});
+          edge_counts.emplace(key, DirectedEdge{a, b, opp, 1u});
         } else {
           ++it->second.count;
         }
@@ -272,15 +278,27 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
         if (a >= nv0 || b >= nv0 || c >= nv0) continue;
         const uint8_t vm = has_vm ? part.vertex_material[a] : def_m;
         if (!is_textile_material(vm)) continue;
-        add_edge(a, b);
-        add_edge(b, c);
-        add_edge(c, a);
+        add_edge(a, b, c);
+        add_edge(b, c, a);
+        add_edge(c, a, b);
       }
 
       boundary_edges.reserve(edge_counts.size() / 8u);
       for (const auto& kv : edge_counts) {
         if (kv.second.count == 1u) {
-          boundary_edges.emplace_back(kv.second.u, kv.second.v);
+          boundary_edges.push_back(BoundaryEdgeRec{kv.second.u, kv.second.v, kv.second.opp});
+        }
+      }
+
+      if (!boundary_edges.empty()) {
+        bnd_links.assign(nv0, {});
+        for (const auto& be : boundary_edges) {
+          auto link_uv = [&](uint32_t a, uint32_t b) {
+            auto& bl = bnd_links[a];
+            if (bl.cnt < 2u) bl.nb[bl.cnt++] = b;
+          };
+          link_uv(be.u, be.v);
+          link_uv(be.v, be.u);
         }
       }
     }
@@ -288,18 +306,6 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
     // 3. Automatic Twin-Needle Topstitch / Overlock Relief Beads (4-8 mm parallel to open hems & cuffs)
     //    plus delicate hem-stitch puckering & fold-crevice AO along finished boundaries!
     if (opt.emit_topstitch_relief && !boundary_edges.empty()) {
-      bnd_links.assign(nv0, {});
-      for (const auto& [u, v] : boundary_edges) {
-        auto link_uv = [&](uint32_t a, uint32_t b) {
-          auto& bl = bnd_links[a];
-          if (bl.cnt < 2u) {
-            bl.nb[bl.cnt++] = b;
-          }
-        };
-        link_uv(u, v);
-        link_uv(v, u);
-      }
-
       // 3D spatial hash of boundary vertices for fast O(1) distance queries (12 mm cell grid).
       constexpr float kCell = 0.012f;
       constexpr float kInvCell = 1.0f / kCell;
@@ -311,8 +317,8 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
       float bmax_x = -1e9f, bmax_y = -1e9f, bmax_z = -1e9f;
       std::vector<uint8_t> bnd_seen(nv0, 0u);
 
-      for (const auto& [u, v] : boundary_edges) {
-        for (uint32_t vi : {u, v}) {
+      for (const auto& be : boundary_edges) {
+        for (uint32_t vi : {be.u, be.v}) {
           if (bnd_seen[vi]) continue;
           bnd_seen[vi] = 1u;
           const float px = part.positions[vi * 3u];
@@ -461,9 +467,91 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
       recompute_part_normals(part);
     }
 
-    // 4. Watertight Rounded 3D Folded/Turned Hem Extrusion on Open Textile Boundary Edges
-    //    with 5-station rolled profile, crease shadow AO & organic hem-stitch waviness!
+    // 4. Watertight C1-Continuous Shared-Vertex Rounded 3D Folded/Turned Hem Extrusion!
+    //    Shares smooth per-vertex outward rim normals & station vertices along every neckline,
+    //    armhole, cuff & hem loop -> ZERO split flaps, ZERO sawtooth origami ruffles!
     if (opt.extrude_hem_thickness && !boundary_edges.empty()) {
+      // Accumulate outward rim vectors strictly pointing away from each boundary triangle's interior.
+      std::vector<std::array<float, 3>> v_rm(nv0, {0.0f, 0.0f, 0.0f});
+      std::vector<uint8_t> is_bnd_v(nv0, 0u);
+      for (const auto& be : boundary_edges) {
+        const uint32_t u = be.u;
+        const uint32_t v = be.v;
+        const uint32_t opp = be.opp;
+        is_bnd_v[u] = 1u;
+        is_bnd_v[v] = 1u;
+        const float ux = part.positions[u * 3u], uy = part.positions[u * 3u + 1u], uz = part.positions[u * 3u + 2u];
+        const float vx = part.positions[v * 3u], vy = part.positions[v * 3u + 1u], vz = part.positions[v * 3u + 2u];
+        const float ex = vx - ux, ey = vy - uy, ez = vz - uz;
+        const float elen = std::sqrt(ex * ex + ey * ey + ez * ez);
+        if (elen < 1e-7f) continue;
+        const float nxm = 0.5f * (part.normals[u * 3u] + part.normals[v * 3u]);
+        const float nym = 0.5f * (part.normals[u * 3u + 1u] + part.normals[v * 3u + 1u]);
+        const float nzm = 0.5f * (part.normals[u * 3u + 2u] + part.normals[v * 3u + 2u]);
+        float rmx = ey * nzm - ez * nym;
+        float rmy = ez * nxm - ex * nzm;
+        float rmz = ex * nym - ey * nxm;
+        const float rl = std::sqrt(rmx * rmx + rmy * rmy + rmz * rmz);
+        if (rl > 1e-7f) {
+          rmx /= rl; rmy /= rl; rmz /= rl;
+        } else {
+          continue;
+        }
+        // Verify outward direction away from opposite interior triangle vertex `opp`
+        if (opp < nv0) {
+          const float ox = 0.5f * (ux + vx) - part.positions[opp * 3u];
+          const float oy = 0.5f * (uy + vy) - part.positions[opp * 3u + 1u];
+          const float oz = 0.5f * (uz + vz) - part.positions[opp * 3u + 2u];
+          if (rmx * ox + rmy * oy + rmz * oz < 0.0f) {
+            rmx = -rmx; rmy = -rmy; rmz = -rmz;
+          }
+        }
+        v_rm[u][0] += rmx * elen; v_rm[u][1] += rmy * elen; v_rm[u][2] += rmz * elen;
+        v_rm[v][0] += rmx * elen; v_rm[v][1] += rmy * elen; v_rm[v][2] += rmz * elen;
+      }
+
+      // Normalize, orthogonalize against shell normal, and smooth 2 passes along boundary chains!
+      for (size_t i = 0u; i < nv0; ++i) {
+        if (!is_bnd_v[i]) continue;
+        const float nx = part.normals[i * 3u], ny = part.normals[i * 3u + 1u], nz = part.normals[i * 3u + 2u];
+        const float d = v_rm[i][0] * nx + v_rm[i][1] * ny + v_rm[i][2] * nz;
+        float rx = v_rm[i][0] - nx * d;
+        float ry = v_rm[i][1] - ny * d;
+        float rz = v_rm[i][2] - nz * d;
+        const float l = std::sqrt(rx * rx + ry * ry + rz * rz);
+        if (l > 1e-7f) {
+          v_rm[i] = {rx / l, ry / l, rz / l};
+        } else {
+          v_rm[i] = {nx, ny, nz};
+        }
+      }
+      for (int sit = 0; sit < 2; ++sit) {
+        auto nxt = v_rm;
+        for (size_t i = 0u; i < nv0; ++i) {
+          if (!is_bnd_v[i] || bnd_links[i].cnt < 2u) continue;
+          const uint32_t n0 = bnd_links[i].nb[0], n1 = bnd_links[i].nb[1];
+          float rx = 0.50f * v_rm[i][0] + 0.25f * (v_rm[n0][0] + v_rm[n1][0]);
+          float ry = 0.50f * v_rm[i][1] + 0.25f * (v_rm[n0][1] + v_rm[n1][1]);
+          float rz = 0.50f * v_rm[i][2] + 0.25f * (v_rm[n0][2] + v_rm[n1][2]);
+          const float nx = part.normals[i * 3u], ny = part.normals[i * 3u + 1u], nz = part.normals[i * 3u + 2u];
+          const float d = rx * nx + ry * ny + rz * nz;
+          rx -= nx * d; ry -= ny * d; rz -= nz * d;
+          const float l = std::sqrt(rx * rx + ry * ry + rz * rz);
+          if (l > 1e-7f) nxt[i] = {rx / l, ry / l, rz / l};
+        }
+        v_rm.swap(nxt);
+      }
+
+      auto blend_nrm = [](float fx, float fy, float fz, float rx, float ry, float rz,
+                          float wf, float wr, float out_n[3]) {
+        float x = fx * wf + rx * wr;
+        float y = fy * wf + ry * wr;
+        float z = fz * wf + rz * wr;
+        const float l = std::sqrt(x * x + y * y + z * z);
+        if (l > 1e-7f) { x /= l; y /= l; z /= l; } else { x = fx; y = fy; z = fz; }
+        out_n[0] = x; out_n[1] = y; out_n[2] = z;
+      };
+
       auto push_hem_station = [&](uint32_t src_v, float out_d, float in_d,
                                   float rmx, float rmy, float rmz,
                                   float n_out0, float n_out1, float n_out2,
@@ -500,105 +588,56 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
       };
 
       const bool with_rolled_lip = opt.emit_rolled_hem_lip;
-      for (const auto& [u, v] : boundary_edges) {
-        const uint8_t vmu = has_vm ? part.vertex_material[u] : def_m;
-        const uint8_t vmv = has_vm ? part.vertex_material[v] : def_m;
-        const float tu = hem_thickness_for_mat(vmu) * t_scale;
-        const float tv = hem_thickness_for_mat(vmv) * t_scale;
+      constexpr int kStations = 5;
+      constexpr float kOutF[kStations] = {0.00f, 0.08f, 0.02f, -0.16f, -0.54f};
+      constexpr float kInF[kStations]  = {0.00f, 0.16f, 0.56f,  0.90f,  1.08f};
+      constexpr float kWaveF[kStations] = {0.20f, 0.65f, 0.45f, 0.25f, 0.12f};
+      constexpr int kAoDrop[kStations] = {-1, 4, 13, 26, 44};
+      constexpr float kSkinF[kStations] = {0.88f, 0.36f, -0.20f, -0.84f, -0.96f};
+      constexpr float kRimF[kStations]  = {0.48f, 0.93f,  0.98f,  0.54f, -0.14f};
 
-        // True outward rim normal `e_uv x (+n_avg)` pointing strictly away from cloth interior.
-        const float ux = part.positions[u * 3u], uy = part.positions[u * 3u + 1u], uz = part.positions[u * 3u + 2u];
-        const float vx = part.positions[v * 3u], vy = part.positions[v * 3u + 1u], vz = part.positions[v * 3u + 2u];
-        const float ex = vx - ux, ey = vy - uy, ez = vz - uz;
-        const float nxm = 0.5f * (part.normals[u * 3u] + part.normals[v * 3u]);
-        const float nym = 0.5f * (part.normals[u * 3u + 1u] + part.normals[v * 3u + 1u]);
-        const float nzm = 0.5f * (part.normals[u * 3u + 2u] + part.normals[v * 3u + 2u]);
-        float rmx = ey * nzm - ez * nym;
-        float rmy = ez * nxm - ex * nzm;
-        float rmz = ex * nym - ey * nxm;
-        const float rl = std::sqrt(rmx * rmx + rmy * rmy + rmz * rmz);
-        if (rl > 1e-7f) {
-          rmx /= rl; rmy /= rl; rmz /= rl;
-        } else {
-          rmx = nxm; rmy = nym; rmz = nzm;
-        }
-        // Normalize mid front normal for clean blending
-        const float mnl = std::sqrt(nxm * nxm + nym * nym + nzm * nzm);
-        const float fnx = (mnl > 1e-7f) ? (nxm / mnl) : 0.0f;
-        const float fny = (mnl > 1e-7f) ? (nym / mnl) : 1.0f;
-        const float fnz = (mnl > 1e-7f) ? (nzm / mnl) : 0.0f;
-
-        auto blend_nrm = [](float fx, float fy, float fz, float rx, float ry, float rz,
-                            float wf, float wr, float out_n[3]) {
-          float x = fx * wf + rx * wr;
-          float y = fy * wf + ry * wr;
-          float z = fz * wf + rz * wr;
-          const float l = std::sqrt(x * x + y * y + z * z);
-          if (l > 1e-7f) { x /= l; y /= l; z /= l; } else { x = fx; y = fy; z = fz; }
-          out_n[0] = x; out_n[1] = y; out_n[2] = z;
-        };
-
-        // Organic hem-stitch waviness along edge length (breaks rigid machined edge)
-        const float wave_u = std::sin((ux + uy * 1.13f + uz * 0.71f) * 520.0f) * 0.00016f +
-                             std::cos((ux * 0.83f - uz) * 360.0f) * 0.00009f;
-        const float wave_v = std::sin((vx + vy * 1.13f + vz * 0.71f) * 520.0f) * 0.00016f +
-                             std::cos((vx * 0.83f - vz) * 360.0f) * 0.00009f;
-        const float wu = wave_u * t_scale;
-        const float wv = wave_v * t_scale;
-
+      constexpr uint32_t kUnset = 0xFFFFFFFFu;
+      std::vector<std::array<uint32_t, kStations>> v_hem(nv0, {kUnset, kUnset, kUnset, kUnset, kUnset});
+      const int n_st = with_rolled_lip ? kStations : 2;
+      auto ensure_hem_vert = [&](uint32_t vi) -> const std::array<uint32_t, kStations>& {
+        if (v_hem[vi][0] != kUnset) return v_hem[vi];
+        const uint8_t vm = has_vm ? part.vertex_material[vi] : def_m;
+        const float tv = hem_thickness_for_mat(vm) * t_scale;
+        const float fnx = part.normals[vi * 3u];
+        const float fny = part.normals[vi * 3u + 1u];
+        const float fnz = part.normals[vi * 3u + 2u];
+        const float rmx = v_rm[vi][0], rmy = v_rm[vi][1], rmz = v_rm[vi][2];
+        const float px = part.positions[vi * 3u], py = part.positions[vi * 3u + 1u], pz = part.positions[vi * 3u + 2u];
+        const float wave = (std::sin((px + py * 1.13f + pz * 0.71f) * 520.0f) * 0.00008f +
+                            std::cos((px * 0.83f - pz) * 360.0f) * 0.00005f) * t_scale;
         if (!with_rolled_lip) {
-          // Compact 2-station fallback bevel if rolled lip disabled
-          float outer_n[3], rim_n[3];
+          float outer_n[3];
           blend_nrm(fnx, fny, fnz, rmx, rmy, rmz, 0.28f, 0.72f, outer_n);
-          rim_n[0] = rmx; rim_n[1] = rmy; rim_n[2] = rmz;
-          const uint32_t uo = push_hem_station(u, 0.0f, 0.0f, rmx, rmy, rmz, outer_n[0], outer_n[1], outer_n[2], 8);
-          const uint32_t vo = push_hem_station(v, 0.0f, 0.0f, rmx, rmy, rmz, outer_n[0], outer_n[1], outer_n[2], 8);
-          const uint32_t ui = push_hem_station(u, 0.0f, tu, rmx, rmy, rmz, rim_n[0], rim_n[1], rim_n[2], 28);
-          const uint32_t vi = push_hem_station(v, 0.0f, tv, rmx, rmy, rmz, rim_n[0], rim_n[1], rim_n[2], 28);
-          // Strictly outward CCW winding (`(ui - uo) x (vo - uo) = +rim_n`)
-          part.indices.push_back(uo); part.indices.push_back(ui); part.indices.push_back(vo);
-          part.indices.push_back(uo); part.indices.push_back(ui); part.indices.push_back(vi);
-          ++rep.hem_bevel_edges;
-          rep.hem_bevel_tris_added += 2u;
-          rep.rolled_hem_lip_verts += 4u;
+          v_hem[vi][0] = push_hem_station(vi, 0.0f, 0.0f, rmx, rmy, rmz, outer_n[0], outer_n[1], outer_n[2], 8);
+          v_hem[vi][1] = push_hem_station(vi, 0.0f, tv,   rmx, rmy, rmz, rmx, rmy, rmz, 26);
+          rep.rolled_hem_lip_verts += 2u;
         } else {
-          // 5-station rounded 3D folded/turned hem profile:
-          //   k=0: outer seam root (0, 0)
-          //   k=1: rounded outer hem roll belly (+0.22*t out, 0.18*t in)
-          //   k=2: outer turn crease crown (+0.10*t out, 0.72*t in)
-          //   k=3: inner rounded return lip (-0.16*t out, 1.10*t in)
-          //   k=4: folded inner hem tuck-back edge (-0.74*t out, 1.36*t in)
-          constexpr int kStations = 5;
-          constexpr float kOutF[kStations] = {0.00f, 0.22f, 0.10f, -0.16f, -0.74f};
-          constexpr float kInF[kStations]  = {0.00f, 0.18f, 0.72f,  1.10f,  1.36f};
-          constexpr float kWaveF[kStations] = {0.35f, 1.00f, 0.72f, 0.45f, 0.22f};
-          constexpr int kAoDrop[kStations] = {-2, 4, 14, 30, 52};
-          constexpr float kSkinF[kStations] = {0.86f, 0.36f, -0.20f, -0.84f, -0.96f};
-          constexpr float kRimF[kStations]  = {0.50f, 0.93f,  0.98f,  0.54f, -0.14f};
-
-          float sn[kStations][3];
           for (int k = 0; k < kStations; ++k) {
-            blend_nrm(fnx, fny, fnz, rmx, rmy, rmz, kSkinF[k], kRimF[k], sn[k]);
+            float sn[3];
+            blend_nrm(fnx, fny, fnz, rmx, rmy, rmz, kSkinF[k], kRimF[k], sn);
+            v_hem[vi][k] = push_hem_station(
+                vi, kOutF[k] * tv + wave * kWaveF[k], kInF[k] * tv,
+                rmx, rmy, rmz, sn[0], sn[1], sn[2], kAoDrop[k]);
           }
-
-          uint32_t hu[kStations];
-          uint32_t hv[kStations];
-          for (int k = 0; k < kStations; ++k) {
-            const float wave_off = 0.5f * (wu + wv) * kWaveF[k];
-            hu[k] = push_hem_station(u, kOutF[k] * tu + wave_off, kInF[k] * tu,
-                                     rmx, rmy, rmz, sn[k][0], sn[k][1], sn[k][2], kAoDrop[k]);
-            hv[k] = push_hem_station(v, kOutF[k] * tv + wave_off, kInF[k] * tv,
-                                     rmx, rmy, rmz, sn[k][0], sn[k][1], sn[k][2], kAoDrop[k]);
-          }
-          for (int k = 0; k + 1 < kStations; ++k) {
-            // Strictly outward CCW winding matching `dprof x e_uv = dout*n + din*rm`!
-            part.indices.push_back(hu[k]);     part.indices.push_back(hu[k + 1]); part.indices.push_back(hv[k]);
-            part.indices.push_back(hu[k + 1]); part.indices.push_back(hv[k + 1]); part.indices.push_back(hv[k]);
-          }
-          ++rep.hem_bevel_edges;
-          rep.hem_bevel_tris_added += 8u;
-          rep.rolled_hem_lip_verts += 10u;
+          rep.rolled_hem_lip_verts += static_cast<size_t>(kStations);
         }
+        return v_hem[vi];
+      };
+
+      for (const auto& be : boundary_edges) {
+        const auto& hu = ensure_hem_vert(be.u);
+        const auto& hv = ensure_hem_vert(be.v);
+        for (int k = 0; k + 1 < n_st; ++k) {
+          part.indices.push_back(hu[k]);     part.indices.push_back(hu[k + 1]); part.indices.push_back(hv[k]);
+          part.indices.push_back(hu[k + 1]); part.indices.push_back(hv[k + 1]); part.indices.push_back(hv[k]);
+        }
+        ++rep.hem_bevel_edges;
+        rep.hem_bevel_tris_added += static_cast<size_t>((n_st - 1) * 2);
         modified = true;
       }
     }

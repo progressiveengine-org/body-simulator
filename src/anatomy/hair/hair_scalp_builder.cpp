@@ -729,7 +729,10 @@ void HairBuildState::build_scalp_layer() {
           const float oval_curve = (is_kira_hl
                                         ? (0.0095f * std::exp(-dx_khl * dx_khl * 1.25f))
                                         : (0.0185f * std::pow(1.0f - smoothstep01(0.008f, 0.062f, ax), 1.15f) + temp_recess_c + left_soft)) * lat_fade;
-          const float arch_m = (oval_curve +
+          // Phase H60 Smooth Oval Forehead Trim: dissolves discrete atlas-triangle V-teeth along Hannah's hairline!
+          const float hl_floor_y = head_c.y + (0.080f - 0.016f * smoothstep01(0.016f, 0.062f, ax)) * h_scale;
+          const float vtooth_trim = (!is_kira_hl && p.y < hl_floor_y) ? ((hl_floor_y - p.y) / h_scale * 1.12f * lat_fade) : 0.0f;
+          const float arch_m = (oval_curve + vtooth_trim +
                                 (0.0012f * std::sin(p.x * 78.0f + 0.7f) +
                                  0.0007f * std::cos(p.x * 195.0f - 0.5f) +
                                  0.0004f * std::sin(p.x * 370.0f + 1.2f)) * lat_fade) * fz * h_scale;

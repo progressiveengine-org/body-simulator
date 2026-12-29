@@ -509,7 +509,7 @@ bool eval_pt_textile_or_gear_material(
     } else if (m == M::ClothLayer0Heavy) {
       // Robustly differentiate Hannah's dark-navy ripstop trauma vest (over bright white scrubs) vs
       // Lukas's boiled-wool Melton navy work coat (over cool heather-grey sweater)!
-      const bool is_ripstop_vest = (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
+      const bool is_ripstop_vest = (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.55f &&
                                     opt.cloth.cloth_color1[0] > 0.55f);
       is_lukas_wool_coat = (!is_ripstop_vest && opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.3f &&
                             opt.cloth.cloth_color0[0] < 0.07f && opt.cloth.cloth_color1[0] < 0.22f);
@@ -517,14 +517,14 @@ bool eval_pt_textile_or_gear_material(
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));
       const float drape_base = tx_vnoise3(hit.pos * 16.0f);
-      const float drape_x = (tx_vnoise3(hit.pos * 16.0f + V3{0.38f, 0.0f, 0.0f}) - drape_base) * (is_ripstop_vest ? 3.4f : 3.6f);
-      const float drape_y = (tx_vnoise3(hit.pos * 16.0f + V3{0.0f, 0.38f, 0.0f}) - drape_base) * (is_ripstop_vest ? 2.6f : 2.8f);
+      const float drape_x = (tx_vnoise3(hit.pos * 16.0f + V3{0.38f, 0.0f, 0.0f}) - drape_base) * (is_ripstop_vest ? 1.1f : 3.6f);
+      const float drape_y = (tx_vnoise3(hit.pos * 16.0f + V3{0.0f, 0.38f, 0.0f}) - drape_base) * (is_ripstop_vest ? 0.9f : 2.8f);
       float rip = 0.0f;
       float wool_twill = 0.0f;
       if (is_ripstop_vest) {
         const float rip_x = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.x * 580.0f + hit.pos.z * 420.0f)));
         const float rip_y = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.y * 580.0f)));
-        rip = std::max(rip_x, rip_y) * 0.46f;
+        rip = std::max(rip_x, rip_y) * 0.28f;
       } else if (is_lukas_wool_coat) {
         // Authentic brushed 2/2 diagonal twill boiled Melton wool weave (Lukas Ref 1 & 8K!):
         // fine diagonal ribbed twill + cross-over warp micro-weave + rich brushed wool fiber nap!
@@ -532,18 +532,19 @@ bool eval_pt_textile_or_gear_material(
         const float cross_w = std::sin((hit.pos.x - hit.pos.y * 0.72f + hit.pos.z * 0.45f) * 520.0f);
         wool_twill = std::sin(tw_ph) * 0.62f + cross_w * 0.38f * 0.5f + 0.5f;
       }
-      const float edge_patina = smoothstep01(0.84f, 0.95f, hit.ao) * (is_ripstop_vest ? 0.04f : 0.10f);
-      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.45f) + drape_x + rip * 0.35f + (wool_twill - 0.5f) * 1.35f;
-      wv_v = fine * (is_ripstop_vest ? 1.00f : 2.10f) + drape_y + rip * 0.35f - (wool_twill - 0.5f) * 1.15f;
+      const float edge_patina = smoothstep01(0.84f, 0.95f, hit.ao) * (is_ripstop_vest ? 0.02f : 0.10f);
+      wv_u = nap * (is_ripstop_vest ? 0.22f : 2.45f) + drape_x + rip * 0.30f + (wool_twill - 0.5f) * 1.35f;
+      wv_v = fine * (is_ripstop_vest ? 0.24f : 2.10f) + drape_y + rip * 0.30f - (wool_twill - 0.5f) * 1.15f;
       if (is_ripstop_vest) {
-        base_c = base_c * (0.94f + 0.14f * nap + 0.06f * (drape_base - 0.5f) + 0.20f * rip + edge_patina);
+        // Sleek uniform dark slate-navy woven technical ripstop (zero blotchy low-frequency wool camo clouds!)
+        base_c = base_c * (0.95f + 0.018f * nap + 0.025f * (drape_base - 0.5f) + 0.10f * rip + edge_patina);
       } else {
         base_c = base_c * ((0.86f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.18f * (wool_twill - 0.5f) + edge_patina) *
                            (is_lukas_wool_coat ? 0.94f : 1.0f)) +
                  V3{0.011f, 0.013f, 0.020f} * wool_speck;
       }
-      custom_rough = is_ripstop_vest ? 0.82f : 0.90f;
-      custom_sheen = is_ripstop_vest ? 0.28f : 0.62f;
+      custom_rough = is_ripstop_vest ? 0.74f : 0.90f;
+      custom_sheen = is_ripstop_vest ? 0.18f : 0.62f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-cobalt matte-satin nitrile medical exam gloves (Hannah!): thin limp elastomer crease folds + latex sheen!
       sp.cls = BsdfClass::DiffuseOpaque;
@@ -587,7 +588,7 @@ bool eval_pt_textile_or_gear_material(
     }
     const bool is_ripstop_my = (m == M::ClothLayer0Heavy &&
                                 (is_sabine_outfit ||
-                                 (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
+                                 (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.55f &&
                                   opt.cloth.cloth_color1[0] > 0.55f)));
     const bool is_olive_my = (m == M::ClothLayer1Knit && base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
     const bool is_denim_my = (!is_sabine_outfit && m == M::ClothLayer2Trousers && base_luma <= 0.58f &&
@@ -625,6 +626,9 @@ bool eval_pt_textile_or_gear_material(
     if (is_lukas_wool_coat) {
       sp.sheen_weight = std::max(0.48f, ce.fuzz_weight * 0.85f);
       sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.18f, 0.34f}, 0.54f);
+    } else if (is_ripstop_my) {
+      sp.sheen_weight = std::max(0.16f, ce.fuzz_weight * 0.55f);
+      sp.sheen_tint = lerp3(sp.albedo, {0.12f, 0.16f, 0.24f}, 0.35f);
     } else if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
       sp.sheen_weight = std::max(0.40f, ce.fuzz_weight * 0.80f);
       sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.20f, 0.36f}, 0.52f);

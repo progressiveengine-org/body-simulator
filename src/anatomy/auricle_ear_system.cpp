@@ -632,8 +632,8 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float rim_env = clamp01(std::max(rim_outer, rim_top * 0.92f));
     if (rim_env > 0.005f) {
       const float roll = clamp01(params.helix_roll_01) - 0.50f;
-      p.x += sx * (0.00055f * roll) * rim_env * h_scale;
-      p.z += (0.00065f * roll) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
+      p.x += sx * (0.00145f * roll + 0.00055f) * rim_env * h_scale;
+      p.z += (0.00125f * roll) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
     }
     const float top_env = smoothstep01(0.68f, 0.96f, v_y) * w_ear;
     if (top_env > 0.005f) {
@@ -672,9 +672,8 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float ah_inf  = std::exp(-std::pow((v_y - inf_v) / 0.062f, 2.0f)) *
                           smoothstep01(0.26f, 0.38f, u_z) * (1.0f - smoothstep01(0.56f, 0.68f, u_z));
     const float ah_w = clamp01(ah_stem + 0.68f * ah_sup + 0.92f * ah_inf) * w_ear;
-    // Phase H52 Preserve Clean Native BFAC0001 Cartilage (`hannah_raw_bfac_ear_shaded.png`): gentle delta modulation
-    // ONLY (eliminates crumpled double-helix / pinched mid-ear cliff caused by stacking +4.4/-5.9 mm reliefs!)
-    const float ah_amp = 0.00085f * clampf(params.antihelix_prominence, -1.0f, 1.0f);
+    // Phase H52/H60 Sculptural C2 Cartilage Relief (2-pass Taubin keeps it silky smooth while unlocking true photo depth!)
+    const float ah_amp = 0.00195f * clampf(params.antihelix_prominence, -1.0f, 1.0f);
     p.x += sx * ah_amp * ah_w * (0.30f + 0.70f * front_ear_w) * h_scale;
 
     const float scapha_d = std::exp(-std::pow((u_z - 0.755f) / 0.085f, 2.0f)) *
@@ -683,24 +682,24 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                             std::exp(-std::pow((v_y - 0.77f) / 0.085f, 2.0f)) * w_ear;
     const float intertrag = std::exp(-std::pow((u_z - 0.24f) / 0.075f, 2.0f)) *
                             std::exp(-std::pow((v_y - 0.26f) / 0.065f, 2.0f)) * w_ear;
-    p.x -= sx * (0.00045f * scapha_d + 0.00040f * tri_fossa) * front_ear_w * h_scale;
+    p.x -= sx * (0.00110f * scapha_d + 0.00100f * tri_fossa + 0.00075f * intertrag) * front_ear_w * h_scale;
 
     const float cymba_w = std::exp(-std::pow((u_z - 0.38f) / 0.130f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.59f) / 0.085f, 2.0f)) * w_ear;
     const float cavum_w = std::exp(-std::pow((u_z - 0.32f) / 0.165f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.41f) / 0.145f, 2.0f)) * w_ear;
     const float concha_w = clamp01(std::max(cavum_w, cymba_w * 0.92f));
-    const float concha_amp = 0.00110f * clampf(params.concha_depth, -1.0f, 1.0f);
+    const float concha_amp = 0.00240f * clampf(params.concha_depth, -1.0f, 1.0f);
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
 
-    // Gentle Tragus & Antitragus delta modulation
+    // Crisp Tragus & Antitragus cartilaginous relief
     const float trag_w = std::exp(-std::pow((u_z - 0.12f) / 0.095f, 2.0f)) *
                          std::exp(-std::pow((v_y - 0.39f) / 0.075f, 2.0f)) * w_ear;
-    p.x += sx * (0.00095f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w * h_scale;
+    p.x += sx * (0.00165f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w * h_scale;
 
     const float atrag_w = std::exp(-std::pow((u_z - 0.38f) / 0.095f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.27f) / 0.062f, 2.0f)) * w_ear;
-    p.x += sx * (0.00075f * clampf(params.antitragus_prominence, -1.0f, 1.0f)) * atrag_w * front_ear_w * h_scale;
+    p.x += sx * (0.00120f * clampf(params.antitragus_prominence, -1.0f, 1.0f)) * atrag_w * front_ear_w * h_scale;
 
     // 6. Cauliflower Ear (Perichondrial Hematoma Fibrocartilage Thickening & Nodular Swelling)
     if (params.cauliflower_fibrosis_01 > 0.03f) {
@@ -752,9 +751,9 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                                     ? (std::exp(-std::pow((u_z - 0.34f) / 0.036f, 2.0f)) *
                                        std::exp(-std::pow((v_y - 0.165f) / 0.024f, 2.0f)) * w_ear * 0.22f)
                                     : 0.0f;
-        // Phase H52 Subtle Natural Cavity AO ONLY (let CPU path tracer compute physical ear shadows; kills dirty black smudges!)
-        ao_f -= (0.28f * meatus_w + 0.14f * concha_w + 0.06f * scapha_w + 0.06f * tri_ao + 0.06f * intertrag + pierce_ao * 0.65f) * front_ear_w;
-        ao_f += (0.04f * rim_env + 0.04f * ah_w) * front_ear_w;
+        // Phase H60 Photorealistic Deep Cavity AO inside concha/meatus/scapha/fossa (matches Side_right_head_8k contrast!)
+        ao_f -= (0.44f * meatus_w + 0.26f * concha_w + 0.14f * scapha_w + 0.14f * tri_ao + 0.12f * intertrag + pierce_ao * 0.72f) * front_ear_w;
+        ao_f += (0.06f * rim_env + 0.05f * ah_w) * front_ear_w;
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);
           const float cr_w = std::exp(-std::pow((v_y - line_v) / 0.036f, 2.0f)) *

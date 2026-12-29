@@ -65,8 +65,8 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float center_w = 1.0f - std::fabs(std::cos(lock_ang)) * 0.40f;
       const float lock_len = (0.220f + 0.072f * center_w + 0.048f * rand01(lseed + 3u)) * h_scale;
       const float t_len = lock_len * (tail_fly ? (0.64f + 0.44f * rand01(seed + 3u)) : (0.68f + 0.40f * rand01(seed + 3u)));
-      const float lock_flare = (0.022f + 0.016f * rand01(lseed + 4u)) * h_scale;
-      const float lock_x_bias = (std::cos(lock_ang) * 0.026f + rand_signed(lseed + 8u) * 0.014f) * h_scale;
+      const float lock_flare = (0.015f + 0.011f * rand01(lseed + 4u)) * h_scale;
+      const float lock_x_bias = (std::cos(lock_ang) * 0.014f + rand_signed(lseed + 8u) * 0.010f) * h_scale;
       // Synchronized soft 2B S-wave with gentle phase drift so adjacent locks wave together as one silky curtain!
       const float lock_wave_ph = static_cast<float>(lock_id) * 0.55f + rand_signed(lseed + 5u) * 0.40f;
       const float lock_wave_freq = 1.55f + 0.36f * rand01(lseed + 11u);

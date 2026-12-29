@@ -157,7 +157,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
-        therm_neck.collar_style = CollarStyle::RibbedCrewNeck;
+        therm_neck.collar_style = CollarStyle::None;
         therm_neck.collar_clearance_m = 0.0012f;
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
@@ -696,14 +696,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Phase H25/H41/H58 Tailored Slim Slate-Navy Surgical Trauma Vest: 18.5 mm outer clearance clears the 9.4 mm
-        // white scrub + XPBD air-loft cleanly with zero pre-solve interpenetration & zero back-panel buckling spikes!
-        os.y_bottom_h = 0.978f; os.y_top_h = 1.458f; os.sleeve_min_y_h = 2.0f;
+        // Phase H25/H41/H58/H60 Tailored Slim Slate-Navy Surgical Trauma Vest: 20.0 mm outer clearance clears the
+        // 9.4 mm white scrub + XPBD air-loft cleanly with zero pre-solve interpenetration & zero back-panel buckling!
+        os.y_bottom_h = 0.978f; os.y_top_h = 1.456f; os.sleeve_min_y_h = 2.0f;
         os.open_front = true; os.front_gap_m = 0.064f;
         os.straight_placket = true;
-        os.offset_m = 0.0185f;
-        os.fold_amp_m = 0.0020f;
-        os.chest_bridge_01 = 0.95f; os.hang_stiffness = 0.996f;
+        os.offset_m = 0.0200f;
+        os.fold_amp_m = 0.0014f;
+        os.chest_bridge_01 = 0.95f; os.hang_stiffness = 0.997f;
         os.waist_flare_m = 0.0f; os.hem_flare_m = 0.0f;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:

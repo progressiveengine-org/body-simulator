@@ -727,7 +727,7 @@ size_t resolve_cloth_self_collision(
           const float wb = inv_m[ib];
           const float wsum = wa + wb;
           if (wsum <= 0.0f) continue;
-          const float push = 0.44f * (min_sep_m - dist) / wsum;
+          const float push = 0.22f * (min_sep_m - dist) / wsum;
           const V3 dir = d * (1.0f / dist);
           p[ia] = p[ia] - dir * (push * wa);
           p[ib] = p[ib] + dir * (push * wb);
