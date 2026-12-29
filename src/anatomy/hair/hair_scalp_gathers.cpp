@@ -222,7 +222,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float sweep_u = std::sin(std::min(1.0f, u * 1.55f) * 0.5f * kPi);
       const float x = br_start.x - (0.062f * sweep_u - 0.004f * u) * h_scale;
       const float y = br_start.y - br_len * u;
-      const float z = br_start.z + (0.142f * smoothstep01(0.0f, 0.44f, u) + 0.012f * std::sin(u * kPi)) * h_scale;
+      const float z = br_start.z + (0.160f * smoothstep01(0.0f, 0.42f, u) + 0.015f * std::sin(u * kPi)) * h_scale;
       return {x, y, z};
     };
     std::vector<V3> spine;

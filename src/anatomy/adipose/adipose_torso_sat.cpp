@@ -838,18 +838,19 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               float dz = 0.0f;
 
               if (pr == 0u) {
-                const float pel_post_w = std::exp(-std::pow((yn - 0.880f) / 0.056f, 2.0f)) *
-                                         smoothstep01(-0.010f, -0.052f, zn);
-                dz += 0.03316f * pel_post_w * st_scale;
+                const float mid_cleft_safe = 0.35f + 0.65f * smoothstep01(0.012f, 0.045f, axn);
+                const float pel_post_w = std::exp(-std::pow((yn - 0.880f) / 0.060f, 2.0f)) *
+                                         smoothstep01(-0.010f, -0.052f, zn) * mid_cleft_safe;
+                dz += 0.02200f * pel_post_w * st_scale;
                 const float pel_ant_w = std::exp(-std::pow((yn - 0.912f) / 0.056f, 2.0f)) *
                                         smoothstep01(0.015f, 0.055f, zn);
                 dz += 0.05200f * pel_ant_w * st_scale;
                 const float glute_w = std::exp(-std::pow((yn - 0.865f) / 0.045f, 2.0f)) *
                                       smoothstep01(-0.025f, -0.065f, zn);
                 dz += 0.00337f * glute_w * st_scale;
-                const float sacral_w = std::exp(-std::pow((yn - 0.948f) / 0.036f, 2.0f)) *
-                                       smoothstep01(-0.012f, -0.052f, zn);
-                dz += 0.04950f * sacral_w * st_scale;
+                const float sacral_w = std::exp(-std::pow((yn - 0.948f) / 0.056f, 2.0f)) *
+                                       smoothstep01(-0.012f, -0.052f, zn) * mid_cleft_safe;
+                dz += 0.03000f * sacral_w * st_scale;
                 const float abd_w = std::exp(-std::pow((yn - 1.095f) / 0.052f, 2.0f)) *
                                     smoothstep01(0.020f, 0.070f, zn);
                 dz += 0.03248f * abd_w * st_scale;

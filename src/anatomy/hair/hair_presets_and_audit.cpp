@@ -94,12 +94,11 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
   float r_lin = std::clamp(0.78f * std::exp(-3.45f * eum - 0.12f * phe), 0.016f, 0.84f);
   float g_lin = std::clamp(0.73f * std::exp(-3.72f * eum - 0.85f * phe - 0.80f * phe * phe), 0.013f, 0.78f);
   float b_lin = std::clamp(0.66f * std::exp(-3.98f * eum - 1.90f * phe - 2.10f * phe * phe), 0.010f, 0.70f);
-  // Sabine Steinbach Sommer (#22) copper-ginger hair reflectance calibration (8K/2K reference lock):
-  // Dampens neon-orange overshoot and lifts warm auburn-copper midtones to linear (0.458, 0.142, 0.035).
+  // Sabine Steinbach Sommer (#22) sunlit fiery copper-ginger hair reflectance calibration (v231 brightness restore):
   if (genotype.preset_id == "sabine_sova2" || (eum < 0.16f && phe > 0.85f)) {
-    r_lin = std::clamp(r_lin * 0.67f, 0.24f, 0.56f);
-    g_lin = std::clamp(g_lin * 0.59f, 0.085f, 0.21f);
-    b_lin = std::clamp(b_lin * 1.42f, 0.022f, 0.068f);
+    r_lin = std::clamp(r_lin * 0.92f, 0.34f, 0.68f);
+    g_lin = std::clamp(g_lin * 0.84f, 0.125f, 0.28f);
+    b_lin = std::clamp(b_lin * 1.18f, 0.024f, 0.072f);
   }
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader

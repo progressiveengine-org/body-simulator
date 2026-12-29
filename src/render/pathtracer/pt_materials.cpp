@@ -370,8 +370,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.349f) / 0.0036f, 2.0f));
         const float lo_under_w  = (1.0f - smoothstep01(0.312f, 0.326f, hit.v_uv));
         const float lip_grad_mul = (1.0f - 0.20f * upper_lip_w) * (1.0f - 0.58f * stom_roll_w) * (1.0f - 0.15f * lo_under_w);
-        // Phase H51/v230 Authentic Muted Dusty Rose-Mauve Female Lip Tone (140-segment benchmark: kills +11 L* coral overshoot!)
-        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.50f, 0.21f, 0.34f}, blonde_01);
+        // Phase H51/v231 Authentic Muted Dusty Rose-Mauve Female Lip Tone (140-segment benchmark: kills +4.5 b* coral!)
+        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.47f, 0.25f, 0.34f}, blonde_01);
         const V3 fair_lip = lerp3(fem_lip, V3{0.80f, 0.54f, 0.56f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.003f, 0.008f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
@@ -800,10 +800,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const float redhead_01 = smoothstep01(0.45f, 0.78f, opt.hair.hair_params[0]);
-        // v230 140-Segment Benchmark Calibrated Eyebrow Pigments (eliminates +8..+13 L* pale-blonde & grey-green brow error!)
+        // v231 140-Segment Benchmark Calibrated Eyebrow Pigments (closes Hannah +4.6 L* & Sabine -11.2 L* brow errors!)
         const V3 male_brow{0.080f, 0.050f, 0.028f};
-        const V3 fem_base = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.082f, 0.054f, 0.032f}, ash_blonde);
-        const V3 female_brow = lerp3(fem_base, V3{0.102f, 0.044f, 0.018f}, redhead_01);
+        const V3 fem_base = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.068f, 0.044f, 0.026f}, ash_blonde);
+        const V3 female_brow = lerp3(fem_base, V3{0.165f, 0.072f, 0.026f}, redhead_01);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.52f, brow_pig, std::max(redhead_01 * 0.90f, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male)));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);

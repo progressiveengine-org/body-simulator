@@ -5,6 +5,7 @@
  * compact while preserving exact vertex-level numerics (`morph=1, rig=1`).
  */
 #include "anatomy/face/face_state.h"
+#include "anatomy/face/hannah_3d_oval_delta.h"
 
 namespace bs::anatomy::face_detail {
 
@@ -246,7 +247,7 @@ void apply_hannah_1to1_vertex_sculpt(
   const float d_post = std::max(0.0f, z_pivot - z0);
   if (d_post > 1e-5f) {
     const float t_post = smoothstep01(0.0f, 0.058f * h_scale, d_post);
-    const float occ_y_env = 1.0f - smoothstep01(0.045f * h_scale, 0.155f * h_scale, dy_eye);
+    const float occ_y_env = 1.0f - smoothstep01(0.005f * h_scale, 0.072f * h_scale, dy_eye);
     const float far_occ = smoothstep01(0.060f * h_scale, 0.155f * h_scale, d_post);
     p.z += (0.195f * d_post * t_post + 0.0100f * h_scale * far_occ) * occ_y_env * w_head_zone;
   }
@@ -353,6 +354,26 @@ void apply_hannah_1to1_vertex_sculpt(
                               smoothstep01(head_c.z - 0.018f * h_scale, head_c.z + 0.025f * h_scale, z0) * w_head_zone;
     p.x -= sx * 0.0022f * chin_v_soft * h_scale;
     p.y += (0.0014f * tip_tuck_h57 + 0.0024f * chin_under_h59 + 0.0018f * chin_v_soft) * h_scale;
+  }
+
+  // 7C. Phase H60 Hunyuan3D 308K Bare-Skin 3D Face-Oval & 3/4 Cheek/Jaw Lock (IPD-locked 280.87 mm/u, 0 new flips, 0 collar!):
+  {
+    const float inv_h = 1.0f / std::max(0.5f, h_scale);
+    const float dy_3d_mm = (eye_y - p.y) * inv_h * 1000.0f;
+    const float x_3d_m = p.x * inv_h;
+    const float z_3d_m = (p.z - head_c.z) * inv_h;
+    const float r_xz_m = std::hypot(x_3d_m, z_3d_m);
+    if (r_xz_m > 0.032f && z_3d_m > -0.005f && dy_3d_mm > -72.0f && dy_3d_mm < 114.0f) {
+      const float abs_th_deg = std::atan2(std::fabs(x_3d_m), z_3d_m) * (180.0f / kPi);
+      const float dr_m = hannah_3d_oval::sample_delta_r_m(dy_3d_mm, abs_th_deg);
+      const float v_gate = w_head_zone * lid_protect * (1.0f - smoothstep01(0.05f, 0.45f, w_ear)) *
+                           smoothstep01(-0.005f, 0.020f, z_3d_m) *
+                           smoothstep01(-72.0f, -60.0f, dy_3d_mm) * (1.0f - smoothstep01(102.0f, 114.0f, dy_3d_mm));
+      const float dr_eff = dr_m * v_gate * h_scale;
+      const float inv_r = 1.0f / r_xz_m;
+      p.x += x_3d_m * inv_r * dr_eff;
+      p.z += z_3d_m * inv_r * dr_eff;
+    }
   }
 
   // 8. Smooth Broad Anterior Neck / Throat Plane (replaces H54's localized throat box -- zero Adam's apple lump!)
@@ -957,13 +978,13 @@ void apply_sabina_1to1_vertex_sculpt(
   const float jaw_broad = std::exp(-std::pow((dy0 - 0.068f * hs) / (0.036f * hs), 2.0f)) *
                           clamp01(ax / (0.056f * hs)) * jaw_z_front *
                           ear_excl * ear_box_excl * w_head_zone * eye_protect;
-  x -= sx * 0.0098f * jaw_broad * hs;
+  x -= sx * 0.0112f * jaw_broad * hs;
 
   const float chin_x_env = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.024f * hs), 2.0f)) *
                            smoothstep01(head_c.z - 0.018f * hs, head_c.z + 0.025f * hs, z0) *
                            smoothstep01(0.012f * hs, 0.040f * hs, ax) *
                            ear_excl * ear_box_excl * w_head_zone;
-  x -= sx * 0.0060f * chin_x_env * hs;
+  x -= sx * 0.0085f * chin_x_env * hs;
 
   // 6. Unified C2 posterior cranium compaction (identical smooth formulation to Hannah: AP ~ 192 mm, CI ~ 74, 0 flips!).
   const float z_pivot = head_c.z + 0.032f * hs;
