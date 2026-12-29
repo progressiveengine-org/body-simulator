@@ -278,18 +278,22 @@ void apply_curvature_guided_fairing(
     }
   }
 
-  // SOTA Multi-Pass Anti-Crumple & Normal-Inversion Guard:
-  // Detects folded/inverted triangles (`dot(n_now, n_init) < 0.35`) and extreme sharp dihedral origami fins
-  // (`dihedral > 42 deg`) caused by layered-garment contact buckling, and relaxes ONLY those defective patches
-  // back onto smooth physical fabric curvature while leaving genuine soft folds (`5..40 deg`) 100% untouched!
+  // SOTA Multi-Pass Anti-Crumple, Spike & Normal-Inversion Guard:
+  // Detects folded/inverted triangles (opposite adjacent face normals OR opposite `n_init`),
+  // extreme sharp dihedral origami fins (`> 42 deg`), AND single-vertex spikes (`> 7 mm`) across
+  // the entire draped cloth shell, relaxing ONLY defective patches while keeping genuine folds crisp!
   const size_t nst = shell_tris.size();
   std::vector<V3> tri_n(nst, {0.0f, 1.0f, 0.0f});
+  std::vector<V3> tri_nb_n(nst, {0.0f, 0.0f, 0.0f});
+  std::vector<uint8_t> tri_nb_cnt(nst, 0u);
   std::vector<V3> v_n_acc(nv, {0.0f, 0.0f, 0.0f});
   std::vector<float> max_v_dih(nv, 0.0f);
   std::vector<uint8_t> crumple_mask(nv, 0u);
 
-  for (int cpass = 0; cpass < 8; ++cpass) {
+  for (int cpass = 0; cpass < 10; ++cpass) {
     std::fill(v_n_acc.begin(), v_n_acc.end(), V3{0.0f, 0.0f, 0.0f});
+    std::fill(tri_nb_n.begin(), tri_nb_n.end(), V3{0.0f, 0.0f, 0.0f});
+    std::fill(tri_nb_cnt.begin(), tri_nb_cnt.end(), 0u);
     std::fill(max_v_dih.begin(), max_v_dih.end(), 0.0f);
     std::fill(crumple_mask.begin(), crumple_mask.end(), 0u);
 
@@ -305,37 +309,50 @@ void apply_curvature_guided_fairing(
     for (const auto& [ek, sp] : sedges) {
       (void)ek;
       if (sp.cnt != 2u) continue;
+      tri_nb_n[sp.t0] = tri_nb_n[sp.t0] + tri_n[sp.t1]; ++tri_nb_cnt[sp.t0];
+      tri_nb_n[sp.t1] = tri_nb_n[sp.t1] + tri_n[sp.t0]; ++tri_nb_cnt[sp.t1];
       const float d = std::clamp(dot3(tri_n[sp.t0], tri_n[sp.t1]), -1.0f, 1.0f);
       const float dih = std::acos(d);
       if (dih > max_v_dih[sp.u]) max_v_dih[sp.u] = dih;
       if (dih > max_v_dih[sp.v]) max_v_dih[sp.v] = dih;
     }
+    for (size_t st = 0u; st < nst; ++st) {
+      if (tri_nb_cnt[st] < 2u) continue;
+      const float nl = len3(tri_nb_n[st]);
+      if (nl > 1e-6f && dot3(tri_n[st], tri_nb_n[st] * (1.0f / nl)) < -0.15f) {
+        const auto& tr = shell_tris[st];
+        crumple_mask[tr[0]] = 2u; crumple_mask[tr[1]] = 2u; crumple_mask[tr[2]] = 2u;
+      }
+    }
 
     size_t n_crumpled = 0u;
     for (size_t i = 0u; i < nv; ++i) {
-      if (!vert_is_shell[i] || inv_m[i] <= 0.0f || adj[i].empty()) continue;
+      if (!vert_is_shell[i] || adj[i].empty()) continue;
       const V3 vn = norm3(v_n_acc[i]);
       const bool inverted = (dot3(vn, n_init[i]) < 0.35f);
-      if (inverted || max_v_dih[i] > 0.72f) {
+      V3 avg{};
+      for (uint32_t nb : adj[i]) avg = avg + p_now[nb];
+      avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+      const bool is_spike = (!is_bnd_shell[i] && len3(p_now[i] - avg) > 0.0070f * h_scale);
+      if (crumple_mask[i] == 2u || inverted || max_v_dih[i] > 0.72f || is_spike) {
         crumple_mask[i] = 2u;
         ++n_crumpled;
       }
     }
     if (n_crumpled == 0u) break;
 
-    // Include 1-ring ring around crumpled/inverted vertices so transitions smooth out seamlessly
     for (size_t i = 0u; i < nv; ++i) {
       if (crumple_mask[i] == 2u) {
         for (uint32_t nb : adj[i]) {
-          if (crumple_mask[nb] == 0u && inv_m[nb] > 0.0f) crumple_mask[nb] = 1u;
+          if (crumple_mask[nb] == 0u) crumple_mask[nb] = 1u;
         }
       }
     }
 
     auto p_next = p_now;
-    const float max_step_c = 0.0045f * h_scale;
+    const float max_step_c = 0.012f * h_scale;
     for (size_t i = 0u; i < nv; ++i) {
-      if (crumple_mask[i] == 0u || inv_m[i] <= 0.0f || adj[i].empty()) continue;
+      if (crumple_mask[i] == 0u || adj[i].empty()) continue;
       V3 avg{};
       if (is_bnd_shell[i] && bnd_adj[i].size() == 2u) {
         avg = (p_now[bnd_adj[i][0]] + p_now[bnd_adj[i][1]]) * 0.5f;
@@ -343,7 +360,7 @@ void apply_curvature_guided_fairing(
         for (uint32_t nb : adj[i]) avg = avg + p_now[nb];
         avg = avg * (1.0f / static_cast<float>(adj[i].size()));
       }
-      const float lam = (crumple_mask[i] == 2u) ? 0.50f : 0.24f;
+      const float lam = (crumple_mask[i] == 2u) ? 0.58f : 0.26f;
       V3 corr = (avg - p_now[i]) * lam;
       const float cl = len3(corr);
       if (cl > max_step_c) corr = corr * (max_step_c / cl);
@@ -351,14 +368,20 @@ void apply_curvature_guided_fairing(
     }
     p_now.swap(p_next);
 
-    // Re-project relaxed vertices smoothly outside multi-layer colliders (zero friction so crumples don't lock!)
+    // Re-project relaxed vertices smoothly outside live skin (`layer 0`) on intermediate passes and full
+    // multi-layer barrier every 2nd pass so contact projection never re-locks sharp origami spikes!
     const float half_t = 0.5f * lp.prof.thickness_m * h_scale;
     for (size_t i = 0u; i < nv; ++i) {
       if (crumple_mask[i] == 0u || inv_m[i] <= 0.0f) continue;
       float pen_m = 0.0f;
-      (void)collider.resolve_multilayer_contact(
-          p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
-          0.0f, 1.0f, pen_m);
+      if ((cpass & 1) == 0 || cpass == 9) {
+        (void)collider.resolve_multilayer_contact(
+            p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
+            0.0f, 1.0f, pen_m);
+      } else {
+        (void)collider.resolve_vertex_contact(
+            p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, 0.0f, pen_m, 1.0f);
+      }
       const V3 dc = p_now[i] - p_init[i];
       const float dcl = len3(dc);
       if (dcl > max_disp_m) p_now[i] = p_init[i] + dc * (max_disp_m / dcl);

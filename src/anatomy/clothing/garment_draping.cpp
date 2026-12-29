@@ -786,18 +786,19 @@ void append_draped_garment(
       const float pelv_x = 1.0f - smoothstep01(0.080f, 0.155f, axh);
       const float pelv_y = smoothstep01(y_pelv_lo + 0.002f, y_pelv_lo + 0.058f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
       const float pelv_w = pelv_x * pelv_y;
-      if (zh >= 0.0f && row_ant_max > 0.015f * h_scale) {
+      const float ant_fw = smoothstep01(0.012f, 0.052f, zh);
+      const float post_fw = smoothstep01(-0.012f, -0.052f, zh);
+      if (ant_fw > 1e-4f && row_ant_max > 0.015f * h_scale) {
         const float z_flat = row_ant_max + off * 0.92f;
-        if (z_flat > q.z) q.z += (z_flat - q.z) * (0.90f * pelv_w);
-      } else if (zh < 0.0f && row_post_min < -0.015f * h_scale) {
+        if (z_flat > q.z) q.z += (z_flat - q.z) * (0.90f * pelv_w * ant_fw);
+      } else if (post_fw > 1e-4f && row_post_min < -0.015f * h_scale) {
         const float z_flat = row_post_min - off * 0.82f;
-        if (z_flat < q.z) q.z += (z_flat - q.z) * (0.76f * pelv_w);
+        if (z_flat < q.z) q.z += (z_flat - q.z) * (0.76f * pelv_w * post_fw);
       }
-      // Phase H34/H37/K21 Smooth Anatomical Trouser Fly Seat (eliminates hanging inverted-V crotch flap!)
       const float g_w = (1.0f - smoothstep01(0.018f, 0.088f, axh)) *
                         smoothstep01(y_pelv_lo + 0.006f, y_pelv_lo + 0.056f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
       if (!gs.frayed_denim_hem) q.y += 0.0012f * g_w * h_scale;
-      q.z += (zh >= 0.0f ? 0.0038f : -0.0032f) * g_w * h_scale;
+      q.z += (0.0038f * ant_fw - 0.0032f * post_fw) * g_w * h_scale;
       (void)idx;
     }
 
@@ -870,24 +871,23 @@ void append_draped_garment(
       else if (yh > 1.03f && std::fabs(axh - 0.132f) < 0.024f) p.x = sx * 0.132f * h_scale;
     } else {
       const float y_bot_eff = gs.ribbed_waist_hem ? (gs.y_bottom_h + 0.017f) : gs.y_bottom_h;
-      const bool on_bot_hem = (!is_arm && std::fabs(yh - y_bot_eff) < 0.044f);
-      if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.042f) {
+      const bool on_bot_hem = (!is_arm && std::fabs(yh - y_bot_eff) < 0.022f);
+      if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.022f) {
         p.y = gs.sleeve_min_y_h * h_scale;
       } else {
         if (on_bot_hem) p.y = y_bot_eff * h_scale;
-        if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.44f && yh >= gs.y_bottom_h - 0.044f) {
+        if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.44f && yh >= gs.y_bottom_h - 0.022f) {
           const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
                                    ? (0.008f * smoothstep01(1.30f, 1.46f, yh))
                                    : 0.0f;
           const float gap_h = (gs.straight_placket
                                    ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
                                    : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
-          if (std::fabs(axh - gap_h) < 0.052f) p.x = sx * gap_h * h_scale;
+          if (std::fabs(axh - gap_h) < 0.024f) p.x = sx * gap_h * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
                    !gs.apron_bib_cut && yh > 1.15f && axh > 0.115f) {
-          // Razor-smooth vertical sleeveless vest armhole scye clearing white scrub sleeves cleanly!
           const float max_vest_x = 0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh);
-          if (std::fabs(axh - max_vest_x) < 0.036f) p.x = sx * max_vest_x * h_scale;
+          if (std::fabs(axh - max_vest_x) < 0.022f) p.x = sx * max_vest_x * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
           const float v_apex_y = 1.468f - gs.v_neck_depth_m;
           const float v_half_w = 0.004f + std::max(0.0f, yh - v_apex_y) * 0.42f;

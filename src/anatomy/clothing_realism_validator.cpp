@@ -143,16 +143,13 @@ ClothingRealismReport audit_clothing_realism(
       if (!part_cls.vert_is_shell[a] || !part_cls.vert_is_shell[b] || !part_cls.vert_is_shell[c]) continue;
       const uint8_t vm = has_vm ? part.vertex_material[a] : def_m;
       if (!is_textile_mat(vm)) continue;
-      const float lab = len3(pos[b] - pos[a]);
-      const float lbc = len3(pos[c] - pos[b]);
-      const float lca = len3(pos[a] - pos[c]);
-      if (lab < min_shell_edge || lbc < min_shell_edge || lca < min_shell_edge) continue;
       const V3 fn = cross3(pos[b] - pos[a], pos[c] - pos[a]);
       const float fl = len3(fn);
       if (fl < 1e-10f) continue;
       stris.push_back(ShellTri{a, b, c, fn * (1.0f / fl), (pos[a] + pos[b] + pos[c]) * (1.0f / 3.0f)});
     }
     if (stris.size() < 24u) continue;
+    (void)min_shell_edge;
 
     // Build interior manifold edge map over main shell triangles
     struct EdgeRec {
@@ -182,6 +179,9 @@ ClothingRealismReport audit_clothing_realism(
     std::vector<uint8_t> is_bnd_v(nv, 0u);
     std::vector<V3> tri_nb_n(stris.size(), {0.0f, 0.0f, 0.0f});
     std::vector<uint8_t> tri_nb_cnt(stris.size(), 0u);
+    size_t l_edges = 0u, l_c65 = 0u, l_c110 = 0u, l_inv = 0u;
+    float l_spk = 0.0f;
+    V3 l_spk_p{};
 
     for (const auto& [ek, er] : emap) {
       (void)ek;
@@ -192,6 +192,7 @@ ClothingRealismReport audit_clothing_realism(
       }
       if (er.cnt != 2u) continue;
       ++total_shell_edges;
+      ++l_edges;
       const V3& n0 = stris[er.t0].n;
       const V3& n1 = stris[er.t1].n;
       tri_nb_n[er.t0] = tri_nb_n[er.t0] + n1; ++tri_nb_cnt[er.t0];
@@ -204,8 +205,8 @@ ClothingRealismReport audit_clothing_realism(
         worst_crumple_p = (pos[er.u] + pos[er.v]) * 0.5f;
       }
       if (dih_deg > 65.0f) {
-        ++total_crumple_65;
-        if (dih_deg > 110.0f) ++total_extreme_110;
+        ++total_crumple_65; ++l_c65;
+        if (dih_deg > 110.0f) { ++total_extreme_110; ++l_c110; }
       }
     }
 
@@ -218,6 +219,7 @@ ClothingRealismReport audit_clothing_realism(
       const V3 avg_n = tri_nb_n[ti] * (1.0f / nl);
       if (dot3(stris[ti].n, avg_n) < -0.25f) {
         ++rep.inverted_triangles;
+        ++l_inv;
         worst_inv_p = stris[ti].ctr;
       }
     }
@@ -232,10 +234,18 @@ ClothingRealismReport audit_clothing_realism(
       for (uint32_t nb : v_adj[i]) avg = avg + pos[nb];
       avg = avg * (1.0f / static_cast<float>(v_adj[i].size()));
       const float spk_mm = len3(pos[i] - avg) * 1000.0f / h_scale;
+      if (spk_mm > l_spk) { l_spk = spk_mm; l_spk_p = pos[i]; }
       if (spk_mm > rep.max_cloth_spike_mm) {
         rep.max_cloth_spike_mm = spk_mm;
         worst_spike_p = pos[i];
       }
+    }
+    if (emit_console_report && l_edges > 0u) {
+      std::printf("  [LAYER %s] tris=%zu dih>65=%.2f%% dih>110=%.2f%% inv=%zu spike=%.2fmm@[%.3f,%.3f,%.3f]\n",
+                  part.name.c_str(), stris.size(),
+                  100.0f * static_cast<float>(l_c65) / static_cast<float>(l_edges),
+                  100.0f * static_cast<float>(l_c110) / static_cast<float>(l_edges),
+                  l_inv, l_spk, l_spk_p.x, l_spk_p.y, l_spk_p.z);
     }
   }
 
@@ -294,10 +304,11 @@ ClothingRealismReport audit_clothing_realism(
                 rep.max_shell_dihedral_deg, rep.inverted_triangles, rep.max_cloth_spike_mm,
                 rep.error_count);
     for (const auto& iss : rep.issues) {
-      std::printf("  [%s] %s: %s (%.2f > %.2f %s)\n",
+      std::printf("  [%s] %s: %s (%.2f > %.2f %s @ [%.3f,%.3f,%.3f])\n",
                   iss.severity == RealismSeverity::Error ? "ERR" : "WARN",
                   iss.zone_name.c_str(), iss.message.c_str(),
-                  iss.measured_value, iss.limit_value, iss.units.c_str());
+                  iss.measured_value, iss.limit_value, iss.units.c_str(),
+                  iss.worst_pos_m[0], iss.worst_pos_m[1], iss.worst_pos_m[2]);
     }
   }
   return rep;
