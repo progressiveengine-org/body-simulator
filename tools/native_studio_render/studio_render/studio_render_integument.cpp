@@ -578,7 +578,7 @@ void eval_head(
                     crep.xpbd_layers_simulated, crep.xpbd_max_displacement_mm,
                     crep.prop_primitives, crep.layers_built, crep.total_triangles_added);
         (void)bs::anatomy::audit_clothing_realism(
-            sk, g, gt_inst.preset_id.empty() ? outfit_mode : gt_inst.preset_id, true);
+            sk, g, gt_inst.preset_id.empty() ? outfit_mode : std::string(gt_inst.preset_id), true);
       }
     } else if (nasal_anatomy) {
       // Standalone Stage 4.14 SOTA Internal Nasal Cavity, Hyaline Cartilages, Erectile Turbinates,
