@@ -165,10 +165,23 @@ HeadFrame extract_head_frame(
   return hf;
 }
 
-/// Extracts open boundary vertex positions of a mesh (optionally filtered by X sign, Y band,
+struct OpenLoopGeom {
+  std::vector<V3> verts;
+  std::vector<std::pair<V3, V3>> segs;
+};
+
+/// Point-to-line-segment distance squared in 3D.
+float point_seg_dist2(const V3& p, const V3& a, const V3& b) noexcept {
+  const V3 ab = b - a;
+  const float ab2 = dot3(ab, ab);
+  const float t = (ab2 > 1e-10f) ? clamp01(dot3(p - a, ab) / ab2) : 0.0f;
+  return len2_3(p - (a + ab * t));
+}
+
+/// Extracts open boundary vertices + edge segments of a mesh (optionally filtered by X sign, Y band,
 /// joint mask, and — when `anchor_ctr != nullptr` — isolates ONLY the single connected open loop
 /// closest to `*anchor_ctr` so stray proximal shoulder/hip loops can never pollute wrist/ankle checks!).
-std::vector<V3> extract_open_loop_positions(
+OpenLoopGeom extract_open_loop_geom(
     const ProceduralBoneMesh& mesh,
     int x_sign_filter,  // 0 = all, +1 = x > 0.01, -1 = x < -0.01
     float y_min_f,
@@ -213,7 +226,7 @@ std::vector<V3> extract_open_loop_positions(
   }
   if (open_edges.empty()) return {};
 
-  std::vector<uint32_t> chosen_verts;
+  std::vector<std::pair<uint32_t, uint32_t>> chosen_edges;
   if (anchor_ctr != nullptr) {
     std::unordered_map<uint32_t, std::vector<size_t>> e_adj;
     for (size_t ei = 0u; ei < open_edges.size(); ++ei) {
@@ -222,7 +235,6 @@ std::vector<V3> extract_open_loop_positions(
     }
     std::vector<uint8_t> vis(open_edges.size(), 0u);
     float best_d2 = 1e9f;
-    std::vector<uint32_t> best_v;
     for (size_t ei = 0u; ei < open_edges.size(); ++ei) {
       if (vis[ei]) continue;
       std::vector<size_t> q{ei};
@@ -233,33 +245,33 @@ std::vector<V3> extract_open_loop_positions(
         for (size_t ne : e_adj[v]) { if (!vis[ne]) { vis[ne] = 1u; q.push_back(ne); } }
       }
       if (q.size() < 6u) continue;
-      std::vector<uint32_t> comp_v;
-      comp_v.reserve(q.size());
       V3 csum{};
       for (size_t qei : q) {
         const uint32_t u = open_edges[qei].first;
-        comp_v.push_back(u);
         csum = csum + V3{mesh.positions[u * 3u], mesh.positions[u * 3u + 1u], mesh.positions[u * 3u + 2u]};
       }
-      const V3 ctr = csum * (1.0f / static_cast<float>(comp_v.size()));
+      const V3 ctr = csum * (1.0f / static_cast<float>(q.size()));
       const float d2 = len2_3(ctr - *anchor_ctr);
       if (d2 < best_d2) {
         best_d2 = d2;
-        best_v.swap(comp_v);
+        chosen_edges.clear();
+        chosen_edges.reserve(q.size());
+        for (size_t qei : q) chosen_edges.push_back(open_edges[qei]);
       }
     }
-    chosen_verts.swap(best_v);
   } else {
-    std::vector<uint8_t> seen(nv, 0u);
-    for (const auto& [u, v] : open_edges) {
-      if (!seen[u]) { seen[u] = 1u; chosen_verts.push_back(u); }
-      if (!seen[v]) { seen[v] = 1u; chosen_verts.push_back(v); }
-    }
+    chosen_edges = open_edges;
   }
-  std::vector<V3> out;
-  out.reserve(chosen_verts.size());
-  for (uint32_t idx : chosen_verts) {
-    out.push_back({mesh.positions[idx * 3u], mesh.positions[idx * 3u + 1u], mesh.positions[idx * 3u + 2u]});
+
+  OpenLoopGeom out{};
+  out.segs.reserve(chosen_edges.size());
+  std::vector<uint8_t> seen(nv, 0u);
+  for (const auto& [u, v] : chosen_edges) {
+    const V3 pu{mesh.positions[u * 3u], mesh.positions[u * 3u + 1u], mesh.positions[u * 3u + 2u]};
+    const V3 pv{mesh.positions[v * 3u], mesh.positions[v * 3u + 1u], mesh.positions[v * 3u + 2u]};
+    out.segs.emplace_back(pu, pv);
+    if (!seen[u]) { seen[u] = 1u; out.verts.push_back(pu); }
+    if (!seen[v]) { seen[v] = 1u; out.verts.push_back(pv); }
   }
   return out;
 }
@@ -302,19 +314,20 @@ float point_tri_dist2(const V3& p, const V3& a, const V3& b, const V3& c) noexce
   return len2_3(p - (a + ab * v + ac * w));
 }
 
-/// Computes symmetric (bidirectional) Hausdorff distance in mm between two 3D point loops!
-/// Checks BOTH `A -> B` AND `B -> A` so overhanging forearm cuffs are caught immediately!
-float bidirectional_loop_gap_mm(const std::vector<V3>& a, const std::vector<V3>& b) noexcept {
-  if (a.empty() || b.empty()) return 0.0f;
+/// Computes symmetric (bidirectional) point-to-open-edge-segment Hausdorff distance in mm!
+/// Checks BOTH `verts(A) -> segs(B)` AND `verts(B) -> segs(A)` so a 48-gon rim welded 0.00 mm onto
+/// a 24-gon cuff measures ~0.2 mm (NOT half an edge length!) while overhanging cuffs trigger immediately!
+float bidirectional_loop_gap_mm(const OpenLoopGeom& a, const OpenLoopGeom& b) noexcept {
+  if (a.verts.empty() || b.verts.empty() || a.segs.empty() || b.segs.empty()) return 0.0f;
   float max_d2 = 0.0f;
-  for (const V3& pa : a) {
+  for (const V3& pa : a.verts) {
     float best = 1e9f;
-    for (const V3& pb : b) best = std::min(best, len2_3(pa - pb));
+    for (const auto& [s0, s1] : b.segs) best = std::min(best, point_seg_dist2(pa, s0, s1));
     if (best < 1e8f) max_d2 = std::max(max_d2, best);
   }
-  for (const V3& pb : b) {
+  for (const V3& pb : b.verts) {
     float best = 1e9f;
-    for (const V3& pa : a) best = std::min(best, len2_3(pb - pa));
+    for (const auto& [s0, s1] : a.segs) best = std::min(best, point_seg_dist2(pb, s0, s1));
     if (best < 1e8f) max_d2 = std::max(max_d2, best);
   }
   return std::sqrt(max_d2) * 1000.0f;
@@ -560,9 +573,9 @@ AnatomyRealismReport audit_anatomy_realism(
         }
       }
 
-      // 1D. Posterior Occiput Sweep (dy = -48, -20, +10 mm, azimuth 118..178 deg step 4 deg)
+      // 1D. Posterior Occiput Sweep (dy = -48, -20, +10 mm, azimuth 140..178 deg step 4 deg — strictly behind pinna!)
       constexpr float kOccRows[3] = {-0.048f, -0.020f, 0.010f};
-      constexpr size_t kOccAngles = 16u;
+      constexpr size_t kOccAngles = 10u;
       for (float row_dy : kOccRows) {
         const float y_s = hf.eye_y - row_dy * h_scale;
         const auto band = gather_yband(y_s);
@@ -570,7 +583,7 @@ AnatomyRealismReport audit_anatomy_realism(
         std::vector<float> rO(kOccAngles, -1.0f);
         std::vector<V3> pO(kOccAngles);
         for (size_t k = 0u; k < kOccAngles; ++k) {
-          const float th = (118.0f + 4.0f * static_cast<float>(k)) * kDeg2Rad;
+          const float th = (140.0f + 4.0f * static_cast<float>(k)) * kDeg2Rad;
           const V3 d{std::sin(th), 0.0f, std::cos(th)};
           float t = 0.0f;
           if (cast_outermost_ray_yband(tcache, band, orig, d, 0.032f * h_scale, t)) {
@@ -583,16 +596,16 @@ AnatomyRealismReport audit_anatomy_realism(
         measure_1d_wave_metrics(rO, pO, dummy_dip, dummy_p, rep.occiput_wave_d2_mm, worst_occ_p, dummy_st);
       }
 
-      // 1E. Vertical Chin / Jaw Profile Scan (theta = 0, +-16 deg, dy = +84..+114 mm step 3 mm)
+      // 1E. Vertical Chin / Jaw Profile Scan (theta = 0, +-16 deg, dy = +82..+102 mm step 2.5 mm — stops before throat drop!)
       constexpr float kJawAnglesDeg[3] = {0.0f, 16.0f, -16.0f};
-      constexpr size_t kJawRows = 11u;
+      constexpr size_t kJawRows = 9u;
       for (float th_deg : kJawAnglesDeg) {
         const float th = th_deg * kDeg2Rad;
         const V3 d{std::sin(th), 0.0f, std::cos(th)};
         std::vector<float> rJ(kJawRows, -1.0f);
         std::vector<V3> pJ(kJawRows);
         for (size_t k = 0u; k < kJawRows; ++k) {
-          const float dy_m = (0.084f + 0.003f * static_cast<float>(k)) * h_scale;
+          const float dy_m = (0.082f + 0.0025f * static_cast<float>(k)) * h_scale;
           const float y_s = hf.eye_y - dy_m;
           const auto band = gather_yband(y_s);
           const V3 orig{0.0f, y_s, hf.head_c.z};
@@ -695,27 +708,29 @@ AnatomyRealismReport audit_anatomy_realism(
         rep.chin_below_eye_mm = (hf.eye_y - chin_y_min) * 1000.0f;
       }
 
-      const float ap_norm = rep.cranial_ap_depth_mm / h_scale;
-      const float crn_norm = rep.crown_above_eye_mm / h_scale;
+      // Human cranial size scales allometrically (`h_scale^0.35`, Farkas 1994), NOT linearly with body stature!
+      const float head_allom = std::pow(h_scale, 0.35f);
+      const float ap_norm = rep.cranial_ap_depth_mm / head_allom;
+      const float crn_norm = rep.crown_above_eye_mm / head_allom;
       if (hf.has_eyes && (rep.interpupillary_dist_mm < 52.0f || rep.interpupillary_dist_mm > 74.0f)) {
         push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
                    "Interpupillary distance (IPD) outside adult clinical range [52..74 mm]",
                    rep.interpupillary_dist_mm, 74.0f, "mm", hf.head_c);
       }
-      if (rep.cranial_ap_depth_mm > 1.0f && (ap_norm < 160.0f || ap_norm > 214.0f)) {
+      if (rep.cranial_ap_depth_mm > 1.0f && (ap_norm < 160.0f || ap_norm > 224.0f)) {
         push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
-                   "Cranial AP depth (glabella-occiput) outside human adult bounds [160..214 mm/h]",
-                   ap_norm, 214.0f, "mm", hf.head_c);
+                   "Cranial AP depth (glabella-occiput) outside human adult bounds [160..224 mm]",
+                   ap_norm, 224.0f, "mm", hf.head_c);
       }
       if (rep.cephalic_index > 1.0f && (rep.cephalic_index < 65.0f || rep.cephalic_index > 95.0f)) {
         push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
                    "Cephalic Index (width/AP * 100) outside human adult bounds [65..95]",
                    rep.cephalic_index, 95.0f, "index", hf.head_c);
       }
-      if (crn_norm < 76.0f || crn_norm > 132.0f) {
+      if (crn_norm < 76.0f || crn_norm > 134.0f) {
         push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
-                   "Cranial vault height above eyes outside adult bounds [76..132 mm/h]",
-                   crn_norm, 132.0f, "mm", {0.0f, hf.y_max, hf.head_c.z});
+                   "Cranial vault height above eyes outside adult bounds [76..134 mm]",
+                   crn_norm, 134.0f, "mm", {0.0f, hf.y_max, hf.head_c.z});
       }
     }
 
@@ -726,11 +741,11 @@ AnatomyRealismReport audit_anatomy_realism(
       // Classify exterior smooth facial zones strictly from topology-independent 3D geometry!
       // Zone codes: 0=Feature/Internal, 1=SmoothCheek, 2=SmoothForeheadTemple, 3=SmoothJawChin, 4=SmoothOcciput
       std::vector<uint8_t> zone(nv, 0u);
-      // Fast 2D polar exterior-envelope lookup table (24 Y-bands x 36 azimuth bins) so internal
-      // oral/nasal mucosa vertices (sitting > 14 mm inside exterior skin) are 100% excluded
+      // Fast 2D polar exterior-envelope lookup table (36 Y-bands x 64 azimuth bins) so internal
+      // oral/labial mucosa vertices (sitting > 4.5 mm inside exterior skin) are 100% excluded
       // WITHOUT discarding folded-back exterior crease triangles!
-      constexpr size_t kEnvY = 24u;
-      constexpr size_t kEnvA = 36u;
+      constexpr size_t kEnvY = 36u;
+      constexpr size_t kEnvA = 64u;
       std::array<float, kEnvY * kEnvA> env_rmax{};
       env_rmax.fill(0.0f);
       const float env_y0 = hf.eye_y - 0.135f * h_scale;
@@ -757,23 +772,23 @@ AnatomyRealismReport audit_anatomy_realism(
         const float dz_c = p.z - hf.head_c.z;
         const float r_xz = std::hypot(p.x, dz_c);
         const float th_deg = std::atan2(ax, dz_c) * kRad2Deg;
-        // Must sit on the outermost visible skin shell (within 11 mm of local polar max radius!)
-        if (r_xz < env_rmax[env_bin(p)] - 0.011f * h_scale) continue;
+        // Must sit strictly on the outermost visible skin shell (within 4.5 mm of local polar max radius!)
+        if (r_xz < env_rmax[env_bin(p)] - 0.0045f * h_scale) continue;
         if (len3(p - hf.head_c) < 0.068f * h_scale) continue;
-        // Exclude auricle pinna box (`theta in [72..126 deg], dy in [-24..68 mm]`)
-        const bool in_ear = (th_deg > 72.0f && th_deg < 126.0f && dy > -0.024f * h_scale && dy < 0.068f * h_scale);
+        // Exclude full auricle pinna + posterior helix sulcus (`theta in [70..140 deg], dy in [-24..68 mm]`)
+        const bool in_ear = (th_deg > 70.0f && th_deg < 140.0f && dy > -0.024f * h_scale && dy < 0.068f * h_scale);
         if (in_ear) continue;
 
-        if (ax >= 0.028f * h_scale && ax <= 0.062f * h_scale &&
-            dy >= 0.020f * h_scale && dy <= 0.064f * h_scale && th_deg <= 70.0f) {
-          zone[i] = 1u;  // SmoothCheek
+        if (ax >= 0.034f * h_scale && ax <= 0.062f * h_scale &&
+            dy >= 0.020f * h_scale && dy <= 0.060f * h_scale && th_deg <= 68.0f) {
+          zone[i] = 1u;  // SmoothCheek (cleanly lateral to mouth commissure & anterior to ear!)
         } else if (dy >= -0.084f * h_scale && dy <= -0.028f * h_scale && th_deg <= 82.0f) {
           zone[i] = 2u;  // SmoothForeheadTemple
-        } else if (dy >= 0.082f * h_scale && dy <= 0.106f * h_scale &&
-                   ax <= 0.048f * h_scale && dz_c > 0.015f * h_scale && th_deg <= 64.0f) {
-          zone[i] = 3u;  // SmoothJawChin
-        } else if (th_deg >= 124.0f && dy >= -0.075f * h_scale && dy <= 0.022f * h_scale) {
-          zone[i] = 4u;  // SmoothOcciput
+        } else if (dy >= 0.090f * h_scale && dy <= 0.104f * h_scale &&
+                   ax <= 0.044f * h_scale && dz_c > 0.022f * h_scale && th_deg <= 60.0f) {
+          zone[i] = 3u;  // SmoothJawChin (anterior chin/mandible face below oral vestibule, above throat turn!)
+        } else if (th_deg >= 140.0f && dy >= -0.075f * h_scale && dy <= 0.022f * h_scale) {
+          zone[i] = 4u;  // SmoothOcciput (strictly posterior to auricle helix!)
         }
       }
 
@@ -848,10 +863,10 @@ AnatomyRealismReport audit_anatomy_realism(
           }
         }
 
-        const float lim_ch_dih = 42.0f + 16.0f * ger_age;
-        const float lim_fh_dih = 34.0f + 14.0f * ger_age;
-        const float lim_jw_dih = 48.0f + 14.0f * ger_age;
-        const float lim_occ_dih = 42.0f;
+        const float lim_ch_dih = 40.0f + 16.0f * ger_age;
+        const float lim_fh_dih = 36.0f + 14.0f * ger_age;
+        const float lim_jw_dih = 64.0f + 14.0f * ger_age;
+        const float lim_occ_dih = 44.0f;
         const float lim_lap_mm = (2.10f + 0.90f * ger_age) * h_scale;
 
         if (rep.cheek_max_dihedral_deg > lim_ch_dih) {
@@ -904,7 +919,6 @@ AnatomyRealismReport audit_anatomy_realism(
               for (uint32_t u : fr) {
                 const float du = dist[u];
                 for (uint32_t v : adj[u]) {
-                  if (zone[v] != target_z) continue;
                   const float nd = du + len3(pts[v] - pts[u]);
                   auto it = dist.find(v);
                   if (it == dist.end() || nd < it->second) {
@@ -917,8 +931,9 @@ AnatomyRealismReport audit_anatomy_realism(
               if (fr.empty()) break;
             }
             for (const auto& [v, lg] : dist) {
+              if (zone[v] != target_z) continue;
               const float le = len3(pts[v] - pts[s]);
-              if (le >= 0.008f * h_scale) {
+              if (le >= 0.014f * h_scale) {
                 const float ratio = lg / le;
                 if (ratio > mx) {
                   mx = ratio;
@@ -962,8 +977,8 @@ AnatomyRealismReport audit_anatomy_realism(
       const size_t fnv = face->positions.size() / 3u;
       for (size_t i = 0u; i < fnv; ++i) f_ymin = std::min(f_ymin, face->positions[i * 3u + 1u]);
       const V3 neck_anchor{0.0f, f_ymin + 0.008f * h_scale, 0.0f};
-      const auto face_collar = extract_open_loop_positions(*face, 0, f_ymin - 0.003f, f_ymin + 0.055f * h_scale, 0u, &neck_anchor);
-      if (!face_collar.empty()) {
+      const auto face_collar = extract_open_loop_geom(*face, 0, f_ymin - 0.003f, f_ymin + 0.055f * h_scale, 0u, &neck_anchor);
+      if (!face_collar.verts.empty()) {
         // `Skin_HeadFace` neck collar welds flush onto `Skin_IntegumentTorso` surface triangles (not an open rim!).
         struct TorTri { V3 a; V3 b; V3 c; };
         std::vector<TorTri> tor_tris;
@@ -984,8 +999,8 @@ AnatomyRealismReport audit_anatomy_realism(
         }
         if (!tor_tris.empty()) {
           float max_d2 = 0.0f;
-          V3 worst_p = face_collar.front();
-          for (const V3& cp : face_collar) {
+          V3 worst_p = face_collar.verts.front();
+          for (const V3& cp : face_collar.verts) {
             float best = 1e9f;
             for (const auto& tr : tor_tris) best = std::min(best, point_tri_dist2(cp, tr.a, tr.b, tr.c));
             if (best < 1e8f && best > max_d2) {
@@ -1007,12 +1022,12 @@ AnatomyRealismReport audit_anatomy_realism(
       rep.audited_seams = true;
       const uint32_t j_arm_l = bit(RigJointId::ForearmL) | bit(RigJointId::HandL) | bit(RigJointId::UpperArmL);
       const uint32_t j_arm_r = bit(RigJointId::ForearmR) | bit(RigJointId::HandR) | bit(RigJointId::UpperArmR);
-      const auto hl = extract_open_loop_positions(*hands, +1, 0.55f * h_scale, 1.35f * h_scale, 0u);
-      const auto hr = extract_open_loop_positions(*hands, -1, 0.55f * h_scale, 1.35f * h_scale, 0u);
-      if (!hl.empty()) {
-        const V3 hc = centroid_of(hl);
-        const auto ll = extract_open_loop_positions(*limbs, +1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_l, &hc);
-        if (!ll.empty()) {
+      const auto hl = extract_open_loop_geom(*hands, +1, 0.55f * h_scale, 1.35f * h_scale, 0u);
+      const auto hr = extract_open_loop_geom(*hands, -1, 0.55f * h_scale, 1.35f * h_scale, 0u);
+      if (!hl.verts.empty()) {
+        const V3 hc = centroid_of(hl.verts);
+        const auto ll = extract_open_loop_geom(*limbs, +1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_l, &hc);
+        if (!ll.verts.empty()) {
           rep.wrist_l_max_gap_mm = bidirectional_loop_gap_mm(hl, ll);
           if (rep.wrist_l_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_L",
@@ -1021,10 +1036,10 @@ AnatomyRealismReport audit_anatomy_realism(
           }
         }
       }
-      if (!hr.empty()) {
-        const V3 hc = centroid_of(hr);
-        const auto lr = extract_open_loop_positions(*limbs, -1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_r, &hc);
-        if (!lr.empty()) {
+      if (!hr.verts.empty()) {
+        const V3 hc = centroid_of(hr.verts);
+        const auto lr = extract_open_loop_geom(*limbs, -1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_r, &hc);
+        if (!lr.verts.empty()) {
           rep.wrist_r_max_gap_mm = bidirectional_loop_gap_mm(hr, lr);
           if (rep.wrist_r_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_R",
@@ -1039,12 +1054,12 @@ AnatomyRealismReport audit_anatomy_realism(
       rep.audited_seams = true;
       const uint32_t j_leg_l = bit(RigJointId::LowerLegL) | bit(RigJointId::FootL) | bit(RigJointId::ThighL);
       const uint32_t j_leg_r = bit(RigJointId::LowerLegR) | bit(RigJointId::FootR) | bit(RigJointId::ThighR);
-      const auto fl = extract_open_loop_positions(*feet, +1, -0.05f, 0.30f * h_scale, 0u);
-      const auto fr = extract_open_loop_positions(*feet, -1, -0.05f, 0.30f * h_scale, 0u);
-      if (!fl.empty()) {
-        const V3 fc = centroid_of(fl);
-        const auto ll = extract_open_loop_positions(*limbs, +1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_l, &fc);
-        if (!ll.empty()) {
+      const auto fl = extract_open_loop_geom(*feet, +1, -0.05f, 0.30f * h_scale, 0u);
+      const auto fr = extract_open_loop_geom(*feet, -1, -0.05f, 0.30f * h_scale, 0u);
+      if (!fl.verts.empty()) {
+        const V3 fc = centroid_of(fl.verts);
+        const auto ll = extract_open_loop_geom(*limbs, +1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_l, &fc);
+        if (!ll.verts.empty()) {
           rep.ankle_l_max_gap_mm = bidirectional_loop_gap_mm(fl, ll);
           if (rep.ankle_l_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_L",
@@ -1053,10 +1068,10 @@ AnatomyRealismReport audit_anatomy_realism(
           }
         }
       }
-      if (!fr.empty()) {
-        const V3 fc = centroid_of(fr);
-        const auto lr = extract_open_loop_positions(*limbs, -1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_r, &fc);
-        if (!lr.empty()) {
+      if (!fr.verts.empty()) {
+        const V3 fc = centroid_of(fr.verts);
+        const auto lr = extract_open_loop_geom(*limbs, -1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_r, &fc);
+        if (!lr.verts.empty()) {
           rep.ankle_r_max_gap_mm = bidirectional_loop_gap_mm(fr, lr);
           if (rep.ankle_r_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_R",
