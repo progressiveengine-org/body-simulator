@@ -208,7 +208,7 @@ inline float anisotropic_bending_compliance(
 void apply_curvature_guided_fairing(
     ProceduralBoneMesh& mesh,
     const std::vector<uint8_t>& vert_is_shell,
-    const std::vector<uint8_t>& inv_m,
+    const std::vector<float>& inv_m,
     const std::vector<V3>& p_init,
     const std::vector<V3>& n_init,
     const ClothContactGrid& collider,
