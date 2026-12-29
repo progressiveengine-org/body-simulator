@@ -330,8 +330,6 @@ void apply_genotype_to_body_genome(BodyGenome& genome, const HumanGenotype& gt) 
     genome.phenotype.gynoid_android_bias = -0.05;
     genome.phenotype.gluteal_projection_scale = 1.04;
     genome.phenotype.thigh_fullness_scale = 1.00;
-    genome.phenotype.breast_volume_scale = 0.0;
-    genome.phenotype.breast_upper_pole_bias = 0.0;
   }
 }
 
