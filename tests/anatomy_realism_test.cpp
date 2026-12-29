@@ -284,6 +284,31 @@ int main() {
     }
   }
 
+  // 2G. Inject Crushed Saddle-Nose Bridge Crater (-9.5 mm at dy=+20 mm along midline nasal dorsum!)
+  {
+    auto sk_bad = sk_hannah_clean;
+    auto* face = find_part(sk_bad, "Skin_HeadFace");
+    if (face) {
+      const size_t nv = face->positions.size() / 3u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const float px = face->positions[i * 3u];
+        const float py = face->positions[i * 3u + 1u];
+        float& pz = face->positions[i * 3u + 2u];
+        if (pz < head_cz + 0.03f) continue;
+        const float dy = eye_y - py;
+        const float crater = std::exp(-std::pow((dy - 0.020f) / 0.0045f, 2.0f)) *
+                             std::exp(-std::pow(px / 0.011f, 2.0f));
+        pz -= 0.0095f * crater;
+      }
+      bs::anatomy::AnatomyRealismOptions ropt{};
+      ropt.context_label = "InjectedSaddleNoseCrater";
+      const auto rep = bs::anatomy::audit_anatomy_realism(sk_bad, bg_hannah, ropt);
+      std::printf("[ADVERSARIAL 2G Saddle-Nose Crater] valid=%d nasDip=%.2fmm nasD2=%.2fmm errs=%zu\n",
+                  static_cast<int>(rep.valid_realism), rep.nasal_dorsum_dip_mm, rep.nasal_dorsum_d2_mm, rep.error_count);
+      expect(!rep.valid_realism, "Validator MUST reject crushed saddle-nose craters along nasal dorsum!");
+    }
+  }
+
   if (g_failures == 0) {
     std::printf("[PASS] All SOTA anatomical realism positive & adversarial defect gates PASSED!\n");
     return 0;

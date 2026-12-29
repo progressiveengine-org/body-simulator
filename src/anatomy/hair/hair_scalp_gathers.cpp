@@ -100,11 +100,12 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
                pe1 * (std::cos(lock_ang) * lock_flare * lock_fan * belly + wave_x + fiber_ox_s * fiber_ox_amp * tip_pinch) +
                V3{0.0f, y_drop,
                   z_out + std::sin(lock_ang) * lock_flare * lock_fan * belly * 0.48f + wave_z + fiber_oz_s * fiber_oz_amp * tip_pinch};
-        // Expand outward past tie band smoothly only AFTER clearing rear edge of elastic band (`s_ax > 11..30 mm`)
-        const float s_ax = dot3(q - tie_pt, tie_dir_h) / h_scale;
-        const float tie_clear = smoothstep01(0.011f, 0.030f, s_ax);
-        const float r_cap = 0.0178f * h_scale * (1.0f + 0.65f * tie_clear);
-        if (s_ax <= 0.032f) {
+        // Phase H59 Exact Parametric Collar Clamp (`u < 0.20` ONLY, NOT `s_ax <= 0.032`!):
+        // Previously `tie_dir_h` (+Y,-Z) made `s_ax <= 0.032` stay TRUE down the entire descending ponytail,
+        // crushing 90% of strands into a 2 cm pencil while top strands snapped out as a detached side whisk!
+        if (u < 0.22f) {
+          const float tie_clear = smoothstep01(0.05f, 0.22f, u);
+          const float r_cap = 0.0176f * h_scale * (1.0f + 1.85f * tie_clear);
           const V3 rel_t = q - tie_pt;
           const V3 perp_t = rel_t - tie_dir_h * dot3(rel_t, tie_dir_h);
           const float r_perp = len3(perp_t);
@@ -119,8 +120,8 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         }
         spine.push_back(q);
       }
-      // Preserve sculpted lush 7.5 cm salon curtain width cleanly under gravity (`stiff_m = 0.96f`)!
-      apply_xpbd_to_spine(spine, seed, 0.96f);
+      // Preserve sculpted lush 7.5 cm salon curtain width cleanly under gravity (`stiff_m = 2.60f` -> zero plumb-line collapse!)
+      apply_xpbd_to_spine(spine, seed, 2.60f);
       const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
       // Soft multi-tone natural honey-blonde balayage (mild lock contrast -> seamless silky curtain without dark rope stripes!)
       const float lock_ao_off = rand_signed(lseed + 9u) * 0.09f - (std::sin(lock_ang) < 0.0f ? 0.03f : -0.02f);

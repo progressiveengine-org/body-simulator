@@ -52,11 +52,11 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (k_base + k_arch + k_tail) * hs;
       }
       if (is_hannah_brows) {
-        // Phase H56 Exact REF Eyebrow Arch (`v224_hannah_live_vs_ref_organs.png`: -16.5 mm arch peak, natural lush tail!)
-        const float arch_peak = 0.0044f * std::sin(std::pow(tb, 1.24f) * kPi * 0.92f);
-        const float tail_drop = -0.0012f * smoothstep01(0.66f, 1.0f, tb);
+        // Phase H59 Exact REF Eyebrow Arch (`v227_hannah_live_vs_ref_organs.png`: -20.0 mm arch peak, open bright gaze!)
+        const float arch_peak = 0.0062f * std::sin(std::pow(tb, 1.20f) * kPi * 0.92f);
+        const float tail_drop = -0.0010f * smoothstep01(0.68f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00040f : -0.00030f) * std::sin(tb * kPi);
-        return eye_y_ref + (0.0124f + arch_peak + tail_drop + asym) * hs;
+        return eye_y_ref + (0.0138f + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);

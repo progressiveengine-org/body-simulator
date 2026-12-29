@@ -51,6 +51,7 @@ enum class RealismIssueKind : uint8_t {
   AnthropometryOutOfBounds = 7u,
   BilateralAsymmetry = 8u,
   AnatomicalSeamGap = 9u,
+  NasalDorsumDeformity = 10u,
 };
 
 struct RealismIssue {
@@ -87,6 +88,8 @@ struct AnatomyRealismReport {
   float cheek_wave_d2_mm = 0.0f;        // Max horizontal 2nd-difference wave oscillation on cheeks
   float cheek_vert_dip_mm = 0.0f;       // Local 12-mm vertical cheek trough depth (catches horizontal cheek trenches!)
   float cheek_vert_d2_mm = 0.0f;        // Max vertical 2nd-difference oscillation on cheeks
+  float nasal_dorsum_dip_mm = 0.0f;     // Local 8-mm sagittal nasal bridge concavity (catches boxer saddle-nose craters!)
+  float nasal_dorsum_d2_mm = 0.0f;      // Max sagittal 2nd-difference kink along nasal dorsum
   float temple_wave_d2_mm = 0.0f;       // Max 2nd-difference wave oscillation on temples/forehead
   float occiput_wave_d2_mm = 0.0f;      // Max 2nd-difference wave oscillation on posterior cranium
   float jaw_shelf_dip_mm = 0.0f;        // Max vertical concave dip/shelf on chin/mandible

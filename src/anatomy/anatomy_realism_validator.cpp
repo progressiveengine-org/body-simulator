@@ -654,11 +654,36 @@ AnatomyRealismReport audit_anatomy_realism(
         measure_1d_wave_metrics(rJ, pJ, rep.jaw_shelf_dip_mm, worst_jw_p, dummy_d2, dummy_p, dummy_st);
       }
 
+      // 1E. Sagittal Midline Nasal Dorsum Saddle/Hook Scanner (x = 0, dy = +6..+36 mm step 2 mm):
+      // Catches unphysical crushed boxer saddle-nose craters and sharp nasal bridge cliffs!
+      V3 worst_nas_dip_p{}, worst_nas_d2_p{};
+      {
+        constexpr size_t kNasRows = 16u;
+        std::vector<float> rN(kNasRows, -1.0f);
+        std::vector<V3> pN(kNasRows);
+        const V3 d_fwd{0.0f, 0.0f, 1.0f};
+        for (size_t k = 0u; k < kNasRows; ++k) {
+          const float y_s = hf.eye_y - (0.006f + 0.002f * static_cast<float>(k)) * h_scale;
+          const auto band = gather_yband(y_s);
+          const V3 orig{0.0f, y_s, hf.head_c.z};
+          float t = 0.0f;
+          if (cast_outermost_ray_yband(tcache, band, orig, d_fwd, 0.045f * h_scale, t)) {
+            rN[k] = t;
+            pN[k] = orig + d_fwd * t;
+          }
+        }
+        float dummy_nst = 0.0f;
+        measure_1d_wave_metrics(rN, pN, rep.nasal_dorsum_dip_mm, worst_nas_dip_p,
+                                rep.nasal_dorsum_d2_mm, worst_nas_d2_p, dummy_nst);
+      }
+
       // Enforce calibrated polar wave limits!
       const float lim_ch_dip = (3.40f + 1.60f * ger_age) * h_scale;
       const float lim_ch_d2 = (1.50f + 0.90f * ger_age) * h_scale;
       const float lim_cv_dip = (2.60f + 1.40f * ger_age) * h_scale;
       const float lim_cv_d2 = (1.55f + 0.85f * ger_age) * h_scale;
+      const float lim_nas_dip = 2.20f * h_scale;
+      const float lim_nas_d2 = 1.65f * h_scale;
       const float lim_tm_d2 = (1.95f + 0.85f * ger_age) * h_scale;
       const float lim_occ_d2 = 2.60f * h_scale;
       const float lim_jw_dip = (4.80f + 1.80f * ger_age) * h_scale;
@@ -682,6 +707,16 @@ AnatomyRealismReport audit_anatomy_realism(
         push_issue(rep, RealismIssueKind::CheekRollercoasterWave, RealismSeverity::Error, "SmoothCheekVertical",
                    "High-frequency vertical surface wave oscillation detected across cheek plane",
                    rep.cheek_vert_d2_mm, lim_cv_d2, "mm", worst_cv_d2_p);
+      }
+      if (rep.nasal_dorsum_dip_mm > lim_nas_dip) {
+        push_issue(rep, RealismIssueKind::NasalDorsumDeformity, RealismSeverity::Error, "NasalDorsum",
+                   "Unphysical concave saddle-nose crater detected along sagittal nasal bridge",
+                   rep.nasal_dorsum_dip_mm, lim_nas_dip, "mm", worst_nas_dip_p);
+      }
+      if (rep.nasal_dorsum_d2_mm > lim_nas_d2) {
+        push_issue(rep, RealismIssueKind::NasalDorsumDeformity, RealismSeverity::Error, "NasalDorsum",
+                   "Sharp sagittal kink/step discontinuity detected along nasal dorsum",
+                   rep.nasal_dorsum_d2_mm, lim_nas_d2, "mm", worst_nas_d2_p);
       }
       if (rep.temple_wave_d2_mm > lim_tm_d2) {
         push_issue(rep, RealismIssueKind::TempleOrForeheadWave, RealismSeverity::Error, "SmoothForeheadTemple",
@@ -1143,13 +1178,13 @@ AnatomyRealismReport audit_anatomy_realism(
   if (opt.emit_console_report) {
     std::printf(
         "[REALISM AUDIT %s] %s score=%.1f/100 err=%zu warn=%zu | "
-        "cheek(dip=%.2fmm d2=%.2fmm vdip=%.2fmm vd2=%.2fmm dih=%.1fdeg tort=%.2f) temple(d2=%.2fmm dih=%.1fdeg) "
-        "jaw(dip=%.2fmm dih=%.1fdeg) | AP=%.1fmm W=%.1fmm CI=%.1f crn=%.1fmm | "
+        "cheek(dip=%.2fmm d2=%.2fmm vdip=%.2fmm vd2=%.2fmm dih=%.1fdeg tort=%.2f) nose(dip=%.2fmm d2=%.2fmm) "
+        "temple(d2=%.2fmm dih=%.1fdeg) jaw(dip=%.2fmm dih=%.1fdeg) | AP=%.1fmm W=%.1fmm CI=%.1f crn=%.1fmm | "
         "seams(neck=%.2f wrL=%.2f wrR=%.2f anL=%.2f anR=%.2f mm)\n",
         opt.context_label.c_str(), rep.valid_realism ? "PASS" : "FAIL",
         rep.realism_score_0_100, rep.error_count, rep.warning_count,
         rep.cheek_local_dip_mm, rep.cheek_wave_d2_mm, rep.cheek_vert_dip_mm, rep.cheek_vert_d2_mm,
-        rep.cheek_max_dihedral_deg, rep.cheek_max_tortuosity,
+        rep.cheek_max_dihedral_deg, rep.cheek_max_tortuosity, rep.nasal_dorsum_dip_mm, rep.nasal_dorsum_d2_mm,
         rep.temple_wave_d2_mm, rep.forehead_temple_max_dihedral_deg,
         rep.jaw_shelf_dip_mm, rep.jaw_chin_max_dihedral_deg,
         rep.cranial_ap_depth_mm, rep.cranial_width_mm, rep.cephalic_index, rep.crown_above_eye_mm,
