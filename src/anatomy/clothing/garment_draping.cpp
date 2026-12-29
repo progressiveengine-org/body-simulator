@@ -224,11 +224,9 @@ void emit_lukas_tailored_placket(
 
 SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
   SkinSubstrate sub{};
-  std::unordered_map<int64_t, uint32_t> welded_idx;
+  std::unordered_map<uint64_t, uint32_t> welded_idx;
   welded_idx.reserve(16000u);
-  // Estimate standing height so medial Left-Leg (`x >= 0`) and Right-Leg (`x < 0`) vertices below the perineum
-  // (`y < 0.85 * h_est`) NEVER weld across the sagittal midline (`x = 0`), preventing cross-leg stretched curtains
-  // and medial shin poke-through during contrapposto, walking & running poses!
+  // Prevent medial legs below perineum AND medial arms below axilla from welding to each other or to torso flanks!
   float h_ymin = 1e9f, h_ymax = -1e9f;
   for (const auto& p : skel.parts) {
     if (p.name != "Skin_IntegumentTorso" && p.name != "Skin_IntegumentLimbs") continue;
@@ -238,17 +236,20 @@ SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
     }
   }
   const float h_est_w = (h_ymax > h_ymin + 0.5f) ? ((h_ymax - h_ymin) / 0.88f) : 1.72f;
-  auto quant_weld = [&](const V3& p, uint8_t jid) -> int64_t {
-    const int64_t ix = static_cast<int64_t>(std::llround(p.x * 600.0f)) + 100000;
-    const int64_t iy = static_cast<int64_t>(std::llround(p.y * 600.0f)) + 100000;
-    const int64_t iz = static_cast<int64_t>(std::llround(p.z * 600.0f)) + 100000;
-    int64_t side_salt = 0;
+  auto quant_weld = [&](const V3& p, uint8_t jid) -> uint64_t {
+    const uint64_t ix = static_cast<uint64_t>(static_cast<int64_t>(std::llround(p.x * 600.0f)) + 100000);
+    const uint64_t iy = static_cast<uint64_t>(static_cast<int64_t>(std::llround(p.y * 600.0f)) + 100000);
+    const uint64_t iz = static_cast<uint64_t>(static_cast<int64_t>(std::llround(p.z * 600.0f)) + 100000);
+    uint64_t side_salt = 0u;
     if (p.y < 0.855f * h_est_w) {
-      if (jid == 14u || jid == 16u || jid == 18u) side_salt = 1;
-      else if (jid == 15u || jid == 17u || jid == 19u) side_salt = 2;
-      else side_salt = (p.x >= 0.0f) ? 1 : 2;
+      if (jid == 14u || jid == 16u || jid == 18u) side_salt = 1u;
+      else if (jid == 15u || jid == 17u || jid == 19u) side_salt = 2u;
+      else side_salt = (p.x >= 0.0f) ? 1u : 2u;
+    } else if (p.y < 1.30f * h_est_w) {
+      if (jid == 8u || jid == 10u || jid == 12u) side_salt = 3u;
+      else if (jid == 9u || jid == 11u || jid == 13u) side_salt = 4u;
     }
-    return ((side_salt & 0x3LL) << 60) | ((ix & 0xFFFFFLL) << 40) | ((iy & 0xFFFFFLL) << 20) | (iz & 0xFFFFFLL);
+    return ((side_salt & 0x7ULL) << 60u) | ((ix & 0xFFFFFULL) << 40u) | ((iy & 0xFFFFFULL) << 20u) | (iz & 0xFFFFFULL);
   };
   auto append = [&](const ProceduralBoneMesh* m, uint8_t tor_flag) {
     if (!m || m->positions.empty() || m->indices.empty()) return;
@@ -260,7 +261,7 @@ SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
                        ? norm3({m->normals[i * 3u], m->normals[i * 3u + 1u], m->normals[i * 3u + 2u]})
                        : V3{0.0f, 1.0f, 0.0f};
       const uint8_t jid_i = (i < m->vertex_joint_id.size()) ? m->vertex_joint_id[i] : 2u;
-      const int64_t key = quant_weld(p, jid_i);
+      const uint64_t key = quant_weld(p, jid_i);
       auto it = welded_idx.find(key);
       if (it != welded_idx.end()) {
         const uint32_t dst_i = it->second;
@@ -612,18 +613,21 @@ void append_draped_garment(
   for (size_t t = 0; t + 2u < sub.tris.size(); t += 3u) {
     const uint32_t a = sub.tris[t], b = sub.tris[t + 1u], c = sub.tris[t + 2u];
     if (!v_keep[a] || !v_keep[b] || !v_keep[c]) continue;
-    // Stage 4.28 + Phase H30/K17 Anatomical Trouser Crotch Rise: split left/right leg bridges right at the true
-    // anatomical sub-pubic crotch fork (`0.785` trousers, `0.792` cutoff shorts) so Hannah's white scrub trousers,
-    // Lukas's jeans & Kira's denim shorts form two distinct thigh legs instead of a solid unsplit skirt/apron!
+    // Split medial legs below crotch fork AND split long sleeves from torso flanks below axilla (`yh < 1.285`)!
     if (gs.is_lower_garment) {
-      // Phase H37 Relaxed Tailored Scrub/Trouser Crotch Fork (`0.768` vs fitted denim cutoff shorts `0.786`):
-      // Eliminates the hanging inverted-V central pubic triangle on Hannah's white medical scrub pants!
       const float y_fork = gs.frayed_denim_hem ? 0.786f : 0.768f;
       const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
       if (y_avg < y_fork) {
         const bool any_l = is_left_leg_j(sub.jid_a[a]) || is_left_leg_j(sub.jid_a[b]) || is_left_leg_j(sub.jid_a[c]);
         const bool any_r = is_right_leg_j(sub.jid_a[a]) || is_right_leg_j(sub.jid_a[b]) || is_right_leg_j(sub.jid_a[c]);
         if (any_l && any_r) continue;
+      }
+    } else if (!gs.arm_only_sleeves && gs.sleeve_min_y_h < 1.9f) {
+      const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
+      if (y_avg < 1.285f) {
+        const bool any_arm = is_arm_vert(a) || is_arm_vert(b) || is_arm_vert(c);
+        const bool any_tor = !is_arm_vert(a) || !is_arm_vert(b) || !is_arm_vert(c);
+        if (any_arm && any_tor) continue;
       }
     }
     auto add_v = [&](uint32_t si) -> uint32_t {
@@ -697,11 +701,11 @@ void append_draped_garment(
       off *= (1.0f - trim_k * sh_cap);
       const float waist_w = std::exp(-std::pow((yh - 1.03f) / 0.11f, 2.0f));
       const float hem_w = 1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.18f, yh);
-      off += (gs.waist_flare_m * waist_w + gs.hem_flare_m * hem_w) * h_scale;
+      // Trim lateral flank flare below axilla (`|n0.x| > 0.45`) so sleeves separate cleanly from coat/parka sides!
+      const float lat_flank = (yh < 1.29f) ? smoothstep01(0.45f, 0.85f, std::fabs(n0.x)) : 0.0f;
+      off *= (1.0f - (is_outer_coat ? 0.24f : 0.12f) * lat_flank);
+      off += (gs.waist_flare_m * waist_w + gs.hem_flare_m * hem_w) * (1.0f - 0.65f * lat_flank) * h_scale;
     } else if (is_arm) {
-      // Layer-aware tailored deltoid shoulder cap: inner shirts stay snug (-40%), while outer coats/jackets
-      // preserve smooth continuous shoulder-cap loft (-18%) so torso->arm seams never step
-      // and inner shirt sleeves never poke through coat shoulders!
       const bool is_short_open_sleeve = (!gs.arm_only_sleeves && gs.sleeve_min_y_h > 1.15f);
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
       const float cap_w = smoothstep01(1.25f, 1.42f, yh);
@@ -709,15 +713,16 @@ void append_draped_garment(
       const float arm_trim_k = is_outer_coat ? 0.18f : (is_short_open_sleeve ? 0.68f : 0.46f);
       off *= (1.0f - arm_trim_k * cap_w);
       if (is_short_open_sleeve) {
-        // Phase H7 Tailored Sloping Athletic Female Scrub Short Sleeve (Hannah Ref 2 & 3 — eliminates puffy shoulder pads!):
         const float open_bell = 1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.135f, yh);
         off += (gs.sleeve_ease_m * (0.50f + 0.36f * open_bell) + 0.0030f * open_bell) * cap_taper * h_scale;
       } else if (gs.arm_only_sleeves) {
-        // Taper upper 6.5 cm smoothly inside the outer short scrub sleeve so zero olive triangles bleed through!
         const float top_tuck = smoothstep01(gs.y_top_h - 0.065f, gs.y_top_h, yh);
         off = (off + gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale) * (1.0f - 0.34f * top_tuck);
       } else {
         off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
+        // Trim medial inner-sleeve thickness below axilla so hanging arms NEVER collide into coat flanks!
+        const float med_in = (yh < 1.29f) ? smoothstep01(0.25f, 0.78f, -(p0.x >= 0.0f ? 1.0f : -1.0f) * n0.x) : 0.0f;
+        off *= (1.0f - 0.48f * med_in);
       }
     } else if (gs.is_lower_garment) {
       if (gs.fitted_leggings || gs.bikini_bottom) {

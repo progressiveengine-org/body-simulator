@@ -8,6 +8,7 @@
  * cannot silently slip into renders or CI builds.
  */
 #include "anatomy/anatomy_realism_validator.h"
+#include "anatomy/clothing/cloth_xpbd_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -124,8 +125,9 @@ ClothingRealismReport audit_clothing_realism(
 
     const bool has_vm = (part.vertex_material.size() == nv);
     const uint8_t def_m = static_cast<uint8_t>(part.material);
+    const auto part_cls = cloth_xpbd_detail::classify_cloth_components(part, h_scale);
 
-    // Filter to main draped textile shell triangles (excludes sub-2.8mm rolled hem bevel strips & rigid trims).
+    // Filter strictly to single-sheet draped cloth shells (excludes watertight pockets, collars, lapels, buttons & cuffs).
     struct ShellTri {
       uint32_t a = 0u, b = 0u, c = 0u;
       V3 n{0.0f, 1.0f, 0.0f};
@@ -138,6 +140,7 @@ ClothingRealismReport audit_clothing_realism(
       const uint32_t b = part.indices[t * 3u + 1u];
       const uint32_t c = part.indices[t * 3u + 2u];
       if (a >= nv || b >= nv || c >= nv) continue;
+      if (!part_cls.vert_is_shell[a] || !part_cls.vert_is_shell[b] || !part_cls.vert_is_shell[c]) continue;
       const uint8_t vm = has_vm ? part.vertex_material[a] : def_m;
       if (!is_textile_mat(vm)) continue;
       const float lab = len3(pos[b] - pos[a]);
