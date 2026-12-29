@@ -223,7 +223,7 @@ def main() -> int:
         ("lukas_macro", f"04 Lukas Face/Hair/Skin 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
                        "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.18", "--light-yaw", "0",
-                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
+                       "--gaze-camera", "--yaw", "0", "--pitch", "0", "--cam-y", "0.684", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
         ("lukas_side", "16 Lukas Weber Side Profile & Stance Audit (1024x1365)",
          base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "standing_relaxed",

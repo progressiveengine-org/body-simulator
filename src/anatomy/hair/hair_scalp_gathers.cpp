@@ -334,7 +334,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
         const V3& p = f_pos[i];
         const float sx_p = p.x * ks;
-        if (sx_p > 0.063f * h_scale && sx_p < 0.095f * h_scale &&
+        if (sx_p > ((kside == 0) ? 0.054f : 0.060f) * h_scale && sx_p < 0.095f * h_scale &&
             p.y > head_c.y + 0.010f * h_scale && p.y < head_c.y + 0.098f * h_scale &&
             p.z > head_c.z - 0.024f * h_scale && atlas->follicles[i * 4u] >= 22u) {
           front_v.push_back(static_cast<uint32_t>(i));
