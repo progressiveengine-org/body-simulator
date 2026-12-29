@@ -882,13 +882,12 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         const float s = (side == 0) ? 1.0f : -1.0f;
         const int n_nape_side = (side == 0) ? static_cast<int>(std::max(8.0f, 18.0f * dens_sc))
                                             : static_cast<int>(std::max(4.0f, 6.0f * dens_sc));
-        const V3 u1_h = norm3(tie_pt - head_c);
+        const V3 u1_h = norm3(V3{0.004f, 0.058f, -0.092f});
         for (int ni = 0; ni < n_nape_side; ++ni) {
           const uint32_t nseed = 0x9A9Eu + static_cast<uint32_t>((side * 64 + ni) * 374761393u);
           if (nape_skin_v.empty()) break;
-          const V3 rn_raw = nape_skin_v[(static_cast<size_t>(ni) * 2654435761u) % nape_skin_v.size()];
-          const V3 rn = f_nrm[rn_raw];
-          const V3 rn_s = norm3(f_pos[rn_raw] - head_c);
+          const uint32_t rn_vi = nape_skin_v[(static_cast<size_t>(ni) * 2654435761u) % nape_skin_v.size()];
+          const V3 rn_s = norm3(f_pos[rn_vi] - head_c);
           V3 root_n = collider.center + rn_s * (collider.query_radius(rn_s) + 0.00035f * h_scale);
           // Short & ultra-fine baby hairs following the swept-back geodesic toward tie (no hanging dark wires!)
           const float nlen = (0.012f + 0.010f * rand01(nseed + 2u)) * h_scale;

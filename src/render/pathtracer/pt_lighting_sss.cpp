@@ -367,11 +367,16 @@ bool trace_random_walk_sss(
       sim_alpha(single_scatter_albedo(alb4[2])),
       sim_alpha(single_scatter_albedo(alb4[3])),
   };
+  // Thin-tissue backlit red-orange translucency (ear pinna helix/lobe & nasal alae via `sp.transmission`)
+  const float thin_glow = (sp.cls == BsdfClass::SkinSss) ? clamp01(sp.transmission) : 0.0f;
+  const float thin_r = 1.0f - 0.32f * thin_glow;
+  const float thin_g = 1.0f - 0.10f * thin_glow;
+  const float thin_b = 1.0f - 0.04f * thin_glow;
   const float mfp4[4] = {
-      std::max(0.00012f, sp.sss_mfp_m.x * layer_scale * kSimMfpScale * (chromatic_skin ? 1.08f : 1.0f)),
-      std::max(0.00012f, sp.sss_mfp_m.y * layer_scale * kSimMfpScale * (chromatic_skin ? 0.84f : 1.0f)),
-      std::max(0.00012f, sp.sss_mfp_m.y * layer_scale * kSimMfpScale * (chromatic_skin ? 1.06f : 1.0f)),
-      std::max(0.00012f, sp.sss_mfp_m.z * layer_scale * kSimMfpScale * (chromatic_skin ? 0.96f : 1.0f)),
+      std::max(0.00012f, sp.sss_mfp_m.x * layer_scale * kSimMfpScale * (chromatic_skin ? 1.08f : 1.0f) * thin_r),
+      std::max(0.00012f, sp.sss_mfp_m.y * layer_scale * kSimMfpScale * (chromatic_skin ? 0.84f : 1.0f) * thin_g),
+      std::max(0.00012f, sp.sss_mfp_m.y * layer_scale * kSimMfpScale * (chromatic_skin ? 1.06f : 1.0f) * thin_g),
+      std::max(0.00012f, sp.sss_mfp_m.z * layer_scale * kSimMfpScale * (chromatic_skin ? 0.96f : 1.0f) * thin_b),
   };
   const float sig4[4] = {1.0f / mfp4[0], 1.0f / mfp4[1], 1.0f / mfp4[2], 1.0f / mfp4[3]};
 
@@ -380,6 +385,15 @@ bool trace_random_walk_sss(
   const float g0_ref = 0.04f * alb4[0] + 0.44f * alb4[1] + 0.50f * alb4[2] + 0.02f * alb4[3];
   const float b0_ref = 0.04f * alb4[2] + 0.96f * alb4[3];
   const V3 spec_norm{ar / std::max(1e-4f, r0_ref), ag / std::max(1e-4f, g0_ref), ab / std::max(1e-4f, b0_ref)};
+  // Hemoglobin-warmed shadow scattering in facial creases (nasolabial, chin & neck creases stay warm, never grey!)
+  const float crease_ao = (chromatic_skin && (entry_hit.u_uv + entry_hit.v_uv) > 0.002f)
+                              ? (1.0f - smoothstep01(0.35f, 0.86f, entry_hit.ao))
+                              : 0.0f;
+  const V3 crease_warm{
+      1.0f + 0.08f * crease_ao + 0.28f * thin_glow,
+      1.0f + 0.02f * crease_ao + 0.03f * thin_glow,
+      1.0f - 0.05f * crease_ao - 0.10f * thin_glow,
+  };
 
   const float w_sum = std::max(1e-5f, alb4[0] + alb4[1] + alb4[2] + alb4[3]);
   const float p_ch[4] = {alb4[0] / w_sum, alb4[1] / w_sum, alb4[2] / w_sum, alb4[3] / w_sum};
@@ -393,10 +407,10 @@ bool trace_random_walk_sss(
   float beta4[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 
   auto project_spec_to_rgb = [&](const float b4[4]) noexcept -> V3 {
-    const float r = (0.78f * b4[0] + 0.22f * b4[1]) * spec_norm.x;
-    const float g = (0.04f * b4[0] + 0.44f * b4[1] + 0.50f * b4[2] + 0.02f * b4[3]) * spec_norm.y;
-    const float b = (0.04f * b4[2] + 0.96f * b4[3]) * spec_norm.z;
-    return clamp_v3({r, g, b}, 0.0f, 2.10f);
+    const float r = (0.78f * b4[0] + 0.22f * b4[1]) * spec_norm.x * crease_warm.x;
+    const float g = (0.04f * b4[0] + 0.44f * b4[1] + 0.50f * b4[2] + 0.02f * b4[3]) * spec_norm.y * crease_warm.y;
+    const float b = (0.04f * b4[2] + 0.96f * b4[3]) * spec_norm.z * crease_warm.z;
+    return clamp_v3({r, g, b}, 0.0f, 2.18f);
   };
 
   for (int step = 0; step < kMaxWalkSteps; ++step) {
