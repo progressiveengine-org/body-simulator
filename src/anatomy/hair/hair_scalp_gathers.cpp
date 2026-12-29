@@ -54,22 +54,23 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const uint32_t lock_id = static_cast<uint32_t>(ti % kNumLocks);
       const uint32_t lseed = 0x9C31u + lock_id * 2654435761u;
       const bool tail_fly = (ti % 10u == 0u);
-      // Cohesive lock anchor cinched inside tie hole (`rr <= 14.4 mm` vs tie inner radius `17.4 mm`)
+      // Phase H58 Full-Ring Anchor + Lush 7.5 cm Flowing Curtain (fills 100% of black tie ring & blooms into
+      // thick cohesive blonde wave curtain instead of collapsing into a narrow 2 cm pencil!)
       const float lock_ang = (static_cast<float>(lock_id) / static_cast<float>(kNumLocks)) * 2.0f * kPi + rand_signed(lseed + 1u) * 0.14f;
-      const float ang = lock_ang + rand_signed(seed + 1u) * (tail_fly ? 0.52f : 0.28f);
-      const float lock_rr = (0.003f + 0.0110f * std::sqrt(rand01(lseed + 2u))) * h_scale;
-      const float rr = std::clamp(lock_rr + rand_signed(seed + 2u) * 0.0028f * h_scale, 0.0015f * h_scale, 0.0144f * h_scale);
-      const V3 r0 = tie_pt - tie_dir_h * (0.0038f * h_scale) + pe1 * (std::cos(ang) * rr) + pe2 * (std::sin(ang) * rr * 0.90f);
+      const float ang = lock_ang + rand_signed(seed + 1u) * (tail_fly ? 0.52f : 0.30f);
+      const float lock_rr = (0.0025f + 0.0150f * std::sqrt(rand01(lseed + 2u))) * h_scale;
+      const float rr = std::clamp(lock_rr + rand_signed(seed + 2u) * 0.0028f * h_scale, 0.0015f * h_scale, 0.0176f * h_scale);
+      const V3 r0 = tie_pt - tie_dir_h * (0.0038f * h_scale) + pe1 * (std::cos(ang) * rr) + pe2 * (std::sin(ang) * rr * 0.96f);
       // Natural V-tapered salon layered length with broad per-strand feathering (`0.68..1.08` -> ZERO flat square ends!)
-      const float center_w = 1.0f - std::fabs(std::cos(lock_ang)) * 0.45f;
-      const float lock_len = (0.215f + 0.068f * center_w + 0.048f * rand01(lseed + 3u)) * h_scale;
+      const float center_w = 1.0f - std::fabs(std::cos(lock_ang)) * 0.40f;
+      const float lock_len = (0.220f + 0.072f * center_w + 0.048f * rand01(lseed + 3u)) * h_scale;
       const float t_len = lock_len * (tail_fly ? (0.64f + 0.44f * rand01(seed + 3u)) : (0.68f + 0.40f * rand01(seed + 3u)));
-      const float lock_flare = (0.010f + 0.009f * rand01(lseed + 4u)) * h_scale;
-      const float lock_x_bias = rand_signed(lseed + 8u) * 0.016f * h_scale;
+      const float lock_flare = (0.022f + 0.016f * rand01(lseed + 4u)) * h_scale;
+      const float lock_x_bias = (std::cos(lock_ang) * 0.026f + rand_signed(lseed + 8u) * 0.014f) * h_scale;
       // Synchronized soft 2B S-wave with gentle phase drift so adjacent locks wave together as one silky curtain!
       const float lock_wave_ph = static_cast<float>(lock_id) * 0.55f + rand_signed(lseed + 5u) * 0.40f;
       const float lock_wave_freq = 1.55f + 0.36f * rand01(lseed + 11u);
-      const float lock_wave_amp = (0.015f + 0.008f * rand01(lseed + 6u)) * h_scale;
+      const float lock_wave_amp = (0.016f + 0.009f * rand01(lseed + 6u)) * h_scale;
       const float tip_curl_dir = (rand01(lseed + 12u) >= 0.5f) ? 1.0f : -1.0f;
       const float fiber_ox_s = rand_signed(seed + 4u);
       const float fiber_oz_s = rand_signed(seed + 5u);
@@ -80,29 +81,29 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
         const float y_drop = -t_len * std::pow(u, 1.12f) +
-                             0.026f * h_scale * std::sin(std::min(1.0f, u * 1.25f) * kPi) * (1.0f - 0.55f * u);
-        // Natural downward occipital drape behind tie (replaces stiff 45-deg backward stickout!)
-        const float z_out = -(0.044f * std::pow(u, 0.42f) + 0.020f * std::pow(u, 1.35f)) * h_scale;
-        const float lock_fan = 1.0f + 0.72f * smoothstep01(0.08f, 0.42f, u) * (1.0f - 0.52f * smoothstep01(0.55f, 1.0f, u));
-        const float belly = std::sin(std::min(1.0f, u * 1.22f) * 0.5f * kPi) * (1.0f - 0.48f * smoothstep01(0.48f, 1.0f, u));
+                             0.028f * h_scale * std::sin(std::min(1.0f, u * 1.25f) * kPi) * (1.0f - 0.55f * u);
+        // Natural downward occipital drape behind tie (zero stiff backward stickout, zero skinny icicle!)
+        const float z_out = -(0.040f * std::pow(u, 0.44f) + 0.018f * std::pow(u, 1.35f)) * h_scale;
+        const float lock_fan = 1.0f + 0.95f * smoothstep01(0.06f, 0.38f, u) * (1.0f - 0.46f * smoothstep01(0.55f, 1.0f, u));
+        const float belly = std::sin(std::min(1.0f, u * 1.22f) * 0.5f * kPi) * (1.0f - 0.42f * smoothstep01(0.48f, 1.0f, u));
         const float tip_pinch = tail_fly
                                     ? (0.55f + 0.75f * u)
-                                    : (0.42f + 0.58f * std::sin(u * kPi * 0.92f) * (1.0f - 0.65f * smoothstep01(0.45f, 1.0f, u)));
+                                    : (0.48f + 0.52f * std::sin(u * kPi * 0.92f) * (1.0f - 0.60f * smoothstep01(0.48f, 1.0f, u)));
         const float wave_env = smoothstep01(0.10f, 0.48f, u);
-        const float fiber_ox_amp = (tail_fly ? 0.0085f + 0.0042f * u : 0.0062f + 0.0038f * u) * h_scale;
-        const float fiber_oz_amp = (tail_fly ? 0.0070f + 0.0032f * u : 0.0048f + 0.0030f * u) * h_scale;
+        const float fiber_ox_amp = (tail_fly ? 0.0095f + 0.0046f * u : 0.0072f + 0.0044f * u) * h_scale;
+        const float fiber_oz_amp = (tail_fly ? 0.0075f + 0.0036f * u : 0.0056f + 0.0034f * u) * h_scale;
         const float wave_x = std::sin(u * lock_wave_freq * kPi + lock_wave_ph + fiber_ph_j * wave_env) * lock_wave_amp * wave_env +
                              tip_curl_dir * 0.006f * smoothstep01(0.68f, 1.0f, u) * h_scale +
-                             lock_x_bias * std::pow(u, 0.85f) * (1.0f - 0.35f * smoothstep01(0.58f, 1.0f, u));
+                             lock_x_bias * std::pow(u, 0.78f) * (1.0f - 0.38f * smoothstep01(0.58f, 1.0f, u));
         const float wave_z = std::cos(u * (lock_wave_freq * 0.94f) * kPi + lock_wave_ph) * (lock_wave_amp * 0.52f) * wave_env;
-        V3 q = r0 + p_out * (0.014f * h_scale * smoothstep01(0.0f, 0.22f, u)) +
+        V3 q = r0 + p_out * (0.015f * h_scale * smoothstep01(0.0f, 0.22f, u)) +
                pe1 * (std::cos(lock_ang) * lock_flare * lock_fan * belly + wave_x + fiber_ox_s * fiber_ox_amp * tip_pinch) +
                V3{0.0f, y_drop,
                   z_out + std::sin(lock_ang) * lock_flare * lock_fan * belly * 0.48f + wave_z + fiber_oz_s * fiber_oz_amp * tip_pinch};
         // Expand outward past tie band smoothly only AFTER clearing rear edge of elastic band (`s_ax > 11..30 mm`)
         const float s_ax = dot3(q - tie_pt, tie_dir_h) / h_scale;
         const float tie_clear = smoothstep01(0.011f, 0.030f, s_ax);
-        const float r_cap = 0.0144f * h_scale * (1.0f + 0.50f * tie_clear);
+        const float r_cap = 0.0178f * h_scale * (1.0f + 0.65f * tie_clear);
         if (s_ax <= 0.032f) {
           const V3 rel_t = q - tie_pt;
           const V3 perp_t = rel_t - tie_dir_h * dot3(rel_t, tie_dir_h);
@@ -118,8 +119,8 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         }
         spine.push_back(q);
       }
-      // Preserve sculpted lush 2B salon waves cleanly under gravity (`stiff_m = 0.90f`)!
-      apply_xpbd_to_spine(spine, seed, 0.90f);
+      // Preserve sculpted lush 7.5 cm salon curtain width cleanly under gravity (`stiff_m = 0.96f`)!
+      apply_xpbd_to_spine(spine, seed, 0.96f);
       const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
       // Soft multi-tone natural honey-blonde balayage (mild lock contrast -> seamless silky curtain without dark rope stripes!)
       const float lock_ao_off = rand_signed(lseed + 9u) * 0.09f - (std::sin(lock_ang) < 0.0f ? 0.03f : -0.02f);

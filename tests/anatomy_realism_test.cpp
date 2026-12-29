@@ -254,6 +254,36 @@ int main() {
     }
   }
 
+  // 2F. Inject Horizontal Mouth-Level Cheek Trench (-5.0 mm horizontal groove at dy=+64 mm across cheeks!)
+  {
+    auto sk_bad = sk_hannah_clean;
+    auto* face = find_part(sk_bad, "Skin_HeadFace");
+    if (face) {
+      const size_t nv = face->positions.size() / 3u;
+      for (size_t i = 0u; i < nv; ++i) {
+        float& px = face->positions[i * 3u];
+        const float py = face->positions[i * 3u + 1u];
+        float& pz = face->positions[i * 3u + 2u];
+        const float dy = eye_y - py;
+        const float dz = pz - head_cz;
+        const float r = std::hypot(px, dz);
+        if (r < 1e-4f) continue;
+        const float th_deg = std::atan2(std::fabs(px), dz) * (180.0f / 3.14159265f);
+        const float trench = std::exp(-std::pow((dy - 0.062f) / 0.0048f, 2.0f)) *
+                             smoothstep01(28.0f, 36.0f, th_deg) * (1.0f - smoothstep01(56.0f, 64.0f, th_deg));
+        const float dr = -0.0052f * trench;
+        px += (px / r) * dr;
+        pz += (dz / r) * dr;
+      }
+      bs::anatomy::AnatomyRealismOptions ropt{};
+      ropt.context_label = "InjectedHorizontalCheekTrench";
+      const auto rep = bs::anatomy::audit_anatomy_realism(sk_bad, bg_hannah, ropt);
+      std::printf("[ADVERSARIAL 2F Horizontal Cheek Trench] valid=%d vdip=%.2fmm vd2=%.2fmm errs=%zu\n",
+                  static_cast<int>(rep.valid_realism), rep.cheek_vert_dip_mm, rep.cheek_vert_d2_mm, rep.error_count);
+      expect(!rep.valid_realism, "Validator MUST reject horizontal rollercoaster trench across cheeks!");
+    }
+  }
+
   if (g_failures == 0) {
     std::printf("[PASS] All SOTA anatomical realism positive & adversarial defect gates PASSED!\n");
     return 0;

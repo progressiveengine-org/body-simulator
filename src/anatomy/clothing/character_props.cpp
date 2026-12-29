@@ -690,7 +690,7 @@ void emit_character_signature_props(
                    {0.0072f * h_scale, 0.0042f * h_scale, 0.0032f * h_scale}, c_blk, 2u, 0.50f);
         }
         // Mustard-ochre chunky ribbed knit beanie protruding organically out of right hip parka pocket (`x < 0`)
-        const float bee_xh = -0.195f, bee_yh = 0.975f;
+        const float bee_xh = -0.180f, bee_yh = 0.942f;
         const float bee_pz = sample_garment_front_z(live_chest_ref, bee_xh * h_scale, 0.965f * h_scale, h_scale,
                                                     live_z(-0.17f, 0.96f, 0.014f));
         const V3 bee_c{bee_xh * h_scale, bee_yh * h_scale, bee_pz + 0.018f * h_scale};

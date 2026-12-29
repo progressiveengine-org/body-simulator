@@ -844,7 +844,12 @@ void HairBuildState::build_scalp_layer() {
             const float child_lum = macro_balayage + rand_signed(cseed + 7u) * (is_ponytail_sleek ? 0.14f : 0.13f);
             // Subtle secondary sub-clump split near tips (feathers locks into fine salon wisps instead of blunt ends!)
             const float tip_splay = rand_signed(cseed + 13u) * 0.0016f * h_scale;
-            const float root_stagger = is_ponytail_sleek ? (rand_signed(cseed + 17u) * 0.0048f * h_scale) : 0.0f;
+            // Phase H58: Feather posterior/nape roots cleanly (`root_feather = 0.42`) while keeping frontal
+            // forehead hairline clumps broad & overlapping (`1.18`, zero dark comb-teeth sawtooth gaps!).
+            const bool is_nape_root = (g_root.z < head_c.z + 0.018f * h_scale);
+            const float root_stagger = is_ponytail_sleek
+                                           ? (rand_signed(cseed + 17u) * (is_nape_root ? 0.0048f : 0.0022f) * h_scale)
+                                           : 0.0f;
 
             child_spine.clear();
             child_spine.reserve(gn);
@@ -857,7 +862,10 @@ void HairBuildState::build_scalp_layer() {
               const V3 b_lat = norm3(cross3(tang, rad_n));
               const V3 b_nrm = norm3(cross3(b_lat, tang));
 
-              const float root_feather = is_ponytail_sleek ? (0.42f + 0.58f * smoothstep01(0.0f, 0.22f, t)) : 1.0f;
+              const float root_feather = is_ponytail_sleek
+                                             ? (is_nape_root ? (0.42f + 0.58f * smoothstep01(0.0f, 0.22f, t))
+                                                             : (1.18f - 0.18f * smoothstep01(0.0f, 0.25f, t)))
+                                             : 1.0f;
               const float clump_env = is_fly ? (0.85f + 0.72f * t) : (root_feather * (1.0f - 0.72f * std::pow(t, 0.84f)));
               const float ang = ca0 + lock_twist * t;
               const float r_lat = cr0 * clump_env * 1.15f;

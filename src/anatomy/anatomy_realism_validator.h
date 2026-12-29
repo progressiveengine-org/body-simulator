@@ -83,8 +83,10 @@ struct AnatomyRealismReport {
   float realism_score_0_100 = 100.0f;   // Composite [0..100] anatomical surface realism score
 
   // 1. Polar Cylindrical Cross-Section Wave & Rollercoaster metrics (mm)
-  float cheek_local_dip_mm = 0.0f;      // Local 12-deg cheek concave trough depth (catches cheek scoops!)
-  float cheek_wave_d2_mm = 0.0f;        // Max 2nd-difference wave oscillation on cheeks
+  float cheek_local_dip_mm = 0.0f;      // Local 12-deg horizontal cheek concave trough depth
+  float cheek_wave_d2_mm = 0.0f;        // Max horizontal 2nd-difference wave oscillation on cheeks
+  float cheek_vert_dip_mm = 0.0f;       // Local 12-mm vertical cheek trough depth (catches horizontal cheek trenches!)
+  float cheek_vert_d2_mm = 0.0f;        // Max vertical 2nd-difference oscillation on cheeks
   float temple_wave_d2_mm = 0.0f;       // Max 2nd-difference wave oscillation on temples/forehead
   float occiput_wave_d2_mm = 0.0f;      // Max 2nd-difference wave oscillation on posterior cranium
   float jaw_shelf_dip_mm = 0.0f;        // Max vertical concave dip/shelf on chin/mandible

@@ -530,6 +530,33 @@ AnatomyRealismReport audit_anatomy_realism(
         rep.bilateral_cheek_rms_mm = static_cast<float>(std::sqrt(asym_sq_sum / static_cast<double>(asym_cnt)));
       }
 
+      // 1A-V. Vertical Cheek Column Sweeps (theta = +-36, +-46, +-56 deg, dy = +28..+76 mm step 3 mm):
+      // Catches horizontal rollercoaster trenches/ridges smeared across lower cheeks (like v226 mouth-level groove)!
+      V3 worst_cv_dip_p{}, worst_cv_d2_p{};
+      constexpr float kCheekColsDeg[3] = {36.0f, 46.0f, 56.0f};
+      constexpr size_t kCheekVRows = 17u;
+      for (float th_deg : kCheekColsDeg) {
+        const float th = th_deg * kDeg2Rad;
+        for (float sgn : {1.0f, -1.0f}) {
+          const V3 d{sgn * std::sin(th), 0.0f, std::cos(th)};
+          std::vector<float> rV(kCheekVRows, -1.0f);
+          std::vector<V3> pV(kCheekVRows);
+          for (size_t k = 0u; k < kCheekVRows; ++k) {
+            const float y_s = hf.eye_y - (0.028f + 0.003f * static_cast<float>(k)) * h_scale;
+            const auto band = gather_yband(y_s);
+            const V3 orig{0.0f, y_s, hf.head_c.z};
+            float t = 0.0f;
+            if (cast_outermost_ray_yband(tcache, band, orig, d, 0.032f * h_scale, t)) {
+              rV[k] = t;
+              pV[k] = orig + d * t;
+            }
+          }
+          float dummy_st = 0.0f;
+          measure_1d_wave_metrics(rV, pV, rep.cheek_vert_dip_mm, worst_cv_dip_p,
+                                  rep.cheek_vert_d2_mm, worst_cv_d2_p, dummy_st);
+        }
+      }
+
       // 1B. Forehead & Temple Horizontal Sweeps (dy = -66, -48, -32 mm, azimuth 0..78 deg step 3 deg)
       constexpr float kTempleRows[3] = {-0.066f, -0.048f, -0.032f};
       constexpr size_t kTempleAngles = 27u;  // 0..78 deg
@@ -630,6 +657,8 @@ AnatomyRealismReport audit_anatomy_realism(
       // Enforce calibrated polar wave limits!
       const float lim_ch_dip = (3.40f + 1.60f * ger_age) * h_scale;
       const float lim_ch_d2 = (1.50f + 0.90f * ger_age) * h_scale;
+      const float lim_cv_dip = (2.60f + 1.40f * ger_age) * h_scale;
+      const float lim_cv_d2 = (1.55f + 0.85f * ger_age) * h_scale;
       const float lim_tm_d2 = (1.95f + 0.85f * ger_age) * h_scale;
       const float lim_occ_d2 = 2.60f * h_scale;
       const float lim_jw_dip = (4.80f + 1.80f * ger_age) * h_scale;
@@ -643,6 +672,16 @@ AnatomyRealismReport audit_anatomy_realism(
         push_issue(rep, RealismIssueKind::CheekRollercoasterWave, RealismSeverity::Error, "SmoothCheek",
                    "High-frequency second-order surface wave oscillation detected on cheek plane",
                    rep.cheek_wave_d2_mm, lim_ch_d2, "mm", worst_ch_d2_p);
+      }
+      if (rep.cheek_vert_dip_mm > lim_cv_dip) {
+        push_issue(rep, RealismIssueKind::CheekRollercoasterWave, RealismSeverity::Error, "SmoothCheekVertical",
+                   "Unphysical horizontal rollercoaster trench detected across vertical cheek profile",
+                   rep.cheek_vert_dip_mm, lim_cv_dip, "mm", worst_cv_dip_p);
+      }
+      if (rep.cheek_vert_d2_mm > lim_cv_d2) {
+        push_issue(rep, RealismIssueKind::CheekRollercoasterWave, RealismSeverity::Error, "SmoothCheekVertical",
+                   "High-frequency vertical surface wave oscillation detected across cheek plane",
+                   rep.cheek_vert_d2_mm, lim_cv_d2, "mm", worst_cv_d2_p);
       }
       if (rep.temple_wave_d2_mm > lim_tm_d2) {
         push_issue(rep, RealismIssueKind::TempleOrForeheadWave, RealismSeverity::Error, "SmoothForeheadTemple",
@@ -1104,12 +1143,13 @@ AnatomyRealismReport audit_anatomy_realism(
   if (opt.emit_console_report) {
     std::printf(
         "[REALISM AUDIT %s] %s score=%.1f/100 err=%zu warn=%zu | "
-        "cheek(dip=%.2fmm d2=%.2fmm dih=%.1fdeg tort=%.2f) temple(d2=%.2fmm dih=%.1fdeg) "
+        "cheek(dip=%.2fmm d2=%.2fmm vdip=%.2fmm vd2=%.2fmm dih=%.1fdeg tort=%.2f) temple(d2=%.2fmm dih=%.1fdeg) "
         "jaw(dip=%.2fmm dih=%.1fdeg) | AP=%.1fmm W=%.1fmm CI=%.1f crn=%.1fmm | "
         "seams(neck=%.2f wrL=%.2f wrR=%.2f anL=%.2f anR=%.2f mm)\n",
         opt.context_label.c_str(), rep.valid_realism ? "PASS" : "FAIL",
         rep.realism_score_0_100, rep.error_count, rep.warning_count,
-        rep.cheek_local_dip_mm, rep.cheek_wave_d2_mm, rep.cheek_max_dihedral_deg, rep.cheek_max_tortuosity,
+        rep.cheek_local_dip_mm, rep.cheek_wave_d2_mm, rep.cheek_vert_dip_mm, rep.cheek_vert_d2_mm,
+        rep.cheek_max_dihedral_deg, rep.cheek_max_tortuosity,
         rep.temple_wave_d2_mm, rep.forehead_temple_max_dihedral_deg,
         rep.jaw_shelf_dip_mm, rep.jaw_chin_max_dihedral_deg,
         rep.cranial_ap_depth_mm, rep.cranial_width_mm, rep.cephalic_index, rep.crown_above_eye_mm,

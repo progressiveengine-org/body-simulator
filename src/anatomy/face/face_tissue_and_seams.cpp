@@ -49,10 +49,15 @@ void FaceHeadState::weld_neck_collar() {
           const float ty = m->positions[mi * 3u + 1u];
           if (ty < neck_y_min - 0.110f * h_scale) continue;
           const float tx = m->positions[mi * 3u];
+          const float tz = m->positions[mi * 3u + 2u];
           const float atx = std::fabs(tx);
           if (atx > 0.175f * h_scale) continue;
           const float tny = has_mn ? m->normals[mi * 3u + 1u] : 0.5f;
-          const float trap_w = smoothstep01(0.052f * h_scale, 0.082f * h_scale, atx) *
+          // Smooth posterior C7 nape-to-trapezius feather (`tz < -15 mm`) removes the midline cervical step
+          // in side profiles while keeping anterior clavicular contours untouched!
+          const float post_w = smoothstep01(-0.005f * h_scale, -0.040f * h_scale, tz);
+          const float atx_lo = (0.052f - 0.032f * post_w) * h_scale;
+          const float trap_w = smoothstep01(atx_lo, 0.082f * h_scale, atx) *
                                (1.0f - smoothstep01(0.125f * h_scale, 0.168f * h_scale, atx)) *
                                smoothstep01(neck_y_min - 0.105f * h_scale, neck_y_min - 0.032f * h_scale, ty) *
                                (1.0f - smoothstep01(neck_y_min - 0.010f * h_scale, neck_y_min + 0.022f * h_scale, ty)) *

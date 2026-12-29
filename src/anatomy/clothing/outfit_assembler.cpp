@@ -146,19 +146,19 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         // 1A. Inner solid dark-olive waffle-knit thermal crewneck strictly UNDER white scrub V-neck
         //     (sleek 2.4 mm scooped ribbed collar recessed cleanly inside white V-neck opening -> Ref 2 & 3!)
         GarmentSpec therm_neck{};
-        therm_neck.y_top_h = 1.442f;
-        // Phase H37 Full Recessed Olive Thermal Collar Bib (`y_bottom 1.320`, `offset 4.0 mm`, `chest_bridge 0.42`):
-        // Covers 100% of visible olive V-neck triangle down past V-tip with zero sternum skin holes & zero white bleed!
+        therm_neck.y_top_h = 1.430f;
+        // Phase H37/H58 Full Recessed Olive Thermal Collar Bib (`y_top 1.430`, `y_bottom 1.320`, `offset 3.2 mm`):
+        // Covers 100% of visible olive V-neck triangle down past V-tip with zero sternum skin holes & zero collar poke!
         therm_neck.y_bottom_h = 1.320f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0040f;
+        therm_neck.offset_m = 0.0032f;
         therm_neck.chest_bridge_01 = 0.42f;
         therm_neck.fold_amp_m = 0.0f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
         therm_neck.collar_style = CollarStyle::RibbedCrewNeck;
-        therm_neck.collar_clearance_m = 0.0020f;
+        therm_neck.collar_clearance_m = 0.0012f;
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
@@ -184,9 +184,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.y_bottom_h = 0.878f;
         // Phase H25+H30 Sleek Tailored Feminine Surgical Scrub Short Sleeves + crisp hip-length tunic hem exposing
         // separated white scrub trouser legs below belt & blue nitrile gloves (exact Ref 2 & Ref 3 silhouette!)
-        gs.offset_m = 0.0096f;
+        gs.offset_m = 0.0094f;
         gs.sleeve_ease_m = 0.0096f;
-        gs.fold_amp_m = 0.0048f;
+        gs.fold_amp_m = 0.0034f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
         gs.waist_flare_m = 0.006f;
@@ -696,12 +696,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Phase H25/H41 Tailored Slim Slate-Navy Surgical Trauma Vest seated cleanly along collarbones (`1.458` -> opens graceful neck-shoulder slope!)
+        // Phase H25/H41/H58 Tailored Slim Slate-Navy Surgical Trauma Vest: 18.5 mm outer clearance clears the 9.4 mm
+        // white scrub + XPBD air-loft cleanly with zero pre-solve interpenetration & zero back-panel buckling spikes!
         os.y_bottom_h = 0.978f; os.y_top_h = 1.458f; os.sleeve_min_y_h = 2.0f;
         os.open_front = true; os.front_gap_m = 0.064f;
         os.straight_placket = true;
-        os.offset_m = 0.0136f;
-        os.fold_amp_m = 0.0038f;
+        os.offset_m = 0.0185f;
+        os.fold_amp_m = 0.0020f;
         os.chest_bridge_01 = 0.95f; os.hang_stiffness = 0.996f;
         os.waist_flare_m = 0.0f; os.hem_flare_m = 0.0f;
         break;
