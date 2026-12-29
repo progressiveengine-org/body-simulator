@@ -1015,7 +1015,8 @@ void simulate_single_garment_layer(
         const V3 n2 = norm3(cross3(p[hc.d] - p[hc.a], p[hc.b] - p[hc.a]));
         const float edge_l = std::max(0.002f, len3(p[hc.b] - p[hc.a]));
         const float flex_comp_mod = hc.is_fold_flex_zone ? 1.12f : 1.0f;
-        const float mag = std::clamp(-dth * 0.13f * edge_l / (wsum + hc.bend_compliance * flex_comp_mod * inv_dt2),
+        // Positive `+dth` restores `th -> rest_dihedral` (`sin_t = dot(n1 x n2, e)` is negative when c,d bend into +n!).
+        const float mag = std::clamp(dth * 0.13f * edge_l / (wsum + hc.bend_compliance * flex_comp_mod * inv_dt2),
                                      -0.0042f, 0.0042f);
         const V3 dc = n1 * (mag * wc);
         const V3 dd = n2 * (mag * wd);

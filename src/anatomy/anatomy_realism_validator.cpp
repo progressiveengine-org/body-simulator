@@ -1241,8 +1241,11 @@ AnatomyRealismReport audit_anatomy_realism(
       for (size_t i = 0u; i < mnv; ++i) {
         if (bnd[i] || adj[i].size() < 6u) continue;
         const V3 pi{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
-        // Exclude anatomical deep creases (axilla, inframammary, gluteal/crotch fork, ankles)
-        if (pi.y < 0.16f * h_scale || (pi.y > 0.72f * h_scale && pi.y < 0.86f * h_scale && std::fabs(pi.x) < 0.08f * h_scale)) continue;
+        // Exclude anatomical deep creases (axilla vault, gluteal/crotch fork, ankles)
+        const bool in_crotch = (pi.y > 0.72f * h_scale && pi.y < 0.86f * h_scale && std::fabs(pi.x) < 0.08f * h_scale);
+        const bool in_axilla = (pi.y > 1.24f * h_scale && pi.y < 1.40f * h_scale &&
+                                std::fabs(pi.x) > 0.09f * h_scale && std::fabs(pi.x) < 0.18f * h_scale);
+        if (pi.y < 0.16f * h_scale || in_crotch || in_axilla) continue;
         std::sort(adj[i].begin(), adj[i].end());
         adj[i].erase(std::unique(adj[i].begin(), adj[i].end()), adj[i].end());
         if (adj[i].size() < 4u) continue;

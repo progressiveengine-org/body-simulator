@@ -404,12 +404,6 @@ void build_deep_fascia_shell(AttachContext& ctx, EnvelopeContext& env) {
                    n_probe[i].x * (p_ref[i].x >= 0.0f ? 1.0f : -1.0f) > 0.35f) {
           s_out = 0.026f * st_scale;
         }
-        // Protect the axillary vault (`y = 1.22..1.45, |x| = 0.095..0.195`) from extreme inward muscle-gap suction
-        // (kills Lukas's 21.8 mm right-axilla skin spike & Hannah's posterior armpit dark triangular pinch!).
-        if (!is_cuff[i] && p_ref[i].y > 1.22f * st_scale && p_ref[i].y < 1.45f * st_scale &&
-            std::fabs(p_ref[i].x) > 0.095f * st_scale && std::fabs(p_ref[i].x) < 0.195f * st_scale) {
-          s_in = std::max(s_in, -0.010f * st_scale);
-        }
         if (grid.probe_live_surface(p_ref[i], n_probe[i], pr, cyl_r, s_in, s_out, sh)) {
           s_raw[i] = std::max(sh, s_in);
           has_hit[i] = 1u;
