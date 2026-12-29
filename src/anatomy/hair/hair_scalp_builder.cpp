@@ -211,8 +211,12 @@ void HairBuildState::build_scalp_layer() {
         const float front_band = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.065f * h_scale, ctr.z);
         const float kira_part_boost = (style == HairStylePreset::KiraWavyEspresso) ? 2.65f : (is_lukas_sweep ? 2.05f : 1.55f);
         const float front_boost = (cfg.gather == GatherKind::HighPonytail) ? 2.35f : (is_lukas_sweep ? 1.35f : 0.95f);
+        const float nape_peri_boost = (cfg.gather == GatherKind::HighPonytail &&
+                                       ctr.z < ear_z_ant + 0.026f * h_scale && ctr.y < ear_max_y + 0.036f * h_scale)
+                                          ? 2.40f
+                                          : 0.0f;
         const float lukas_wide_boost = (is_lukas_sweep && ctr.x < eff_part_x) ? (1.0f + 0.45f * smoothstep01(eff_part_x, eff_part_x - 0.045f * h_scale, ctr.x)) : 1.0f;
-        scalp_samp.add_tri(a, b, c, f_pos, (1.0f + kira_part_boost * part_band + front_boost * front_band) * rec_w * lukas_wide_boost);
+        scalp_samp.add_tri(a, b, c, f_pos, (1.0f + kira_part_boost * part_band + front_boost * front_band + nape_peri_boost) * rec_w * lukas_wide_boost);
         if (w_avg >= (is_lukas_sweep ? 0.50f : 0.48f) && w_avg <= 0.86f && ctr.z > head_c.z + 0.018f * h_scale) {
           const float hl_gate = is_lukas_sweep ? lukas_front_hairline_recess(ctr) : 1.0f;
           if (hl_gate > 0.35f) hairline_samp.add_tri(a, b, c, f_pos, hl_gate);
@@ -840,6 +844,7 @@ void HairBuildState::build_scalp_layer() {
             const float child_lum = macro_balayage + rand_signed(cseed + 7u) * (is_ponytail_sleek ? 0.14f : 0.13f);
             // Subtle secondary sub-clump split near tips (feathers locks into fine salon wisps instead of blunt ends!)
             const float tip_splay = rand_signed(cseed + 13u) * 0.0016f * h_scale;
+            const float root_stagger = is_ponytail_sleek ? (rand_signed(cseed + 17u) * 0.0048f * h_scale) : 0.0f;
 
             child_spine.clear();
             child_spine.reserve(gn);
@@ -852,12 +857,15 @@ void HairBuildState::build_scalp_layer() {
               const V3 b_lat = norm3(cross3(tang, rad_n));
               const V3 b_nrm = norm3(cross3(b_lat, tang));
 
-              const float clump_env = is_fly ? (0.85f + 0.72f * t) : (1.0f - 0.72f * std::pow(t, 0.84f));
+              const float root_feather = is_ponytail_sleek ? (0.42f + 0.58f * smoothstep01(0.0f, 0.22f, t)) : 1.0f;
+              const float clump_env = is_fly ? (0.85f + 0.72f * t) : (root_feather * (1.0f - 0.72f * std::pow(t, 0.84f)));
               const float ang = ca0 + lock_twist * t;
               const float r_lat = cr0 * clump_env * 1.15f;
               const float r_rad = cr0 * clump_env * 0.60f;
               const float splay_t = smoothstep01(0.60f, 1.0f, t);
-              V3 q = guide_spine[k] + b_lat * (std::cos(ang) * r_lat + tip_splay * splay_t) +
+              const float stag_w = 1.0f - smoothstep01(0.0f, 0.35f, t);
+              V3 q = guide_spine[k] + tang * (root_stagger * stag_w) +
+                     b_lat * (std::cos(ang) * r_lat + tip_splay * splay_t) +
                      b_nrm * ((std::sin(ang) * r_rad) + (is_fly ? (is_ponytail_sleek ? 0.0013f : 0.0028f) * std::sin(t * kPi) * h_scale : 0.0f));
               if (k > 0u && len_frac < 0.99f) {
                 q = guide_spine[k - 1u] + (q - guide_spine[k - 1u]) * len_frac;
@@ -1181,18 +1189,18 @@ void HairBuildState::build_scalp_layer() {
                                         p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.012f * h_scale &&
                                         p.z >= ear_z_post - 0.0015f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
             if (on_pinna_cart) continue;
-            const bool above_ear = (p.y >= ear_max_y - 0.024f * h_scale && p.z <= ear_z_ant + 0.032f * h_scale);
-            const bool behind_ear = (p.z <= ear_z_post + 0.006f * h_scale && p.y >= ear_min_y + 0.006f * h_scale);
+            const bool above_ear = (p.y >= ear_max_y - 0.022f * h_scale && p.z <= ear_z_ant + 0.046f * h_scale);
+            const bool behind_ear = (p.z <= ear_z_post + 0.008f * h_scale && p.y >= ear_min_y + 0.004f * h_scale);
             if (std::fabs(p.x) > 0.026f * h_scale &&
                 p.y >= ear_min_y + 0.002f * h_scale &&
-                p.y <= ear_max_y + 0.068f * h_scale &&
+                p.y <= ear_max_y + 0.072f * h_scale &&
                 p.z >= ear_z_post - 0.068f * h_scale &&
                 (above_ear || behind_ear)) {
               retro_v.push_back(static_cast<uint32_t>(i));
             }
           }
           if (!retro_v.empty()) {
-            const size_t n_retro = static_cast<size_t>(std::max(160.0f, 1750.0f * dens_sc));
+            const size_t n_retro = static_cast<size_t>(std::max(180.0f, 2400.0f * dens_sc));
             const V3 u1_r = norm3(tie_pt - head_c);
             for (size_t ri = 0; ri < n_retro; ++ri) {
               const uint32_t rseed = 0x7E70u + static_cast<uint32_t>(ri * 2654435761u);

@@ -546,6 +546,13 @@ void eval_head(
         const auto erep = bs::anatomy::attach_extremities_to_skeleton(sk, g, eopt);
         std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
+        {
+          bs::anatomy::AnatomyRealismOptions ropt{};
+          ropt.emit_console_report = true;
+          ropt.allow_asymmetric_expression = (smile_open_mouth || !ctx.opts.expression_name.empty());
+          ropt.context_label = gt_inst.preset_id.empty() ? "Subject" : gt_inst.preset_id;
+          (void)bs::anatomy::audit_anatomy_realism(sk, g, ropt);
+        }
         // Defer opaque full-skin internal-layer occlusion until AFTER `extract_ct_skeleton_rig` & posed kinematics!
         mouth_open_live_strip = has_tongue_preset || smile_open_mouth;
         if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u &&

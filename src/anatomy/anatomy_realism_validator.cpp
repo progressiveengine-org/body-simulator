@@ -1,0 +1,1227 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * SOTA Anatomical & Craniofacial Realism Validator (`bs_anatomy`, C++26).
+ *
+ * Implements exact Moller-Trumbore polar cylindrical cross-section scanning, exterior
+ * smooth-zone dihedral crease & folded-triangle detection, local geodesic-vs-Euclidean
+ * surface tortuosity, clinical craniofacial anthropometry, bilateral symmetry, and
+ * bidirectional multi-mesh neck/wrist/ankle seam continuity verification.
+ */
+#include "anatomy/anatomy_realism_validator.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "anatomy/skeleton_rig.h"
+
+namespace bs::anatomy {
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kRad2Deg = 180.0f / kPi;
+constexpr float kDeg2Rad = kPi / 180.0f;
+
+struct V3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+inline V3 operator+(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator*(const V3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3 cross3(const V3& a, const V3& b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline float len2_3(const V3& a) noexcept { return dot3(a, a); }
+inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
+inline V3 norm3(const V3& a) noexcept {
+  const float l = len3(a);
+  return (l > 1e-7f) ? (a * (1.0f / l)) : V3{0.0f, 1.0f, 0.0f};
+}
+inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+inline float smoothstep01(float e0, float e1, float x) noexcept {
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+inline uint64_t edge_key(uint32_t a, uint32_t b) noexcept {
+  const uint32_t lo = std::min(a, b);
+  const uint32_t hi = std::max(a, b);
+  return (static_cast<uint64_t>(lo) << 32u) | static_cast<uint64_t>(hi);
+}
+
+struct TriCache {
+  V3 v0;
+  V3 e1;
+  V3 e2;
+  float y_min = 0.0f;
+  float y_max = 0.0f;
+};
+
+/// Exact Moller-Trumbore outermost positive ray-triangle intersection radius (in meters).
+bool cast_outermost_ray_yband(
+    const std::vector<TriCache>& tris,
+    const std::vector<uint32_t>& band_ids,
+    const V3& origin,
+    const V3& dir,
+    float t_min,
+    float& out_t_max) noexcept {
+  float best_t = -1.0f;
+  for (uint32_t ti : band_ids) {
+    const TriCache& tr = tris[ti];
+    const V3 h = cross3(dir, tr.e2);
+    const float det = dot3(tr.e1, h);
+    if (std::fabs(det) < 1e-9f) continue;
+    const float inv_det = 1.0f / det;
+    const V3 s = origin - tr.v0;
+    const float u = dot3(s, h) * inv_det;
+    if (u < -1e-5f || u > 1.0f + 1e-5f) continue;
+    const V3 q = cross3(s, tr.e1);
+    const float v = dot3(dir, q) * inv_det;
+    if (v < -1e-5f || (u + v) > 1.0f + 1e-5f) continue;
+    const float t = dot3(tr.e2, q) * inv_det;
+    if (t > t_min && t > best_t) best_t = t;
+  }
+  if (best_t > t_min) {
+    out_t_max = best_t;
+    return true;
+  }
+  return false;
+}
+
+struct HeadFrame {
+  float eye_y = 0.0f;
+  float eye_x = 0.0315f;
+  float ipd_mm = 0.0f;
+  float y_min = 0.0f;
+  float y_max = 0.0f;
+  V3 head_c{};
+  bool has_eyes = false;
+};
+
+HeadFrame extract_head_frame(
+    const ProceduralBoneMesh& face,
+    const ProceduralBoneMesh* eyes,
+    float h_scale) {
+  HeadFrame hf{};
+  const size_t nv = face.positions.size() / 3u;
+  float ymin = 1e9f, ymax = -1e9f;
+  double z_sum = 0.0;
+  for (size_t i = 0u; i < nv; ++i) {
+    const float y = face.positions[i * 3u + 1u];
+    const float z = face.positions[i * 3u + 2u];
+    if (!std::isfinite(y) || !std::isfinite(z)) continue;
+    ymin = std::min(ymin, y);
+    ymax = std::max(ymax, y);
+    z_sum += static_cast<double>(z);
+  }
+  hf.y_min = ymin;
+  hf.y_max = ymax;
+  const float z_mean = (nv > 0u) ? static_cast<float>(z_sum / static_cast<double>(nv)) : 0.0f;
+
+  if (eyes && !eyes->positions.empty()) {
+    const size_t env = eyes->positions.size() / 3u;
+    double lx = 0.0, ly = 0.0, lz = 0.0;
+    double rx = 0.0, ry = 0.0, rz = 0.0;
+    size_t lc = 0u, rc = 0u;
+    for (size_t i = 0u; i < env; ++i) {
+      if (i < eyes->vertex_material.size() &&
+          eyes->vertex_material[i] == static_cast<uint8_t>(BoneMaterialKind::IrisBlue)) {
+        const float px = eyes->positions[i * 3u];
+        const float py = eyes->positions[i * 3u + 1u];
+        const float pz = eyes->positions[i * 3u + 2u];
+        if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) continue;
+        if (px > 0.0f) { lx += px; ly += py; lz += pz; ++lc; }
+        else { rx += px; ry += py; rz += pz; ++rc; }
+      }
+    }
+    if (lc > 0u && rc > 0u) {
+      const float mlx = static_cast<float>(lx / static_cast<double>(lc));
+      const float mrx = static_cast<float>(rx / static_cast<double>(rc));
+      const float mey = 0.5f * (static_cast<float>(ly / static_cast<double>(lc)) +
+                                static_cast<float>(ry / static_cast<double>(rc)));
+      const float mez = 0.5f * (static_cast<float>(lz / static_cast<double>(lc)) +
+                                static_cast<float>(rz / static_cast<double>(rc)));
+      hf.eye_y = mey;
+      hf.eye_x = 0.5f * (std::fabs(mlx) + std::fabs(mrx));
+      hf.ipd_mm = (mlx - mrx) * 1000.0f;
+      hf.head_c = {0.0f, mey - 0.012f * h_scale, mez - 0.072f * h_scale};
+      hf.has_eyes = true;
+    }
+  }
+  if (!hf.has_eyes) {
+    hf.eye_y = ymax - 0.112f * h_scale;
+    hf.eye_x = 0.0315f * h_scale;
+    hf.head_c = {0.0f, hf.eye_y - 0.012f * h_scale, z_mean};
+  }
+  return hf;
+}
+
+/// Extracts open boundary vertex positions of a mesh (optionally filtered by X sign, Y band,
+/// joint mask, and — when `anchor_ctr != nullptr` — isolates ONLY the single connected open loop
+/// closest to `*anchor_ctr` so stray proximal shoulder/hip loops can never pollute wrist/ankle checks!).
+std::vector<V3> extract_open_loop_positions(
+    const ProceduralBoneMesh& mesh,
+    int x_sign_filter,  // 0 = all, +1 = x > 0.01, -1 = x < -0.01
+    float y_min_f,
+    float y_max_f,
+    uint32_t valid_joint_mask,
+    const V3* anchor_ctr = nullptr) {
+  const size_t nv = mesh.positions.size() / 3u;
+  const bool has_j = (mesh.vertex_joint_id.size() == nv);
+  std::vector<uint64_t> edges;
+  edges.reserve(mesh.indices.size());
+  for (size_t t = 0u; t + 2u < mesh.indices.size(); t += 3u) {
+    const uint32_t a = mesh.indices[t], b = mesh.indices[t + 1u], c = mesh.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    edges.push_back(edge_key(a, b));
+    edges.push_back(edge_key(b, c));
+    edges.push_back(edge_key(c, a));
+  }
+  std::sort(edges.begin(), edges.end());
+  auto vert_ok = [&](uint32_t idx) -> bool {
+    if (idx >= nv) return false;
+    if (has_j && valid_joint_mask != 0u) {
+      const uint8_t jid = mesh.vertex_joint_id[idx];
+      if (jid >= 32u || ((valid_joint_mask >> jid) & 1u) == 0u) return false;
+    }
+    const V3 p{mesh.positions[idx * 3u], mesh.positions[idx * 3u + 1u], mesh.positions[idx * 3u + 2u]};
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return false;
+    if (x_sign_filter > 0 && p.x < 0.01f) return false;
+    if (x_sign_filter < 0 && p.x > -0.01f) return false;
+    if (p.y < y_min_f || p.y > y_max_f) return false;
+    return true;
+  };
+  std::vector<std::pair<uint32_t, uint32_t>> open_edges;
+  for (size_t i = 0u; i < edges.size();) {
+    size_t j = i + 1u;
+    while (j < edges.size() && edges[j] == edges[i]) ++j;
+    if (j - i == 1u) {
+      const uint32_t u = static_cast<uint32_t>(edges[i] >> 32u);
+      const uint32_t v = static_cast<uint32_t>(edges[i] & 0xFFFFFFFFu);
+      if (vert_ok(u) && vert_ok(v)) open_edges.emplace_back(u, v);
+    }
+    i = j;
+  }
+  if (open_edges.empty()) return {};
+
+  std::vector<uint32_t> chosen_verts;
+  if (anchor_ctr != nullptr) {
+    std::unordered_map<uint32_t, std::vector<size_t>> e_adj;
+    for (size_t ei = 0u; ei < open_edges.size(); ++ei) {
+      e_adj[open_edges[ei].first].push_back(ei);
+      e_adj[open_edges[ei].second].push_back(ei);
+    }
+    std::vector<uint8_t> vis(open_edges.size(), 0u);
+    float best_d2 = 1e9f;
+    std::vector<uint32_t> best_v;
+    for (size_t ei = 0u; ei < open_edges.size(); ++ei) {
+      if (vis[ei]) continue;
+      std::vector<size_t> q{ei};
+      vis[ei] = 1u;
+      for (size_t qi = 0u; qi < q.size(); ++qi) {
+        const auto [u, v] = open_edges[q[qi]];
+        for (size_t ne : e_adj[u]) { if (!vis[ne]) { vis[ne] = 1u; q.push_back(ne); } }
+        for (size_t ne : e_adj[v]) { if (!vis[ne]) { vis[ne] = 1u; q.push_back(ne); } }
+      }
+      if (q.size() < 6u) continue;
+      std::vector<uint32_t> comp_v;
+      comp_v.reserve(q.size());
+      V3 csum{};
+      for (size_t qei : q) {
+        const uint32_t u = open_edges[qei].first;
+        comp_v.push_back(u);
+        csum = csum + V3{mesh.positions[u * 3u], mesh.positions[u * 3u + 1u], mesh.positions[u * 3u + 2u]};
+      }
+      const V3 ctr = csum * (1.0f / static_cast<float>(comp_v.size()));
+      const float d2 = len2_3(ctr - *anchor_ctr);
+      if (d2 < best_d2) {
+        best_d2 = d2;
+        best_v.swap(comp_v);
+      }
+    }
+    chosen_verts.swap(best_v);
+  } else {
+    std::vector<uint8_t> seen(nv, 0u);
+    for (const auto& [u, v] : open_edges) {
+      if (!seen[u]) { seen[u] = 1u; chosen_verts.push_back(u); }
+      if (!seen[v]) { seen[v] = 1u; chosen_verts.push_back(v); }
+    }
+  }
+  std::vector<V3> out;
+  out.reserve(chosen_verts.size());
+  for (uint32_t idx : chosen_verts) {
+    out.push_back({mesh.positions[idx * 3u], mesh.positions[idx * 3u + 1u], mesh.positions[idx * 3u + 2u]});
+  }
+  return out;
+}
+
+V3 centroid_of(const std::vector<V3>& pts) noexcept {
+  if (pts.empty()) return {};
+  V3 s{};
+  for (const V3& p : pts) s = s + p;
+  return s * (1.0f / static_cast<float>(pts.size()));
+}
+
+/// Closest point distance squared from `p` to triangle `(a, b, c)` (Ericson RTCD).
+float point_tri_dist2(const V3& p, const V3& a, const V3& b, const V3& c) noexcept {
+  const V3 ab = b - a, ac = c - a, ap = p - a;
+  const float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
+  if (d1 <= 0.0f && d2 <= 0.0f) return len2_3(p - a);
+  const V3 bp = p - b;
+  const float d3 = dot3(ab, bp), d4 = dot3(ac, bp);
+  if (d3 >= 0.0f && d4 <= d3) return len2_3(p - b);
+  const float vc = d1 * d4 - d3 * d2;
+  if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+    const float v = d1 / std::max(1e-9f, d1 - d3);
+    return len2_3(p - (a + ab * v));
+  }
+  const V3 cp = p - c;
+  const float d5 = dot3(ab, cp), d6 = dot3(ac, cp);
+  if (d6 >= 0.0f && d5 <= d6) return len2_3(p - c);
+  const float vb = d5 * d2 - d1 * d6;
+  if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+    const float w = d2 / std::max(1e-9f, d2 - d6);
+    return len2_3(p - (a + ac * w));
+  }
+  const float va = d3 * d6 - d5 * d4;
+  if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+    const float w = (d4 - d3) / std::max(1e-9f, (d4 - d3) + (d5 - d6));
+    return len2_3(p - (b + (c - b) * w));
+  }
+  const float denom = 1.0f / std::max(1e-9f, va + vb + vc);
+  const float v = vb * denom, w = vc * denom;
+  return len2_3(p - (a + ab * v + ac * w));
+}
+
+/// Computes symmetric (bidirectional) Hausdorff distance in mm between two 3D point loops!
+/// Checks BOTH `A -> B` AND `B -> A` so overhanging forearm cuffs are caught immediately!
+float bidirectional_loop_gap_mm(const std::vector<V3>& a, const std::vector<V3>& b) noexcept {
+  if (a.empty() || b.empty()) return 0.0f;
+  float max_d2 = 0.0f;
+  for (const V3& pa : a) {
+    float best = 1e9f;
+    for (const V3& pb : b) best = std::min(best, len2_3(pa - pb));
+    if (best < 1e8f) max_d2 = std::max(max_d2, best);
+  }
+  for (const V3& pb : b) {
+    float best = 1e9f;
+    for (const V3& pa : a) best = std::min(best, len2_3(pb - pa));
+    if (best < 1e8f) max_d2 = std::max(max_d2, best);
+  }
+  return std::sqrt(max_d2) * 1000.0f;
+}
+
+void push_issue(
+    AnatomyRealismReport& rep,
+    RealismIssueKind kind,
+    RealismSeverity sev,
+    const char* zone,
+    const std::string& msg,
+    float measured,
+    float limit,
+    const char* units,
+    const V3& pos) {
+  rep.issues.push_back({kind, sev, zone, msg, measured, limit, units, {pos.x, pos.y, pos.z}});
+  if (sev == RealismSeverity::Error) {
+    ++rep.error_count;
+    rep.valid_realism = false;
+    rep.realism_score_0_100 = std::max(0.0f, rep.realism_score_0_100 - 18.0f);
+  } else if (sev == RealismSeverity::Warning) {
+    ++rep.warning_count;
+    rep.realism_score_0_100 = std::max(0.0f, rep.realism_score_0_100 - 5.0f);
+  }
+}
+
+/// Evaluates local 12-deg concave scoop depth (rollercoaster trough!) & max 2nd-diff wave on a 1D radius sweep.
+void measure_1d_wave_metrics(
+    const std::vector<float>& r_m,
+    const std::vector<V3>& hit_pos,
+    float& out_local_dip_mm,
+    V3& out_dip_pos,
+    float& out_d2_mm,
+    V3& out_d2_pos,
+    float& out_step_mm) noexcept {
+  const size_t n = r_m.size();
+  for (size_t k = 1u; k + 1u < n; ++k) {
+    if (r_m[k - 1u] <= 0.0f || r_m[k] <= 0.0f || r_m[k + 1u] <= 0.0f) continue;
+    const float d2 = std::fabs(r_m[k + 1u] - 2.0f * r_m[k] + r_m[k - 1u]) * 1000.0f;
+    if (d2 > out_d2_mm) {
+      out_d2_mm = d2;
+      out_d2_pos = hit_pos[k];
+    }
+    const float st = std::max(std::fabs(r_m[k] - r_m[k - 1u]), std::fabs(r_m[k + 1u] - r_m[k])) * 1000.0f;
+    if (st > out_step_mm) out_step_mm = st;
+  }
+  // Local 12-deg span (k-2 .. k+2) trough depth removes global cranial ellipse bias completely!
+  for (size_t k = 2u; k + 2u < n; ++k) {
+    if (r_m[k - 2u] <= 0.0f || r_m[k] <= 0.0f || r_m[k + 2u] <= 0.0f) continue;
+    const float chord = 0.5f * (r_m[k - 2u] + r_m[k + 2u]);
+    const float dip = (chord - r_m[k]) * 1000.0f;
+    if (dip > out_local_dip_mm) {
+      out_local_dip_mm = dip;
+      out_dip_pos = hit_pos[k];
+    }
+  }
+}
+
+}  // namespace
+
+AnatomyRealismReport audit_anatomy_realism(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const AnatomyRealismOptions& opt) {
+  AnatomyRealismReport rep{};
+  const float h_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
+  const float ger_age = smoothstep01(62.0f, 90.0f, static_cast<float>(genome.age_years));
+
+  const ProceduralBoneMesh* face = nullptr;
+  const ProceduralBoneMesh* eyes = nullptr;
+  const ProceduralBoneMesh* torso = nullptr;
+  const ProceduralBoneMesh* limbs = nullptr;
+  const ProceduralBoneMesh* hands = nullptr;
+  const ProceduralBoneMesh* feet = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Skin_HeadFace" && !p.positions.empty()) face = &p;
+    else if (p.name == "Eyes_GullstrandGlobes" && !p.positions.empty()) eyes = &p;
+    else if (p.name == "Skin_IntegumentTorso" && !p.positions.empty()) torso = &p;
+    else if (p.name == "Skin_IntegumentLimbs" && !p.positions.empty()) limbs = &p;
+    else if (p.name == "Skin_Hands" && !p.positions.empty()) hands = &p;
+    else if (p.name == "Skin_Feet" && !p.positions.empty()) feet = &p;
+  }
+
+  // ============================================================================================
+  // PART A: Craniofacial Surface Smoothness, Polar Wave Scanner, Tortuosity & Anthropometry
+  // ============================================================================================
+  if (face != nullptr) {
+    rep.audited_face = true;
+    const size_t nv = face->positions.size() / 3u;
+    const size_t nt = face->indices.size() / 3u;
+    std::vector<V3> pts(nv);
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p{face->positions[i * 3u], face->positions[i * 3u + 1u], face->positions[i * 3u + 2u]};
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+        ++rep.non_finite_verts;
+        pts[i] = {0.0f, 0.0f, 0.0f};
+      } else {
+        pts[i] = p;
+      }
+    }
+    if (rep.non_finite_verts > 0u) {
+      push_issue(rep, RealismIssueKind::NonFiniteGeometry, RealismSeverity::Error, "Skin_HeadFace",
+                 "Non-finite NaN/Inf vertex coordinates detected in Skin_HeadFace",
+                 static_cast<float>(rep.non_finite_verts), 0.0f, "verts", {});
+    }
+
+    const HeadFrame hf = extract_head_frame(*face, eyes, h_scale);
+    rep.interpupillary_dist_mm = hf.ipd_mm;
+    rep.crown_above_eye_mm = (hf.y_max - hf.eye_y) * 1000.0f;
+
+    // Precompute triangle cache + face normals + vertex normals once
+    std::vector<TriCache> tcache(nt);
+    std::vector<V3> fn_u(nt, {0.0f, 0.0f, 1.0f});
+    std::vector<V3> vn_u(nv, {0.0f, 0.0f, 0.0f});
+    for (size_t ti = 0u; ti < nt; ++ti) {
+      const uint32_t i0 = face->indices[ti * 3u];
+      const uint32_t i1 = face->indices[ti * 3u + 1u];
+      const uint32_t i2 = face->indices[ti * 3u + 2u];
+      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+      const V3 a = pts[i0], b = pts[i1], c = pts[i2];
+      tcache[ti].v0 = a;
+      tcache[ti].e1 = b - a;
+      tcache[ti].e2 = c - a;
+      tcache[ti].y_min = std::min({a.y, b.y, c.y});
+      tcache[ti].y_max = std::max({a.y, b.y, c.y});
+      const V3 fn = cross3(tcache[ti].e1, tcache[ti].e2);
+      fn_u[ti] = norm3(fn);
+      vn_u[i0] = vn_u[i0] + fn;
+      vn_u[i1] = vn_u[i1] + fn;
+      vn_u[i2] = vn_u[i2] + fn;
+    }
+    for (size_t i = 0u; i < nv; ++i) vn_u[i] = norm3(vn_u[i]);
+
+    // Helper: collect triangles overlapping horizontal slice `y_slice`
+    auto gather_yband = [&](float y_slice) {
+      std::vector<uint32_t> ids;
+      ids.reserve(512u);
+      for (uint32_t ti = 0u; ti < static_cast<uint32_t>(nt); ++ti) {
+        if (tcache[ti].y_min <= y_slice + 1e-4f && tcache[ti].y_max >= y_slice - 1e-4f) {
+          ids.push_back(ti);
+        }
+      }
+      return ids;
+    };
+
+    // ------------------------------------------------------------------------------------------
+    // 1. Moller-Trumbore Polar Cylindrical Cross-Section Scanner (Cheeks, Temples, Occiput, Jaw)
+    // ------------------------------------------------------------------------------------------
+    if (opt.check_polar_waves && nt > 100u) {
+      V3 worst_ch_dip_p{}, worst_ch_d2_p{}, worst_tm_p{}, worst_occ_p{}, worst_jw_p{}, worst_asym_p{};
+      double asym_sq_sum = 0.0;
+      size_t asym_cnt = 0u;
+
+      // 1A. Horizontal Cheek Sweeps (5 rows dy = +24..+64 mm, azimuth 24..66 deg step 3 deg, L & R)
+      constexpr float kCheekRows[5] = {0.024f, 0.034f, 0.044f, 0.054f, 0.064f};
+      constexpr size_t kCheekAngles = 15u;  // 24, 27, ..., 66 deg
+      for (float row_dy : kCheekRows) {
+        const float y_s = hf.eye_y - row_dy * h_scale;
+        const auto band = gather_yband(y_s);
+        const V3 orig{0.0f, y_s, hf.head_c.z};
+        std::vector<float> rL(kCheekAngles, -1.0f), rR(kCheekAngles, -1.0f);
+        std::vector<V3> pL(kCheekAngles), pR(kCheekAngles);
+        for (size_t k = 0u; k < kCheekAngles; ++k) {
+          const float th = (24.0f + 3.0f * static_cast<float>(k)) * kDeg2Rad;
+          const V3 dL{std::sin(th), 0.0f, std::cos(th)};
+          const V3 dR{-std::sin(th), 0.0f, std::cos(th)};
+          float tL = 0.0f, tR = 0.0f;
+          if (cast_outermost_ray_yband(tcache, band, orig, dL, 0.032f * h_scale, tL)) {
+            rL[k] = tL;
+            pL[k] = orig + dL * tL;
+          }
+          if (cast_outermost_ray_yband(tcache, band, orig, dR, 0.032f * h_scale, tR)) {
+            rR[k] = tR;
+            pR[k] = orig + dR * tR;
+          }
+          if (rL[k] > 0.0f && rR[k] > 0.0f) {
+            const float diff_mm = std::fabs(rL[k] - rR[k]) * 1000.0f;
+            asym_sq_sum += static_cast<double>(diff_mm * diff_mm);
+            ++asym_cnt;
+            if (diff_mm > rep.bilateral_cheek_max_mm) {
+              rep.bilateral_cheek_max_mm = diff_mm;
+              worst_asym_p = pL[k];
+            }
+          }
+        }
+        float dummy_step = 0.0f;
+        measure_1d_wave_metrics(rL, pL, rep.cheek_local_dip_mm, worst_ch_dip_p,
+                                rep.cheek_wave_d2_mm, worst_ch_d2_p, dummy_step);
+        measure_1d_wave_metrics(rR, pR, rep.cheek_local_dip_mm, worst_ch_dip_p,
+                                rep.cheek_wave_d2_mm, worst_ch_d2_p, dummy_step);
+      }
+      if (asym_cnt > 0u) {
+        rep.bilateral_cheek_rms_mm = static_cast<float>(std::sqrt(asym_sq_sum / static_cast<double>(asym_cnt)));
+      }
+
+      // 1B. Forehead & Temple Horizontal Sweeps (dy = -66, -48, -32 mm, azimuth 0..78 deg step 3 deg)
+      constexpr float kTempleRows[3] = {-0.066f, -0.048f, -0.032f};
+      constexpr size_t kTempleAngles = 27u;  // 0..78 deg
+      for (float row_dy : kTempleRows) {
+        const float y_s = hf.eye_y - row_dy * h_scale;
+        const auto band = gather_yband(y_s);
+        const V3 orig{0.0f, y_s, hf.head_c.z};
+        for (float sgn : {1.0f, -1.0f}) {
+          std::vector<float> rT(kTempleAngles, -1.0f);
+          std::vector<V3> pT(kTempleAngles);
+          for (size_t k = 0u; k < kTempleAngles; ++k) {
+            const float th = (3.0f * static_cast<float>(k)) * kDeg2Rad;
+            const V3 d{sgn * std::sin(th), 0.0f, std::cos(th)};
+            float t = 0.0f;
+            if (cast_outermost_ray_yband(tcache, band, orig, d, 0.032f * h_scale, t)) {
+              rT[k] = t;
+              pT[k] = orig + d * t;
+            }
+          }
+          float dummy_dip = 0.0f, dummy_st = 0.0f;
+          V3 dummy_p{};
+          measure_1d_wave_metrics(rT, pT, dummy_dip, dummy_p, rep.temple_wave_d2_mm, worst_tm_p, dummy_st);
+        }
+      }
+
+      // 1C. Pre-Auricular Transition Step Sweep (dy = +10, +26, +42 mm, azimuth 54..72 deg step 2 deg)
+      constexpr float kPreRows[3] = {0.010f, 0.026f, 0.042f};
+      constexpr size_t kPreAngles = 10u;
+      for (float row_dy : kPreRows) {
+        const float y_s = hf.eye_y - row_dy * h_scale;
+        const auto band = gather_yband(y_s);
+        const V3 orig{0.0f, y_s, hf.head_c.z};
+        for (float sgn : {1.0f, -1.0f}) {
+          std::vector<float> rP(kPreAngles, -1.0f);
+          std::vector<V3> pP(kPreAngles);
+          for (size_t k = 0u; k < kPreAngles; ++k) {
+            const float th = (54.0f + 2.0f * static_cast<float>(k)) * kDeg2Rad;
+            const V3 d{sgn * std::sin(th), 0.0f, std::cos(th)};
+            float t = 0.0f;
+            if (cast_outermost_ray_yband(tcache, band, orig, d, 0.032f * h_scale, t)) {
+              rP[k] = t;
+              pP[k] = orig + d * t;
+            }
+          }
+          float dummy_dip = 0.0f, dummy_d2 = 0.0f;
+          V3 dummy_p{};
+          measure_1d_wave_metrics(rP, pP, dummy_dip, dummy_p, dummy_d2, dummy_p, rep.preauricular_step_mm);
+        }
+      }
+
+      // 1D. Posterior Occiput Sweep (dy = -48, -20, +10 mm, azimuth 118..178 deg step 4 deg)
+      constexpr float kOccRows[3] = {-0.048f, -0.020f, 0.010f};
+      constexpr size_t kOccAngles = 16u;
+      for (float row_dy : kOccRows) {
+        const float y_s = hf.eye_y - row_dy * h_scale;
+        const auto band = gather_yband(y_s);
+        const V3 orig{0.0f, y_s, hf.head_c.z};
+        std::vector<float> rO(kOccAngles, -1.0f);
+        std::vector<V3> pO(kOccAngles);
+        for (size_t k = 0u; k < kOccAngles; ++k) {
+          const float th = (118.0f + 4.0f * static_cast<float>(k)) * kDeg2Rad;
+          const V3 d{std::sin(th), 0.0f, std::cos(th)};
+          float t = 0.0f;
+          if (cast_outermost_ray_yband(tcache, band, orig, d, 0.032f * h_scale, t)) {
+            rO[k] = t;
+            pO[k] = orig + d * t;
+          }
+        }
+        float dummy_dip = 0.0f, dummy_st = 0.0f;
+        V3 dummy_p{};
+        measure_1d_wave_metrics(rO, pO, dummy_dip, dummy_p, rep.occiput_wave_d2_mm, worst_occ_p, dummy_st);
+      }
+
+      // 1E. Vertical Chin / Jaw Profile Scan (theta = 0, +-16 deg, dy = +84..+114 mm step 3 mm)
+      constexpr float kJawAnglesDeg[3] = {0.0f, 16.0f, -16.0f};
+      constexpr size_t kJawRows = 11u;
+      for (float th_deg : kJawAnglesDeg) {
+        const float th = th_deg * kDeg2Rad;
+        const V3 d{std::sin(th), 0.0f, std::cos(th)};
+        std::vector<float> rJ(kJawRows, -1.0f);
+        std::vector<V3> pJ(kJawRows);
+        for (size_t k = 0u; k < kJawRows; ++k) {
+          const float dy_m = (0.084f + 0.003f * static_cast<float>(k)) * h_scale;
+          const float y_s = hf.eye_y - dy_m;
+          const auto band = gather_yband(y_s);
+          const V3 orig{0.0f, y_s, hf.head_c.z};
+          float t = 0.0f;
+          if (cast_outermost_ray_yband(tcache, band, orig, d, 0.032f * h_scale, t)) {
+            rJ[k] = t;
+            pJ[k] = orig + d * t;
+          }
+        }
+        float dummy_d2 = 0.0f, dummy_st = 0.0f;
+        V3 dummy_p{};
+        measure_1d_wave_metrics(rJ, pJ, rep.jaw_shelf_dip_mm, worst_jw_p, dummy_d2, dummy_p, dummy_st);
+      }
+
+      // Enforce calibrated polar wave limits!
+      const float lim_ch_dip = (3.40f + 1.60f * ger_age) * h_scale;
+      const float lim_ch_d2 = (1.50f + 0.90f * ger_age) * h_scale;
+      const float lim_tm_d2 = (1.95f + 0.85f * ger_age) * h_scale;
+      const float lim_occ_d2 = 2.60f * h_scale;
+      const float lim_jw_dip = (4.80f + 1.80f * ger_age) * h_scale;
+
+      if (rep.cheek_local_dip_mm > lim_ch_dip) {
+        push_issue(rep, RealismIssueKind::CheekRollercoasterWave, RealismSeverity::Error, "SmoothCheek",
+                   "Unphysical rollercoaster concave scoop detected along horizontal cheek profile",
+                   rep.cheek_local_dip_mm, lim_ch_dip, "mm", worst_ch_dip_p);
+      }
+      if (rep.cheek_wave_d2_mm > lim_ch_d2) {
+        push_issue(rep, RealismIssueKind::CheekRollercoasterWave, RealismSeverity::Error, "SmoothCheek",
+                   "High-frequency second-order surface wave oscillation detected on cheek plane",
+                   rep.cheek_wave_d2_mm, lim_ch_d2, "mm", worst_ch_d2_p);
+      }
+      if (rep.temple_wave_d2_mm > lim_tm_d2) {
+        push_issue(rep, RealismIssueKind::TempleOrForeheadWave, RealismSeverity::Error, "SmoothForeheadTemple",
+                   "Unphysical bump/wave detected on forehead or supra-auricular temple vault",
+                   rep.temple_wave_d2_mm, lim_tm_d2, "mm", worst_tm_p);
+      }
+      if (rep.occiput_wave_d2_mm > lim_occ_d2) {
+        push_issue(rep, RealismIssueKind::TempleOrForeheadWave, RealismSeverity::Warning, "SmoothOcciput",
+                   "Localized ridge or dent detected on posterior cranial occiput",
+                   rep.occiput_wave_d2_mm, lim_occ_d2, "mm", worst_occ_p);
+      }
+      if (rep.jaw_shelf_dip_mm > lim_jw_dip) {
+        push_issue(rep, RealismIssueKind::JawOrChinShelf, RealismSeverity::Error, "SmoothJawChin",
+                   "Unphysical horizontal chin/mandible pancake shelf dip detected",
+                   rep.jaw_shelf_dip_mm, lim_jw_dip, "mm", worst_jw_p);
+      }
+      if (opt.check_bilateral_symmetry && !opt.allow_asymmetric_expression) {
+        const float lim_asym = 6.50f * h_scale;
+        if (rep.bilateral_cheek_max_mm > lim_asym) {
+          push_issue(rep, RealismIssueKind::BilateralAsymmetry, RealismSeverity::Error, "SmoothCheek",
+                     "Excessive bilateral L/R cheek surface asymmetry in neutral resting pose",
+                     rep.bilateral_cheek_max_mm, lim_asym, "mm", worst_asym_p);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // 2. Clinical Craniofacial Anthropometry (Direct Through-Distances via Exact Ray Casts!)
+    // ------------------------------------------------------------------------------------------
+    if (opt.check_anthropometry && nt > 100u) {
+      float r_gl = 0.0f, r_oc = 0.0f, r_wl = 0.0f, r_wr = 0.0f;
+      {
+        const float y_gl = hf.eye_y + 0.012f * h_scale;
+        const auto b_gl = gather_yband(y_gl);
+        (void)cast_outermost_ray_yband(tcache, b_gl, {0.0f, y_gl, hf.head_c.z}, {0.0f, 0.0f, 1.0f}, 0.032f * h_scale, r_gl);
+      }
+      for (float dy_o : {-0.010f, 0.015f, 0.040f}) {
+        const float y_o = hf.eye_y + dy_o * h_scale;
+        const auto b_o = gather_yband(y_o);
+        float t_o = 0.0f;
+        if (cast_outermost_ray_yband(tcache, b_o, {0.0f, y_o, hf.head_c.z}, {0.0f, 0.0f, -1.0f}, 0.032f * h_scale, t_o)) {
+          r_oc = std::max(r_oc, t_o);
+        }
+      }
+      {
+        const float y_w = hf.eye_y + 0.042f * h_scale;
+        const auto b_w = gather_yband(y_w);
+        (void)cast_outermost_ray_yband(tcache, b_w, {0.0f, y_w, hf.head_c.z}, {1.0f, 0.0f, 0.0f}, 0.032f * h_scale, r_wl);
+        (void)cast_outermost_ray_yband(tcache, b_w, {0.0f, y_w, hf.head_c.z}, {-1.0f, 0.0f, 0.0f}, 0.032f * h_scale, r_wr);
+      }
+      if (r_gl > 0.0f && r_oc > 0.0f) {
+        rep.cranial_ap_depth_mm = (r_gl + r_oc) * 1000.0f;
+      }
+      if (r_wl > 0.0f && r_wr > 0.0f) {
+        rep.cranial_width_mm = (r_wl + r_wr) * 1000.0f;
+      }
+      if (rep.cranial_ap_depth_mm > 1.0f && rep.cranial_width_mm > 1.0f) {
+        rep.cephalic_index = (rep.cranial_width_mm / rep.cranial_ap_depth_mm) * 100.0f;
+      }
+      // Measure anterior midline menton (lowest anterior chin point with |x| < 12 mm, z > head_c.z + 32 mm)
+      float chin_y_min = 1e9f;
+      for (size_t i = 0u; i < nv; ++i) {
+        const V3& p = pts[i];
+        if (std::fabs(p.x) < 0.014f * h_scale && p.z > hf.head_c.z + 0.036f * h_scale &&
+            p.y < hf.eye_y - 0.070f * h_scale && p.y > hf.eye_y - 0.145f * h_scale) {
+          chin_y_min = std::min(chin_y_min, p.y);
+        }
+      }
+      if (chin_y_min < 1e8f) {
+        rep.chin_below_eye_mm = (hf.eye_y - chin_y_min) * 1000.0f;
+      }
+
+      const float ap_norm = rep.cranial_ap_depth_mm / h_scale;
+      const float crn_norm = rep.crown_above_eye_mm / h_scale;
+      if (hf.has_eyes && (rep.interpupillary_dist_mm < 52.0f || rep.interpupillary_dist_mm > 74.0f)) {
+        push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
+                   "Interpupillary distance (IPD) outside adult clinical range [52..74 mm]",
+                   rep.interpupillary_dist_mm, 74.0f, "mm", hf.head_c);
+      }
+      if (rep.cranial_ap_depth_mm > 1.0f && (ap_norm < 160.0f || ap_norm > 214.0f)) {
+        push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
+                   "Cranial AP depth (glabella-occiput) outside human adult bounds [160..214 mm/h]",
+                   ap_norm, 214.0f, "mm", hf.head_c);
+      }
+      if (rep.cephalic_index > 1.0f && (rep.cephalic_index < 65.0f || rep.cephalic_index > 95.0f)) {
+        push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
+                   "Cephalic Index (width/AP * 100) outside human adult bounds [65..95]",
+                   rep.cephalic_index, 95.0f, "index", hf.head_c);
+      }
+      if (crn_norm < 76.0f || crn_norm > 132.0f) {
+        push_issue(rep, RealismIssueKind::AnthropometryOutOfBounds, RealismSeverity::Error, "Anthropometry",
+                   "Cranial vault height above eyes outside adult bounds [76..132 mm/h]",
+                   crn_norm, 132.0f, "mm", {0.0f, hf.y_max, hf.head_c.z});
+      }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // 3. Smooth-Zone Dihedral Crease, Folded-Triangle, Laplacian & Geodesic Tortuosity Audit
+    // ------------------------------------------------------------------------------------------
+    if ((opt.check_smooth_creases || opt.check_surface_tortuosity) && nt > 100u) {
+      // Classify exterior smooth facial zones strictly from topology-independent 3D geometry!
+      // Zone codes: 0=Feature/Internal, 1=SmoothCheek, 2=SmoothForeheadTemple, 3=SmoothJawChin, 4=SmoothOcciput
+      std::vector<uint8_t> zone(nv, 0u);
+      // Fast 2D polar exterior-envelope lookup table (24 Y-bands x 36 azimuth bins) so internal
+      // oral/nasal mucosa vertices (sitting > 14 mm inside exterior skin) are 100% excluded
+      // WITHOUT discarding folded-back exterior crease triangles!
+      constexpr size_t kEnvY = 24u;
+      constexpr size_t kEnvA = 36u;
+      std::array<float, kEnvY * kEnvA> env_rmax{};
+      env_rmax.fill(0.0f);
+      const float env_y0 = hf.eye_y - 0.135f * h_scale;
+      const float env_y1 = hf.eye_y + 0.125f * h_scale;
+      auto env_bin = [&](const V3& p) -> size_t {
+        const int iy = std::clamp(static_cast<int>(((p.y - env_y0) / std::max(1e-4f, env_y1 - env_y0)) * static_cast<float>(kEnvY)),
+                                  0, static_cast<int>(kEnvY) - 1);
+        float ang = std::atan2(p.x, p.z - hf.head_c.z);
+        if (ang < 0.0f) ang += 2.0f * kPi;
+        const int ia = std::clamp(static_cast<int>((ang / (2.0f * kPi)) * static_cast<float>(kEnvA)),
+                                  0, static_cast<int>(kEnvA) - 1);
+        return static_cast<size_t>(iy) * kEnvA + static_cast<size_t>(ia);
+      };
+      for (size_t i = 0u; i < nv; ++i) {
+        const float r = std::hypot(pts[i].x, pts[i].z - hf.head_c.z);
+        const size_t b = env_bin(pts[i]);
+        if (r > env_rmax[b]) env_rmax[b] = r;
+      }
+
+      for (size_t i = 0u; i < nv; ++i) {
+        const V3& p = pts[i];
+        const float ax = std::fabs(p.x);
+        const float dy = hf.eye_y - p.y;
+        const float dz_c = p.z - hf.head_c.z;
+        const float r_xz = std::hypot(p.x, dz_c);
+        const float th_deg = std::atan2(ax, dz_c) * kRad2Deg;
+        // Must sit on the outermost visible skin shell (within 11 mm of local polar max radius!)
+        if (r_xz < env_rmax[env_bin(p)] - 0.011f * h_scale) continue;
+        if (len3(p - hf.head_c) < 0.068f * h_scale) continue;
+        // Exclude auricle pinna box (`theta in [72..126 deg], dy in [-24..68 mm]`)
+        const bool in_ear = (th_deg > 72.0f && th_deg < 126.0f && dy > -0.024f * h_scale && dy < 0.068f * h_scale);
+        if (in_ear) continue;
+
+        if (ax >= 0.028f * h_scale && ax <= 0.062f * h_scale &&
+            dy >= 0.020f * h_scale && dy <= 0.064f * h_scale && th_deg <= 70.0f) {
+          zone[i] = 1u;  // SmoothCheek
+        } else if (dy >= -0.084f * h_scale && dy <= -0.028f * h_scale && th_deg <= 82.0f) {
+          zone[i] = 2u;  // SmoothForeheadTemple
+        } else if (dy >= 0.082f * h_scale && dy <= 0.106f * h_scale &&
+                   ax <= 0.048f * h_scale && dz_c > 0.015f * h_scale && th_deg <= 64.0f) {
+          zone[i] = 3u;  // SmoothJawChin
+        } else if (th_deg >= 124.0f && dy >= -0.075f * h_scale && dy <= 0.022f * h_scale) {
+          zone[i] = 4u;  // SmoothOcciput
+        }
+      }
+
+      // Build shared edge -> triangle adjacency & 1-ring vertex adjacency
+      struct EdgeTris { uint32_t t0 = 0u; uint32_t t1 = 0u; uint8_t cnt = 0u; };
+      std::unordered_map<uint64_t, EdgeTris> emap;
+      emap.reserve(nt * 2u);
+      std::vector<std::vector<uint32_t>> adj(nv);
+      V3 worst_fold_p{};
+
+      for (uint32_t ti = 0u; ti < static_cast<uint32_t>(nt); ++ti) {
+        const uint32_t i0 = face->indices[ti * 3u];
+        const uint32_t i1 = face->indices[ti * 3u + 1u];
+        const uint32_t i2 = face->indices[ti * 3u + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+
+        // Check folded-back / inverted exterior smooth-zone triangles
+        if (zone[i0] != 0u && zone[i1] != 0u && zone[i2] != 0u) {
+          const V3 ctr = (pts[i0] + pts[i1] + pts[i2]) * (1.0f / 3.0f);
+          const V3 out_r = norm3(ctr - hf.head_c);
+          if (dot3(fn_u[ti], out_r) < -0.18f) {
+            ++rep.smooth_folded_triangles;
+            worst_fold_p = ctr;
+          }
+        }
+        const uint32_t pairs[3][2] = {{i0, i1}, {i1, i2}, {i2, i0}};
+        for (int e = 0; e < 3; ++e) {
+          const uint32_t u = pairs[e][0], v = pairs[e][1];
+          auto& et = emap[edge_key(u, v)];
+          if (et.cnt == 0u) {
+            et.t0 = ti;
+            et.cnt = 1u;
+            adj[u].push_back(v);
+            adj[v].push_back(u);
+          } else if (et.cnt == 1u) {
+            et.t1 = ti;
+            et.cnt = 2u;
+          }
+        }
+      }
+
+      if (opt.check_smooth_creases) {
+        V3 worst_ch_dih_p{}, worst_fh_dih_p{}, worst_jw_dih_p{}, worst_occ_dih_p{}, worst_lap_p{};
+        for (const auto& [ek, et] : emap) {
+          if (et.cnt != 2u) continue;
+          const uint32_t u = static_cast<uint32_t>(ek >> 32u);
+          const uint32_t v = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
+          if (zone[u] == 0u || zone[u] != zone[v]) continue;
+          const float c = std::clamp(dot3(fn_u[et.t0], fn_u[et.t1]), -1.0f, 1.0f);
+          const float ang = std::acos(c) * kRad2Deg;
+          const V3 mid = (pts[u] + pts[v]) * 0.5f;
+          if (zone[u] == 1u && ang > rep.cheek_max_dihedral_deg) {
+            rep.cheek_max_dihedral_deg = ang; worst_ch_dih_p = mid;
+          } else if (zone[u] == 2u && ang > rep.forehead_temple_max_dihedral_deg) {
+            rep.forehead_temple_max_dihedral_deg = ang; worst_fh_dih_p = mid;
+          } else if (zone[u] == 3u && ang > rep.jaw_chin_max_dihedral_deg) {
+            rep.jaw_chin_max_dihedral_deg = ang; worst_jw_dih_p = mid;
+          } else if (zone[u] == 4u && ang > rep.occiput_max_dihedral_deg) {
+            rep.occiput_max_dihedral_deg = ang; worst_occ_dih_p = mid;
+          }
+        }
+
+        for (size_t i = 0u; i < nv; ++i) {
+          if (zone[i] == 0u || adj[i].size() < 3u) continue;
+          V3 avg{};
+          for (uint32_t nb : adj[i]) avg = avg + pts[nb];
+          avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+          const float h_mm = std::fabs(dot3(pts[i] - avg, vn_u[i])) * 1000.0f;
+          if (h_mm > rep.smooth_max_laplacian_mm) {
+            rep.smooth_max_laplacian_mm = h_mm;
+            worst_lap_p = pts[i];
+          }
+        }
+
+        const float lim_ch_dih = 42.0f + 16.0f * ger_age;
+        const float lim_fh_dih = 34.0f + 14.0f * ger_age;
+        const float lim_jw_dih = 48.0f + 14.0f * ger_age;
+        const float lim_occ_dih = 42.0f;
+        const float lim_lap_mm = (2.10f + 0.90f * ger_age) * h_scale;
+
+        if (rep.cheek_max_dihedral_deg > lim_ch_dih) {
+          push_issue(rep, RealismIssueKind::SmoothZoneCrease, RealismSeverity::Error, "SmoothCheek",
+                     "Sharp non-anatomical dihedral crease detected on cheek surface",
+                     rep.cheek_max_dihedral_deg, lim_ch_dih, "deg", worst_ch_dih_p);
+        }
+        if (rep.forehead_temple_max_dihedral_deg > lim_fh_dih) {
+          push_issue(rep, RealismIssueKind::SmoothZoneCrease, RealismSeverity::Error, "SmoothForeheadTemple",
+                     "Sharp crease or bump detected on forehead/temple surface",
+                     rep.forehead_temple_max_dihedral_deg, lim_fh_dih, "deg", worst_fh_dih_p);
+        }
+        if (rep.jaw_chin_max_dihedral_deg > lim_jw_dih) {
+          push_issue(rep, RealismIssueKind::JawOrChinShelf, RealismSeverity::Error, "SmoothJawChin",
+                     "Sharp horizontal shelf or crease detected on chin/mandible surface",
+                     rep.jaw_chin_max_dihedral_deg, lim_jw_dih, "deg", worst_jw_dih_p);
+        }
+        if (rep.occiput_max_dihedral_deg > lim_occ_dih) {
+          push_issue(rep, RealismIssueKind::SmoothZoneCrease, RealismSeverity::Error, "SmoothOcciput",
+                     "Sharp crease or pinch detected on posterior cranial occiput",
+                     rep.occiput_max_dihedral_deg, lim_occ_dih, "deg", worst_occ_dih_p);
+        }
+        if (rep.smooth_max_laplacian_mm > lim_lap_mm) {
+          push_issue(rep, RealismIssueKind::SmoothZoneCrease, RealismSeverity::Error, "SmoothFace",
+                     "Localized normal-height Laplacian spike detected in smooth facial zone",
+                     rep.smooth_max_laplacian_mm, lim_lap_mm, "mm", worst_lap_p);
+        }
+        if (rep.smooth_folded_triangles > 0u) {
+          push_issue(rep, RealismIssueKind::FoldedSmoothTriangle, RealismSeverity::Error, "SmoothFace",
+                     "Folded-back / inverted exterior triangles detected in smooth facial zone",
+                     static_cast<float>(rep.smooth_folded_triangles), 0.0f, "tris", worst_fold_p);
+        }
+      }
+
+      // 3B. Geodesic Surface-Path vs Euclidean Through-Distance Tortuosity (`L_geo / L_euc`)
+      if (opt.check_surface_tortuosity) {
+        auto eval_zone_tortuosity = [&](uint8_t target_z, V3& worst_p) -> float {
+          float mx = 1.0f;
+          std::unordered_map<uint32_t, float> dist;
+          dist.reserve(64u);
+          size_t stride_cnt = 0u;
+          for (uint32_t s = 0u; s < static_cast<uint32_t>(nv); ++s) {
+            if (zone[s] != target_z) continue;
+            if ((stride_cnt++ & 3u) != 0u) continue;
+            dist.clear();
+            dist[s] = 0.0f;
+            std::vector<uint32_t> fr{s};
+            for (int hop = 0; hop < 4; ++hop) {
+              std::vector<uint32_t> nf;
+              for (uint32_t u : fr) {
+                const float du = dist[u];
+                for (uint32_t v : adj[u]) {
+                  if (zone[v] != target_z) continue;
+                  const float nd = du + len3(pts[v] - pts[u]);
+                  auto it = dist.find(v);
+                  if (it == dist.end() || nd < it->second) {
+                    dist[v] = nd;
+                    nf.push_back(v);
+                  }
+                }
+              }
+              fr.swap(nf);
+              if (fr.empty()) break;
+            }
+            for (const auto& [v, lg] : dist) {
+              const float le = len3(pts[v] - pts[s]);
+              if (le >= 0.008f * h_scale) {
+                const float ratio = lg / le;
+                if (ratio > mx) {
+                  mx = ratio;
+                  worst_p = pts[s];
+                }
+              }
+            }
+          }
+          return mx;
+        };
+
+        V3 worst_tc_p{}, worst_tj_p{};
+        rep.cheek_max_tortuosity = eval_zone_tortuosity(1u, worst_tc_p);
+        rep.jaw_max_tortuosity = eval_zone_tortuosity(3u, worst_tj_p);
+        const float lim_tc = 1.75f + 0.15f * ger_age;
+        const float lim_tj = 1.85f + 0.15f * ger_age;
+        if (rep.cheek_max_tortuosity > lim_tc) {
+          push_issue(rep, RealismIssueKind::ExcessiveSurfaceTortuosity, RealismSeverity::Error, "SmoothCheek",
+                     "Excessive geodesic-vs-Euclidean surface folding/pinching on cheek",
+                     rep.cheek_max_tortuosity, lim_tc, "ratio", worst_tc_p);
+        }
+        if (rep.jaw_max_tortuosity > lim_tj) {
+          push_issue(rep, RealismIssueKind::ExcessiveSurfaceTortuosity, RealismSeverity::Error, "SmoothJawChin",
+                     "Excessive geodesic-vs-Euclidean surface folding/shelf on jaw/chin",
+                     rep.jaw_max_tortuosity, lim_tj, "ratio", worst_tj_p);
+        }
+      }
+    }
+  }
+
+  // ============================================================================================
+  // PART B: Bidirectional Multi-Mesh Anatomical Seam Continuity (Neck, L/R Wrists, L/R Ankles!)
+  // ============================================================================================
+  if (opt.check_seam_continuity) {
+    auto bit = [](RigJointId j) -> uint32_t { return 1u << static_cast<uint8_t>(j); };
+    const float lim_seam = 4.80f * h_scale;
+
+    if (face != nullptr && torso != nullptr) {
+      rep.audited_seams = true;
+      float f_ymin = 1e9f;
+      const size_t fnv = face->positions.size() / 3u;
+      for (size_t i = 0u; i < fnv; ++i) f_ymin = std::min(f_ymin, face->positions[i * 3u + 1u]);
+      const V3 neck_anchor{0.0f, f_ymin + 0.008f * h_scale, 0.0f};
+      const auto face_collar = extract_open_loop_positions(*face, 0, f_ymin - 0.003f, f_ymin + 0.055f * h_scale, 0u, &neck_anchor);
+      if (!face_collar.empty()) {
+        // `Skin_HeadFace` neck collar welds flush onto `Skin_IntegumentTorso` surface triangles (not an open rim!).
+        struct TorTri { V3 a; V3 b; V3 c; };
+        std::vector<TorTri> tor_tris;
+        const size_t tnv = torso->positions.size() / 3u;
+        const size_t tnt = torso->indices.size() / 3u;
+        tor_tris.reserve(1024u);
+        for (size_t ti = 0u; ti < tnt; ++ti) {
+          const uint32_t i0 = torso->indices[ti * 3u], i1 = torso->indices[ti * 3u + 1u], i2 = torso->indices[ti * 3u + 2u];
+          if (i0 >= tnv || i1 >= tnv || i2 >= tnv) continue;
+          const V3 a{torso->positions[i0 * 3u], torso->positions[i0 * 3u + 1u], torso->positions[i0 * 3u + 2u]};
+          const V3 b{torso->positions[i1 * 3u], torso->positions[i1 * 3u + 1u], torso->positions[i1 * 3u + 2u]};
+          const V3 c{torso->positions[i2 * 3u], torso->positions[i2 * 3u + 1u], torso->positions[i2 * 3u + 2u]};
+          const float ty_max = std::max({a.y, b.y, c.y});
+          const float ty_min = std::min({a.y, b.y, c.y});
+          if (ty_max < f_ymin - 0.035f * h_scale || ty_min > f_ymin + 0.095f * h_scale) continue;
+          if (std::min({std::fabs(a.x), std::fabs(b.x), std::fabs(c.x)}) > 0.130f * h_scale) continue;
+          tor_tris.push_back({a, b, c});
+        }
+        if (!tor_tris.empty()) {
+          float max_d2 = 0.0f;
+          V3 worst_p = face_collar.front();
+          for (const V3& cp : face_collar) {
+            float best = 1e9f;
+            for (const auto& tr : tor_tris) best = std::min(best, point_tri_dist2(cp, tr.a, tr.b, tr.c));
+            if (best < 1e8f && best > max_d2) {
+              max_d2 = best;
+              worst_p = cp;
+            }
+          }
+          rep.neck_seam_max_gap_mm = std::sqrt(max_d2) * 1000.0f;
+          if (rep.neck_seam_max_gap_mm > lim_seam) {
+            push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "NeckCollarSeam",
+                       "Neck collar surface gap between Skin_HeadFace and Skin_IntegumentTorso",
+                       rep.neck_seam_max_gap_mm, lim_seam, "mm", worst_p);
+          }
+        }
+      }
+    }
+
+    if (hands != nullptr && limbs != nullptr) {
+      rep.audited_seams = true;
+      const uint32_t j_arm_l = bit(RigJointId::ForearmL) | bit(RigJointId::HandL) | bit(RigJointId::UpperArmL);
+      const uint32_t j_arm_r = bit(RigJointId::ForearmR) | bit(RigJointId::HandR) | bit(RigJointId::UpperArmR);
+      const auto hl = extract_open_loop_positions(*hands, +1, 0.55f * h_scale, 1.35f * h_scale, 0u);
+      const auto hr = extract_open_loop_positions(*hands, -1, 0.55f * h_scale, 1.35f * h_scale, 0u);
+      if (!hl.empty()) {
+        const V3 hc = centroid_of(hl);
+        const auto ll = extract_open_loop_positions(*limbs, +1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_l, &hc);
+        if (!ll.empty()) {
+          rep.wrist_l_max_gap_mm = bidirectional_loop_gap_mm(hl, ll);
+          if (rep.wrist_l_max_gap_mm > lim_seam) {
+            push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_L",
+                       "Bidirectional open-cuff gap/overhang at Left wrist (Skin_Hands <-> Skin_IntegumentLimbs)",
+                       rep.wrist_l_max_gap_mm, lim_seam, "mm", hc);
+          }
+        }
+      }
+      if (!hr.empty()) {
+        const V3 hc = centroid_of(hr);
+        const auto lr = extract_open_loop_positions(*limbs, -1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_r, &hc);
+        if (!lr.empty()) {
+          rep.wrist_r_max_gap_mm = bidirectional_loop_gap_mm(hr, lr);
+          if (rep.wrist_r_max_gap_mm > lim_seam) {
+            push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_R",
+                       "Bidirectional open-cuff gap/overhang at Right wrist (Skin_Hands <-> Skin_IntegumentLimbs)",
+                       rep.wrist_r_max_gap_mm, lim_seam, "mm", hc);
+          }
+        }
+      }
+    }
+
+    if (feet != nullptr && limbs != nullptr) {
+      rep.audited_seams = true;
+      const uint32_t j_leg_l = bit(RigJointId::LowerLegL) | bit(RigJointId::FootL) | bit(RigJointId::ThighL);
+      const uint32_t j_leg_r = bit(RigJointId::LowerLegR) | bit(RigJointId::FootR) | bit(RigJointId::ThighR);
+      const auto fl = extract_open_loop_positions(*feet, +1, -0.05f, 0.30f * h_scale, 0u);
+      const auto fr = extract_open_loop_positions(*feet, -1, -0.05f, 0.30f * h_scale, 0u);
+      if (!fl.empty()) {
+        const V3 fc = centroid_of(fl);
+        const auto ll = extract_open_loop_positions(*limbs, +1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_l, &fc);
+        if (!ll.empty()) {
+          rep.ankle_l_max_gap_mm = bidirectional_loop_gap_mm(fl, ll);
+          if (rep.ankle_l_max_gap_mm > lim_seam) {
+            push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_L",
+                       "Bidirectional open-cuff gap/overhang at Left ankle (Skin_Feet <-> Skin_IntegumentLimbs)",
+                       rep.ankle_l_max_gap_mm, lim_seam, "mm", fc);
+          }
+        }
+      }
+      if (!fr.empty()) {
+        const V3 fc = centroid_of(fr);
+        const auto lr = extract_open_loop_positions(*limbs, -1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_r, &fc);
+        if (!lr.empty()) {
+          rep.ankle_r_max_gap_mm = bidirectional_loop_gap_mm(fr, lr);
+          if (rep.ankle_r_max_gap_mm > lim_seam) {
+            push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_R",
+                       "Bidirectional open-cuff gap/overhang at Right ankle (Skin_Feet <-> Skin_IntegumentLimbs)",
+                       rep.ankle_r_max_gap_mm, lim_seam, "mm", fc);
+          }
+        }
+      }
+    }
+  }
+
+  if (opt.emit_console_report) {
+    std::printf(
+        "[REALISM AUDIT %s] %s score=%.1f/100 err=%zu warn=%zu | "
+        "cheek(dip=%.2fmm d2=%.2fmm dih=%.1fdeg tort=%.2f) temple(d2=%.2fmm dih=%.1fdeg) "
+        "jaw(dip=%.2fmm dih=%.1fdeg) | AP=%.1fmm W=%.1fmm CI=%.1f crn=%.1fmm | "
+        "seams(neck=%.2f wrL=%.2f wrR=%.2f anL=%.2f anR=%.2f mm)\n",
+        opt.context_label.c_str(), rep.valid_realism ? "PASS" : "FAIL",
+        rep.realism_score_0_100, rep.error_count, rep.warning_count,
+        rep.cheek_local_dip_mm, rep.cheek_wave_d2_mm, rep.cheek_max_dihedral_deg, rep.cheek_max_tortuosity,
+        rep.temple_wave_d2_mm, rep.forehead_temple_max_dihedral_deg,
+        rep.jaw_shelf_dip_mm, rep.jaw_chin_max_dihedral_deg,
+        rep.cranial_ap_depth_mm, rep.cranial_width_mm, rep.cephalic_index, rep.crown_above_eye_mm,
+        rep.neck_seam_max_gap_mm, rep.wrist_l_max_gap_mm, rep.wrist_r_max_gap_mm,
+        rep.ankle_l_max_gap_mm, rep.ankle_r_max_gap_mm);
+    for (const auto& iss : rep.issues) {
+      std::fprintf(
+          stderr, "  [%s %s] %s: %s (measured=%.2f %s, limit=%.2f %s @ [%.3f, %.3f, %.3f])\n",
+          (iss.severity == RealismSeverity::Error) ? "REALISM ERROR" : "REALISM WARN",
+          iss.zone_name.c_str(), opt.context_label.c_str(), iss.message.c_str(),
+          iss.measured_value, iss.units.c_str(), iss.limit_value, iss.units.c_str(),
+          iss.worst_pos_m[0], iss.worst_pos_m[1], iss.worst_pos_m[2]);
+    }
+  }
+
+  return rep;
+}
+
+size_t apply_smooth_zone_realism_guard(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    int max_passes) {
+  ProceduralBoneMesh* face = nullptr;
+  const ProceduralBoneMesh* eyes = nullptr;
+  for (auto& p : skel.parts) {
+    if (p.name == "Skin_HeadFace" && !p.positions.empty()) face = &p;
+    else if (p.name == "Eyes_GullstrandGlobes" && !p.positions.empty()) eyes = &p;
+  }
+  if (!face || max_passes <= 0) return 0u;
+
+  const float h_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
+  const float ger_age = smoothstep01(62.0f, 90.0f, static_cast<float>(genome.age_years));
+  const HeadFrame hf = extract_head_frame(*face, eyes, h_scale);
+  const size_t nv = face->positions.size() / 3u;
+  const size_t nt = face->indices.size() / 3u;
+  if (nv < 100u || nt < 100u) return 0u;
+
+  std::vector<V3> pts(nv);
+  for (size_t i = 0u; i < nv; ++i) {
+    pts[i] = {face->positions[i * 3u], face->positions[i * 3u + 1u], face->positions[i * 3u + 2u]};
+  }
+
+  // Build adjacency & strictly smooth exterior zone mask (0.0000 mm on eyelids, lips, nostrils, ears, collar!)
+  std::vector<std::vector<uint32_t>> adj(nv);
+  std::unordered_map<uint64_t, uint8_t> seen_e;
+  seen_e.reserve(nt * 2u);
+  for (size_t ti = 0u; ti < nt; ++ti) {
+    const uint32_t i0 = face->indices[ti * 3u], i1 = face->indices[ti * 3u + 1u], i2 = face->indices[ti * 3u + 2u];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    const uint32_t pairs[3][2] = {{i0, i1}, {i1, i2}, {i2, i0}};
+    for (int e = 0; e < 3; ++e) {
+      const uint64_t ek = edge_key(pairs[e][0], pairs[e][1]);
+      if (seen_e.emplace(ek, 1u).second) {
+        adj[pairs[e][0]].push_back(pairs[e][1]);
+        adj[pairs[e][1]].push_back(pairs[e][0]);
+      }
+    }
+  }
+
+  std::vector<uint8_t> is_smooth(nv, 0u);
+  for (size_t i = 0u; i < nv; ++i) {
+    const V3& p = pts[i];
+    const float ax = std::fabs(p.x);
+    const float dy = hf.eye_y - p.y;
+    const float dz_c = p.z - hf.head_c.z;
+    const float th_deg = std::atan2(ax, dz_c) * kRad2Deg;
+    if (p.y < hf.y_min + 0.018f * h_scale) continue;  // Never touch neck collar!
+    if (len3(p - hf.head_c) < 0.068f * h_scale) continue;
+    if (th_deg > 72.0f && th_deg < 126.0f && dy > -0.024f * h_scale && dy < 0.068f * h_scale) continue;
+    const bool ok = (ax >= 0.028f * h_scale && ax <= 0.062f * h_scale && dy >= 0.020f * h_scale && dy <= 0.064f * h_scale && th_deg <= 70.0f) ||
+                    (dy >= -0.084f * h_scale && dy <= -0.024f * h_scale && th_deg <= 82.0f) ||
+                    (dy >= 0.086f * h_scale && dy <= 0.114f * h_scale && ax <= 0.050f * h_scale && th_deg <= 66.0f);
+    if (ok) is_smooth[i] = 1u;
+  }
+
+  // Flag ONLY anomalous vertices exceeding safe smooth-zone Laplacian relief (> 1.45 mm)
+  const float spike_thr_m = (0.00145f + 0.00075f * ger_age) * h_scale;
+  std::vector<uint8_t> flagged(nv, 0u);
+  size_t flagged_cnt = 0u;
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!is_smooth[i] || adj[i].size() < 3u) continue;
+    V3 avg{};
+    for (uint32_t nb : adj[i]) avg = avg + pts[nb];
+    avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+    if (len3(pts[i] - avg) > spike_thr_m) {
+      flagged[i] = 1u;
+      ++flagged_cnt;
+    }
+  }
+  if (flagged_cnt == 0u) return 0u;
+
+  // Dilate flagged mask by 1 ring inside `is_smooth` for C1 smooth blending
+  {
+    std::vector<uint8_t> nxt = flagged;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!is_smooth[i] || flagged[i]) continue;
+      for (uint32_t nb : adj[i]) {
+        if (flagged[nb]) { nxt[i] = 1u; ++flagged_cnt; break; }
+      }
+    }
+    flagged.swap(nxt);
+  }
+
+  // Apply volume-preserving damped Taubin smoothing (+0.38 / -0.34) strictly to flagged smooth-zone vertices
+  const int passes = std::clamp(max_passes, 1, 8);
+  for (int cyc = 0; cyc < passes; ++cyc) {
+    for (float lam : {0.38f, -0.34f}) {
+      std::vector<V3> nxt = pts;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (!flagged[i] || adj[i].empty()) continue;
+        V3 avg{};
+        for (uint32_t nb : adj[i]) avg = avg + pts[nb];
+        avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+        nxt[i] = pts[i] + (avg - pts[i]) * lam;
+      }
+      pts.swap(nxt);
+    }
+  }
+
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!flagged[i]) continue;
+    face->positions[i * 3u] = pts[i].x;
+    face->positions[i * 3u + 1u] = pts[i].y;
+    face->positions[i * 3u + 2u] = pts[i].z;
+  }
+
+  // Recompute smooth vertex normals after guard polish
+  std::vector<V3> nrm(nv, {0.0f, 0.0f, 0.0f});
+  for (size_t ti = 0u; ti < nt; ++ti) {
+    const uint32_t i0 = face->indices[ti * 3u], i1 = face->indices[ti * 3u + 1u], i2 = face->indices[ti * 3u + 2u];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    const V3 fn = cross3(pts[i1] - pts[i0], pts[i2] - pts[i0]);
+    nrm[i0] = nrm[i0] + fn;
+    nrm[i1] = nrm[i1] + fn;
+    nrm[i2] = nrm[i2] + fn;
+  }
+  if (face->normals.size() == nv * 3u) {
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 nu = norm3(nrm[i]);
+      face->normals[i * 3u] = nu.x;
+      face->normals[i * 3u + 1u] = nu.y;
+      face->normals[i * 3u + 2u] = nu.z;
+    }
+  }
+  return flagged_cnt;
+}
+
+}  // namespace bs::anatomy

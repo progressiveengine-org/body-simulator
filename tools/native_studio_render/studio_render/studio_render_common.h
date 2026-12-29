@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
+#include "anatomy/anatomy_realism_validator.h"
 #include "anatomy/clothing_props_system.h"
 #include "anatomy/clothing/cloth_tailoring_finish.h"
 #include "anatomy/clothing/cloth_xpbd_solver.h"

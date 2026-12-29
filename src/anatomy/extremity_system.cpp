@@ -450,10 +450,12 @@ ExtremityBuildResult attach_extremities_to_skeleton(
 
   // Seamless 0.00 mm runtime cuff weld onto live `Skin_IntegumentLimbs` across arbitrary BF%, SMMI, sex & age!
   ProceduralBoneMesh* live_limbs = nullptr;
+  ProceduralBoneMesh* live_sat_limbs = nullptr;
   for (auto& p : skel.parts) {
     if (p.name == "Skin_IntegumentLimbs" && !p.positions.empty()) {
       live_limbs = &p;
-      break;
+    } else if (p.name == "Adipose_LimbsGluteal" && !p.positions.empty()) {
+      live_sat_limbs = &p;
     }
   }
   std::vector<V3> cuff_nrm_target(nv, {0.0f, 0.0f, 0.0f});
@@ -812,9 +814,16 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             }
             if (len3(target - lp) < 0.025f * h_scale) {
               const uint32_t oi = limb_cands[ca].orig_idx;
+              const V3 d_snap = target - lp;
               live_limbs->positions[oi * 3u + 0u] = target.x;
               live_limbs->positions[oi * 3u + 1u] = target.y;
               live_limbs->positions[oi * 3u + 2u] = target.z;
+              // Co-translate matched `Adipose_LimbsGluteal` rim vertex to preserve exact dermal clearance!
+              if (live_sat_limbs != nullptr && live_sat_limbs->positions.size() == live_limbs->positions.size()) {
+                live_sat_limbs->positions[oi * 3u + 0u] += d_snap.x;
+                live_sat_limbs->positions[oi * 3u + 1u] += d_snap.y;
+                live_sat_limbs->positions[oi * 3u + 2u] += d_snap.z;
+              }
             }
           }
         }

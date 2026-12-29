@@ -244,8 +244,10 @@ bool eval_pt_textile_or_gear_material(
 
     if (is_sabine_outfit && m == M::ClothLayer0Heavy) {
       // Sabine stone-taupe/greige matte technical hooded shell parka (outer) + cool medium slate-grey
-      // inner lining & lapel facing (marked by vertex AO < 0.56 on collar/lapel facing & hood lining!).
-      const bool is_slate_lining = (hit.ao < 0.56f);
+      // inner lining & lapel facing (strictly gated to lapel strip |x|<9.5cm or hood y_rel>1.38m so
+      // deep XPBD cloth-fold AO on sleeves/torso NEVER paints dark grey splotches onto the outer shell!).
+      const float y_rel_p = hit.pos.y - opt.floor_y_m;
+      const bool is_slate_lining = (hit.ao < 0.545f && (std::fabs(hit.pos.x) < 0.095f || y_rel_p > 1.38f));
       const float rip_x = smoothstep01(0.92f, 0.99f, std::fabs(std::sin(hit.pos.x * 640.0f + hit.pos.z * 480.0f)));
       const float rip_y = smoothstep01(0.92f, 0.99f, std::fabs(std::sin(hit.pos.y * 640.0f)));
       const float tech_rip = std::max(rip_x, rip_y) * 0.14f;
