@@ -90,8 +90,8 @@ void emit_draped_skirt(
     const SkinSubstrate& sub,
     const SkirtSpec& sk,
     float h_scale) {
-  constexpr int kAng = 64;
-  constexpr int kRows = 22;
+  constexpr int kAng = 72;
+  constexpr int kRows = 24;
   const float y_top = sk.y_waist_h * h_scale;
   const float y_bot = sk.y_hem_h * h_scale;
   if (y_top <= y_bot + 0.06f * h_scale) return;
@@ -100,24 +100,26 @@ void emit_draped_skirt(
   float z_ctr = 0.0f;
   size_t z_cnt = 0u;
   for (size_t i = 0u; i < sub.pos.size(); ++i) {
-    if (std::fabs(sub.pos[i].y - y_top) < 0.04f * h_scale && std::fabs(sub.pos[i].x) < 0.22f * h_scale) {
+    if (std::fabs(sub.pos[i].y - y_top) < 0.025f * h_scale && std::fabs(sub.pos[i].x) < 0.22f * h_scale) {
       z_ctr += sub.pos[i].z;
       ++z_cnt;
     }
   }
   if (z_cnt > 0u) z_ctr /= static_cast<float>(z_cnt);
 
-  // Build smoothed azimuthal radius envelope per row from live SkinSubstrate (hips + both legs!)
+  // Build smoothed azimuthal radius envelope per row from live SkinSubstrate (narrow athletic waist + full glutes & thighs!)
   std::vector<std::array<float, kAng>> row_r(static_cast<size_t>(kRows + 1));
   for (int r = 0; r <= kRows; ++r) {
     const float fv = static_cast<float>(r) / static_cast<float>(kRows);  // 0 = waist, 1 = hem
     const float y = y_top + (y_bot - y_top) * fv;
+    // Tighter vertical scan at narrow 24.1 cm waistband row (prevents floating gap from picking up lower iliac flare!)
+    const float scan_dy = (r == 0 ? 0.014f : (r == 1 ? 0.022f : 0.036f)) * h_scale;
     auto& bins = row_r[static_cast<size_t>(r)];
-    bins.fill(0.105f * h_scale);
+    bins.fill(0.095f * h_scale);
     for (size_t i = 0u; i < sub.pos.size(); ++i) {
       const V3& p = sub.pos[i];
-      if (std::fabs(p.y - y) > 0.038f * h_scale) continue;
-      // Exclude hanging hands/forearms (`jid_a == 10, 11`) when measuring skirt hip/thigh clearance!
+      if (std::fabs(p.y - y) > scan_dy) continue;
+      // Exclude hanging hands/forearms (`jid_a == 8..11`) when measuring skirt hip/thigh clearance!
       if (sub.jid_a[i] == 8u || sub.jid_a[i] == 9u || sub.jid_a[i] == 10u || sub.jid_a[i] == 11u) continue;
       const float dx = p.x;
       const float dz = p.z - z_ctr;
@@ -126,14 +128,15 @@ void emit_draped_skirt(
       const int bi = (static_cast<int>(std::floor((ang + kPi) / (2.0f * kPi) * static_cast<float>(kAng))) % kAng + kAng) % kAng;
       bins[static_cast<size_t>(bi)] = std::max(bins[static_cast<size_t>(bi)], rad);
     }
-    // Smooth azimuthal bins so the skirt drapes cleanly around both legs without dipping into the thigh gap!
-    for (int pass = 0; pass < 5; ++pass) {
+    // Smooth azimuthal bins while strictly preserving measured skin peaks (ZERO glute/thigh poke-through!)
+    for (int pass = 0; pass < 4; ++pass) {
       auto nxt = bins;
       for (int c = 0; c < kAng; ++c) {
         const float avg = 0.50f * bins[static_cast<size_t>(c)] +
                           0.25f * bins[static_cast<size_t>((c + kAng - 1) % kAng)] +
                           0.25f * bins[static_cast<size_t>((c + 1) % kAng)];
-        nxt[static_cast<size_t>(c)] = std::max(bins[static_cast<size_t>(c)] * 0.94f, avg);
+        // Fills gaps between sparse vertices without ever shrinking a local glute/hip peak!
+        nxt[static_cast<size_t>(c)] = std::max(bins[static_cast<size_t>(c)], avg);
       }
       bins = nxt;
     }
@@ -222,21 +225,31 @@ void emit_draped_skirt(
   for (int c = 0; c < kAng; ++c) {
     const V3& wp = grid_p[static_cast<size_t>(c)];
     const V3 rad = norm3({wp.x, 0.0f, wp.z - z_ctr});
-    wb_ring.push_back({wp.x + rad.x * (0.0020f * h_scale), y_top - 0.009f * h_scale, wp.z + rad.z * (0.0020f * h_scale)});
+    wb_ring.push_back({wp.x + rad.x * (0.0018f * h_scale), y_top - 0.008f * h_scale, wp.z + rad.z * (0.0018f * h_scale)});
   }
-  emit_tube(dst, wb_ring, 0.0036f * h_scale, 0.0155f * h_scale, 8, true, sk.primary_mat, 0u, 0.86f);
+  emit_tube(dst, wb_ring, 0.0034f * h_scale, 0.0150f * h_scale, 8, true, sk.primary_mat, 0u, 0.86f);
 
   if (sk.emit_cargo_pockets) {
     const float y_pk = y_top - 0.14f * h_scale;
+    const float pk_fv = clamp01((y_top - y_pk) / std::max(0.05f * h_scale, y_top - y_bot));
+    const int r_pk = std::clamp(static_cast<int>(std::lround(pk_fv * static_cast<float>(kRows))), 1, kRows - 1);
     for (float sx : {-1.0f, 1.0f}) {
-      const float r_side = row_r[static_cast<size_t>(kRows / 2)][static_cast<size_t>(sx > 0 ? (kAng * 3 / 4) : (kAng / 4))] +
-                           (sk.offset_m + sk.hem_flare_m * 0.45f) * h_scale;
-      const V3 pc{sx * (r_side + 0.004f * h_scale), y_pk, z_ctr + 0.010f * h_scale};
-      emit_box(dst, pc, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-               {0.0065f * h_scale, 0.048f * h_scale, 0.042f * h_scale}, sk.primary_mat, 0u, 0.84f);
-      // Pocket top flap + snap
-      emit_box(dst, pc + V3{sx * 0.0025f * h_scale, 0.036f * h_scale, 0.0f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-               {0.0045f * h_scale, 0.016f * h_scale, 0.044f * h_scale}, sk.primary_mat, 0u, 0.88f);
+      // Sample the true sculpted skirt grid at y_pk on the lateral side (`ang ~ +-pi/2`) so pockets sit
+      // 100% flush on narrow athletic waist / full hip / fuller thigh builds!
+      const int c_side = (sx > 0.0f) ? (kAng * 3 / 4) : (kAng / 4);
+      V3 p_side{};
+      for (int dc = -2; dc <= 2; ++dc) {
+        p_side = p_side + grid_p[static_cast<size_t>(r_pk * kAng + ((c_side + dc + kAng) % kAng))];
+      }
+      p_side = p_side * 0.2f;
+      const V3 rad_out = norm3({sx, 0.0f, 0.18f * sx});
+      const V3 pc{p_side.x + rad_out.x * (0.0038f * h_scale), y_pk, p_side.z + rad_out.z * (0.0038f * h_scale)};
+      emit_box(dst, pc, {rad_out.x, 0.0f, rad_out.z}, {0, 1, 0}, {-rad_out.z, 0.0f, rad_out.x},
+               {0.0062f * h_scale, 0.046f * h_scale, 0.041f * h_scale}, sk.primary_mat, 0u, 0.84f);
+      // Pocket top flap + brass snap button
+      emit_box(dst, pc + V3{rad_out.x * 0.0022f * h_scale, 0.034f * h_scale, rad_out.z * 0.0022f * h_scale},
+               {rad_out.x, 0.0f, rad_out.z}, {0, 1, 0}, {-rad_out.z, 0.0f, rad_out.x},
+               {0.0044f * h_scale, 0.015f * h_scale, 0.0425f * h_scale}, sk.primary_mat, 0u, 0.88f);
     }
   }
 }
@@ -258,6 +271,12 @@ void emit_footwear_variant(
     return;
   }
 
+  // Locate live `Skin_Feet` once for both crew socks and low-cut sneakers (prevents ankle/instep skin gaps!)
+  const ProceduralBoneMesh* feet = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Skin_Feet" && !p.positions.empty()) { feet = &p; break; }
+  }
+
   // Optional 3D Ribbed Crew Socks with Twin Varsity Stripes (Kira #10, #11, #12, #21, #22!)
   if (style == FootwearStyle::LowTopSneakersWithCrewSocks) {
     const uint8_t sock_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);  // Clean white sock base
@@ -265,55 +284,90 @@ void emit_footwear_variant(
     for (int side = 0; side < 2; ++side) {
       const uint8_t j_shin = (side == 0) ? 16u : 17u;
       const uint8_t j_foot = (side == 0) ? 18u : 19u;
-      constexpr int kR = 14;
-      constexpr int kS = 24;
-      const float y0 = 0.048f * h_scale;
-      const float y1 = 0.258f * h_scale;
+      constexpr int kR = 16;
+      constexpr int kS = 28;
+      // Extend sock bottom deep inside sneaker (`y0 = 0.024`) and mid-calf cuff (`y1 = 0.232`) matching Ref 1!
+      const float y0 = 0.024f * h_scale;
+      const float y1 = 0.232f * h_scale;
       std::array<V3, kR + 1> ctrs{};
       std::array<std::array<float, kS>, kR + 1> r_sec{};
       std::array<bool, kR + 1> ring_ok{};
       ring_ok.fill(false);
       int valid_rings = 0;
+      V3 shin_axis{};
+      size_t shin_cnt = 0u;
       for (int r = 0; r <= kR; ++r) {
         const float y = y0 + (y1 - y0) * static_cast<float>(r) / static_cast<float>(kR);
         V3 acc{};
         size_t cnt = 0u;
         std::vector<V3> ring_p;
+        auto gather_pts = [&](const float* pos_data, size_t nverts) {
+          for (size_t i = 0u; i < nverts; ++i) {
+            const V3 q{pos_data[i * 3u], pos_data[i * 3u + 1u], pos_data[i * 3u + 2u]};
+            if ((side == 0 && q.x < 0.0f) || (side == 1 && q.x >= 0.0f)) continue;
+            if (std::fabs(q.y - y) < 0.024f * h_scale) {
+              acc = acc + q;
+              ring_p.push_back(q);
+              ++cnt;
+            }
+          }
+        };
         for (size_t i = 0u; i < sub.pos.size(); ++i) {
           if (sub.is_torso[i] != 0u) continue;
-          if ((side == 0 && sub.pos[i].x < 0.0f) || (side == 1 && sub.pos[i].x >= 0.0f)) continue;
-          if (std::fabs(sub.pos[i].y - y) < 0.025f * h_scale) {
-            acc = acc + sub.pos[i];
-            ring_p.push_back(sub.pos[i]);
+          const V3& q = sub.pos[i];
+          if ((side == 0 && q.x < 0.0f) || (side == 1 && q.x >= 0.0f)) continue;
+          if (std::fabs(q.y - y) < 0.024f * h_scale) {
+            acc = acc + q;
+            ring_p.push_back(q);
             ++cnt;
+            if (y > 0.12f * h_scale && y < 0.21f * h_scale) {
+              shin_axis = shin_axis + q;
+              ++shin_cnt;
+            }
           }
+        }
+        // Include live `Skin_Feet` vertices on lower ankle/instep rings so dorsal instep skin NEVER pokes through!
+        if (feet && y < 0.115f * h_scale) {
+          gather_pts(feet->positions.data(), feet->positions.size() / 3u);
         }
         if (cnt < 4u) continue;
         ring_ok[static_cast<size_t>(r)] = true;
         ++valid_rings;
-        const V3 ctr = acc * (1.0f / static_cast<float>(cnt));
+        V3 ctr = acc * (1.0f / static_cast<float>(cnt));
+        if (y < 0.105f * h_scale && shin_cnt >= 8u) {
+          const V3 axis = shin_axis * (1.0f / static_cast<float>(shin_cnt));
+          // Keep lower ankle rings tightly centered on the true tibial axis (prevents centroid drifting toward toes!)
+          const float blend = smoothstep01(0.065f * h_scale, 0.105f * h_scale, y);
+          ctr.x = axis.x * (1.0f - 0.85f * blend) + ctr.x * (0.85f * blend);
+          ctr.z = axis.z * (1.0f - 0.85f * blend) + ctr.z * (0.85f * blend);
+        }
         ctrs[static_cast<size_t>(r)] = ctr;
-        // Phase K11 Contoured Per-Sector Elastic Crew Socks (`0.025 m` slice + nearest-ring fallback -> NEVER skipped!)
+        // Contoured per-sector elastic crew sock cross-section calibrated to Kira's delicate 5.3 cm ankle & 10.2 cm calf!
         auto& rs = r_sec[static_cast<size_t>(r)];
         rs.fill(0.0f);
         float r_mean = 0.0f;
+        size_t r_cnt = 0u;
         for (const auto& q : ring_p) {
           const float dx = q.x - ctr.x;
           const float dz = q.z - ctr.z;
           const float d = std::hypot(dx, dz);
+          if (y < 0.11f * h_scale && d > 0.068f * h_scale) continue;  // Exclude toe box tips from ankle ring!
           r_mean += d;
+          ++r_cnt;
           float ang = std::atan2(dz, dx);
           if (ang < 0.0f) ang += 2.0f * kPi;
           const int si = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kS))) % kS, 0, kS - 1);
           rs[static_cast<size_t>(si)] = std::max(rs[static_cast<size_t>(si)], d);
         }
-        r_mean /= static_cast<float>(ring_p.size());
-        const float r_cap = r_mean * 1.32f;
+        r_mean /= std::max(1.0f, static_cast<float>(std::max<size_t>(1u, r_cnt)));
+        // Slim athletic ankle floor (3.1 cm low ankle / 2.7 cm shaft) + snug calf cap (6.2 cm) -> zero baggy cuff!
+        const float r_floor = (y < 0.095f * h_scale ? 0.031f : 0.027f) * h_scale;
+        const float r_cap = clampf(r_mean * 1.38f, r_floor + 0.003f * h_scale, 0.062f * h_scale);
         for (int s = 0; s < kS; ++s) {
           const float rv = (rs[static_cast<size_t>(s)] > 0.012f * h_scale) ? std::min(rs[static_cast<size_t>(s)], r_cap) : r_mean;
-          rs[static_cast<size_t>(s)] = rv + 0.0026f * h_scale;
+          rs[static_cast<size_t>(s)] = std::max(rv, r_floor) + 0.0038f * h_scale;
         }
-        for (int p = 0; p < 2; ++p) {
+        for (int p = 0; p < 3; ++p) {
           auto sm = rs;
           for (int s = 0; s < kS; ++s) {
             sm[static_cast<size_t>(s)] = 0.50f * rs[static_cast<size_t>(s)] +
@@ -344,15 +398,17 @@ void emit_footwear_variant(
         const float y = y0 + (y1 - y0) * fv;
         const bool is_stripe = (r == kR - 2 || r == kR - 4);
         const uint8_t m = is_stripe ? stripe_mat : sock_mat;
-        const float cuff_add = (r == kR) ? (0.0008f * h_scale) : 0.0f;
+        const float cuff_add = (r == kR) ? (0.0012f * h_scale) : (is_stripe ? (0.0006f * h_scale) : 0.0f);
+        // Keep sock 100% shin-locked above sneaker collar and blend smoothly to foot inside shoe
+        const float w_shin = smoothstep01(0.032f * h_scale, 0.092f * h_scale, y);
         for (int s = 0; s < kS; ++s) {
           const float a = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kS);
-          const float rib = 0.00035f * h_scale * std::sin(a * 18.0f);
+          const float rib = 0.00042f * h_scale * std::sin(a * 20.0f);
           const float rr = r_sec[static_cast<size_t>(r)][static_cast<size_t>(s)] + cuff_add + rib;
           const V3 nrm{std::cos(a), 0.0f, std::sin(a)};
           const V3 p{ctrs[static_cast<size_t>(r)].x + nrm.x * rr, y,
                      ctrs[static_cast<size_t>(r)].z + nrm.z * rr};
-          push_weighted_vert(dst, p, nrm, m, j_shin, j_foot, smoothstep01(0.0f, 0.35f, fv), 0.90f - 0.06f * (1.0f - fv));
+          push_weighted_vert(dst, p, nrm, m, j_shin, j_foot, w_shin, 0.90f - 0.05f * (1.0f - fv));
         }
       }
       for (int r = 0; r < kR; ++r) {
@@ -370,10 +426,6 @@ void emit_footwear_variant(
   }
 
   // Low-Cut Athletic / Skate Sneakers around live `Skin_Feet` (STRICTLY below ankle malleoli!)
-  const ProceduralBoneMesh* feet = nullptr;
-  for (const auto& p : skel.parts) {
-    if (p.name == "Skin_Feet" && !p.positions.empty()) { feet = &p; break; }
-  }
   const bool is_trail = (style == FootwearStyle::TrailRunningShoes);
   // Phase K4: Cream suede skate sneakers (`ClothLayer3Accent`) wear classic warm caramel gum-rubber foxing soles!
   const bool is_gum_sole_skate = (style == FootwearStyle::LowTopSneakersWithCrewSocks &&
@@ -402,15 +454,16 @@ void emit_footwear_variant(
       fmax = {sx > 0 ? 0.145f * h_scale : -0.055f * h_scale, 0.095f * h_scale, 0.175f * h_scale};
     }
     const float cx = 0.5f * (fmin.x + fmax.x);
-    const float rx = std::max(0.046f * h_scale, 0.5f * (fmax.x - fmin.x) + 0.0070f * h_scale);
-    const float z0 = fmin.z - 0.010f * h_scale;
+    const float rx = std::max(0.045f * h_scale, 0.5f * (fmax.x - fmin.x) + 0.0068f * h_scale);
+    const float z0 = fmin.z - 0.011f * h_scale;
     const float z1 = fmax.z + 0.014f * h_scale;
     const float y_ground = std::max(0.0f, fmin.y - 0.003f * h_scale);
     const float y_sole = y_ground + (is_trail ? 0.024f : 0.020f) * h_scale;
-    const float y_cuff = y_sole + (is_trail ? 0.074f : 0.076f) * h_scale;  // Phase K18 Clean instep enclosure (zero foot skin poke!)
+    // Sleek low-top skate collar (`5.8 cm` above gum sole, exposing delicate ankle malleoli cleanly!)
+    const float y_cuff = y_sole + (is_trail ? 0.072f : 0.058f) * h_scale;
 
-    constexpr int kS = 28;
-    auto eval_ring = [&](float y, float z_f, float z_b, float rxs, float toe_r, float ao_v, uint8_t mat_v) {
+    constexpr int kS = 30;
+    auto eval_ring = [&](float y, float z_f, float z_b, float rxs, float toe_r, float ao_v, uint8_t mat_v, float dip_m = -0.008f) {
       const float zc = 0.5f * (z_f + z_b);
       const float rz = std::max(0.040f * h_scale, 0.5f * (z_f - z_b));
       for (int s = 0; s < kS; ++s) {
@@ -422,24 +475,25 @@ void emit_footwear_variant(
         const float rxl = rx * rxs * waist * toe_t * heel_t;
         const float px = cx + ca * rxl;
         const float pz = zc + sa * rz;
-        // Classic skate/running shoe low lateral ankle dip (`y` dips down cleanly under malleoli!)
-        const float collar_dip = (y > y_sole + 0.032f * h_scale)
-                                     ? (-0.012f * h_scale * (1.0f - std::fabs(sa)) * smoothstep01(y_sole + 0.032f * h_scale, y_cuff, y))
+        // Subtle lateral/medial ankle dip only on outer sides (never exposes anterior instep!)
+        const float collar_dip = (y > y_sole + 0.030f * h_scale)
+                                     ? (dip_m * h_scale * (1.0f - smoothstep01(0.1f, 0.7f, sa)) *
+                                        (1.0f - std::fabs(sa)) * smoothstep01(y_sole + 0.030f * h_scale, y_cuff, y))
                                      : 0.0f;
         const V3 nrm = norm3({ca / std::max(rxl, 1e-4f), 0.12f, sa / std::max(rz, 1e-4f)});
         push_vert(dst, {px, y + collar_dip, pz}, nrm, mat_v, j_foot, ao_v);
       }
     };
 
-    // Phase K14/K21 Classic Vans Old Skool Low-Top Skate Sneakers: full 2.0 cm caramel gum-rubber vulcanized foxing
-    // sidewall (`is_gum_sole_skate`), smooth ellipsoidal oatmeal-canvas toe dome (ZERO fat cylinder barrel / flat cap!),
-    // and 5 crisp white criss-cross X-laces sitting proudly on top of the vamp!
+    // Phase K14/K21/K26 Classic Vans Old Skool Low-Top Skate Sneakers: full 2.0 cm caramel gum-rubber vulcanized foxing
+    // sidewall (`is_gum_sole_skate`), continuous dorsal instep enclosure, smooth rounded almond toe dome, side stripe,
+    // padded heel collar & 5 crisp criss-cross white cotton X-laces sitting proudly on the vamp!
     const uint32_t sb = static_cast<uint32_t>(dst.positions.size() / 3u);
-    eval_ring(y_ground, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.04f, 0.18f, is_gum_sole_skate ? 0.874f : 0.44f, tread_mat);
+    eval_ring(y_ground, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.04f, 0.18f, is_gum_sole_skate ? 0.874f : 0.44f, tread_mat, 0.0f);
     eval_ring(y_ground + 0.009f * h_scale, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.05f, 0.18f,
-              is_gum_sole_skate ? 0.878f : 0.88f, is_gum_sole_skate ? tread_mat : midsole_mat);
+              is_gum_sole_skate ? 0.878f : 0.88f, is_gum_sole_skate ? tread_mat : midsole_mat, 0.0f);
     eval_ring(y_sole, z1 + 0.001f * h_scale, z0 - 0.001f * h_scale, 1.04f, 0.18f,
-              is_gum_sole_skate ? 0.882f : 0.92f, is_gum_sole_skate ? tread_mat : static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt));
+              is_gum_sole_skate ? 0.882f : 0.92f, is_gum_sole_skate ? tread_mat : static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt), 0.0f);
     for (int r = 0; r < 2; ++r) {
       for (int s = 0; s < kS; ++s) {
         const uint32_t sn = static_cast<uint32_t>((s + 1) % kS);
@@ -458,16 +512,20 @@ void emit_footwear_variant(
       dst.indices.push_back(ctr_b); dst.indices.push_back(sb + sn); dst.indices.push_back(sb + static_cast<uint32_t>(s));
     }
 
-    // 2. Low-cut sneaker upper + smooth ellipsoidal toebox dome + padded heel collar + 5 crisp criss-cross X-laces!
-    constexpr int kR = 8;
+    // 2. Continuous low-cut sneaker upper covering full dorsal instep cleanly up to ankle collar!
+    constexpr int kR = 10;
     const uint32_t ub = static_cast<uint32_t>(dst.positions.size() / 3u);
+    const float z_instep_top = z0 + 0.146f * h_scale;
+    const float top_dip = is_gum_sole_skate ? -0.006f : -0.010f;
     for (int r = 0; r <= kR; ++r) {
       const float v = static_cast<float>(r) / static_cast<float>(kR);
       const float y = y_sole + (y_cuff - y_sole) * v;
-      const float vamp = smoothstep01(0.24f, 0.86f, v);
-      const float z_f = z1 - (z1 - (z0 + 0.132f * h_scale)) * vamp;
-      const float z_b = z0 + 0.008f * h_scale * v;
-      eval_ring(y, z_f, z_b, 1.01f - 0.11f * v, 0.24f * (1.0f - vamp) + 0.10f * vamp, 0.80f + 0.14f * v, upper_mat);
+      const float vamp = smoothstep01(0.42f, 1.0f, v);
+      const float z_f = z1 - (z1 - z_instep_top) * vamp;
+      const float z_b = z0 + 0.005f * h_scale * v;
+      const float rxs = 1.03f - 0.08f * v;
+      const float toe_r = 0.22f * (1.0f - vamp) + 0.12f * vamp;
+      eval_ring(y, z_f, z_b, rxs, toe_r, 0.80f + 0.14f * v, upper_mat, top_dip);
     }
     for (int r = 0; r < kR; ++r) {
       for (int s = 0; s < kS; ++s) {
@@ -480,22 +538,26 @@ void emit_footwear_variant(
         dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(a1);
       }
     }
-    // Phase K21 True Smooth Rounded Ellipsoidal Vamp & Toe-Cap Dome (replaces flat-capped cylinder barrel!)
+
+    // 3. Integrated Smooth Rounded Ellipsoidal Toe-Box / Vamp Dome (seamlessly matches upper forefoot height!)
     {
       constexpr int kDU = 8, kDV = 14;
-      const float dz_mid = z0 + 0.112f * h_scale;
-      const float dz_len = std::max(0.065f * h_scale, (z1 - 0.001f * h_scale) - dz_mid);
+      const float dz_mid = z0 + 0.110f * h_scale;
+      const float dz_len = std::max(0.064f * h_scale, (z1 - 0.001f * h_scale) - dz_mid);
       const uint32_t db = static_cast<uint32_t>(dst.positions.size() / 3u);
       for (int iu = 0; iu <= kDU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kDU);  // 0 instep -> 1 rounded toe tip
         const float pz = dz_mid + dz_len * u;
-        const float w_u = rx * (1.04f - 0.14f * u * u) * std::sqrt(std::max(0.06f, 1.0f - std::pow(std::max(0.0f, (u - 0.62f) / 0.38f), 2.0f)));
-        const float h_u = (0.056f * (1.0f - 0.58f * std::pow(u, 0.85f))) * std::sqrt(std::max(0.04f, 1.0f - u * u * 0.90f)) * h_scale;
+        const float w_u = rx * (1.03f - 0.12f * u * u) *
+                          std::sqrt(std::max(0.05f, 1.0f - std::pow(std::max(0.0f, (u - 0.58f) / 0.42f), 2.0f)));
+        const float dome_base = is_gum_sole_skate ? 0.052f : 0.056f;
+        const float h_u = (0.015f + (dome_base - 0.015f) * std::pow(std::max(0.0f, 1.0f - u), 1.25f)) *
+                          std::sqrt(std::max(0.04f, 1.0f - u * u * 0.90f)) * h_scale;
         for (int iv = 0; iv <= kDV; ++iv) {
           const float ang = kPi * static_cast<float>(iv) / static_cast<float>(kDV);  // 0 (+X) -> pi (-X) arch over top
           const float px = cx + std::cos(ang) * w_u;
-          const float py = y_sole + 0.002f * h_scale + std::sin(ang) * h_u;
-          const V3 nrm = norm3({std::cos(ang) * 0.65f, std::sin(ang) * 0.90f, 0.35f * u});
+          const float py = y_sole + 0.0015f * h_scale + std::sin(ang) * h_u;
+          const V3 nrm = norm3({std::cos(ang) * 0.62f, std::sin(ang) * 0.92f, 0.35f * u});
           push_vert(dst, {px, py, pz}, nrm, upper_mat, j_foot, 0.88f + 0.06f * std::sin(ang));
         }
       }
@@ -510,20 +572,68 @@ void emit_footwear_variant(
         }
       }
     }
-    // Padded canvas tongue + 5 crisp criss-cross white cotton shoelaces sitting proudly PROUD on top of vamp!
-    emit_box(dst, {cx, y_sole + 0.058f * h_scale, z0 + 0.132f * h_scale},
-             {1, 0, 0}, {0, 0.72f, 0.69f}, {0, -0.69f, 0.72f},
-             {rx * 0.40f, 0.024f * h_scale, 0.005f * h_scale}, upper_mat, j_foot, 0.92f);
+
+    // 4. Sculpted padded canvas tongue + padded heel/ankle collar rim + classic curved Vans side stripe!
+    emit_box(dst, {cx, y_sole + 0.056f * h_scale, z0 + 0.136f * h_scale},
+             {1, 0, 0}, {0, 0.86f, 0.51f}, {0, -0.51f, 0.86f},
+             {rx * 0.42f, 0.023f * h_scale, 0.0054f * h_scale}, upper_mat, j_foot, 0.92f);
+    {
+      // Padded low-top ankle collar piping wrapping smoothly around medial -> heel -> lateral collar
+      std::vector<V3> collar;
+      constexpr int kCol = 18;
+      const float z_f_top = z_instep_top;
+      const float z_b_top = z0 + 0.005f * h_scale;
+      const float zc_top = 0.5f * (z_f_top + z_b_top);
+      const float rz_top = std::max(0.038f * h_scale, 0.5f * (z_f_top - z_b_top));
+      const float rxs_top = 0.95f;
+      const float toe_r_top = 0.12f;
+      for (int ci = 0; ci <= kCol; ++ci) {
+        const float u = static_cast<float>(ci) / static_cast<float>(kCol);
+        const float ang = kPi * 0.72f + u * 1.56f * kPi;  // Excludes front throat tongue notch!
+        const float ca = std::cos(ang), sa = std::sin(ang);
+        const float waist = 1.0f - 0.14f * std::exp(-std::pow((sa + 0.08f) / 0.32f, 2.0f));
+        const float toe_t = 1.0f - toe_r_top * smoothstep01(0.40f, 1.0f, sa);
+        const float heel_t = 1.0f - 0.16f * smoothstep01(0.45f, 1.0f, -sa);
+        const float rxl = rx * rxs_top * waist * toe_t * heel_t;
+        const float dip = top_dip * h_scale * (1.0f - smoothstep01(0.1f, 0.7f, sa)) * (1.0f - std::fabs(sa));
+        collar.push_back({cx + ca * rxl, y_cuff + dip, zc_top + sa * rz_top});
+      }
+      emit_tube(dst, collar, 0.0042f * h_scale, 0.0046f * h_scale, 6, false, upper_mat, j_foot, 0.90f, true);
+    }
+    if (is_gum_sole_skate) {
+      // Iconic curved white Vans Old Skool quarter side stripe hugging both lateral & medial canvas panels!
+      for (float side_sgn : {-1.0f, 1.0f}) {
+        std::vector<V3> stripe;
+        for (int k = 0; k <= 7; ++k) {
+          const float t = static_cast<float>(k) / 7.0f;
+          const float sz = z0 + (0.030f + 0.114f * t) * h_scale;
+          const float zc_s = 0.5f * (z1 + z0);
+          const float rz_s = std::max(0.040f * h_scale, 0.5f * (z1 - z0));
+          const float sin_s = std::clamp((sz - zc_s) / rz_s, -0.95f, 0.95f);
+          // Compute true quarter-panel curvature at `sz` so the stripe sits 100% flush on the canvas wall!
+          const float cos_s = std::sqrt(std::max(0.05f, 1.0f - sin_s * sin_s));
+          const float waist_s = 1.0f - 0.14f * std::exp(-std::pow((sin_s + 0.08f) / 0.32f, 2.0f));
+          const float lat_rx = rx * 0.985f * waist_s * cos_s;
+          // Smooth Old Skool wave crest: low at heel/arch -> sweeps up across mid-quarter -> tucks into eyelets
+          const float sy = y_sole + (0.013f + 0.032f * std::sin(t * kPi * 0.90f) + 0.007f * t) * h_scale;
+          stripe.push_back({cx + side_sgn * lat_rx, sy, sz});
+        }
+        emit_tube(dst, stripe, 0.0024f * h_scale, 0.0028f * h_scale, 6, false,
+                  static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt), j_foot, 0.94f, true);
+      }
+    }
+
+    // 5. Five crisp criss-cross white cotton shoelaces sitting flush along the sloped vamp throat!
     const uint8_t lace_mat = is_gum_sole_skate ? static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt) : accent_mat;
     for (int li = 0; li < 5; ++li) {
       const float t = static_cast<float>(li) / 4.0f;
-      const float ly = y_sole + (0.036f + 0.028f * t) * h_scale;
-      const float lz = (z1 - 0.046f * h_scale) - t * 0.052f * h_scale;
-      const float lw = rx * (0.48f - 0.04f * t);
-      emit_cylinder(dst, {cx - lw, ly, lz}, {cx + lw, ly + 0.005f * h_scale, lz - 0.006f * h_scale},
-                    0.0028f * h_scale, 0.0028f * h_scale, 6, true, lace_mat, j_foot, 0.96f);
-      emit_cylinder(dst, {cx + lw, ly, lz}, {cx - lw, ly + 0.005f * h_scale, lz - 0.006f * h_scale},
-                    0.0028f * h_scale, 0.0028f * h_scale, 6, true, lace_mat, j_foot, 0.96f);
+      const float ly = y_sole + (0.034f + 0.023f * t) * h_scale;
+      const float lz = z0 + (0.156f - 0.036f * t) * h_scale;
+      const float lw = rx * (0.43f - 0.05f * t);
+      emit_cylinder(dst, {cx - lw, ly, lz}, {cx + lw, ly + 0.004f * h_scale, lz - 0.004f * h_scale},
+                    0.0026f * h_scale, 0.0026f * h_scale, 6, true, lace_mat, j_foot, 0.96f);
+      emit_cylinder(dst, {cx + lw, ly, lz}, {cx - lw, ly + 0.004f * h_scale, lz - 0.004f * h_scale},
+                    0.0026f * h_scale, 0.0026f * h_scale, 6, true, lace_mat, j_foot, 0.96f);
     }
   }
 }

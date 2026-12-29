@@ -869,7 +869,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         skirt_id[li] = static_cast<int32_t>(nid);
         const V3 p{mesh.positions[li * 3u], mesh.positions[li * 3u + 1u], mesh.positions[li * 3u + 2u]};
         const V3 n{mesh.normals[li * 3u], mesh.normals[li * 3u + 1u], mesh.normals[li * 3u + 2u]};
-        const V3 ps = p + V3{0.0f, 0.0080f * h_scale, 0.0f} - n * (0.00045f * h_scale);
+        const V3 ps = p + V3{0.0f, 0.0120f * h_scale, 0.0f} - n * (0.00045f * h_scale);
         mesh.positions.push_back(ps.x);
         mesh.positions.push_back(ps.y);
         mesh.positions.push_back(ps.z);

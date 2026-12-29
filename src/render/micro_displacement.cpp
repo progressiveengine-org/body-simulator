@@ -16,6 +16,11 @@ namespace bs::render {
 namespace {
 
 inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+inline float smoothstep01(float e0, float e1, float x) noexcept {
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
+  return t * t * (3.0f - 2.0f * t);
+}
 
 inline std::array<float, 4> sample_map_bilinear(
     const std::vector<uint8_t>& buf,
@@ -213,6 +218,63 @@ MicroDisplacementReport apply_head_micro_displacement(
     const size_t nv = p.positions.size() / 3u;
     if (p.normals.size() != nv * 3u) recompute_area_normals(p);
 
+    // Detect the full 360-deg open neck-collar boundary loop geometrically (BFAC0001 UV `v` spans [0.14..0.39]
+    // around the slanted neck collar; UV-only `v < 0.20` missed ~60% of lateral/posterior collar vertices!)
+    std::vector<uint64_t> edges;
+    edges.reserve(p.indices.size());
+    for (size_t t = 0u; t + 2u < p.indices.size(); t += 3u) {
+      const uint32_t tri[3] = {p.indices[t], p.indices[t + 1u], p.indices[t + 2u]};
+      for (int e = 0; e < 3; ++e) {
+        const uint32_t a = std::min(tri[e], tri[(e + 1) % 3]);
+        const uint32_t b = std::max(tri[e], tri[(e + 1) % 3]);
+        edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+      }
+    }
+    std::sort(edges.begin(), edges.end());
+    std::vector<uint8_t> is_neck_open(nv, 0u);
+    float neck_y_lo = 1e9f;
+    for (size_t e = 0u; e < edges.size();) {
+      size_t e2 = e + 1u;
+      while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
+      if (e2 - e == 1u) {
+        const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
+        const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
+        if (a < nv && !is_neck_open[a]) {
+          is_neck_open[a] = 1u;
+          neck_y_lo = std::min(neck_y_lo, p.positions[a * 3u + 1u]);
+        }
+        if (b < nv && !is_neck_open[b]) {
+          is_neck_open[b] = 1u;
+          neck_y_lo = std::min(neck_y_lo, p.positions[b * 3u + 1u]);
+        }
+      }
+      e = e2;
+    }
+    std::vector<std::array<float, 3>> collar_pts;
+    collar_pts.reserve(512u);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (is_neck_open[i]) {
+        collar_pts.push_back({p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]});
+      }
+    }
+    // Precompute nearest distance to the open collar rim for lower-neck vertices (cheap: only y < neck_y_lo+0.14)
+    std::vector<float> d_col_near;
+    if (!collar_pts.empty() && neck_y_lo < 1e8f) {
+      d_col_near.assign(nv, 1.0f);
+      for (size_t i = 0u; i < nv; ++i) {
+        const float py = p.positions[i * 3u + 1u];
+        if (py > neck_y_lo + 0.140f) continue;
+        const float px = p.positions[i * 3u], pz = p.positions[i * 3u + 2u];
+        float best_d2 = 1e9f;
+        for (const auto& cp : collar_pts) {
+          const float dx = px - cp[0], dy = py - cp[1], dz = pz - cp[2];
+          const float d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < best_d2) best_d2 = d2;
+        }
+        d_col_near[i] = std::sqrt(best_d2);
+      }
+    }
+
     const float age_w = clamp01((opt.age_years - 35.0f) / 55.0f);
     const float furrow_amp_m = std::min(opt.max_disp_mm, 0.38f + 0.44f * std::max(age_w, opt.elastosis_01)) * 0.001f;
     const float max_clamp_m = std::max(0.0001f, opt.max_disp_mm * 0.001f);
@@ -226,9 +288,11 @@ MicroDisplacementReport apply_head_micro_displacement(
       const float adu = std::fabs(u - 0.50f);
       const float eye_guard = std::exp(-std::pow((adu - 0.056f) / 0.028f, 2.0f)) *
                               std::exp(-std::pow((v - 0.568f) / 0.018f, 2.0f));
-      // Keep the entire welded neck-collar ring (`v < 0.18`) 100% locked to `Skin_IntegumentTorso` (ZERO seam crack!)
-      if (v < 0.18f) continue;
-      const float neck_fade = clamp01((v - 0.19f) / 0.08f) * (1.0f - clamp01((v - 0.84f) / 0.08f));
+      // Keep the entire 360-deg welded neck-collar ring 100% locked to `Skin_IntegumentTorso` (ZERO seam crack!)
+      const float d_col = is_neck_open[i] ? 0.0f : (i < d_col_near.size() ? d_col_near[i] : 1.0f);
+      if (v < 0.18f || d_col < 0.022f) continue;
+      const float col_fade = (i < d_col_near.size()) ? smoothstep01(0.022f, 0.058f, d_col) : 1.0f;
+      const float neck_fade = col_fade * (1.0f - clamp01((v - 0.84f) / 0.08f));
       const float mask = (1.0f - 0.85f * eye_guard) * neck_fade;
       if (mask < 0.02f) continue;
 
@@ -291,37 +355,7 @@ MicroDisplacementReport apply_head_micro_displacement(
         return t * t * (3.0f - 2.0f * t);
       };
 
-      // 1. Identify open boundary vertices of the 4x-subdivided lower neck (`v < 0.19`)
-      std::vector<uint64_t> edges;
-      edges.reserve(p.indices.size());
-      for (size_t t = 0u; t + 2u < p.indices.size(); t += 3u) {
-        const uint32_t tri[3] = {p.indices[t], p.indices[t + 1u], p.indices[t + 2u]};
-        for (int e = 0; e < 3; ++e) {
-          const uint32_t a = std::min(tri[e], tri[(e + 1) % 3]);
-          const uint32_t b = std::max(tri[e], tri[(e + 1) % 3]);
-          edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
-        }
-      }
-      std::sort(edges.begin(), edges.end());
-      std::vector<uint8_t> is_neck_open(nv, 0u);
-      float neck_y_lo = 1e9f;
-      for (size_t e = 0u; e < edges.size();) {
-        size_t e2 = e + 1u;
-        while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
-        if (e2 - e == 1u) {
-          const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
-          const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
-          if (a < nv && p.vertex_uv[a * 2u + 1u] < 0.20f) {
-            is_neck_open[a] = 1u;
-            neck_y_lo = std::min(neck_y_lo, p.positions[a * 3u + 1u]);
-          }
-          if (b < nv && p.vertex_uv[b * 2u + 1u] < 0.20f) {
-            is_neck_open[b] = 1u;
-            neck_y_lo = std::min(neck_y_lo, p.positions[b * 3u + 1u]);
-          }
-        }
-        e = e2;
-      }
+      // 1. Reuse full 360-deg open neck-collar boundary vertices (`is_neck_open`, `neck_y_lo`)
 
       // 2. Collect upper-neck triangles of live posed `Skin_IntegumentTorso` (including vertex AO for seamless weld!)
       struct TTri { V3d a, b, c, na, nb, nc; float aoa, aob, aoc; };
@@ -421,7 +455,7 @@ MicroDisplacementReport apply_head_micro_displacement(
         constexpr float kFeatherNrm = 0.026f;
         const bool has_pao = (p.vertex_ao.size() == nv);
         for (size_t i = 0u; i < nv; ++i) {
-          if (p.vertex_uv[i * 2u + 1u] > 0.28f) continue;
+          if (p.positions[i * 3u + 1u] > neck_y_lo + 0.115f) continue;
           const V3d pt{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
           float best_d2 = kFeatherPos * kFeatherPos;
           const NMatch* best_m = nullptr;

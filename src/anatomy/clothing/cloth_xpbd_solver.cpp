@@ -163,6 +163,9 @@ struct ClothEdgeConstraint {
   float rest_len = 0.0f;
   float compliance_stretch = 2.0e-6f;
   float compliance_compress = 6.0e-6f;
+  float warp_weight = 0.0f;
+  float bias_weight = 0.0f;
+  bool is_seam_pucker = false;
 };
 
 struct ClothHingeConstraint {
@@ -173,14 +176,151 @@ struct ClothHingeConstraint {
   float rest_dihedral = 0.0f;
   float bend_compliance = 0.01f;
   bool is_interfaced_seam = false;
+  bool is_fold_flex_zone = false;
 };
 
 struct LayerSimParams {
   bool is_lower = false;
   bool is_outer = false;
   float min_substrate_clearance_m = 0.0028f;
+  std::array<float, 4> layer_lofts{0.0f, 0.0f, 0.0f, 0.0f};
   FabricPhysicsProfile prof{};
 };
+
+/// Computes orthotropic anisotropic dihedral bending compliance along edge warp/weft grain:
+/// woven wool & denim resist warp-grain bending strongly while Lycra/knit bend isotropically & softly.
+inline float anisotropic_bending_compliance(
+    const FabricPhysicsProfile& prof,
+    float c_warp,
+    float c_weft,
+    float bias_w) noexcept {
+  const float w2 = c_warp * c_warp;
+  const float f2 = c_weft * c_weft;
+  const float base_bend = clamp01(1.0f - bias_w) * (w2 * prof.compliance_warp_bend + f2 * prof.compliance_weft_bend) +
+                          bias_w * (0.55f * (prof.compliance_warp_bend + prof.compliance_weft_bend));
+  // Ensure fallback to compliance_bend if callers construct custom profiles with default equality
+  if (std::fabs(base_bend) < 1e-9f) return prof.compliance_bend;
+  return 0.55f * prof.compliance_bend + 0.45f * base_bend;
+}
+
+/// Curvature- & strain-guided anisotropic fairing that damps numerical mesh spikes while strictly
+/// preserving genuine physical fold valleys, elbow creases, waist gathers, and knee honeycombs!
+void apply_curvature_guided_fairing(
+    ProceduralBoneMesh& mesh,
+    const std::vector<uint8_t>& vert_is_shell,
+    const std::vector<uint8_t>& inv_m,
+    const std::vector<V3>& p_init,
+    const std::vector<V3>& n_init,
+    const ClothContactGrid& collider,
+    const LayerSimParams& lp,
+    float max_disp_m,
+    float h_scale,
+    ClothXpbdReport& rep) {
+  const size_t nv = mesh.positions.size() / 3u;
+  const size_t nt = mesh.indices.size() / 3u;
+  if (nv < 16u || nt < 16u) return;
+
+  std::vector<V3> p_now(nv);
+  for (size_t i = 0u; i < nv; ++i) {
+    p_now[i] = {mesh.positions[i * 3u], mesh.positions[i * 3u + 1u], mesh.positions[i * 3u + 2u]};
+  }
+
+  // Build 1-ring manifold adjacency for interior shell vertices
+  std::vector<std::vector<uint32_t>> adj(nv);
+  std::vector<uint8_t> v_deg(nv, 0u);
+  for (size_t t = 0u; t < nt; ++t) {
+    const uint32_t i0 = mesh.indices[t * 3u];
+    const uint32_t i1 = mesh.indices[t * 3u + 1u];
+    const uint32_t i2 = mesh.indices[t * 3u + 2u];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    if (!vert_is_shell[i0] || !vert_is_shell[i1] || !vert_is_shell[i2]) continue;
+    adj[i0].push_back(i1); adj[i0].push_back(i2);
+    adj[i1].push_back(i0); adj[i1].push_back(i2);
+    adj[i2].push_back(i0); adj[i2].push_back(i1);
+    ++v_deg[i0]; ++v_deg[i1]; ++v_deg[i2];
+  }
+  for (size_t i = 0u; i < nv; ++i) {
+    if (adj[i].empty()) continue;
+    std::sort(adj[i].begin(), adj[i].end());
+    adj[i].erase(std::unique(adj[i].begin(), adj[i].end()), adj[i].end());
+  }
+
+  // Measure per-vertex geometric fold coherence: physical folds show coherent curvature along
+  // crease valleys/ridges with low high-frequency zigzag, whereas numerical spikes have opposite
+  // Laplacian normals against neighbors and no local axial strain.
+  std::vector<float> fold_protect(nv, 0.0f);
+  std::vector<float> laplacian_mag(nv, 0.0f);
+  std::vector<V3> laplacian_vec(nv, {0.0f, 0.0f, 0.0f});
+
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!vert_is_shell[i] || v_deg[i] < 2u || adj[i].empty()) continue;
+    V3 avg{};
+    for (uint32_t nb : adj[i]) avg = avg + p_now[nb];
+    avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+    laplacian_vec[i] = avg - p_now[i];
+    laplacian_mag[i] = len3(laplacian_vec[i]);
+
+    // Strain / bend energy proxy: compare current edge span to rest span (compression/buckling valley)
+    float comp_sum = 0.0f;
+    float stretch_sum = 0.0f;
+    for (uint32_t nb : adj[i]) {
+      const float l_rest = len3(p_init[nb] - p_init[i]);
+      if (l_rest < 1e-6f) continue;
+      const float l_now = len3(p_now[nb] - p_now[i]);
+      const float ratio = l_now / l_rest;
+      if (ratio < 0.985f) comp_sum += (0.985f - ratio);
+      if (ratio > 1.015f) stretch_sum += (ratio - 1.015f);
+    }
+    const float strain_sig = smoothstep01(0.004f, 0.035f, comp_sum + 0.7f * stretch_sum);
+
+    // Curvature coherence: physical folds concentrate Laplacian curvature along the surface normal,
+    // whereas unphysical high-frequency zigzag spikes oscillate tangentially across triangles.
+    const V3 n0 = n_init[i];
+    const float curve_amp = laplacian_mag[i] / std::max(1e-5f, h_scale);
+    const float normal_coherence =
+        (laplacian_mag[i] > 1e-7f) ? (std::fabs(dot3(laplacian_vec[i], n0)) / laplacian_mag[i]) : 0.0f;
+    const float fold_wave = smoothstep01(0.0022f, 0.0110f, curve_amp) * smoothstep01(0.18f, 0.65f, normal_coherence);
+    const float aniso = clamp01(0.45f + 0.35f * (1.0f - lp.prof.compliance_bend * 40.0f));
+    fold_protect[i] = clamp01(0.82f * aniso * std::max(fold_wave, strain_sig) + 0.55f * strain_sig);
+
+    // Suppress only unphysical single-vertex numerical spikes (extreme curvature with zero strain support)
+    if (curve_amp > 0.0085f && strain_sig < 0.12f) {
+      fold_protect[i] = 0.15f;
+    }
+    if (fold_protect[i] > 0.35f) ++rep.fairing_vertices_preserved;
+  }
+
+  // Apply gentle anisotropic fairing only where fold_protect is low (kills numerical zigzags, keeps real folds!)
+  const float base_lambda = 0.10f;
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!vert_is_shell[i] || inv_m[i] <= 0.0f || v_deg[i] < 2u || adj[i].empty()) continue;
+    const float keep = fold_protect[i];
+    const float lambda = base_lambda * (1.0f - 0.90f * keep);
+    if (lambda < 1e-4f) continue;
+    // Cap fairing correction to sub-millimeter scale so overall drape silhouette stays faithful
+    V3 corr = laplacian_vec[i] * lambda;
+    const float cl = len3(corr);
+    const float max_fair = 0.00065f * h_scale;
+    if (cl > max_fair) corr = corr * (max_fair / cl);
+    p_now[i] = p_now[i] + corr;
+  }
+
+  // Re-project any faired vertices against all multi-layer colliders so fairing NEVER introduces skin/interlayer penetration
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!vert_is_shell[i] || inv_m[i] <= 0.0f) continue;
+    const V3 old_p = p_now[i];
+    const float dm = len3(p_now[i] - p_init[i]);
+    if (dm > max_disp_m) p_now[i] = p_init[i] + (p_now[i] - p_init[i]) * (max_disp_m / dm);
+    float pen_m = 0.0f;
+    const float half_t = 0.5f * lp.prof.thickness_m * h_scale;
+    (void)collider.resolve_multilayer_contact(
+        p_now[i], old_p, n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
+        lp.prof.friction_mu, lp.prof.static_friction_boost, pen_m);
+    mesh.positions[i * 3u] = p_now[i].x;
+    mesh.positions[i * 3u + 1u] = p_now[i].y;
+    mesh.positions[i * 3u + 2u] = p_now[i].z;
+  }
+}
 
 void simulate_single_garment_layer(
     ProceduralBoneMesh& mesh,
@@ -481,14 +621,24 @@ void simulate_single_garment_layer(
     const float c_weft = std::fabs(dot3(e_hat, t_weft));
     const float w2 = c_warp * c_warp;
     const float f2 = c_weft * c_weft;
-    const float bias_w = clamp01(4.0f * w2 * f2);
+    const float raw_bias = 4.0f * w2 * f2;
+    const float bias_w = clamp01(raw_bias);
 
     if (bias_w >= 0.55f) ++rep.bias_edges;
     else if (w2 >= f2) ++rep.warp_edges;
     else ++rep.weft_edges;
 
-    float comp_s = (1.0f - bias_w) * (w2 * lp.prof.compliance_warp + f2 * lp.prof.compliance_weft) +
-                   bias_w * lp.prof.compliance_bias;
+    // Restrict pure diagonal remeshing fiber to valid triangle-diagonal quadrature (raw_bias <= 1);
+    // coarse triangles have raw_bias in (1, 2] and naturally blend back to warp/weft axes.
+    const float bias_remesh_excess = std::max(0.0f, raw_bias - 1.0f);
+    const float w_eff = w2 * (1.0f - bias_remesh_excess);
+    const float f_eff = f2 * (1.0f - bias_remesh_excess);
+    const float d_eff = 2.0f * raw_bias;
+    const float sum_wd = w_eff + f_eff + d_eff;
+    const float mix_w = (sum_wd > 1e-6f) ? (w_eff / sum_wd) : 0.0f;
+    const float mix_f = (sum_wd > 1e-6f) ? (f_eff / sum_wd) : 0.0f;
+    const float mix_d = (sum_wd > 1e-6f) ? (d_eff / sum_wd) : 1.0f;
+    float comp_s = mix_w * lp.prof.compliance_warp + mix_f * lp.prof.compliance_weft + mix_d * lp.prof.compliance_bias;
     float rest_l = l0;
 
     // Pattern Seam Interfacing, Armhole Scye, Shoulder Seam, Lateral Outseam & Front Placket!
@@ -496,22 +646,16 @@ void simulate_single_garment_layer(
     const float rel_ym = (dot3(pm, spine_up) - s_shell_min) / std::max(0.05f, s_shell_max - s_shell_min);
     bool is_seam_edge = false;
     bool is_placket_seam = false;
+    bool is_pucker_edge = false;
+    bool is_rib_zone = false;
     if (opt.enable_seam_interfacing) {
       const bool armhole_scye = (is_arm_v[a] != is_arm_v[b]) || (ja != jb && (ja == 8u || ja == 9u || jb == 8u || jb == 9u));
       const bool shoulder_seam = (!lp.is_lower && rel_ym > 0.86f && dot3(nm, spine_up) > 0.52f && c_weft > 0.55f);
       const bool side_outseam = (std::fabs(nm.x) > 0.84f && c_warp > 0.62f);
       const bool open_placket = (!lp.is_lower && has_open_front && (is_boundary[a] || is_boundary[b]) &&
                                  pm.z > 0.02f * h_scale && rel_ym > 0.08f && rel_ym < 0.90f && c_warp > 0.55f);
-      if (armhole_scye || shoulder_seam || side_outseam || open_placket) {
-        is_seam_edge = true;
-        is_placket_seam = open_placket;
-        comp_s *= lp.prof.seam_stiffness_scale;
-        // Subtle felled-seam thread tension puckering along side outseams & armhole scyes
-        if (side_outseam || armhole_scye) rest_l *= 0.992f;
-        ++rep.seam_edges;
-      }
 
-      // Elastic Ribbing Contraction ONLY on forearm/wrist cuffs (`ja == 10u / 11u`) & knit waistbands —
+      // Elastic Ribbing Contraction ONLY on forearm/wrist cuffs (`ja == 10u / 11u`) & knit waistbands -
       // NEVER cinch open woven upper-arm short sleeves (`8u/9u`, e.g. Hannah's white cotton scrub sleeves!)
       const bool near_cuff_l = (is_arm_v[a] && is_arm_v[b] && ja == 10u && jb == 10u &&
                                 s_arm_min_l < 1e8f && (dot3(pm, joint_warp_axes[10u]) - s_arm_min_l) < 0.036f * h_scale);
@@ -520,9 +664,40 @@ void simulate_single_garment_layer(
       const bool near_knit_hem = (!lp.is_lower && !is_arm_v[a] && !is_arm_v[b] && !has_open_front &&
                                   opt.outfit != CharacterOutfitPreset::HannahWhiteSwimsuit &&
                                   opt.outfit != CharacterOutfitPreset::HannahNavySwimsuit &&
+                                  opt.outfit != CharacterOutfitPreset::KiraSupSwimBarefoot &&
                                   (is_knit_mat || lp.prof.cuff_rib_scale <= 0.89f) &&
                                   (dot3(pm, spine_up) - s_shell_min) < 0.042f * h_scale);
-      if ((near_cuff_l || near_cuff_r || near_knit_hem) && c_weft > 0.52f) {
+      is_rib_zone = (near_cuff_l || near_cuff_r || near_knit_hem);
+
+      if (armhole_scye || shoulder_seam || side_outseam || open_placket) {
+        is_seam_edge = true;
+        is_placket_seam = open_placket;
+        comp_s *= lp.prof.seam_stiffness_scale;
+        const float pucker_amp = std::clamp(lp.prof.seam_pucker_scale, 0.006f, 0.032f);
+        if (side_outseam || armhole_scye || open_placket) {
+          const float wave_ph = std::sin(p_init[a].y * 115.0f / std::max(0.5f, h_scale) +
+                                         p_init[a].x * 83.0f / std::max(0.5f, h_scale));
+          rest_l *= (1.0f - pucker_amp * (0.65f + 0.35f * wave_ph));
+          is_pucker_edge = true;
+        } else {
+          rest_l *= (1.0f - 0.45f * pucker_amp);
+        }
+        ++rep.seam_edges;
+      }
+
+      // Hem-edge & waistband thread-tension micro-puckering (~1.5-2.5% along stitched open hems)
+      if (!is_seam_edge && !is_rib_zone && (is_boundary[a] || is_boundary[b])) {
+        const float hem_y_rel = dot3(pm, spine_up) - s_shell_min;
+        const float hem_pucker_w = (hem_y_rel < 0.055f * h_scale && !lp.is_lower) ? 1.0f : 0.55f;
+        const float pucker_amp = std::clamp(lp.prof.seam_pucker_scale, 0.006f, 0.032f) * hem_pucker_w;
+        const float wave_ph = std::sin(p_init[a].x * 96.0f / std::max(0.5f, h_scale) +
+                                       p_init[a].z * 72.0f / std::max(0.5f, h_scale));
+        rest_l *= (1.0f - pucker_amp * (0.65f + 0.35f * wave_ph));
+        is_pucker_edge = true;
+      }
+      if (is_pucker_edge) ++rep.puckering_edges;
+
+      if (is_rib_zone && c_weft > 0.52f) {
         rest_l *= lp.prof.cuff_rib_scale;
         ++rep.ribbing_edges;
       }
@@ -550,7 +725,8 @@ void simulate_single_garment_layer(
 
     // Restore un-shortened cloth warp length inside concave bent elbow/knee crooks so XPBD physically
     // buckles compressed inner-crook sleeves & trousers into realistic asymmetric compression creases!
-    if (opt.post_pose_live_mode && (is_joint_flex_zone[a] || is_joint_flex_zone[b]) && c_warp > 0.45f) {
+    const bool in_flex_edge = (is_joint_flex_zone[a] || is_joint_flex_zone[b]);
+    if (opt.post_pose_live_mode && in_flex_edge && c_warp > 0.45f) {
       const float conc_ab = std::max(eval_flex_concave(a, ja, n_init[a]), eval_flex_concave(b, jb, n_init[b]));
       if (conc_ab > 0.02f) {
         rest_l *= (1.0f + 0.085f * conc_ab * w2);
@@ -558,17 +734,22 @@ void simulate_single_garment_layer(
     }
 
     // In compression (bent elbows/knees/boot stacks), cloth buckles out-of-plane easily (`3.2x` softer!)
-    const float comp_c = comp_s * 3.2f;
-    edges.push_back({a, b, rest_l, comp_s, comp_c});
+    // Diagonal bias loops shear-soften slightly further under axial compression (`shear_softening_01`).
+    float comp_c = comp_s * 3.2f;
+    if (mix_d > 0.35f && lp.prof.shear_softening_01 > 0.0f) {
+      comp_c *= (1.0f + lp.prof.shear_softening_01 * mix_d);
+      ++rep.compression_edges;
+    }
+    edges.push_back({a, b, rest_l, comp_s, comp_c, w2, bias_w, is_pucker_edge});
 
     if (adj.count == 2u) {
       const float th0 = compute_dihedral_angle(p_init[a], p_init[b], p_init[adj.c], p_init[adj.d]);
       // Softly relax high-frequency polygonal faceting in the rest dihedral while retaining cylindrical wrap
       const float th_rest = th0 * 0.94f;
-      float b_comp = lp.prof.compliance_bend;
+      float b_comp = anisotropic_bending_compliance(lp.prof, c_warp, c_weft, bias_w);
       if (is_placket_seam) b_comp *= 0.30f;
       else if (is_seam_edge) b_comp *= 0.45f;
-      hinges.push_back({a, b, adj.c, adj.d, th_rest, b_comp, is_seam_edge});
+      hinges.push_back({a, b, adj.c, adj.d, th_rest, b_comp, is_seam_edge, in_flex_edge});
     }
   }
   rep.total_edges += edges.size();
@@ -583,6 +764,10 @@ void simulate_single_garment_layer(
   const V3 grav_u = norm3({opt.gravity_dir[0], opt.gravity_dir[1], opt.gravity_dir[2]});
   const float max_disp_m = std::max(0.008f, opt.max_displacement_mm * 0.001f) * h_scale;
   const float sc_sep_m = std::max(0.0020f, lp.prof.thickness_m * 1.45f) * h_scale;
+  const float cloth_half_t = 0.5f * lp.prof.thickness_m * h_scale;
+  const float vel_damp = std::clamp(1.0f - lp.prof.rayleigh_damping, 0.52f, 0.92f);
+  const float strain_lim_s = std::clamp(lp.prof.strain_limit_01, 0.04f, 0.32f);
+  const float strain_lim_c = std::clamp(lp.prof.strain_limit_01 * 2.2f + 0.20f, 0.24f, 0.55f);
 
   for (int step = 0; step < substeps; ++step) {
     // 1. Predict under world gravity + subtle non-symmetric buckling seed inside joint flex zones
@@ -607,11 +792,11 @@ void simulate_single_garment_layer(
         p[i] = p[i] + n_init[i] * ((0.00035f + 0.00095f * conc_i) * h_scale * wave);
       }
 
-      v[i] = v[i] * 0.76f;  // Quasi-static aerodynamic & fiber internal damping for crisp equilibrium folds
+      v[i] = v[i] * vel_damp;  // Fabric-calibrated aerodynamic & fiber internal damping
       p[i] = p[i] + v[i] * dt;
     }
 
-    // 2. Gauss-Seidel XPBD Constraint Projection (Anisotropic Stretch + Momentum-Conserving Dihedral Bend)
+    // 2. Gauss-Seidel XPBD Constraint Projection (Orthotropic Stretch + Strain-Limited Yarn Lock + Anisotropic Dihedral Bend)
     for (int it = 0; it < iters; ++it) {
       for (const auto& ec : edges) {
         const float wa = inv_m[ec.a];
@@ -622,7 +807,18 @@ void simulate_single_garment_layer(
         const float d = len3(diff);
         if (d < 1e-7f) continue;
         const float C = d - ec.rest_len;
-        const float alpha = ((C > 0.0f) ? ec.compliance_stretch : ec.compliance_compress) * inv_dt2;
+        float comp = (C > 0.0f) ? ec.compliance_stretch : ec.compliance_compress;
+
+        // Yarn-lock strain-limiting clamp: prevents runaway under-relaxed tensile elongation & total collapse
+        const float d_max = ec.rest_len * (1.0f + strain_lim_s) + 0.0008f * h_scale;
+        const float d_min = ec.rest_len * (1.0f - strain_lim_c);
+        if (d > d_max) {
+          comp *= 0.05f;
+        } else if (d < d_min) {
+          comp *= 0.12f;
+        }
+
+        const float alpha = comp * inv_dt2;
         const float dl = -C / (wsum + alpha);
         const V3 corr = diff * (dl / d);
         p[ec.a] = p[ec.a] - corr * wa;
@@ -653,7 +849,8 @@ void simulate_single_garment_layer(
         const V3 n1 = norm3(cross3(p[hc.b] - p[hc.a], p[hc.c] - p[hc.a]));
         const V3 n2 = norm3(cross3(p[hc.d] - p[hc.a], p[hc.b] - p[hc.a]));
         const float edge_l = std::max(0.002f, len3(p[hc.b] - p[hc.a]));
-        const float mag = std::clamp(-dth * 0.13f * edge_l / (wsum + hc.bend_compliance * inv_dt2),
+        const float flex_comp_mod = hc.is_fold_flex_zone ? 1.12f : 1.0f;
+        const float mag = std::clamp(-dth * 0.13f * edge_l / (wsum + hc.bend_compliance * flex_comp_mod * inv_dt2),
                                      -0.0042f, 0.0042f);
         const V3 dc = n1 * (mag * wc);
         const V3 dd = n2 * (mag * wd);
@@ -699,11 +896,15 @@ void simulate_single_garment_layer(
         p[i] = p[i] - (p[i] - p_init[i]) * (eff_pin * 0.24f);
       }
 
-      // Exact closest-point-on-triangle unilateral barrier + Coulomb friction against Skin + Inner Garments!
+      // Multi-layer inner-to-outer thickness-offset barrier + smooth Coulomb friction
+      // (`Skin -> BaseLayer -> LowerLayer -> OuterLayer`): zero skin OR inner-garment poke-through!
       float pen_m = 0.0f;
-      if (collider.resolve_vertex_contact(
-              p[i], p_prev[i], n_init[i], lp.min_substrate_clearance_m, lp.prof.friction_mu, pen_m)) {
-        ++rep.substrate_contacts_resolved;
+      uint8_t hit_layers = 0u;
+      if (collider.resolve_multilayer_contact(
+              p[i], p_prev[i], n_init[i], lp.min_substrate_clearance_m, cloth_half_t,
+              lp.layer_lofts, lp.prof.friction_mu, lp.prof.static_friction_boost, pen_m, &hit_layers)) {
+        if ((hit_layers & 0x01u) != 0u) ++rep.substrate_contacts_resolved;
+        if ((hit_layers & 0x0Eu) != 0u) ++rep.interlayer_rest_contacts;
       }
 
       // Hard stability displacement cap (guarantees zero explosions even in extreme poses!)
@@ -718,12 +919,13 @@ void simulate_single_garment_layer(
     if (opt.enable_self_collision && (step & 1) == 1) {
       rep.self_collisions_resolved += resolve_cloth_self_collision(
           p, p_init, inv_m, part.vert_is_shell, edge_lookup, sc_sep_m, std::max(0.0075f * h_scale, sc_sep_m * 2.5f));
-      // Re-project substrate barrier right after self-collision so cloth never gets pushed inside skin/inner layer!
+      // Re-project multi-layer substrate barrier right after self-collision so cloth never gets pushed inside skin/inner layer!
       for (size_t i = 0u; i < nv; ++i) {
         if (!part.vert_is_shell[i] || inv_m[i] <= 0.0f) continue;
         float pen_m = 0.0f;
-        (void)collider.resolve_vertex_contact(
-            p[i], p_prev[i], n_init[i], lp.min_substrate_clearance_m, 0.0f, pen_m);
+        (void)collider.resolve_multilayer_contact(
+            p[i], p_prev[i], n_init[i], lp.min_substrate_clearance_m, cloth_half_t,
+            lp.layer_lofts, 0.0f, 1.0f, pen_m);
       }
     }
 
@@ -740,17 +942,28 @@ void simulate_single_garment_layer(
     }
   }
 
-  // Write solved shell vertex positions + measure post-solve displacement & residual interlayer penetration
+  // Write solved shell vertex positions
   for (size_t i = 0u; i < nv; ++i) {
     if (!part.vert_is_shell[i]) continue;
     mesh.positions[i * 3u] = p[i].x;
     mesh.positions[i * 3u + 1u] = p[i].y;
     mesh.positions[i * 3u + 2u] = p[i].z;
+  }
+
+  // Curvature- & strain-guided anisotropic fairing: removes numerical zigzag spikes while
+  // preserving physical tension folds, elbow creases, waist gathers & knee honeycombs!
+  apply_curvature_guided_fairing(mesh, part.vert_is_shell, inv_m, p_init, n_init, collider, lp, max_disp_m, h_scale, rep);
+
+  // Sync fairing positions back to `p` and measure post-solve displacement & residual multi-layer penetration
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!part.vert_is_shell[i]) continue;
+    p[i] = {mesh.positions[i * 3u], mesh.positions[i * 3u + 1u], mesh.positions[i * 3u + 2u]};
     const float dm = len3(p[i] - p_init[i]);
     sum_disp_m += static_cast<double>(dm);
     ++cnt_disp;
     rep.max_displacement_mm = std::max(rep.max_displacement_mm, dm * 1000.0f);
-    const float res_pen = collider.measure_penetration_m(p[i], n_init[i], lp.min_substrate_clearance_m * 0.65f);
+    const float res_pen = collider.measure_multilayer_penetration_m(
+        p[i], n_init[i], lp.min_substrate_clearance_m * 0.65f, cloth_half_t, lp.layer_lofts);
     rep.max_interlayer_penetration_after_mm = std::max(rep.max_interlayer_penetration_after_mm, res_pen * 1000.0f);
   }
 
@@ -857,7 +1070,9 @@ ClothXpbdReport simulate_outfit_cloth_xpbd(
     }
   }
   if (collider.tris.empty()) return rep;
-  collider.finalize_grid(0.032f * h_scale, 0.020f * h_scale);
+  const float grid_cell_m = 0.032f * h_scale;
+  const float grid_margin_m = 0.030f * h_scale;
+  collider.finalize_grid(grid_cell_m, grid_margin_m);
 
   // Extract live waist belts / chest straps & live Left/Right boot top collars!
   BeltStrapField belts;
@@ -879,6 +1094,9 @@ ClothXpbdReport simulate_outfit_cloth_xpbd(
     }
   }
 
+  // Detect all-lower fabric context: e.g. Hannah's white cotton scrub trousers (`ClothLayer1Shirt`) worn
+  // over her tucked olive waffle-knit torso (`ClothLayer2Trousers`). This avoids misclassifying the upper
+  // waffle torso as raw denim while keeping full denim physics on every actual trousers/shorts/skirt.
   double sum_disp_m = 0.0;
   size_t cnt_disp = 0u;
 
@@ -888,15 +1106,44 @@ ClothXpbdReport simulate_outfit_cloth_xpbd(
     lp.is_lower = is_lower;
     lp.is_outer = is_outer;
     lp.min_substrate_clearance_m = clearance_m * h_scale;
-    lp.prof = evaluate_fabric_physics_profile(m->material, opt.outfit, is_lower);
+    lp.prof = evaluate_fabric_physics_profile(m->material, opt.outfit, is_lower, is_outer);
+
+    // Multi-layer thickness-offset air-loft (`Skin -> Inner -> Mid -> Outer`):
+    // Outerwear accounting for inner garment thickness & knit loft rests naturally ON TOP of inner layers!
+    lp.layer_lofts = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (!is_outer) {
+      lp.layer_lofts[0] = 0.0f;
+    } else {
+      // Outer jacket/coat/vest clearance over live skin + inner base/lower garment + tailored air loft
+      const float base_loft = (base_layer ? (lp.prof.loft_m * 1.35f + 0.0010f) : 0.0f) * h_scale;
+      const float lower_loft = (lower_layer ? (lp.prof.loft_m * 0.90f) : 0.0f) * h_scale;
+      if (base_over_lower) {
+        // LowerLayer is physically inside BaseLayer at waist; assign strict inner->outer tags!
+        lp.layer_lofts[1] = lower_loft;
+        lp.layer_lofts[2] = base_loft;
+      } else {
+        lp.layer_lofts[1] = base_loft;
+        lp.layer_lofts[2] = lower_loft;
+      }
+      // Extra tailored air-loft for heavy overcoats/parkas/wool jackets over knitwear
+      if (lp.prof.weave_class == FabricWeaveClass::HeavyWoolCoat ||
+          lp.prof.weave_class == FabricWeaveClass::DistressedLeather ||
+          lp.prof.weave_class == FabricWeaveClass::CanvasApron) {
+        const float outer_loft_extra = 0.0012f * h_scale;
+        lp.layer_lofts[1] += outer_loft_extra;
+        lp.layer_lofts[2] += outer_loft_extra;
+      }
+    }
 
     simulate_single_garment_layer(
         *m, collider, belts, boots, joint_warp_axes, lp, opt, h_scale, rep, sum_disp_m, cnt_disp);
 
     // Append finalized inner layer into the hierarchical collider so outer layers NEVER interpenetrate it!
+    // Assign strict inner-to-outer layer indices: if base_over_lower, LowerLayer is inner(1), BaseLayer is outer(2).
     if (!is_outer) {
-      collider.append_mesh(*m, layer_tag);
-      collider.finalize_grid(0.032f * h_scale, 0.020f * h_scale);
+      const uint8_t phys_tag = base_over_lower ? (is_lower ? 1u : 2u) : layer_tag;
+      collider.append_mesh(*m, phys_tag);
+      collider.finalize_grid(grid_cell_m, grid_margin_m);
     }
   };
 

@@ -609,15 +609,144 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             pts_sat[i] = cand;
           }
 
+          // Whole-body 4-view C2 parametric silhouette sculpting (strictly 0.0 at neutral baseline!):
+          // Corrects BENV0002 sagittal swayback/pelvis recession, flat athletic anterior abdomen, deep lumbar
+          // lordosis, sleek poised upper back (trimming thoracic kyphosis), rounded teardrop bust, high athletic
+          // glutes with crisp infragluteal tuck, hourglass lateral waist + iliac hip flare, feminine shoulder taper,
+          // and fuller AP/M L athletic thighs & gastrocnemius calves while preserving Storchle safety and leg separation!
+          {
+            const float waist_pull = clamp01((waist_tap - 0.01f) / 0.55f);
+            const float gyn_neg    = clamp01((-gyn_and - 0.005f) / 0.40f);
+            const float glute_gain = clamp01((glute_sc - 0.005f) / 0.35f);
+            const float thigh_gain = clamp01((thigh_sc - 0.005f) / 0.25f);
+            const float bust_u     = clamp01((b_up_b - 0.05f) / 0.50f);
+            const float bust_cup   = clamp01((eff_cup_delta - 0.02f) / 0.30f);
+            const float bust_gain  = std::max(0.65f * bust_u, 0.45f * bust_cup);
+            const float hourglass  = std::max(waist_pull, std::max(glute_gain, gyn_neg));
+            const float limb_gain  = std::max(thigh_gain, 0.65f * waist_pull);
+            const float sil_gain   = std::max(
+                waist_pull, std::max(gyn_neg, std::max(glute_gain, std::max(thigh_gain, bust_gain))));
+            if (sil_gain > 0.001f) {
+              const float inv_sc = 1.0f / std::max(0.5f, st_scale);
+              const float cyph_gain = std::max(waist_pull, 0.70f * glute_gain);
+              const float hip_ant_gain = std::max(gyn_neg, 0.80f * hourglass);
+              const float hip_lat_gain = std::max(gyn_neg, 0.70f * glute_gain);
+              for (size_t i = 0; i < nv; ++i) {
+                if (is_cuff[i]) continue;
+                const uint8_t pr = pr_clean[i];
+                const V3& p = pts_sat[i];
+                const float yn = p.y * inv_sc;
+                const float axn = std::fabs(p.x) * inv_sc;
+                const float zn = p.z * inv_sc;
+                const float sgn_x = (p.x >= 0.0f) ? 1.0f : -1.0f;
+                float dx = 0.0f;
+                float dz = 0.0f;
+                if (pr == 0u) {
+                  // 1) Sleek poised upper back: trim thoracic kyphosis forward (+Z)
+                  const float kyph_w = std::exp(-std::pow((yn - 1.335f) / 0.068f, 2.0f)) *
+                                       smoothstep01(-0.035f, -0.090f, zn) *
+                                       (1.0f - smoothstep01(0.125f, 0.180f, axn));
+                  dz += 0.0175f * cyph_gain * kyph_w * st_scale;
+
+                  // 2) Full rounded athletic teardrop bust projection (+Z) at 4th-5th ICS
+                  const float bust_x = smoothstep01(0.015f, 0.052f, axn) * (1.0f - smoothstep01(0.125f, 0.172f, axn));
+                  const float bust_z = smoothstep01(0.020f, 0.065f, zn);
+                  const float bust_main = std::exp(-std::pow((yn - 1.195f) / 0.056f, 2.0f)) * bust_z * bust_x;
+                  const float bust_low  = std::exp(-std::pow((yn - 1.155f) / 0.038f, 2.0f)) * bust_z *
+                                          smoothstep01(0.015f, 0.055f, axn) * (1.0f - smoothstep01(0.120f, 0.168f, axn));
+                  dz += (0.0190f * bust_gain + 0.0085f * bust_cup) * (bust_main + 0.35f * bust_low) * st_scale;
+
+                  // 3) Flat athletic anterior abdomen: tuck BENV0002 anterior belly protrusion (-Z)
+                  const float ant_abd = std::exp(-std::pow((yn - 1.045f) / 0.072f, 2.0f)) *
+                                        smoothstep01(0.025f, 0.075f, zn) *
+                                        (1.0f - smoothstep01(0.095f, 0.155f, axn));
+                  dz -= 0.0085f * hourglass * ant_abd * st_scale;
+
+                  // 4) Graceful deep lumbar lordosis curve (+Z) above glutes
+                  const float lumb_w = std::exp(-std::pow((yn - 1.045f) / 0.070f, 2.0f)) *
+                                       smoothstep01(-0.018f, -0.055f, zn) *
+                                       (1.0f - smoothstep01(0.105f, 0.160f, axn));
+                  dz += 0.0085f * waist_pull * lumb_w * st_scale;
+
+                  // 5) Anterior pelvis/hip/upper-thigh forward flow (+Z): eliminate sagittal swayback
+                  const float ant_hip = std::exp(-std::pow((yn - 0.875f) / 0.078f, 2.0f)) *
+                                        smoothstep01(0.015f, 0.055f, zn) *
+                                        (1.0f - smoothstep01(0.095f, 0.150f, axn));
+                  dz += 0.0155f * hip_ant_gain * ant_hip * st_scale;
+
+                  // 6) Rounded athletic glutes + lateral cheek rounding + crisp infragluteal tuck
+                  const float gl_x = smoothstep01(0.005f, 0.030f, axn) * (1.0f - smoothstep01(0.125f, 0.172f, axn));
+                  const float gl_peak = std::exp(-std::pow((yn - 0.865f) / 0.052f, 2.0f)) *
+                                        smoothstep01(-0.025f, -0.070f, zn) * gl_x;
+                  dz -= 0.0025f * glute_gain * gl_peak * st_scale;
+                  dx += sgn_x * 0.0045f * glute_gain * gl_peak * st_scale;
+                  const float ig_tuck = std::exp(-std::pow((yn - 0.765f) / 0.028f, 2.0f)) *
+                                        smoothstep01(-0.015f, -0.055f, zn) *
+                                        (1.0f - smoothstep01(0.120f, 0.170f, axn));
+                  dz += 0.0095f * glute_gain * ig_tuck * st_scale;
+
+                  // 7) Hourglass lateral waist pinch + iliac hip flare + slender feminine shoulders
+                  const float waist_lat = std::exp(-std::pow((yn - 1.085f) / 0.068f, 2.0f)) *
+                                          smoothstep01(0.045f, 0.105f, axn);
+                  dx -= sgn_x * 0.0175f * waist_pull * waist_lat * st_scale;
+                  const float hip_flare = std::exp(-std::pow((yn - 0.865f) / 0.072f, 2.0f)) *
+                                          smoothstep01(0.095f, 0.150f, axn);
+                  dx += sgn_x * 0.0045f * hip_lat_gain * hip_flare * st_scale;
+                  const float sh_slim = std::exp(-std::pow((yn - 1.310f) / 0.058f, 2.0f)) *
+                                        smoothstep01(0.140f, 0.195f, axn);
+                  dx -= sgn_x * 0.0120f * waist_pull * sh_slim * st_scale;
+                } else if (pr == 3u || pr == 4u) {
+                  // 8) Athletic fuller AP thighs + posterior gastrocnemius calves + lateral calf/knee/ankle contour
+                  const float zn_ant = smoothstep01(0.005f, 0.045f, zn);
+                  const float zn_post = smoothstep01(-0.005f, -0.045f, zn);
+                  const float quad_w = (std::exp(-std::pow((yn - 0.680f) / 0.095f, 2.0f)) * 0.0150f +
+                                        std::exp(-std::pow((yn - 0.855f) / 0.055f, 2.0f)) * 0.0135f) * zn_ant;
+                  dz += limb_gain * quad_w * st_scale;
+                  const float ham_w = std::exp(-std::pow((yn - 0.610f) / 0.085f, 2.0f)) * zn_post;
+                  dz -= limb_gain * ham_w * 0.0075f * st_scale;
+                  const float calf_post = std::exp(-std::pow((yn - 0.325f) / 0.068f, 2.0f)) *
+                                          smoothstep01(-0.005f, -0.040f, zn) *
+                                          (1.0f - smoothstep01(0.14f, 0.22f, yn));
+                  dz -= limb_gain * calf_post * 0.0155f * st_scale;
+                  const float shin_ant = std::exp(-std::pow((yn - 0.215f) / 0.058f, 2.0f)) * zn_ant;
+                  dz += limb_gain * shin_ant * 0.0045f * st_scale;
+
+                  const float th_upper = std::exp(-std::pow((yn - 0.725f) / 0.050f, 2.0f));
+                  dx -= sgn_x * thigh_gain * th_upper * 0.0020f * st_scale;
+                  const float calf_lat = (std::exp(-std::pow((yn - 0.330f) / 0.068f, 2.0f)) * 0.0078f +
+                                          std::exp(-std::pow((yn - 0.445f) / 0.055f, 2.0f)) * 0.0055f +
+                                          std::exp(-std::pow((yn - 0.235f) / 0.058f, 2.0f)) * 0.0068f) *
+                                         (1.0f - smoothstep01(0.105f, 0.155f, yn));
+                  dx += sgn_x * limb_gain * calf_lat * st_scale;
+                }
+                if (dx != 0.0f || dz != 0.0f) {
+                  pts_sat[i].x += dx;
+                  pts_sat[i].z += dz;
+                  const float d_fas_s = dot3(pts_sat[i] - pts_fas[i], n_anthro[i]);
+                  if (d_fas_s < min_clear[i]) {
+                    pts_sat[i] = pts_sat[i] + n_anthro[i] * (min_clear[i] - d_fas_s);
+                  }
+                  const float leg_min_x_s =
+                      (0.0005f + 0.0022f * (1.0f - smoothstep01(0.55f * st_scale, 0.72f * st_scale, pts_sat[i].y))) *
+                      st_scale;
+                  if (pr == 3u && pts_sat[i].x <  leg_min_x_s) pts_sat[i].x =  leg_min_x_s;
+                  if (pr == 4u && pts_sat[i].x > -leg_min_x_s) pts_sat[i].x = -leg_min_x_s;
+                }
+              }
+            }
+          }
+
           // Pure-positive organic Laplacian polish (ZERO negative-Taubin star puckering around male nipples,
           // clavicles, anterior axillae, deltoid shelves & scapulae!) strictly respecting `pts_fas + min_clear`!
           const int n_relax = static_cast<int>(std::clamp(std::lround(5.0f + (bf - 0.14f) * 16.0f), 5L, 9L));
-          for (int p = 0; p < n_relax; ++p) {
+          for (int p = 0; p < n_relax + 4; ++p) {
+            const bool arms_only = (p >= n_relax);
             std::vector<V3> nxt = pts_sat;
             for (size_t i = 0; i < nv; ++i) {
               if (is_cuff[i] || adj[i].empty()) continue;
+              if (arms_only && pr_clean[i] != 1u && pr_clean[i] != 2u) continue;
               const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
-              const float lam = (0.24f + 0.08f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.68f * cr);
+              const float lam = (arms_only ? 0.28f : (0.24f + 0.08f * clamp01((bf - 0.14f) / 0.22f))) * (1.0f - 0.68f * cr);
               V3 avg{0.0f, 0.0f, 0.0f};
               for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
               avg = avg * (1.0f / static_cast<float>(adj[i].size()));

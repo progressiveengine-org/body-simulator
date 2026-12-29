@@ -176,6 +176,35 @@ void synthesize_optical_eye_atlas(
     iris_nevi[ni].str = 0.32f + 0.42f * (static_cast<float>((ns >> 24u) & 63u) / 63.0f);
   }
 
+  // Phase K26-v9.4 Kira-only 15 bold radial teardrop outer Fuchs crypts (`rn 0.58..0.88`)
+  struct KiraTeardropCrypt { float ang, r, ra, rr, depth; };
+  std::array<KiraTeardropCrypt, 15> kira_teardrop_crypts{};
+  if (p.is_kira_1to1) {
+    for (size_t ci = 0; ci < kira_teardrop_crypts.size(); ++ci) {
+      const uint32_t ts = hash_u32(p.seed ^ static_cast<uint32_t>(0x9E3779B9u + static_cast<uint32_t>(ci * 17321u)));
+      kira_teardrop_crypts[ci].ang = (static_cast<float>(ci) / 15.0f) * 2.0f * kPi +
+                                     (static_cast<float>(ts & 1023u) / 1024.0f - 0.5f) * 0.20f;
+      kira_teardrop_crypts[ci].r = 0.67f + 0.16f * (static_cast<float>((ts >> 10u) & 255u) / 255.0f);
+      kira_teardrop_crypts[ci].ra = 0.082f + 0.056f * (static_cast<float>((ts >> 18u) & 63u) / 63.0f);
+      kira_teardrop_crypts[ci].rr = 0.090f + 0.072f * (static_cast<float>((ts >> 24u) & 63u) / 63.0f);
+      kira_teardrop_crypts[ci].depth = 0.86f + 0.14f * (static_cast<float>((ts >> 12u) & 63u) / 63.0f);
+    }
+  }
+  // Lukas Weber-only 14 bold radial teardrop outer Fuchs crypts (`rn 0.53..0.83`)
+  struct LukasTeardropCrypt { float ang, r, ra, rr, depth; };
+  std::array<LukasTeardropCrypt, 14> lukas_teardrop_crypts{};
+  if (p.is_lukas_1to1) {
+    for (size_t ci = 0; ci < lukas_teardrop_crypts.size(); ++ci) {
+      const uint32_t ts = hash_u32(p.seed ^ static_cast<uint32_t>(0x85EBCA6Bu + static_cast<uint32_t>(ci * 19793u)));
+      lukas_teardrop_crypts[ci].ang = (static_cast<float>(ci) / 14.0f) * 2.0f * kPi +
+                                      (static_cast<float>(ts & 1023u) / 1024.0f - 0.5f) * 0.22f;
+      lukas_teardrop_crypts[ci].r = 0.68f + 0.15f * (static_cast<float>((ts >> 10u) & 255u) / 255.0f);
+      lukas_teardrop_crypts[ci].ra = 0.078f + 0.056f * (static_cast<float>((ts >> 18u) & 63u) / 63.0f);
+      lukas_teardrop_crypts[ci].rr = 0.090f + 0.075f * (static_cast<float>((ts >> 24u) & 63u) / 63.0f);
+      lukas_teardrop_crypts[ci].depth = 0.90f + 0.10f * (static_cast<float>((ts >> 12u) & 63u) / 63.0f);
+    }
+  }
+
   out_eye_rgba.resize(EN * 4u);
   const float inv_ER = 1.0f / static_cast<float>(ER);
   constexpr float r_limbus = 0.34f;
@@ -263,18 +292,241 @@ void synthesize_optical_eye_atlas(
         // OR Phase K1 1:1 Kira Neumann rich warm olive-amber-hazel iris (`kira_iris_grid.png`!):
         // golden-cinnamon braided collarette (`rn 0.22..0.54`) -> luminous olive-amber radial stroma (`0.54..0.82`)!
         if (p.is_kira_1to1) {
-          // Phase K7/K15 Deep Muted Smoky Olive-Umber-Hazel Iris (`Iris 2K` & 6-zone Panel 5 1:1 — kills chartreuse glow!):
-          // Deep espresso-umber crypt floor -> warm chestnut-olive braided trabeculae -> dark smoky charcoal-olive rim!
-          const float k_coll = (1.0f - smoothstep01(0.42f, 0.68f, rn)) * smoothstep01(0.14f, 0.26f, rn);
-          const float k_olive = smoothstep01(0.58f, 0.84f, rn) * (1.0f - smoothstep01(0.86f, 0.96f, rn));
-          const float k_fib = std::pow(fibers, 1.05f);
-          float kr = lerpf(0.008f, 0.088f, k_fib) * (1.0f + 0.36f * k_coll - 0.20f * k_olive);
-          float kg = lerpf(0.006f, 0.064f, k_fib) * (1.0f + 0.12f * k_coll + 0.08f * k_olive);
-          float kb = lerpf(0.003f, 0.022f, k_fib) * (1.0f - 0.24f * k_coll + 0.06f * k_olive);
-          const float k_crest = (col_crest * 0.72f + arch_bridge * 0.44f) * 0.058f;
-          cr_c = std::min(0.20f, kr + k_crest * 0.88f);
-          cg_c = std::min(0.14f, kg + k_crest * 0.62f);
-          cb_c = std::min(0.05f, kb + k_crest * 0.22f);
+          // Phase K26-v9.4 Calibrated 1:1 Kira Neumann Two-Tone Burnt-Amber/Honey-Cinnamon Core ->
+          // Luminous Golden-Olive-Hazel Outer Ciliary Stroma + Bold Teardrop Fuchs Crypts:
+          // Fitted to Kira 2K/8K iris linear profiles: Ruff sRGB(53,24,1) G/R=0.26 -> Fiery Honey-Cinnamon Collarette
+          // sRGB(62,30..31,2..3) G/R=0.27-0.28 -> Luminous Golden-Olive-Hazel Outer Ciliary sRGB(68..70,42..44,16..17)
+          // G/R=0.41 p80(93..94,60,26) -> Smoky Dark Umber-Olive Limbus sRGB(47,30,10).
+          const float k_w1 = fbm2(ca * 3.4f + rn * 1.6f, sa * 3.4f + rn * 1.6f, p.seed + 2003u, 4);
+          const float k_w2 = fbm2(ca * 7.8f - rn * 2.2f, sa * 7.8f + rn * 2.2f, p.seed + 2017u, 3);
+          const float k_w3 = fbm2(ca * 15.5f + rn * 3.4f, sa * 15.5f - rn * 3.4f, p.seed + 2039u, 2);
+          const float k_ang_w1 = ang + (k_w1 - 0.5f) * 0.20f + (k_w2 - 0.5f) * 0.07f + std::sin(rn * 7.0f + k_w2 * 3.0f) * 0.024f;
+          const float k_ang_w2 = ang - (k_w2 - 0.5f) * 0.16f + (k_w3 - 0.5f) * 0.05f + std::cos(rn * 10.5f - k_w1 * 2.8f) * 0.018f;
+          const float k_ang_w3 = ang + (k_w1 - k_w2) * 0.14f + std::sin(rn * 15.0f + k_w3 * 3.2f) * 0.012f;
+
+          const float k_f_deep = fbm2(std::cos(k_ang_w1) * 11.0f + rn * 0.9f, std::sin(k_ang_w1) * 11.0f + rn * 0.9f, p.seed + 2029u, 3);
+          const float k_f_mid  = fbm2(std::cos(k_ang_w2) * 21.0f + rn * 1.4f, std::sin(k_ang_w2) * 21.0f - rn * 1.4f, p.seed + 2053u, 3);
+
+          const float k_ribbon_a = std::pow(1.0f - std::fabs(std::sin(k_ang_w1 * 11.0f + k_w2 * 2.2f + std::sin(rn * 5.5f) * 0.55f)), 1.32f);
+          const float k_ribbon_b = std::pow(1.0f - std::fabs(std::sin(k_ang_w2 * 23.0f - k_w1 * 2.5f + std::cos(rn * 7.5f) * 0.45f)), 1.52f);
+          const float k_ribbon_c = std::pow(1.0f - std::fabs(std::sin(k_ang_w3 * 44.0f + k_w2 * 2.8f)), 1.75f);
+          const float k_rad_env = smoothstep01(0.14f, 0.34f, rn) * (1.0f - smoothstep01(0.86f, 0.98f, rn));
+          const float k_trabec = clamp01(k_ribbon_a * 0.50f + k_ribbon_b * 0.34f + k_ribbon_c * 0.16f) * k_rad_env;
+
+          const float k_col_zig = (k_w1 - 0.5f) * 0.15f + (k_w2 - 0.5f) * 0.07f + std::sin(ang * 13.0f + k_w1 * 3.2f) * 0.025f;
+          const float k_col_r = 0.43f + k_col_zig;
+          const float k_col_crest = std::exp(-std::pow((rn - k_col_r) / 0.022f, 2.0f)) * (0.55f + 0.45f * k_ribbon_b);
+          const float k_col_trough = std::exp(-std::pow((rn - (k_col_r + 0.065f)) / 0.042f, 2.0f));
+          const float k_arch_bridge = std::exp(-std::pow((rn - (k_col_r + 0.045f * std::sin(ang * 17.0f + k_w1 * 4.0f))) / 0.020f, 2.0f)) *
+                                      (0.45f + 0.55f * k_ribbon_c);
+          const float k_furrows = std::pow(0.5f + 0.5f * std::sin(rn * 26.0f + k_w1 * 2.4f), 6.0f) * smoothstep01(0.48f, 0.88f, rn);
+
+          const float k_fibers_raw = clamp01(k_f_deep * 0.14f + k_f_mid * 0.14f + k_trabec * 0.76f + k_arch_bridge * 0.18f);
+          const float k_fibers_s = smoothstep01(0.24f, 0.78f, k_fibers_raw);
+
+          float k_crypt_k = 0.0f;
+          if (rn > 0.22f && rn < 0.94f) {
+            for (const auto& cr : crypts) {
+              float da = std::fabs(ang - cr.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float dc = std::hypot(da / cr.ra, (rn - cr.r) / cr.rr);
+              if (dc < 1.8f) k_crypt_k = std::max(k_crypt_k, std::exp(-dc * dc * 2.0f) * cr.depth);
+            }
+          }
+          if (rn > 0.44f && rn < 0.96f) {
+            for (const auto& tc : kira_teardrop_crypts) {
+              float da = std::fabs(ang - tc.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float taper = 0.55f + 0.65f * smoothstep01(tc.r - tc.rr, tc.r + tc.rr * 0.8f, rn);
+              const float dc = std::hypot(da / (tc.ra * taper), (rn - tc.r) / tc.rr);
+              if (dc < 2.0f) k_crypt_k = std::max(k_crypt_k, std::exp(-dc * dc * 1.65f) * tc.depth);
+            }
+          }
+          const float k_bridge_over_crypt = clamp01(k_ribbon_c * 0.42f + k_arch_bridge * 0.55f);
+          const float k_crypt_visible = k_crypt_k * (1.0f - k_bridge_over_crypt * 0.65f);
+
+          // Overlapping smooth two-tone zones: fiery honey-cinnamon/burnt-amber core -> luminous golden-olive-hazel outer stroma
+          const float k_coll = (1.0f - smoothstep01(0.45f, 0.61f, rn)) * smoothstep01(0.17f, 0.28f, rn);
+          const float k_olive = smoothstep01(0.45f, 0.60f, rn) * (1.0f - smoothstep01(0.87f, 0.98f, rn));
+          const float k_pup_ruff = smoothstep01(0.10f, 0.145f, rn) * (1.0f - smoothstep01(0.185f, 0.265f, rn));
+          const float k_fib = 0.13f + 0.94f * std::pow(k_fibers_s, 0.87f);
+
+          // Rich warm espresso valley inside -> deep umber-olive valley outside (never muddy charcoal black)
+          const float k_floor_r = 0.0132f + (0.0240f - 0.0132f) * k_olive;
+          const float k_floor_g = 0.0036f + (0.0090f - 0.0036f) * k_olive;
+          const float k_floor_b = 0.0003f + (0.0018f - 0.0003f) * k_olive;
+
+          // Collagen ribbon peaks: inner fiery burnt-amber/honey-cinnamon (G/R~0.25) -> outer luminous golden-olive-hazel (G/R~0.37)
+          const float k_fiber_r = 0.0980f + (0.1960f - 0.0980f) * k_olive + 0.0080f * k_coll;
+          const float k_fiber_g = 0.0248f + (0.0718f - 0.0248f) * k_olive + 0.0034f * k_coll;
+          const float k_fiber_b = 0.0012f + (0.0156f - 0.0012f) * k_olive;
+
+          const float k_ruff_r = 1.0f - 0.30f * k_pup_ruff;
+          const float k_ruff_g = 1.0f - 0.22f * k_pup_ruff;
+          const float k_ruff_b = 1.0f - 0.15f * k_pup_ruff;
+
+          const float k_kr = ((1.0f - k_fib) * k_floor_r + k_fib * k_fiber_r) * (1.0f + 0.08f * k_coll - 0.01f * k_olive) * k_ruff_r;
+          const float k_kg = ((1.0f - k_fib) * k_floor_g + k_fib * k_fiber_g) * (1.0f + 0.04f * k_coll + 0.11f * k_olive) * k_ruff_g;
+          const float k_kb = ((1.0f - k_fib) * k_floor_b + k_fib * k_fiber_b) * (1.0f - 0.08f * k_coll + 0.14f * k_olive) * k_ruff_b;
+
+          // Raised bright fiery honey-gold zigzag collarette crests & wavy crypt-spanning arches
+          const float k_crest = k_col_crest * 0.90f + k_arch_bridge * 0.58f;
+          float k_cr = std::min(0.39f, k_kr + k_crest * (0.034f + 0.040f * k_olive));
+          float k_cg = std::min(0.22f, k_kg + k_crest * (0.0102f + 0.0245f * k_olive));
+          float k_cb = std::min(0.078f, k_kb + k_crest * (0.0012f + 0.0064f * k_olive));
+
+          // Gentle collarette trough + crisp dark cavernous Fuchs & teardrop crypt depth
+          k_cr *= (1.0f - k_col_trough * 0.14f);
+          k_cg *= (1.0f - k_col_trough * 0.13f);
+          k_cb *= (1.0f - k_col_trough * 0.09f);
+          const float k_dark_struct = clamp01(k_crypt_visible * 0.62f + k_furrows * 0.13f);
+          k_cr *= (1.0f - k_dark_struct);
+          k_cg *= (1.0f - k_dark_struct);
+          k_cb *= (1.0f - k_dark_struct);
+
+          // Subtle warm umber-amber iris pigment nevi / stromal freckles
+          if (rn > 0.32f && rn < 0.86f) {
+            for (size_t ni = 0; ni < iris_nevi.size(); ++ni) {
+              const auto& nv = iris_nevi[ni];
+              float da = std::fabs(ang - nv.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float dn = std::hypot(da * rn, rn - nv.r) / nv.rad;
+              if (dn < 1.8f) {
+                const float st_mul = (ni < 4u) ? 0.34f : 0.12f;
+                const float nm = std::exp(-dn * dn * 2.5f) * nv.str * st_mul;
+                k_cr = (1.0f - nm) * k_cr + nm * 0.0380f;
+                k_cg = (1.0f - nm) * k_cg + nm * 0.0145f;
+                k_cb = (1.0f - nm) * k_cb + nm * 0.0028f;
+              }
+            }
+          }
+
+          // Physical corneal caustic crescent brightening lower-right
+          const float k_caustic = smoothstep01(0.06f, -0.24f, dy - dx * 0.35f) *
+                                  (1.0f - smoothstep01(0.82f, 0.96f, rn)) * smoothstep01(0.18f, 0.42f, rn);
+          const float k_cboost = 1.0f + k_caustic * 0.25f;
+          k_cr = std::min(0.46f, k_cr * k_cboost);
+          k_cg = std::min(0.27f, k_cg * k_cboost);
+          k_cb = std::min(0.100f, k_cb * k_cboost);
+
+          // Narrow, soft smoky dark umber-olive limbal ring (`rn = 0.87..1.02`) fading smoothly into sclera
+          const float k_limbus = smoothstep01(0.87f, 0.960f, rn) * (1.0f - smoothstep01(0.995f, 1.090f, rn));
+          const float k_limb_w = k_limbus * 0.74f;
+          k_cr = (1.0f - k_limb_w) * k_cr + k_limb_w * 0.0175f;
+          k_cg = (1.0f - k_limb_w) * k_cg + k_limb_w * 0.0112f;
+          k_cb = (1.0f - k_limb_w) * k_cb + k_limb_w * 0.0036f;
+
+          cr_c = k_cr;
+          cg_c = k_cg;
+          cb_c = k_cb;
+        } else if (p.is_lukas_1to1) {
+          // Lukas Weber (#01) 1:1 Arctic Steel-Blue / Cerulean-Cyan Iris calibrated to `iris_2k.png`:
+          // jagged silver-ice-aqua wavy collarette ridge (`rn ~0.52`), deep ocean-blue teardrop Fuchs crypts,
+          // vivid cerulean-cyan outer ciliary trabeculae, subtle 11-1 o'clock cream-ochre flecks, dark slate pupillary
+          // ruff (`rn 0.11..0.35`), crisp smoky steel-slate limbus (`rn 0.85..1.085`) & jet-black optical pupil core.
+          const float l_w1 = fbm2(ca * 3.6f + rn * 1.3f, sa * 3.6f + rn * 1.3f, p.seed + 2003u, 4);
+          const float l_w2 = fbm2(ca * 8.8f - rn * 1.8f, sa * 8.8f + rn * 1.8f, p.seed + 2017u, 3);
+          const float l_w3 = fbm2(ca * 17.5f + rn * 3.0f, sa * 17.5f - rn * 3.0f, p.seed + 2039u, 2);
+          const float l_ang1 = ang + (l_w1 - 0.5f) * 0.18f + (l_w2 - 0.5f) * 0.06f + std::sin(rn * 6.0f + l_w2 * 2.8f) * 0.022f;
+          const float l_ang2 = ang - (l_w2 - 0.5f) * 0.15f + (l_w3 - 0.5f) * 0.045f + std::cos(rn * 9.0f - l_w1 * 2.5f) * 0.016f;
+          const float l_ang3 = ang + (l_w1 - l_w2) * 0.12f + std::sin(rn * 13.5f + l_w3 * 3.0f) * 0.012f;
+          const float l_f_deep = fbm2(std::cos(l_ang1) * 12.0f + rn * 0.8f, std::sin(l_ang1) * 12.0f + rn * 0.8f, p.seed + 2029u, 3);
+          const float l_f_mid  = fbm2(std::cos(l_ang2) * 24.0f + rn * 1.2f, std::sin(l_ang2) * 24.0f - rn * 1.2f, p.seed + 2053u, 3);
+          const float l_rib_a = std::pow(1.0f - std::fabs(std::sin(l_ang1 * 12.0f + l_w2 * 2.0f + std::sin(rn * 5.0f) * 0.50f)), 1.30f);
+          const float l_rib_b = std::pow(1.0f - std::fabs(std::sin(l_ang2 * 25.0f - l_w1 * 2.3f + std::cos(rn * 7.0f) * 0.42f)), 1.48f);
+          const float l_rib_c = std::pow(1.0f - std::fabs(std::sin(l_ang3 * 48.0f + l_w2 * 2.6f)), 1.72f);
+          const float l_rad_env = smoothstep01(0.14f, 0.34f, rn) * (1.0f - smoothstep01(0.86f, 0.98f, rn));
+          const float l_trabec = clamp01(l_rib_a * 0.50f + l_rib_b * 0.34f + l_rib_c * 0.16f) * l_rad_env;
+          const float l_col_zig = (l_w1 - 0.5f) * 0.052f + (l_w2 - 0.5f) * 0.028f +
+                                  std::sin(ang * 12.0f + l_w1 * 2.8f) * 0.040f + std::cos(ang * 21.0f - l_w2 * 2.2f) * 0.018f;
+          const float l_col_r = 0.525f + l_col_zig;
+          const float l_col_crest  = std::exp(-std::pow((rn - l_col_r) / 0.034f, 2.0f)) * (0.64f + 0.36f * l_rib_b);
+          const float l_col_halo   = std::exp(-std::pow((rn - (l_col_r + 0.038f)) / 0.072f, 2.0f));
+          const float l_col_trough = std::exp(-std::pow((rn - (l_col_r + 0.125f)) / 0.038f, 2.0f));
+          const float l_arch = std::exp(-std::pow((rn - (l_col_r + 0.045f * std::sin(ang * 15.0f + l_w1 * 3.8f))) / 0.022f, 2.0f)) *
+                               (0.45f + 0.55f * l_rib_c);
+          const float l_furrows = std::pow(0.5f + 0.5f * std::sin(rn * 25.0f + l_w1 * 2.2f), 6.0f) * smoothstep01(0.54f, 0.90f, rn);
+          const float l_fibers_raw = clamp01(l_f_deep * 0.12f + l_f_mid * 0.12f + l_trabec * 0.78f + l_arch * 0.18f);
+          const float l_fibers_s = smoothstep01(0.22f, 0.76f, l_fibers_raw);
+
+          float l_crypt_k = 0.0f;
+          if (rn > 0.22f && rn < 0.95f) {
+            for (const auto& cr : crypts) {
+              float da = std::fabs(ang - cr.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float dc = std::hypot(da / cr.ra, (rn - cr.r) / cr.rr);
+              if (dc < 1.85f) l_crypt_k = std::max(l_crypt_k, std::exp(-dc * dc * 2.05f) * cr.depth);
+            }
+          }
+          if (rn > 0.50f && rn < 0.95f) {
+            for (const auto& tc : lukas_teardrop_crypts) {
+              float da = std::fabs(ang - tc.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float taper = 0.52f + 0.68f * smoothstep01(tc.r - tc.rr, tc.r + tc.rr * 0.8f, rn);
+              const float dc = std::hypot(da / (tc.ra * taper), (rn - tc.r) / tc.rr);
+              if (dc < 2.0f) l_crypt_k = std::max(l_crypt_k, std::exp(-dc * dc * 1.65f) * tc.depth);
+            }
+          }
+          const float l_bridge = clamp01(l_rib_c * 0.38f + l_arch * 0.46f);
+          const float l_crypt_vis = l_crypt_k * (1.0f - l_bridge * 0.55f);
+
+          const float l_coll  = smoothstep01(0.36f, 0.46f, rn) * (1.0f - smoothstep01(0.62f, 0.72f, rn));
+          const float l_outer = smoothstep01(0.55f, 0.68f, rn) * (1.0f - smoothstep01(0.85f, 0.95f, rn));
+          const float l_fl_r = 0.032f + (0.014f - 0.032f) * l_outer;
+          const float l_fl_g = 0.090f + (0.106f - 0.090f) * l_outer;
+          const float l_fl_b = 0.148f + (0.228f - 0.148f) * l_outer;
+          const float l_fb_r = 0.110f + (0.072f - 0.110f) * l_outer + 0.068f * l_coll;
+          const float l_fb_g = 0.224f + (0.412f - 0.224f) * l_outer + 0.152f * l_coll;
+          const float l_fb_b = 0.346f + (0.655f - 0.346f) * l_outer + 0.088f * l_coll;
+          const float l_kfib = 0.18f + (1.14f - 0.18f) * std::pow(l_fibers_s, 0.78f);
+          float l_cr = ((1.0f - l_kfib) * l_fl_r + l_kfib * l_fb_r) * (1.0f + 0.03f * l_coll - 0.04f * l_outer);
+          float l_cg = ((1.0f - l_kfib) * l_fl_g + l_kfib * l_fb_g) * (1.0f + 0.06f * l_coll + 0.04f * l_outer);
+          float l_cb = ((1.0f - l_kfib) * l_fl_b + l_kfib * l_fb_b) * (1.0f + 0.07f * l_coll + 0.05f * l_outer);
+
+          const float l_crest = l_col_crest * 0.84f + l_col_halo * 0.26f + l_arch * 0.42f;
+          l_cr += l_crest * (0.076f + 0.040f * l_outer);
+          l_cg += l_crest * (0.124f + 0.122f * l_outer);
+          l_cb += l_crest * (0.120f + 0.126f * l_outer);
+
+          // Subtle pale cream-ochre / ice-ivory flecks near 11-1 o'clock (`sa < 0 -> -sa > 0`)
+          const float l_top = smoothstep01(0.32f, 0.86f, -sa) * std::exp(-std::pow((rn - 0.54f) / 0.105f, 2.0f));
+          const float l_fn = smoothstep01(0.58f, 0.80f, fbm2(ca * 16.0f + 1.7f, sa * 16.0f + 2.4f, p.seed + 2099u, 2) * 0.62f + l_rib_b * 0.38f);
+          const float l_ock = l_top * l_fn * 0.40f;
+          l_cr += (0.56f - l_cr) * l_ock;
+          l_cg += (0.50f - l_cg) * l_ock;
+          l_cb += (0.33f - l_cb) * l_ock;
+
+          l_cr *= (1.0f - l_col_trough * 0.24f);
+          l_cg *= (1.0f - l_col_trough * 0.16f);
+          l_cb *= (1.0f - l_col_trough * 0.11f);
+          const float l_dark = clamp01(l_crypt_vis * 0.68f + l_furrows * 0.12f);
+          l_cr *= (1.0f - l_dark * 0.84f);
+          l_cg *= (1.0f - l_dark * 0.72f);
+          l_cb *= (1.0f - l_dark * 0.62f);
+
+          // Dark brown-charcoal / deep slate-navy pupillary pigment ruff hugging pupil (`rn 0.11..0.35`)
+          const float l_ruff = smoothstep01(0.09f, 0.15f, rn) * (1.0f - smoothstep01(0.31f, 0.42f, rn));
+          const float l_rw = l_ruff * 0.90f, l_gw = l_ruff * 0.86f, l_bw = l_ruff * 0.78f;
+          l_cr += (0.011f - l_cr) * l_rw;
+          l_cg += (0.026f - l_cg) * l_gw;
+          l_cb += (0.054f - l_cb) * l_bw;
+
+          // Subtle lower-right corneal caustic reflection lift
+          const float l_caust = smoothstep01(0.06f, -0.24f, dy - dx * 0.35f) *
+                                (1.0f - smoothstep01(0.82f, 0.96f, rn)) * smoothstep01(0.18f, 0.42f, rn);
+          const float l_cboost = 1.0f + l_caust * 0.14f;
+          l_cr = std::min(0.55f, l_cr * l_cboost);
+          l_cg = std::min(0.84f, l_cg * l_cboost);
+          l_cb = std::min(0.94f, l_cb * l_cboost);
+
+          // Crisp dark smoky steel-slate limbal ring (`rn = 0.85..1.085`)
+          const float l_limb = smoothstep01(0.850f, 0.915f, rn) * (1.0f - smoothstep01(0.985f, 1.085f, rn)) * 0.78f;
+          l_cr += (0.038f - l_cr) * l_limb;
+          l_cg += (0.072f - l_cg) * l_limb;
+          l_cb += (0.102f - l_cb) * l_limb;
+          cr_c = l_cr;
+          cg_c = l_cg;
+          cb_c = l_cb;
         } else {
           const float sup_olive = smoothstep01(-0.20f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.58f, 0.80f, rn));
           const float het_m = clamp01(collarette * 0.68f + sup_olive * 0.50f) * amb_w * (0.68f + 0.32f * w2);
@@ -283,56 +535,58 @@ void synthesize_optical_eye_atlas(
           cb_c = lerpf(cb_c, 0.21f, het_m * 0.44f);
         }
 
-        // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
-        const float w_nod_w = light_eye *
-                              std::exp(-std::pow((rn - 0.74f) / 0.065f, 2.0f)) *
-                              smoothstep01(0.66f, 0.88f, fbm2(ca * 18.0f, sa * 18.0f, p.seed + 2081u, 2));
-        cr_c = lerpf(cr_c, std::min(0.88f, ir * 1.38f + 0.16f), w_nod_w * 0.38f);
-        cg_c = lerpf(cg_c, std::min(0.88f, ig * 1.40f + 0.18f), w_nod_w * 0.38f);
-        cb_c = lerpf(cb_c, std::min(0.90f, ib * 1.38f + 0.18f), w_nod_w * 0.38f);
+        if (!p.is_kira_1to1 && !p.is_lukas_1to1) {
+          // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
+          const float w_nod_w = light_eye *
+                                std::exp(-std::pow((rn - 0.74f) / 0.065f, 2.0f)) *
+                                smoothstep01(0.66f, 0.88f, fbm2(ca * 18.0f, sa * 18.0f, p.seed + 2081u, 2));
+          cr_c = lerpf(cr_c, std::min(0.88f, ir * 1.38f + 0.16f), w_nod_w * 0.38f);
+          cg_c = lerpf(cg_c, std::min(0.88f, ig * 1.40f + 0.18f), w_nod_w * 0.38f);
+          cb_c = lerpf(cb_c, std::min(0.90f, ib * 1.38f + 0.18f), w_nod_w * 0.38f);
 
-        if (light_eye > 0.15f && rn > 0.30f && rn < 0.88f) {
-          for (const auto& nv : iris_nevi) {
-            float da = std::fabs(ang - nv.ang);
-            if (da > kPi) da = 2.0f * kPi - da;
-            const float dn = std::hypot(da * rn, rn - nv.r) / nv.rad;
-            if (dn < 1.8f) {
-              const float nm = std::exp(-dn * dn * 2.2f) * nv.str * light_eye;
-              cr_c = lerpf(cr_c, 0.18f, nm);
-              cg_c = lerpf(cg_c, 0.10f, nm);
-              cb_c = lerpf(cb_c, 0.042f, nm);
+          if (light_eye > 0.15f && rn > 0.30f && rn < 0.88f) {
+            for (const auto& nv : iris_nevi) {
+              float da = std::fabs(ang - nv.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float dn = std::hypot(da * rn, rn - nv.r) / nv.rad;
+              if (dn < 1.8f) {
+                const float nm = std::exp(-dn * dn * 2.2f) * nv.str * light_eye;
+                cr_c = lerpf(cr_c, 0.18f, nm);
+                cg_c = lerpf(cg_c, 0.10f, nm);
+                cb_c = lerpf(cb_c, 0.042f, nm);
+              }
             }
           }
-        }
 
-        const float dark_struct = clamp01(crypt_visible * (p.is_kira_1to1 ? 0.68f : 0.54f) + furrows * 0.14f);
-        cr_c *= (1.0f - dark_struct);
-        cg_c *= (1.0f - dark_struct);
-        cb_c *= (1.0f - dark_struct);
+          const float dark_struct = clamp01(crypt_visible * 0.54f + furrows * 0.14f);
+          cr_c *= (1.0f - dark_struct);
+          cg_c *= (1.0f - dark_struct);
+          cb_c *= (1.0f - dark_struct);
 
-        // Physical corneal caustic crescent brightening across lower-right braided iris stroma (opposite 10:30 window!)
-        const float caustic_lo = smoothstep01(0.06f, -0.24f, dy - dx * 0.35f) *
-                                 (1.0f - smoothstep01(0.78f, 0.94f, rn)) * smoothstep01(0.18f, 0.42f, rn);
-        const float c_boost = 1.0f + caustic_lo * (0.30f + 0.24f * light_eye);
-        cr_c = std::min(0.95f, cr_c * c_boost);
-        cg_c = std::min(0.96f, cg_c * c_boost);
-        cb_c = std::min(0.98f, cb_c * c_boost);
+          // Physical corneal caustic crescent brightening across lower-right braided iris stroma (opposite 10:30 window!)
+          const float caustic_lo = smoothstep01(0.06f, -0.24f, dy - dx * 0.35f) *
+                                   (1.0f - smoothstep01(0.78f, 0.94f, rn)) * smoothstep01(0.18f, 0.42f, rn);
+          const float c_boost = 1.0f + caustic_lo * (0.30f + 0.24f * light_eye);
+          cr_c = std::min(0.95f, cr_c * c_boost);
+          cg_c = std::min(0.96f, cg_c * c_boost);
+          cb_c = std::min(0.98f, cb_c * c_boost);
 
-        // Phase H24/H33/H48/K20 Soft Smoky Deep-Slate Limbal Ring (`iris_2k.jpg` 1:1: wide organic dark charcoal-slate blur
-        // `rn = 0.76..1.08` melting smoothly into pearly sclera instead of a hard CG bead rim!)
-        const float limbus = smoothstep01(0.74f, 0.91f, rn) * (1.0f - smoothstep01(0.995f, 1.095f, rn));
-        const float limb_str = lerpf(0.88f, 0.58f, age_01);
-        const float limb_r = p.is_kira_1to1 ? 0.014f : (ir * 0.08f + 0.008f);
-        const float limb_g = p.is_kira_1to1 ? 0.016f : (ig * 0.10f + 0.012f);
-        const float limb_b = p.is_kira_1to1 ? 0.010f : (ib * 0.14f + 0.018f);
-        cr_c = lerpf(cr_c, limb_r, limbus * limb_str);
-        cg_c = lerpf(cg_c, limb_g, limbus * limb_str);
-        cb_c = lerpf(cb_c, limb_b, limbus * limb_str);
-        if (age_01 > 0.55f) {
-          const float arcus = std::exp(-std::pow((rn - 0.92f) / 0.045f, 2.0f)) * smoothstep01(0.55f, 0.98f, age_01) * 0.26f;
-          cr_c = lerpf(cr_c, 0.56f, arcus);
-          cg_c = lerpf(cg_c, 0.59f, arcus);
-          cb_c = lerpf(cb_c, 0.64f, arcus);
+          // Phase H24/H33/H48/K20 Soft Smoky Deep-Slate Limbal Ring (`iris_2k.jpg` 1:1: wide organic dark charcoal-slate blur
+          // `rn = 0.76..1.08` melting smoothly into pearly sclera instead of a hard CG bead rim!)
+          const float limbus = smoothstep01(0.74f, 0.91f, rn) * (1.0f - smoothstep01(0.995f, 1.095f, rn));
+          const float limb_str = lerpf(0.88f, 0.58f, age_01);
+          const float limb_r = ir * 0.08f + 0.008f;
+          const float limb_g = ig * 0.10f + 0.012f;
+          const float limb_b = ib * 0.14f + 0.018f;
+          cr_c = lerpf(cr_c, limb_r, limbus * limb_str);
+          cg_c = lerpf(cg_c, limb_g, limbus * limb_str);
+          cb_c = lerpf(cb_c, limb_b, limbus * limb_str);
+          if (age_01 > 0.55f) {
+            const float arcus = std::exp(-std::pow((rn - 0.92f) / 0.045f, 2.0f)) * smoothstep01(0.55f, 0.98f, age_01) * 0.26f;
+            cr_c = lerpf(cr_c, 0.56f, arcus);
+            cg_c = lerpf(cg_c, 0.59f, arcus);
+            cb_c = lerpf(cb_c, 0.64f, arcus);
+          }
         }
 
         // Canonical central optical axis velvet black (elastic Wyatt shader warp expands to any pupil radius!)

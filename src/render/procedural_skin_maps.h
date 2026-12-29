@@ -19,6 +19,7 @@ struct ProceduralSkinMapParams {
   bool is_male = false;
   bool is_hannah_1to1 = false;  // Enables lighting-invariant 8K biophysical pigment & ephelides/nevus profile!
   bool is_kira_1to1 = false;    // Enables Kira Neumann (#29) 8K freckles, chromophores & olive-amber-hazel iris!
+  bool is_lukas_1to1 = false;   // Enables Lukas Weber (#01) 8K freckles, cheek mole, chromophores & arctic steel-blue iris!
   float age_years = 23.0f;
   float melanin_01 = 0.08f;     // Epidermal eumelanin fraction (0.015..0.46)
   float pheomelanin_01 = 0.04f; // Epidermal pheomelanin fraction

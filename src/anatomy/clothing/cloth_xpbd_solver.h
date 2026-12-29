@@ -39,6 +39,8 @@ enum class FabricWeaveClass : uint8_t {
   HeavyWoolCoat = 3u,      // 520 g/m^2 tailored overcoat / parka / waxed field jacket
   DistressedLeather = 4u,  // 780 g/m^2 biker leather jacket / heavy leather vest or apron
   CanvasApron = 5u,        // 460 g/m^2 heavy waxed canvas apron / tactical vest
+  TechnicalShell = 6u,     // 180 g/m^2 windproof ripstop anorak / technical parka shell
+  StretchLycraSwim = 7u,   // 210 g/m^2 4-way stretch elastane athletic swimwear tricot
 };
 
 struct FabricPhysicsProfile {
@@ -54,6 +56,15 @@ struct FabricPhysicsProfile {
   float seam_stiffness_scale = 0.28f;   // Compliance multiplier along stitched pattern seams/interfacing
   float crease_plasticity_01 = 0.18f;   // [0..0.65] permanent dihedral memory beyond yield angle
   float plastic_yield_rad = 0.24f;      // Elastic dihedral bend threshold before permanent crease sets
+  // Phase C1+ Anisotropic warp/weft bending, bias trellising, damping & multi-layer air-loft:
+  float compliance_warp_bend = 0.0080f; // Anisotropic isometric bending compliance along warp grain
+  float compliance_weft_bend = 0.0115f; // Anisotropic isometric bending compliance along weft grain
+  float shear_softening_01 = 0.0f;      // [0..0.35] diagonal trellising shear-softening under compression
+  float rayleigh_damping = 0.24f;       // Aerodynamic + fiber internal damping factor [0..0.50]
+  float strain_limit_01 = 0.14f;        // Axial yarn-lock strain-limiting clamp [0.05..0.30]
+  float seam_pucker_scale = 0.018f;     // [0.010..0.032] stitched seam & hem thread-tension micro-puckering
+  float loft_m = 0.0012f;               // Resting garment-over-garment air-loft offset (m)
+  float static_friction_boost = 1.35f;  // Static/kinetic Coulomb friction ratio (stiction grip)
 };
 
 struct ClothXpbdOptions {
@@ -87,8 +98,12 @@ struct ClothXpbdReport {
   size_t bias_edges = 0u;
   size_t seam_edges = 0u;
   size_t ribbing_edges = 0u;
+  size_t puckering_edges = 0u;
+  size_t compression_edges = 0u;
   size_t total_hinges = 0u;
   size_t substrate_contacts_resolved = 0u;
+  size_t interlayer_rest_contacts = 0u;
+  size_t fairing_vertices_preserved = 0u;
   size_t belt_compressions_applied = 0u;
   size_t boot_stacks_resolved = 0u;
   size_t self_collisions_resolved = 0u;
@@ -103,7 +118,8 @@ struct ClothXpbdReport {
 [[nodiscard]] FabricPhysicsProfile evaluate_fabric_physics_profile(
     BoneMaterialKind mat,
     CharacterOutfitPreset outfit,
-    bool is_lower_garment) noexcept;
+    bool is_lower_garment,
+    bool is_outer_layer = false) noexcept;
 
 /// Applies watertight 1-level Loop-smoothed midpoint subdivision (`4x` triangles) strictly to primary
 /// open cloth shell connected components (skipping small hardware/buttons/pockets/collars -> zero T-junctions)

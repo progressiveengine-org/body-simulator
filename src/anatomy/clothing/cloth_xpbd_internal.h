@@ -67,8 +67,10 @@ struct ColliderTri {
   V3 a{};
   V3 b{};
   V3 c{};
+  V3 ctr{};         // Triangle centroid for fast sphere lower-bound pruning
   V3 n{};           // Unit outward triangle normal
-  uint8_t layer = 0u;  // 0 = Skin, 1 = BaseLayer, 2 = LowerLayer, 3 = Footwear
+  uint8_t layer = 0u;  // 0 = Skin, 1 = BaseLayer, 2 = LowerLayer, 3 = OuterLayer
+  float aabb_r2 = 0.0f;  // Max squared distance from centroid to vertex
 };
 
 /// Fast O(1) CSR 3D dense spatial grid for closest-point-on-triangle unilateral barrier + Coulomb friction.
@@ -91,7 +93,7 @@ struct ClothContactGrid {
   void append_mesh(const ProceduralBoneMesh& mesh, uint8_t layer_tag);
   void finalize_grid(float cell_size_m = 0.032f, float query_margin_m = 0.020f);
 
-  /// Evaluates closest-point-on-triangle unilateral normal barrier + Coulomb static/dynamic friction.
+  /// Evaluates closest-point-on-triangle unilateral normal barrier + smooth Coulomb static/dynamic friction.
   /// Returns true if a penetration was resolved and writes penetration depth (meters) into `out_pen_m`.
   bool resolve_vertex_contact(
       V3& p,
@@ -99,13 +101,38 @@ struct ClothContactGrid {
       const V3& cloth_n_hint,
       float min_clearance_m,
       float friction_mu,
-      float& out_pen_m) const noexcept;
+      float& out_pen_m,
+      float static_ratio = 1.35f) const noexcept;
+
+  /// Solves vertex `p` sequentially against ALL active substrate layers in strict inner-to-outer order
+  /// (`Skin -> BaseLayer -> LowerLayer`) with true per-layer thickness-offset air-loft clearance,
+  /// smooth Coulomb static/dynamic friction, and anti-tunneling guarantees.
+  /// `layer_lofts[0..3]` holds additive air-loft (meters) for Skin(0), Base(1), Lower(2), Footwear(3).
+  bool resolve_multilayer_contact(
+      V3& p,
+      const V3& p_prev,
+      const V3& cloth_n_hint,
+      float min_clearance_m,
+      float cloth_half_thickness_m,
+      const std::array<float, 4>& layer_lofts,
+      float friction_mu,
+      float static_ratio,
+      float& out_max_pen_m,
+      uint8_t* out_hit_layers = nullptr) const noexcept;
 
   /// Measures signed penetration depth (meters, >0 means penetrating inside min_clearance_m) without modifying `p`.
   [[nodiscard]] float measure_penetration_m(
       const V3& p,
       const V3& cloth_n_hint,
       float min_clearance_m) const noexcept;
+
+  /// Same as `measure_penetration_m`, accounting for per-layer thickness-offset air-lofts.
+  [[nodiscard]] float measure_multilayer_penetration_m(
+      const V3& p,
+      const V3& cloth_n_hint,
+      float min_clearance_m,
+      float cloth_half_thickness_m,
+      const std::array<float, 4>& layer_lofts) const noexcept;
 };
 
 /// Extracted waist-belt ring & chest-strap compression field from live `Clothing_Props`.

@@ -29,6 +29,41 @@ float live_z_multi(
   return z + pad_m * h_scale;
 }
 
+/// Samples posterior (back-facing, minimum Z) surface of a live garment mesh around `(x, y)`
+/// so back-collar label boxes, set-in sleeve seams & hem topstitching hug the back cleanly.
+float sample_garment_back_z(
+    const ProceduralBoneMesh& mesh,
+    float x,
+    float y,
+    float h_scale,
+    float fallback_z) {
+  const size_t nv = mesh.positions.size() / 3u;
+  float best_z = 1e9f;
+  const float rx = 0.015f * h_scale;
+  const float ry = 0.016f * h_scale;
+  for (size_t i = 0; i < nv; ++i) {
+    const float px = mesh.positions[i * 3u];
+    const float py = mesh.positions[i * 3u + 1u];
+    const float pz = mesh.positions[i * 3u + 2u];
+    if (pz < -0.02f * h_scale && std::fabs(px - x) <= rx && std::fabs(py - y) <= ry) {
+      best_z = std::min(best_z, pz);
+    }
+  }
+  if (best_z > 1e8f) {
+    const float rx_w = 0.030f * h_scale;
+    const float ry_w = 0.028f * h_scale;
+    for (size_t i = 0; i < nv; ++i) {
+      const float px = mesh.positions[i * 3u];
+      const float py = mesh.positions[i * 3u + 1u];
+      const float pz = mesh.positions[i * 3u + 2u];
+      if (pz < -0.02f * h_scale && std::fabs(px - x) <= rx_w && std::fabs(py - y) <= ry_w) {
+        best_z = std::min(best_z, pz);
+      }
+    }
+  }
+  return (best_z < 1e8f) ? best_z : fallback_z;
+}
+
 /// Emits a sharp 5-sided pentagonal embroidered shield patch with raised gold perimeter & double chevron!
 void emit_union_shield_patch(
     ProceduralBoneMesh& props,
@@ -56,7 +91,8 @@ void emit_union_shield_patch(
     for (int c = 0; c <= kU; ++c) {
       const float fu = static_cast<float>(c) / static_cast<float>(kU);
       const float x = cx + (-1.0f + 2.0f * fu) * w_row;
-      const float zs = sample_garment_front_z(coat_mesh, x, y, h_scale, z0);
+      const float zs = std::clamp(sample_garment_front_z(coat_mesh, x, y, h_scale, z0),
+                                  z0 - 0.010f * h_scale, z0 + 0.0028f * h_scale);
       const size_t k = static_cast<size_t>(r * (kU + 1) + c);
       pts[k] = {x, y, zs + 0.0028f * h_scale};
       nrms[k] = norm3({0.20f, 0.02f, 0.98f});
@@ -64,10 +100,12 @@ void emit_union_shield_patch(
   }
   emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0020f * h_scale, m_green, 2u, 0.92f, 0.55f, false);
 
-  // Raised gold stitched perimeter border around the 5-sided shield
+  // Raised gold stitched perimeter border around the 5-sided shield (clamped flush on athletic pec curve)
   auto pt_on_coat = [&](float dx, float dy, float dz_add) -> V3 {
     const float x = cx + dx, y = cy + dy;
-    return {x, y, sample_garment_front_z(coat_mesh, x, y, h_scale, z0) + dz_add * h_scale};
+    const float zs = std::clamp(sample_garment_front_z(coat_mesh, x, y, h_scale, z0),
+                                z0 - 0.010f * h_scale, z0 + 0.0028f * h_scale);
+    return {x, y, zs + dz_add * h_scale};
   };
   const std::vector<V3> rim{
       pt_on_coat(-hw,  hh,       0.0046f),
@@ -123,6 +161,9 @@ void emit_under_outer_waist_belt(
       const float a_v = std::atan2(sub.pos[vi].x, sub.pos[vi].z);
       if (std::fabs(a_v - ang) < 0.14f) r_best = std::max(r_best, r);
     }
+    // Slightly hug the live garment surface cleanly so Lukas's saddle-leather belt sits visibly proud
+    // of his indigo jeans waistband with zero clipping (Hannah's tactical belt keeps original fit).
+    if (!is_black_tactical) r_best += 0.0070f * h_scale;
     const size_t rnv = ref_garment.positions.size() / 3u;
     for (size_t vi = 0; vi < rnv; ++vi) {
       const float py = ref_garment.positions[vi * 3u + 1u];
@@ -135,12 +176,12 @@ void emit_under_outer_waist_belt(
       if (std::fabs(a_v - ang) < 0.14f) r_best = std::max(r_best, r);
     }
     // Slight tuck toward sides so belt ends vanish smoothly inside the open coat/vest lining!
-    const float edge_tuck = 0.0022f * (1.0f - 1.6f * std::pow(std::fabs(u - 0.5f) * 2.0f, 2.0f));
+    const float edge_tuck = (is_black_tactical ? 0.0022f : 0.0045f) * (1.0f - 1.6f * std::pow(std::fabs(u - 0.5f) * 2.0f, 2.0f));
     const float r_final = r_best + edge_tuck * h_scale;
     arc.push_back({sa * r_final, y_b, ca * r_final});
   }
-  const float belt_ao = is_black_tactical ? 0.70f : 0.84f;
-  emit_tube(props, arc, 0.0026f * h_scale, (is_black_tactical ? 0.0165f : 0.0150f) * h_scale,
+  const float belt_ao = is_black_tactical ? 0.70f : 0.85f;
+  emit_tube(props, arc, 0.0026f * h_scale, (is_black_tactical ? 0.0165f : 0.0172f) * h_scale,
             8, false, m_web, 1u, belt_ao, true);
 
   const V3 mid = arc[kSeg / 2];
@@ -153,9 +194,18 @@ void emit_under_outer_waist_belt(
                {0.0042f * h_scale, 0.013f * h_scale, 0.0038f * h_scale}, m_hw, 1u, 0.78f);
     }
   } else {
-    // Brushed silver rectangular pin buckle on Lukas's dark-brown saddle leather belt!
-    emit_box(props, mid + V3{-0.008f * h_scale, 0.0f, 0.0042f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-             {0.019f * h_scale, 0.0165f * h_scale, 0.0034f * h_scale}, m_hw, 1u, 0.88f);
+    // Framed brushed-silver rectangular D-prong buckle + twin belt keeper loops on Lukas's saddle-leather belt!
+    const V3 bctr = mid + V3{0.0f, 0.0f, 0.0052f * h_scale};
+    emit_box(props, bctr, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {0.021f * h_scale, 0.0175f * h_scale, 0.0032f * h_scale}, m_hw, 1u, 0.90f);
+    emit_box(props, bctr - V3{0.008f * h_scale, 0.0f, 0.0f}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {0.011f * h_scale, 0.0122f * h_scale, 0.0038f * h_scale}, m_web, 1u, 0.80f);
+    emit_box(props, bctr + V3{0.004f * h_scale, 0.0f, 0.0046f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {0.011f * h_scale, 0.0020f * h_scale, 0.0018f * h_scale}, m_hw, 1u, 0.92f);
+    for (float sx : {-1.0f, 1.0f}) {
+      emit_box(props, mid + V3{sx * 0.036f * h_scale, 0.0f, 0.0032f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+               {0.0046f * h_scale, 0.0190f * h_scale, 0.0040f * h_scale}, m_web, 1u, 0.84f);
+    }
   }
 }
 
@@ -476,16 +526,43 @@ void emit_detailed_clipboard(
   dst.indices.push_back(vb + 0u); dst.indices.push_back(vb + 2u); dst.indices.push_back(vb + 3u);
 
   // 3. Stamped Polished Steel Spring Clip Assembly w/ Twin Rivets & Lever Ear (Top / Left on Hannah Ref 2 / Right on Lukas Ref 1!)
-  if (clip_edge != 0) {
-    const float es = (clip_edge > 0) ? 1.0f : -1.0f;
+  if (clip_edge < 0) {
+    // Hannah Reference Photo 2: left-edge steel clip assembly
+    const float es = -1.0f;
     const V3 clip_c = ctr + ax_right * (es * bw * 0.84f) + ax_fwd * (bt + 0.0046f * h_scale);
     emit_box(dst, clip_c, ax_right, ax_up, ax_fwd, {0.014f * h_scale, 0.044f * h_scale, 0.0036f * h_scale}, m_clip, joint_id, 0.96f);
     emit_box(dst, clip_c + ax_right * (es * 0.012f * h_scale) + ax_fwd * (0.0035f * h_scale),
              ax_right, ax_up, ax_fwd, {0.010f * h_scale, 0.022f * h_scale, 0.0024f * h_scale}, m_clip, joint_id, 0.95f);
-    // Twin stamped mounting rivets & wire bail bar
     for (float ry : {-0.028f, 0.028f}) {
       const V3 rv = clip_c + ax_up * (ry * h_scale) + ax_fwd * (0.0032f * h_scale);
       emit_cylinder(dst, rv, rv + ax_fwd * (0.0022f * h_scale), 0.0026f * h_scale, 0.0024f * h_scale, 8, true, m_clip, joint_id, 0.92f);
+    }
+  } else if (clip_edge > 0) {
+    // SOTA Lukas Weber Ref 1 Right-Edge Machined Steel Spring Clip cradling the page edge:
+    //   - Dark steel mounting backing plate hugging the right page margin
+    //   - Protruding brushed-steel spring clip overlapping paper & casting contact AO
+    //   - Twin stamped mounting rivets + dual circular wire thumb-loops protruding past right wooden edge!
+    const V3 clip_base = ctr + ax_right * (bw * 0.80f) + ax_up * (0.008f * h_scale) + ax_fwd * (bt + 0.0024f * h_scale);
+    emit_box(dst, clip_base, ax_right, ax_up, ax_fwd, {0.0100f * h_scale, 0.050f * h_scale, 0.0022f * h_scale}, m_clip, joint_id, 0.68f);
+    const V3 clip_arm = clip_base + ax_right * (0.0075f * h_scale) + ax_fwd * (0.0022f * h_scale);
+    emit_box(dst, clip_arm, ax_right, ax_up, ax_fwd, {0.0085f * h_scale, 0.042f * h_scale, 0.0026f * h_scale}, m_clip, joint_id, 0.90f);
+    for (float sy : {-0.032f, 0.032f}) {
+      const V3 hinge = clip_arm + ax_up * (sy * h_scale) + ax_right * (0.0070f * h_scale) + ax_fwd * (0.0022f * h_scale);
+      emit_box(dst, hinge, ax_right, ax_up, ax_fwd, {0.0095f * h_scale, 0.0085f * h_scale, 0.0026f * h_scale}, m_clip, joint_id, 0.96f);
+    }
+    for (float ry : {-0.020f, 0.018f}) {
+      const V3 rv = clip_arm + ax_up * (ry * h_scale) + ax_fwd * (0.0034f * h_scale);
+      emit_cylinder(dst, rv, rv + ax_fwd * (0.0028f * h_scale), 0.0046f * h_scale, 0.0042f * h_scale, 10, true, m_clip, joint_id, 0.94f);
+    }
+    for (int li = 0; li < 2; ++li) {
+      const V3 lc = clip_base + ax_right * (0.0155f * h_scale) + ax_up * ((0.016f - 0.024f * static_cast<float>(li)) * h_scale) + ax_fwd * (0.0030f * h_scale);
+      std::vector<V3> ring;
+      constexpr int kR = 14;
+      for (int k = 0; k < kR; ++k) {
+        const float a = 2.0f * kPi * static_cast<float>(k) / static_cast<float>(kR);
+        ring.push_back(lc + ax_right * (std::cos(a) * 0.0076f * h_scale) + ax_up * (std::sin(a) * 0.0076f * h_scale));
+      }
+      emit_tube(dst, ring, 0.0018f * h_scale, 0.0018f * h_scale, 6, true, m_clip, joint_id, 0.96f);
     }
   } else {
     const V3 clip_c = ctr + ax_up * (bh * 0.82f) + ax_fwd * (bt + 0.0046f * h_scale);
@@ -574,18 +651,21 @@ void apply_hero_natural_hand_cascade_and_grip(
         const float u_f = clamp01((s - mcp_s) / std::max(0.03f * h_scale, s_max - mcp_s));
         // Signed radial->ulnar coordinate (`-` = thumb side, `+` = pinky side) symmetric on BOTH Left & Right hands!
         const float lat_v = dot3(v - palm_c, ax_lat) * ((side == 0) ? 1.0f : -1.0f);
-        const float ulnar_01 = clamp01(0.5f + lat_v / (0.052f * h_scale));
-        // Physiological finger cascade: thumb opposes gently (`0.58x`), index (`0.84x`) -> pinky (`1.22x`) curls deepest!
-        const float cascade = 0.58f + 0.64f * std::pow(ulnar_01, 0.85f);
-        const float ang = base_rad * cascade * std::pow(u_f, 1.18f);
-        const float ds = s - mcp_s;
-        const float p_cur = dot3(v - wrist, ax_palm);
-        const float l_cur = dot3(v - wrist, ax_lat);
-        const float ca = std::cos(ang), sa = std::sin(ang);
-        const float s_new = mcp_s + ds * ca - p_cur * sa * 0.25f;
-        const float p_new = p_cur + ds * sa * 0.82f;
-        // Natural post-pose finger adduction pulls all 4 fingers gracefully together (eliminates splayed spider gaps!)
-        const float l_new = l_cur * (1.0f - 0.62f * u_f);
+        const float ulnar_01 = clamp01(0.5f + lat_v / (0.054f * h_scale));
+        // Concentric anatomical finger cascade: thumb opposes softly (`0.50x`), index (`0.76x`) -> pinky (`1.16x`)
+        // curves cleanly toward a unified cradle (kills splayed flat-paddle claws on Lukas Ref 1!)
+        const float cascade = 0.50f + 0.66f * std::pow(ulnar_01, 0.88f);
+        const float ang_max = base_rad * cascade;
+        // Smooth logarithmic polar curl about knuckle line so all phalanges form a continuous natural C-arc
+        // without stretching index fingertip past middle fingertip!
+        const float eff_ang = ang_max * std::pow(u_f, 1.02f);
+        const float ds = std::max(0.0f, s - mcp_s);
+        const float r0 = std::max(0.012f * h_scale, std::hypot(ds, 0.006f * h_scale));
+        const float r_curl = r0 * (1.0f - 0.14f * std::sin(eff_ang));
+        const float s_new = mcp_s + r_curl * std::cos(eff_ang);
+        const float p_new = 0.006f * h_scale + r_curl * std::sin(eff_ang) * 0.78f;
+        // Progressive lateral adduction pulls all 4 fingertips together into a cohesive anatomical silhouette
+        const float l_new = lat_v * (1.0f - 0.64f * std::pow(u_f, 0.85f));
         const V3 wp = wrist + ax_dist * s_new + ax_palm * p_new + ax_lat * l_new;
         part.positions[i * 3u + 0u] = wp.x;
         part.positions[i * 3u + 1u] = wp.y;
@@ -641,9 +721,11 @@ void emit_lukas_hero_props(
   (void)base_mesh;
   emit_under_outer_waist_belt(props, sub, low_mesh, h_scale, 1.004f, false, 0.50f);
 
-  // 2B. Subtle dark-horn double cuff buttons along outer coat sleeve cuffs (Ref Photo 1 tailored work-coat detail!)
+  // 2B. Crisp sleeve cuffs: single dark horn button + vertical outer cuff placket slit on both forearms
+  //     (1:1 match to 8K back/side reference, flush on live forearm cuff contour across athletic builds!)
   {
     const uint8_t m_btn = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+    const uint8_t m_wool = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
     const size_t onv = out_mesh.positions.size() / 3u;
     const bool has_j = (out_mesh.vertex_joint_id.size() == onv);
     for (int side = 0; side < 2; ++side) {
@@ -654,55 +736,165 @@ void emit_lukas_hero_props(
       for (size_t i = 0u; i < onv; ++i) {
         if (has_j && out_mesh.vertex_joint_id[i] != j_fa) continue;
         const float px = out_mesh.positions[i * 3u], py = out_mesh.positions[i * 3u + 1u], pz = out_mesh.positions[i * 3u + 2u];
-        if (sx * px > 0.16f * h_scale && std::fabs(py / h_scale - 0.890f) < 0.020f) {
+        if (sx * px > 0.16f * h_scale && std::fabs(py / h_scale - 0.884f) < 0.022f) {
           csum = csum + V3{px, py, pz};
           ++ccnt;
         }
       }
       if (ccnt >= 4u) {
         const V3 cc = csum * (1.0f / static_cast<float>(ccnt));
-        for (int bi = 0; bi < 2; ++bi) {
-          const V3 bp{cc.x + sx * 0.032f * h_scale, cc.y + (0.008f + 0.018f * static_cast<float>(bi)) * h_scale,
-                      cc.z - 0.004f * h_scale};
-          emit_cylinder(props, bp, bp + V3{sx * 0.0045f * h_scale, 0.0f, 0.0f},
-                        0.0048f * h_scale, 0.0045f * h_scale, 10, true, m_btn, j_fa, 0.68f);
+        // Measure actual live forearm cuff radius around `cc` so cuff slit & single dark horn button
+        // sit 100% flush on athletic OR lean wrists with ZERO floating or clipping!
+        float r_sum = 0.0f;
+        size_t r_cnt = 0u;
+        for (size_t i = 0u; i < onv; ++i) {
+          if (has_j && out_mesh.vertex_joint_id[i] != j_fa) continue;
+          const float px = out_mesh.positions[i * 3u], py = out_mesh.positions[i * 3u + 1u], pz = out_mesh.positions[i * 3u + 2u];
+          if (sx * px <= 0.16f * h_scale || std::fabs(py / h_scale - 0.878f) > 0.024f) continue;
+          r_sum += std::hypot(px - cc.x, pz - cc.z);
+          ++r_cnt;
         }
+        const float r_cuff = std::max(0.032f * h_scale, (r_cnt >= 4u) ? (r_sum / static_cast<float>(r_cnt)) : (0.041f * h_scale));
+        const V3 cuff_n = norm3({sx * 0.76f, 0.0f, -0.65f});
+        const V3 cuff_t = norm3(cross3({0.0f, 1.0f, 0.0f}, cuff_n));
+        const float base_y = std::clamp(cc.y - 0.004f * h_scale, 0.862f * h_scale, 0.896f * h_scale);
+        const V3 base_pt{cc.x + cuff_n.x * r_cuff, base_y, cc.z + cuff_n.z * r_cuff};
+        // Vertical outer placket slit + single dark horn button centered on outer cuff lapel
+        const V3 slit_c = base_pt + cuff_n * (0.0004f * h_scale);
+        emit_box(props, slit_c, cuff_t, {0.0f, 1.0f, 0.0f}, cuff_n,
+                 {0.0036f * h_scale, 0.0175f * h_scale, 0.0014f * h_scale}, m_btn, j_fa, 0.56f);
+        const V3 btn_c = slit_c + V3{0.0f, 0.0065f * h_scale, 0.0f} + cuff_n * (0.0020f * h_scale);
+        emit_cylinder(props, btn_c, btn_c + cuff_n * (0.0034f * h_scale),
+                      0.0052f * h_scale, 0.0048f * h_scale, 10, true, m_btn, j_fa, 0.66f);
+        // Subtle stitched cuff edge band (conformal posterior-lateral trim above cuff hem)
+        const V3 band_c = slit_c + V3{0.0f, -0.006f * h_scale, 0.0f};
+        emit_box(props, band_c, cuff_t, {0.0f, 1.0f, 0.0f}, cuff_n,
+                 {0.016f * h_scale, 0.0011f * h_scale, 0.0011f * h_scale}, m_wool, j_fa, 0.76f);
       }
     }
   }
 
-  // 3. Rugged Black Motorola-Style BaunaMesh Radio clipped neatly to Lukas's belt on ANATOMICAL LEFT HIP (`+0.112f`)!
+  // 2C. Back-view Lukas chore jacket tailoring (8K back reference 1:1!):
+  //     - Subtle rectangular tone-on-tone woven label box below center back collar
+  //     - Double-needle curved set-in sleeve seams along posterior shoulder armholes
+  //     - Flat straight bottom hem topstitch (no back vent!)
+  {
+    const uint8_t m_wool = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
+    const float y_lbl = 1.396f * h_scale;
+    const float lbl_hw = 0.0165f * h_scale;
+    const float lbl_hh = 0.0205f * h_scale;
+    const float lbl_z = sample_garment_back_z(out_mesh, 0.0f, y_lbl, h_scale, -0.125f * h_scale);
+    constexpr int kLU = 2;
+    constexpr int kLV = 2;
+    std::vector<V3> lpts(static_cast<size_t>((kLU + 1) * (kLV + 1)));
+    std::vector<V3> lnrm(lpts.size());
+    for (int r = 0; r <= kLV; ++r) {
+      const float y = y_lbl + (-1.0f + 2.0f * static_cast<float>(r) / static_cast<float>(kLV)) * lbl_hh;
+      for (int c = 0; c <= kLU; ++c) {
+        // Right-to-left column ordering => T_u x T_v = -Z so outer `ao=0.84` face faces backward (-Z)!
+        const float x = -(-1.0f + 2.0f * static_cast<float>(c) / static_cast<float>(kLU)) * lbl_hw;
+        const float zs = std::clamp(sample_garment_back_z(out_mesh, x, y, h_scale, lbl_z),
+                                    lbl_z - 0.008f * h_scale, lbl_z + 0.008f * h_scale);
+        const size_t k = static_cast<size_t>(r * (kLU + 1) + c);
+        lpts[k] = {x, y, zs - 0.0004f * h_scale};
+        lnrm[k] = norm3({0.0f, 0.0f, -1.0f});
+      }
+    }
+    emit_thick_cloth_sheet(props, lpts, lnrm, kLU, kLV, 0.0012f * h_scale, m_wool, 2u, 0.84f, 0.42f, false);
+    // Delicate tone-on-tone topstitch perimeter outline around the back label box
+    const std::vector<V3> l_rim{
+        {-(lbl_hw + 0.0012f * h_scale), y_lbl + lbl_hh + 0.0012f * h_scale, std::clamp(sample_garment_back_z(out_mesh, -lbl_hw, y_lbl + lbl_hh, h_scale, lbl_z), lbl_z - 0.009f * h_scale, lbl_z + 0.006f * h_scale) - 0.0015f * h_scale},
+        { (lbl_hw + 0.0012f * h_scale), y_lbl + lbl_hh + 0.0012f * h_scale, std::clamp(sample_garment_back_z(out_mesh,  lbl_hw, y_lbl + lbl_hh, h_scale, lbl_z), lbl_z - 0.009f * h_scale, lbl_z + 0.006f * h_scale) - 0.0015f * h_scale},
+        { (lbl_hw + 0.0012f * h_scale), y_lbl - lbl_hh - 0.0012f * h_scale, std::clamp(sample_garment_back_z(out_mesh,  lbl_hw, y_lbl - lbl_hh, h_scale, lbl_z), lbl_z - 0.009f * h_scale, lbl_z + 0.006f * h_scale) - 0.0015f * h_scale},
+        {-(lbl_hw + 0.0012f * h_scale), y_lbl - lbl_hh - 0.0012f * h_scale, std::clamp(sample_garment_back_z(out_mesh, -lbl_hw, y_lbl - lbl_hh, h_scale, lbl_z), lbl_z - 0.009f * h_scale, lbl_z + 0.006f * h_scale) - 0.0015f * h_scale},
+    };
+    emit_tube(props, l_rim, 0.00085f * h_scale, 0.00085f * h_scale, 5, true, m_wool, 2u, 0.68f);
+
+    // Double-needle curved set-in sleeve seams around posterior shoulder / back armhole (both sides)
+    for (float sx : {-1.0f, 1.0f}) {
+      constexpr int kSeamN = 9;
+      std::vector<V3> seam_a, seam_b;
+      seam_a.reserve(kSeamN + 1);
+      seam_b.reserve(kSeamN + 1);
+      for (int si = 0; si <= kSeamN; ++si) {
+        const float t = static_cast<float>(si) / static_cast<float>(kSeamN);
+        const float arc = t * kPi * 0.74f;
+        const float xh = sx * (0.118f + 0.044f * std::sin(arc) - 0.018f * t * t);
+        const float yh = 1.442f - 0.242f * t;
+        const float z_ref = sample_garment_back_z(out_mesh, sx * 0.095f * h_scale, yh * h_scale, h_scale, -0.125f * h_scale);
+        const float zb = std::clamp(sample_garment_back_z(out_mesh, xh * h_scale, yh * h_scale, h_scale, z_ref),
+                                    z_ref - 0.024f * h_scale, z_ref + 0.016f * h_scale);
+        seam_a.push_back({xh * h_scale, yh * h_scale, zb - 0.0011f * h_scale});
+        seam_b.push_back({(xh + sx * 0.0024f) * h_scale, (yh - 0.0018f) * h_scale, zb - 0.0011f * h_scale});
+      }
+      emit_tube(props, seam_a, 0.00095f * h_scale, 0.00095f * h_scale, 5, false, m_wool, 2u, 0.72f, true);
+      emit_tube(props, seam_b, 0.00095f * h_scale, 0.00095f * h_scale, 5, false, m_wool, 2u, 0.72f, true);
+    }
+
+    // Flat straight back hem topstitch ridge sitting 5 mm above bottom coat hem (no back vent!)
+    std::vector<V3> hem_st;
+    constexpr int kHemN = 8;
+    hem_st.reserve(kHemN + 1);
+    const float y_hem = 0.840f * h_scale;
+    const float z_hem_ref = sample_garment_back_z(out_mesh, 0.0f, y_hem, h_scale, -0.115f * h_scale);
+    for (int hi = 0; hi <= kHemN; ++hi) {
+      const float xh = (-1.0f + 2.0f * static_cast<float>(hi) / static_cast<float>(kHemN)) * 0.105f;
+      const float zb = std::clamp(sample_garment_back_z(out_mesh, xh * h_scale, y_hem, h_scale, z_hem_ref),
+                                  z_hem_ref - 0.018f * h_scale, z_hem_ref + 0.014f * h_scale);
+      hem_st.push_back({xh * h_scale, y_hem, zb - 0.0010f * h_scale});
+    }
+    emit_tube(props, hem_st, 0.00090f * h_scale, 0.00090f * h_scale, 5, false, m_wool, 1u, 0.74f, true);
+  }
+
+  // 3. Rugged Black Motorola-Style BaunaMesh Radio clipped neatly to Lukas's belt/open-coat border (`+0.118f`)!
+  //    Adapts cleanly to broader athletic V-taper chest: samples BOTH jeans (`low_mesh`) and wool coat (`out_mesh`)
+  //    so radio sits 100% proud of belt/coat edge with ZERO coat clipping or floating air gap!
   const uint8_t m_rad = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
   const uint8_t m_hw  = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
-  const float rx = 0.112f * h_scale;
-  const float ry = 1.004f * h_scale;
-  const float rz = sample_garment_front_z(low_mesh, rx, ry, h_scale, 0.098f * h_scale) + 0.018f * h_scale;
-  // Main rugged housing tilted cleanly along hip contour
-  const V3 ax_x{0.82f, 0.0f, -0.57f};
+  const float rx = 0.118f * h_scale;
+  const float ry = 0.996f * h_scale;
+  const float low_z = sample_garment_front_z(low_mesh, rx, ry, h_scale, 0.098f * h_scale);
+  const float coat_z = sample_garment_front_z(out_mesh, rx, ry, h_scale, -1e8f);
+  const float rz = std::max(low_z + 0.019f * h_scale, coat_z + 0.017f * h_scale);
+  // Main rugged housing tilted cleanly along hip/waist contour (`+30 deg` yaw wrapping torso!)
+  const V3 ax_x{0.86f, 0.0f, -0.51f};
   const V3 ax_y{0.0f, 1.0f, 0.0f};
-  const V3 ax_z{0.57f, 0.0f, 0.82f};
+  const V3 ax_z{0.51f, 0.0f, 0.86f};
   emit_box(props, {rx, ry, rz}, ax_x, ax_y, ax_z,
-           {0.022f * h_scale, 0.052f * h_scale, 0.014f * h_scale}, m_rad, 1u, 0.65f);
-  // Recessed horizontal speaker grille louvers + top metallic display bezel + side PTT bar on radio face!
-  const V3 rface = V3{rx, ry, rz} + ax_z * (0.0145f * h_scale);
-  for (int sl = 0; sl < 4; ++sl) {
-    const float sy = (-0.024f + static_cast<float>(sl) * 0.0072f) * h_scale;
+           {0.0205f * h_scale, 0.054f * h_scale, 0.0145f * h_scale}, m_rad, 1u, 0.66f);
+  // Lower heavy-duty battery pack base & molded shoulder bevel ring
+  const V3 rbot = V3{rx, ry, rz} - ax_y * (0.046f * h_scale) - ax_z * (0.0022f * h_scale);
+  emit_box(props, rbot, ax_x, ax_y, ax_z,
+           {0.0190f * h_scale, 0.016f * h_scale, 0.0156f * h_scale}, m_rad, 1u, 0.58f);
+  // Recessed dark speaker grille frame + 6 crisp horizontal speaker louvers on front face!
+  const V3 rface = V3{rx, ry, rz} + ax_z * (0.0150f * h_scale);
+  emit_box(props, rface + ax_y * (-0.012f * h_scale), ax_x, ax_y, ax_z,
+           {0.0148f * h_scale, 0.025f * h_scale, 0.0014f * h_scale}, m_rad, 1u, 0.50f);
+  for (int sl = 0; sl < 6; ++sl) {
+    const float sy = (-0.032f + static_cast<float>(sl) * 0.0060f) * h_scale;
     emit_box(props, rface + V3{0.0f, sy, 0.0f}, ax_x, ax_y, ax_z,
-             {0.0155f * h_scale, 0.0018f * h_scale, 0.0018f * h_scale}, m_hw, 1u, 0.68f);
+             {0.0138f * h_scale, 0.0014f * h_scale, 0.0018f * h_scale}, m_hw, 1u, 0.72f);
   }
-  emit_box(props, rface + V3{0, 0.022f * h_scale, 0}, ax_x, ax_y, ax_z,
-           {0.014f * h_scale, 0.012f * h_scale, 0.0018f * h_scale}, m_hw, 1u, 0.82f);
+  // Upper metallic/glass display window & tactile keypad bevel
+  emit_box(props, rface + ax_y * (0.025f * h_scale), ax_x, ax_y, ax_z,
+           {0.0132f * h_scale, 0.0125f * h_scale, 0.0018f * h_scale}, m_hw, 1u, 0.84f);
+  // Small warm-red TX status LED on upper-left corner of radio front bezel
+  emit_box(props, rface + ax_x * (-0.0145f * h_scale) + ax_y * (0.014f * h_scale) + ax_z * (0.0012f * h_scale),
+           ax_x, ax_y, ax_z, {0.0022f * h_scale, 0.0022f * h_scale, 0.0014f * h_scale}, m_hw, 1u, 0.48f);
   // Lateral Push-To-Talk (PTT) side button bar
-  emit_box(props, V3{rx, ry + 0.006f * h_scale, rz} + ax_x * (0.023f * h_scale), ax_x, ax_y, ax_z,
-           {0.0024f * h_scale, 0.016f * h_scale, 0.006f * h_scale}, m_rad, 1u, 0.60f);
-  // Dual top volume/channel knobs + flexible 13 cm whip antenna!
-  emit_cylinder(props, {rx + 0.008f * h_scale, ry + 0.052f * h_scale, rz},
-                {rx + 0.008f * h_scale, ry + 0.066f * h_scale, rz},
-                0.0055f * h_scale, 0.0048f * h_scale, 8, true, m_rad, 1u, 0.68f);
-  emit_cylinder(props, {rx - 0.008f * h_scale, ry + 0.052f * h_scale, rz},
-                {rx - 0.005f * h_scale, ry + 0.182f * h_scale, rz - 0.004f * h_scale},
-                0.0030f * h_scale, 0.0017f * h_scale, 8, true, m_rad, 1u, 0.66f);
-  res.prop_primitives += 10u;
+  emit_box(props, V3{rx, ry + 0.006f * h_scale, rz} + ax_x * (0.022f * h_scale), ax_x, ax_y, ax_z,
+           {0.0024f * h_scale, 0.018f * h_scale, 0.006f * h_scale}, m_rad, 1u, 0.60f);
+  // Dual top rotary volume/channel knobs + flexible 13.5 cm tapered whip antenna
+  emit_cylinder(props, {rx + 0.008f * h_scale, ry + 0.054f * h_scale, rz},
+                {rx + 0.008f * h_scale, ry + 0.069f * h_scale, rz},
+                0.0058f * h_scale, 0.0050f * h_scale, 8, true, m_rad, 1u, 0.68f);
+  emit_cylinder(props, {rx - 0.008f * h_scale, ry + 0.054f * h_scale, rz},
+                {rx - 0.005f * h_scale, ry + 0.187f * h_scale, rz - 0.004f * h_scale},
+                0.0028f * h_scale, 0.0014f * h_scale, 8, true, m_rad, 1u, 0.66f);
+  emit_cylinder(props, {rx - 0.008f * h_scale, ry + 0.053f * h_scale, rz},
+                {rx - 0.008f * h_scale, ry + 0.064f * h_scale, rz},
+                0.0052f * h_scale, 0.0036f * h_scale, 8, true, m_rad, 1u, 0.62f);
+  res.prop_primitives += 18u;
 }
 
 void emit_hannah_stethoscope(
@@ -883,18 +1075,54 @@ void attach_hero_handheld_clipboard_after_pose(
   clip_mesh.hounsfield_units = 850.0f;
 
   if (is_lukas_clip) {
-    // Reference Photo 1: Lukas's birch wooden German street-map clipboard tilted cleanly UP-RIGHT across
-    // his waist/lower chest (+30 deg clockwise) pixel-locked to Ref 1 overlay with zero thumb poke-through!
-    apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 46.0f, h_scale);
+    // SOTA Reference Photo 1: Lukas's birch wooden German street-map clipboard cradled cleanly UP-RIGHT across
+    // his waist/lower chest (+30 deg clockwise) with right fingers gently gripping the lower clipboard edge
+    // and steel spring-clip + paper stack resting cleanly in front of right torso/coat (ZERO thumb clipping!)
+    apply_hero_natural_hand_cascade_and_grip(skel, 22.0f, 38.0f, h_scale);
+    // Recompute hand_r centroid AFTER finger cascade so clipboard seats against the curled palm & cradle!
+    V3 hand_r_post{};
+    size_t cnt_r_post = 0u;
+    for (const auto& part : skel.parts) {
+      if (part.name != "Skin_Hands") continue;
+      const size_t nv = part.positions.size() / 3u;
+      if (part.vertex_joint_id.size() != nv) continue;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (part.vertex_joint_id[i] == 13u) {
+          hand_r_post = hand_r_post + V3{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+          ++cnt_r_post;
+        }
+      }
+    }
+    if (cnt_r_post > 4u) hand_r = hand_r_post * (1.0f / static_cast<float>(cnt_r_post));
+    // Local torso/coat front Z directly behind clipboard center (adapts cleanly to broader athletic chest Z
+    // without getting pushed forward by lateral sleeve/arm vertices on wide deltoid frames!)
+    const float clip_cx = hand_r.x + 0.030f * h_scale;
+    const float clip_cy = hand_r.y + 0.002f * h_scale;
+    float coat_front_z = torso_z_right;
+    for (const auto& part : skel.parts) {
+      if (part.name != "Clothing_OuterLayer") continue;
+      const size_t nv = part.positions.size() / 3u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const float px = part.positions[i * 3u];
+        const float py = part.positions[i * 3u + 1u];
+        const float pz = part.positions[i * 3u + 2u];
+        if (px > clip_cx - 0.085f * h_scale && px < clip_cx + 0.085f * h_scale &&
+            py > clip_cy - 0.090f * h_scale && py < clip_cy + 0.135f * h_scale) {
+          coat_front_z = std::max(coat_front_z, pz);
+        }
+      }
+    }
+    // Place clipboard back slightly in front of local chest/coat AND behind/inside the right curled palm so palm cradles it!
     const V3 ctr{
-        hand_r.x + 0.056f * h_scale,
-        hand_r.y + 0.018f * h_scale,
-        std::max(hand_r.z - 0.084f * h_scale, torso_z_right + 0.004f * h_scale),
+        clip_cx,
+        clip_cy,
+        std::max(hand_r.z - 0.015f * h_scale, coat_front_z + 0.007f * h_scale),
     };
-    const V3 ax_r = norm3({0.84f, -0.52f,  0.12f});
-    const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});
+    // Clockwise tilt matching Ref 1 (~30 deg): top-left to bottom-right long axis angled ~32 deg from vertical
+    const V3 ax_r = norm3({0.82f, -0.55f,  0.14f});
+    const V3 ax_u = norm3({0.53f,  0.83f, -0.15f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
-    // Reference Photo 1: steel spring clip sits prominently along the upper-right tilted long edge (`clip_edge = +1`)!
+    // Reference Photo 1: machined steel spring clip w/ twin thumb-loops sits along the right long edge (`clip_edge = +1`)!
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, true, 13u, false, 1);
   } else if (is_hannah_hip) {
     // Reference Photo 2 (Hannah #1): Mirror `Clothing_HeroStethoscope` across live neck/chest centerline so the

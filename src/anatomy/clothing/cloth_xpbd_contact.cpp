@@ -76,9 +76,95 @@ void ClothContactGrid::append_mesh(const ProceduralBoneMesh& mesh, uint8_t layer
     const V3 fn = cross3(b - a, c - a);
     const float fl = len3(fn);
     if (fl < 1e-9f) continue;
-    tris.push_back({a, b, c, fn * (1.0f / fl), layer_tag});
+    const V3 ctr = (a + b + c) * (1.0f / 3.0f);
+    float r2 = 0.0f;
+    r2 = std::max(r2, len2_3(a - ctr));
+    r2 = std::max(r2, len2_3(b - ctr));
+    r2 = std::max(r2, len2_3(c - ctr));
+    tris.push_back({a, b, c, ctr, fn * (1.0f / fl), layer_tag, r2});
   }
 }
+
+namespace {
+
+struct LayerQueryResult {
+  bool found = false;
+  float pen_m = 0.0f;
+  V3 q{};
+  V3 n{};
+};
+
+inline LayerQueryResult query_layer_contact(
+    const std::vector<ColliderTri>& tris,
+    const std::vector<uint32_t>& cell_offsets,
+    const std::vector<uint32_t>& cell_tris,
+    const V3& bmin,
+    float inv_cell,
+    int nx,
+    int ny,
+    int nz,
+    float query_margin,
+    const V3& p,
+    const V3& cloth_n_hint,
+    uint8_t target_layer,
+    float clear_m) noexcept {
+  LayerQueryResult res{};
+  if (tris.empty() || nx <= 0 || ny <= 0 || nz <= 0) return res;
+  const int ix = static_cast<int>(std::floor((p.x - bmin.x) * inv_cell));
+  const int iy = static_cast<int>(std::floor((p.y - bmin.y) * inv_cell));
+  const int iz = static_cast<int>(std::floor((p.z - bmin.z) * inv_cell));
+  if (ix < 0 || ix >= nx || iy < 0 || iy >= ny || iz < 0 || iz >= nz) return res;
+
+  const size_t ci = (static_cast<size_t>(iz) * static_cast<size_t>(ny) + static_cast<size_t>(iy)) *
+                        static_cast<size_t>(nx) + static_cast<size_t>(ix);
+  const uint32_t beg = cell_offsets[ci];
+  const uint32_t end = cell_offsets[ci + 1u];
+  if (beg >= end) return res;
+
+  const float max_d2 = query_margin * query_margin;
+  float best_d2 = max_d2;
+  V3 best_q{};
+  V3 best_n{};
+
+  for (uint32_t k = beg; k < end; ++k) {
+    const ColliderTri& tr = tris[cell_tris[k]];
+    if (tr.layer != target_layer) continue;
+    if (dot3(cloth_n_hint, tr.n) < -0.18f) continue;
+    // Conservative AABB-sphere lower-bound pruning before Voronoi point-on-triangle distance
+    const V3 dctr = p - tr.ctr;
+    const float lb = len3(dctr) - std::sqrt(tr.aabb_r2) - clear_m;
+    if (lb > 0.0f && lb * lb >= best_d2) continue;
+
+    const V3 q = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
+    const V3 diff = p - q;
+    const float d2 = len2_3(diff);
+    if (d2 < best_d2) {
+      best_d2 = d2;
+      best_q = q;
+      best_n = tr.n;
+      res.found = true;
+    }
+  }
+  if (!res.found) return res;
+
+  const float signed_h = dot3(p - best_q, best_n);
+  if (signed_h >= clear_m) {
+    res.found = false;
+    return res;
+  }
+
+  const float pen = clear_m - signed_h;
+  if (pen > query_margin * 1.25f) {
+    res.found = false;
+    return res;
+  }
+  res.pen_m = pen;
+  res.q = best_q;
+  res.n = best_n;
+  return res;
+}
+
+}  // namespace
 
 void ClothContactGrid::finalize_grid(float cell_size_m, float query_margin_m) {
   cell_offsets.clear();
@@ -171,13 +257,45 @@ void ClothContactGrid::finalize_grid(float cell_size_m, float query_margin_m) {
   }
 }
 
+namespace {
+
+inline void apply_coulomb_tangent_friction(
+    V3& p,
+    const V3& p_prev,
+    const V3& n,
+    float push_m,
+    float friction_mu,
+    float static_ratio) noexcept {
+  if (friction_mu <= 0.0f) return;
+  const V3 step = p - p_prev;
+  const V3 step_tan = step - n * dot3(step, n);
+  const float tan_len = len3(step_tan);
+  if (tan_len <= 1e-7f) return;
+
+  const float mu_s = friction_mu * std::clamp(static_ratio, 1.0f, 2.0f);
+  const float stick_thresh = mu_s * push_m;
+  if (tan_len <= stick_thresh) {
+    // Static stiction: grips sub-millimeter tangential creep (straps, collars, waistbands hold firm!)
+    p = p - step_tan * 0.88f;
+  } else {
+    // Smooth dynamic Coulomb kinetic sliding: |F_t| = mu_k * |F_n|, C1-continuous decay
+    const float excess = tan_len - stick_thresh;
+    const float kinetic_cap = friction_mu * push_m * 1.25f;
+    const float damp = std::min(0.78f, std::min(kinetic_cap, excess * 0.55f + stick_thresh * 0.25f) / tan_len);
+    p = p - step_tan * damp;
+  }
+}
+
+}  // namespace
+
 bool ClothContactGrid::resolve_vertex_contact(
     V3& p,
     const V3& p_prev,
     const V3& cloth_n_hint,
     float min_clearance_m,
     float friction_mu,
-    float& out_pen_m) const noexcept {
+    float& out_pen_m,
+    float static_ratio) const noexcept {
   out_pen_m = 0.0f;
   if (tris.empty() || nx <= 0 || ny <= 0 || nz <= 0) return false;
 
@@ -202,6 +320,9 @@ bool ClothContactGrid::resolve_vertex_contact(
     const ColliderTri& tr = tris[cell_tris[k]];
     // Ignore opposite-facing surface triangles (far side of thin forearm/ankle/collar!)
     if (dot3(cloth_n_hint, tr.n) < -0.18f) continue;
+    const V3 dctr = p - tr.ctr;
+    const float lb = len3(dctr) - std::sqrt(tr.aabb_r2) - min_clearance_m;
+    if (lb > 0.0f && lb * lb >= best_d2) continue;
 
     const V3 q = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
     const V3 diff = p - q;
@@ -223,60 +344,81 @@ bool ClothContactGrid::resolve_vertex_contact(
   if (pen > query_margin * 1.15f) return false;
 
   out_pen_m = pen;
-  const float push = std::min(pen, 0.018f);
+  const float push = std::min(pen, 0.022f);
   p = p + best_n * push;
-
-  // Physical Coulomb static/dynamic friction along the tangent plane of the substrate!
-  const V3 step = p - p_prev;
-  const V3 step_tan = step - best_n * dot3(step, best_n);
-  const float tan_len = len3(step_tan);
-  if (tan_len > 1e-7f && friction_mu > 0.0f) {
-    const float stick_thresh = friction_mu * push;
-    if (tan_len <= stick_thresh) {
-      p = p - step_tan * 0.82f;  // Static stiction grip (shoulders/waistbands hold cleanly!)
-    } else {
-      const float damp = std::min(0.72f, stick_thresh / tan_len);
-      p = p - step_tan * damp;   // Dynamic kinetic sliding friction
-    }
-  }
+  apply_coulomb_tangent_friction(p, p_prev, best_n, push, friction_mu, static_ratio);
   return true;
+}
+
+bool ClothContactGrid::resolve_multilayer_contact(
+    V3& p,
+    const V3& p_prev,
+    const V3& cloth_n_hint,
+    float min_clearance_m,
+    float cloth_half_thickness_m,
+    const std::array<float, 4>& layer_lofts,
+    float friction_mu,
+    float static_ratio,
+    float& out_max_pen_m,
+    uint8_t* out_hit_layers) const noexcept {
+  out_max_pen_m = 0.0f;
+  if (out_hit_layers) *out_hit_layers = 0u;
+  if (tris.empty() || nx <= 0 || ny <= 0 || nz <= 0) return false;
+
+  bool any_hit = false;
+  uint8_t hit_mask = 0u;
+  // Strict inner-to-outer sequential projection: Skin(0) -> BaseLayer(1) -> LowerLayer(2) -> Footwear(3).
+  // Each active layer adds its own thickness-offset air-loft so outerwear rests naturally over inner knitwear.
+  for (uint8_t layer = 0u; layer < 4u; ++layer) {
+    const float layer_clear =
+        min_clearance_m + cloth_half_thickness_m + std::max(0.0f, layer_lofts[layer]);
+    const LayerQueryResult qr = query_layer_contact(
+        tris, cell_offsets, cell_tris, bmin, inv_cell, nx, ny, nz, query_margin, p, cloth_n_hint,
+        layer, layer_clear);
+    if (!qr.found) continue;
+
+    out_max_pen_m = std::max(out_max_pen_m, qr.pen_m);
+    // Allow deeper single-step correction across multiple layers while clamping per-iteration jump safely
+    const float push = std::min(qr.pen_m, 0.028f);
+    p = p + qr.n * push;
+    apply_coulomb_tangent_friction(p, p_prev, qr.n, push, friction_mu, static_ratio);
+    hit_mask |= static_cast<uint8_t>(1u << layer);
+    any_hit = true;
+  }
+  if (out_hit_layers) *out_hit_layers = hit_mask;
+  return any_hit;
 }
 
 float ClothContactGrid::measure_penetration_m(
     const V3& p,
     const V3& cloth_n_hint,
     float min_clearance_m) const noexcept {
-  if (tris.empty() || nx <= 0 || ny <= 0 || nz <= 0) return 0.0f;
-  const int ix = static_cast<int>(std::floor((p.x - bmin.x) * inv_cell));
-  const int iy = static_cast<int>(std::floor((p.y - bmin.y) * inv_cell));
-  const int iz = static_cast<int>(std::floor((p.z - bmin.z) * inv_cell));
-  if (ix < 0 || ix >= nx || iy < 0 || iy >= ny || iz < 0 || iz >= nz) return 0.0f;
-
-  const size_t ci = (static_cast<size_t>(iz) * static_cast<size_t>(ny) + static_cast<size_t>(iy)) *
-                        static_cast<size_t>(nx) + static_cast<size_t>(ix);
-  const uint32_t beg = cell_offsets[ci];
-  const uint32_t end = cell_offsets[ci + 1u];
-  const float max_d2 = query_margin * query_margin;
-  float best_d2 = max_d2;
-  bool found = false;
-  V3 best_q{}, best_n{};
-  for (uint32_t k = beg; k < end; ++k) {
-    const ColliderTri& tr = tris[cell_tris[k]];
-    if (dot3(cloth_n_hint, tr.n) < -0.18f) continue;
-    const V3 q = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
-    const float d2 = len2_3(p - q);
-    if (d2 < best_d2) {
-      best_d2 = d2;
-      best_q = q;
-      best_n = tr.n;
-      found = true;
-    }
+  float worst = 0.0f;
+  for (uint8_t layer = 0u; layer < 4u; ++layer) {
+    const LayerQueryResult qr = query_layer_contact(
+        tris, cell_offsets, cell_tris, bmin, inv_cell, nx, ny, nz, query_margin, p, cloth_n_hint,
+        layer, min_clearance_m);
+    if (qr.found) worst = std::max(worst, qr.pen_m);
   }
-  if (!found) return 0.0f;
-  const float signed_h = dot3(p - best_q, best_n);
-  if (signed_h >= min_clearance_m) return 0.0f;
-  const float pen = min_clearance_m - signed_h;
-  return (pen <= query_margin * 1.15f) ? pen : 0.0f;
+  return worst;
+}
+
+float ClothContactGrid::measure_multilayer_penetration_m(
+    const V3& p,
+    const V3& cloth_n_hint,
+    float min_clearance_m,
+    float cloth_half_thickness_m,
+    const std::array<float, 4>& layer_lofts) const noexcept {
+  float worst = 0.0f;
+  for (uint8_t layer = 0u; layer < 4u; ++layer) {
+    const float layer_clear =
+        min_clearance_m + cloth_half_thickness_m + std::max(0.0f, layer_lofts[layer]);
+    const LayerQueryResult qr = query_layer_contact(
+        tris, cell_offsets, cell_tris, bmin, inv_cell, nx, ny, nz, query_margin, p, cloth_n_hint,
+        layer, layer_clear);
+    if (qr.found) worst = std::max(worst, qr.pen_m);
+  }
+  return worst;
 }
 
 void BeltStrapField::extract_from_skeleton(const ProceduralSkeleton& skel, float h_scale) {

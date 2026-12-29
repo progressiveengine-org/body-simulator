@@ -30,45 +30,91 @@ inline float tx_vnoise3(const V3& p) noexcept {
 /// Evaluates high-resolution 2D procedural A4 printed document sheet on `Clothing_HeroClipboard`.
 void eval_printed_clipboard_paper(const HitInfo& hit, SurfaceProps& sp) noexcept {
   sp.cls = BsdfClass::DiffuseOpaque;
-  const float paper_grain = (tx_vnoise3(hit.pos * 180.0f) - 0.5f) * 0.03f;
+  const float paper_grain = (tx_vnoise3(hit.pos * 220.0f) - 0.5f) * 0.025f +
+                            (tx_vnoise3(hit.pos * 540.0f + V3{1.7f, 4.1f, 2.3f}) - 0.5f) * 0.015f;
   V3 paper{0.84f + paper_grain, 0.83f + paper_grain, 0.80f + paper_grain};
   const float v = clamp01((hit.v_uv - 0.02f) / 0.96f);  // 0 bottom -> 1 top
 
   if (hit.u_uv < 0.50f) {
-    // Lukas Weber Reference Photo 1: Upper-half printed council roster table + Lower-half pastel European street map!
+    // SOTA #01 Lukas Weber Ref 1 / 8K Municipal Document Sheet:
+    //   - Upper half (`v in 0.57..0.94`): Crisp German council / municipal zoning table w/ ruled columns & dark printed glyph lines
+    //   - Lower half (`v in 0.05..0.57`): Detailed Baunatal technical street map (Bauna river, sage parks, peach blocks,
+    //     charcoal local road grid, golden secondary arterial, vermilion highway, cobalt municipal ring road & compass!)
     const float u = clamp01((hit.u_uv - 0.02f) / 0.46f);
-    const bool in_margin = (u < 0.06f || u > 0.94f || v < 0.05f || v > 0.93f);
-    if (!in_margin && v < 0.60f) {
-      const float mu = (u - 0.06f) / 0.88f;
-      const float mv = (v - 0.05f) / 0.55f;
-      paper = {0.86f, 0.84f, 0.77f};
-      const float park_n = tx_vnoise3({mu * 4.2f + 1.2f, mv * 4.2f + 2.7f, 0.5f});
-      if (park_n > 0.54f) paper = {0.56f, 0.75f, 0.49f};
-      const float block_n = tx_vnoise3({mu * 7.5f + 5.1f, mv * 7.5f + 1.4f, 0.8f});
-      if (park_n <= 0.54f && block_n > 0.58f) paper = {0.87f, 0.76f, 0.66f};
-      const float river_y = 0.26f + 0.14f * std::sin(mu * 4.8f + 0.6f);
-      if (std::fabs(mv - river_y) < 0.030f) paper = {0.48f, 0.68f, 0.85f};
-      const float gx = std::fabs(std::sin((mu * 5.8f + mv * 0.7f) * kPi));
-      const float gy = std::fabs(std::sin((mv * 5.2f - mu * 0.5f) * kPi));
-      if (gx < 0.072f || gy < 0.080f) paper = {0.46f, 0.44f, 0.40f};
-      const float main_y = 0.48f + 0.22f * mu;
-      if (std::fabs(mv - main_y) < 0.028f) paper = {0.92f, 0.73f, 0.34f};
-      const float art_y = 0.68f - 0.42f * mu;
-      if (std::fabs(mv - art_y) < 0.018f) paper = {0.88f, 0.40f, 0.32f};
-      const float sec_r = std::hypot(mu - 0.52f, mv - 0.46f);
-      if (std::fabs(sec_r - 0.28f) < 0.013f) paper = {0.26f, 0.44f, 0.72f};
-      if (mu < 0.016f || mu > 0.984f || mv < 0.020f || mv > 0.980f) paper = {0.20f, 0.21f, 0.24f};
-    } else if (!in_margin) {
-      const float tu = (u - 0.06f) / 0.88f;
-      const float tv = (v - 0.61f) / 0.32f;
-      const float row_f = tv * 11.0f;
-      const float row_fr = row_f - std::floor(row_f);
-      if (row_fr < 0.09f || tv > 0.96f || tu < 0.015f || tu > 0.985f ||
-          std::fabs(tu - 0.30f) < 0.009f || std::fabs(tu - 0.66f) < 0.009f) {
-        paper = {0.24f, 0.26f, 0.30f};
-      } else if (row_fr > 0.35f && row_fr < 0.68f && tu > 0.04f && tu < 0.92f) {
-        const float word_n = tx_vnoise3({tu * 36.0f, std::floor(row_f) * 3.7f, 1.3f});
-        if (word_n > 0.42f) paper = {0.28f, 0.30f, 0.34f};
+    const bool in_margin = (u < 0.045f || u > 0.955f || v < 0.045f || v > 0.945f);
+    paper = {0.87f, 0.84f, 0.77f};
+    if (!in_margin) {
+      // Crisp double municipal sheet neatline border around the printed panel
+      if (u < 0.056f || u > 0.944f || v < 0.056f || v > 0.934f) {
+        paper = {0.19f, 0.20f, 0.23f};
+      } else if (u < 0.062f || u > 0.938f || v < 0.062f || v > 0.928f) {
+        paper = {0.82f, 0.80f, 0.74f};
+      } else if (v < 0.57f) {
+        // ---- BAUNATAL TECHNICAL STREET MAP (Lower Panel) ----
+        const float mu = (u - 0.062f) / 0.876f;
+        const float mv = (v - 0.062f) / 0.508f;
+        paper = {0.85f, 0.82f, 0.74f};
+        // Subtle pale-blue coordinate survey grid
+        const float gfx = std::fabs(std::sin(mu * 14.0f * kPi));
+        const float gfy = std::fabs(std::sin(mv * 8.0f * kPi));
+        if (gfx < 0.025f || gfy < 0.025f) paper = {0.76f, 0.79f, 0.81f};
+        // Sage-green public park & woodland blocks
+        const float park_n = tx_vnoise3({mu * 4.8f + 1.4f, mv * 4.2f + 2.3f, 0.7f});
+        if (park_n > 0.56f) paper = {0.56f, 0.73f, 0.49f};
+        // Warm buff/terracotta urban residential blocks
+        const float block_n = tx_vnoise3({mu * 8.6f + 4.7f, mv * 7.6f + 1.1f, 2.2f});
+        if (park_n <= 0.56f && block_n > 0.54f && block_n < 0.68f) paper = {0.88f, 0.74f, 0.61f};
+        // Winding pale-cerulean Bauna river channel w/ darker shoreline rim
+        const float river_y = 0.24f + 0.13f * std::sin(mu * 5.2f + 0.5f);
+        const float r_d = std::fabs(mv - river_y);
+        if (r_d < 0.026f) paper = {0.46f, 0.68f, 0.86f};
+        else if (r_d < 0.036f) paper = {0.32f, 0.48f, 0.62f};
+        // Dark charcoal municipal street grid + secondary diagonals
+        const float gx = std::fabs(std::sin((mu * 6.4f + mv * 0.55f) * kPi));
+        const float gy = std::fabs(std::sin((mv * 5.6f - mu * 0.45f) * kPi));
+        if (gx < 0.068f || gy < 0.074f) paper = {0.23f, 0.24f, 0.27f};
+        // Secondary cross-avenues & cul-de-sacs
+        if (std::fabs(mu * 0.85f + mv * 0.55f - 0.56f) < 0.022f || std::fabs(mv - (0.42f + 0.24f * std::cos(mu * 4.2f))) < 0.024f) {
+          paper = {0.28f, 0.29f, 0.32f};
+        }
+        // Major golden-amber arterial road (Bundesstrasse)
+        if (std::fabs(mv - (0.46f + 0.24f * mu)) < 0.030f) paper = {0.90f, 0.70f, 0.28f};
+        if (std::fabs(mv - (0.46f + 0.24f * mu)) < 0.007f) paper = {0.92f, 0.82f, 0.52f};
+        // Vermilion-red diagonal expressway / rail corridor
+        if (std::fabs(mv - (0.68f - 0.44f * mu)) < 0.019f) paper = {0.80f, 0.30f, 0.24f};
+        // Cobalt-blue municipal ring road / roundabout
+        const float sec_r = std::hypot(mu - 0.48f, mv - 0.45f);
+        if (std::fabs(sec_r - 0.27f) < 0.015f) paper = {0.20f, 0.42f, 0.74f};
+        // Tiny red-dot center mark & crosshair coordinates
+        if (std::hypot(mu - 0.48f, mv - 0.45f) < 0.026f) paper = {0.82f, 0.20f, 0.16f};
+      } else {
+        // ---- MUNICIPAL COUNCIL ROSTER / TABLE (Upper Panel) ----
+        const float tu = (u - 0.062f) / 0.876f;
+        const float tv = (v - 0.570f) / 0.358f;
+        paper = {0.88f, 0.86f, 0.80f};
+        // Bold dark-blue header bar
+        if (tv > 0.90f) {
+          paper = (tu < 0.72f) ? V3{0.19f, 0.25f, 0.36f} : V3{0.64f, 0.68f, 0.73f};
+        } else {
+          const float row_f = (tv / 0.90f) * 13.0f;
+          const float row_fr = row_f - std::floor(row_f);
+          const int row_i = static_cast<int>(std::floor(row_f));
+          // Horizontal row rules & 3 crisp vertical column dividers
+          if (row_fr < 0.12f || std::fabs(tu - 0.28f) < 0.012f || std::fabs(tu - 0.66f) < 0.012f) {
+            paper = {0.20f, 0.22f, 0.26f};
+          } else if (row_fr > 0.30f && row_fr < 0.74f) {
+            // Deterministic crisp printed word/symbol cells (replaces mushy blobs with legible ink lines)
+            const float col_u = (tu < 0.27f) ? (tu / 0.27f) : ((tu < 0.65f) ? ((tu - 0.29f) / 0.36f) : ((tu - 0.67f) / 0.32f));
+            const float cell_f = col_u * 13.0f;
+            const float cell_fr = cell_f - std::floor(cell_f);
+            const int cell_i = static_cast<int>(std::floor(cell_f));
+            const float glyph_h = tx_vnoise3({static_cast<float>(cell_i) * 3.1f, static_cast<float>(row_i) * 5.7f, static_cast<float>(col_u > 1.0f ? 2 : 0)});
+            const float glyph_v = tx_vnoise3({static_cast<float>(cell_i) * 7.3f + 1.2f, row_fr * 8.0f, static_cast<float>(row_i) * 2.3f});
+            if (cell_fr > 0.18f && cell_fr < 0.82f && glyph_h > 0.22f && glyph_v > 0.44f) {
+              paper = {0.21f, 0.23f, 0.27f};
+            }
+          }
+        }
       }
     }
   } else {
@@ -249,49 +295,96 @@ bool eval_pt_textile_or_gear_material(
       const float diag = std::sin((hit.pos.x + hit.pos.y) * 3200.0f + hit.pos.z * 2100.0f);
       const float weave_m = tx_vnoise3(hit.pos * 220.0f) - 0.5f;
       const float slub = tx_vnoise3({hit.pos.x * 54.0f, hit.pos.y * 9.5f, hit.pos.z * 54.0f}) - 0.5f;
-      const float thigh_fade = smoothstep01(0.02f, -0.18f, y_pelv) * (1.0f - smoothstep01(-0.46f, -0.70f, y_pelv)) *
+      const float thigh_fade = smoothstep01(0.02f, -0.16f, y_pelv) * (1.0f - smoothstep01(-0.48f, -0.72f, y_pelv)) *
                                smoothstep01(0.025f, 0.105f, std::fabs(hit.pos.x)) * (1.0f - smoothstep01(0.145f, 0.21f, std::fabs(hit.pos.x))) *
                                clamp01(hit.n_shade.z);
-      const float whisk_env = std::exp(-std::pow((y_pelv - 0.01f) / 0.10f, 2.0f)) *
+      const float whisk_env = std::exp(-std::pow((y_pelv - 0.02f) / 0.11f, 2.0f)) *
                               smoothstep01(0.022f, 0.165f, std::fabs(hit.pos.x)) * clamp01(hit.n_shade.z);
       const float whisk = smoothstep01(0.40f, 0.92f, std::sin(y_pelv * 124.0f + std::fabs(hit.pos.x) * 32.0f)) * whisk_env;
       const float fly_seam = std::exp(-std::pow((hit.pos.x + 0.012f) / 0.0052f, 2.0f)) *
-                             smoothstep01(-0.14f, -0.04f, y_pelv) * (1.0f - smoothstep01(0.05f, 0.11f, y_pelv)) *
+                             smoothstep01(-0.18f, -0.05f, y_pelv) * (1.0f - smoothstep01(0.04f, 0.10f, y_pelv)) *
                              clamp01(hit.n_shade.z);
-      const float fly_stitch = fly_seam * smoothstep01(0.20f, 0.68f, std::sin(hit.pos.y * 620.0f));
-      // Classic curved front scoop hip pockets + crisp twin ochre denim topstitching (Lukas Ref 1 jeans!)
+      const float fly_stitch = fly_seam * smoothstep01(0.30f, 0.78f, std::sin(hit.pos.y * 520.0f));
+      // Classic curved front scoop hip pockets + crisp subtle tonal/copper denim topstitching (Lukas Ref 1 jeans!)
       const float ax_j = std::fabs(hit.pos.x);
-      const float pocket_curve = std::hypot((ax_j - 0.138f) / 0.058f, (y_pelv - 0.075f) / 0.068f);
+      const float pocket_curve = std::hypot((ax_j - 0.138f) / 0.058f, (y_pelv - 0.065f) / 0.068f);
       const float pocket_seam = std::exp(-std::pow((pocket_curve - 1.0f) / 0.085f, 2.0f)) *
                                 (1.0f - smoothstep01(0.205f, 0.235f, ax_j)) * clamp01(hit.n_shade.z);
       const float pocket_stitch = pocket_seam * smoothstep01(0.10f, 0.62f, std::sin((ax_j * 1.15f + hit.pos.y) * 680.0f));
       const float belt_loop = (ax_j > 0.056f && ax_j < 0.074f && y_pelv > 0.00f && y_pelv < 0.085f)
                                   ? std::exp(-std::pow((y_pelv - 0.042f) / 0.042f, 4.0f)) * clamp01(hit.n_shade.z)
                                   : 0.0f;
-      wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f + pocket_seam * 1.45f + belt_loop * 1.20f;
-      wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
+      // SOTA Back-View 5-Pocket Rear Denim Pockets, Tonal Arcuate Stitch, Center Back Seam & Knee-Back Honeycomb Fade
+      // (calibrated 1:1 to 8K back reference; strictly gated by posterior-facing `n_back` so front view stays intact!)
+      const bool is_light_summer_denim = (base_luma > 0.11f && base_c.z > base_c.x * 1.40f);
+      const float n_back = smoothstep01(-0.20f, -0.58f, hit.n_shade.z);
+      const float rear_act = (!is_light_summer_denim) ? n_back : 0.0f;
+      const float rp_dx = ax_j - 0.092f;
+      const float rp_dy = y_pelv - 0.012f;
+      // Classic 5-sided pentagonal rear patch pocket contour (top edge y=+0.048, bottom shield point y=-0.046)
+      const float rp_bot_f = smoothstep01(-0.005f, -0.032f, rp_dy);
+      const float rp_hw = 0.062f - 0.025f * rp_bot_f;
+      const float rp_in = smoothstep01(rp_hw + 0.003f, rp_hw - 0.002f, std::fabs(rp_dx)) *
+                          smoothstep01(0.052f, 0.046f, rp_dy) *
+                          smoothstep01(-0.053f, -0.045f, rp_dy + 0.012f * rp_bot_f);
+      const float rp_edge = smoothstep01(rp_hw + 0.004f, rp_hw, std::fabs(rp_dx)) *
+                            (1.0f - smoothstep01(rp_hw - 0.003f, rp_hw - 0.008f, std::fabs(rp_dx))) *
+                            smoothstep01(0.055f, 0.049f, rp_dy) *
+                            smoothstep01(-0.056f, -0.048f, rp_dy + 0.012f * rp_bot_f);
+      const float rp_top_stitch = std::exp(-std::pow((rp_dy - 0.044f) / 0.0032f, 2.0f)) *
+                                  smoothstep01(rp_hw + 0.002f, rp_hw - 0.003f, std::fabs(rp_dx)) * rear_act;
+      // Tonal arcuate double-curve stitch inside each rear pocket (Lukas 8K back jeans!)
+      const float arc_curve1 = rp_dy - (0.006f - 0.026f * std::sin(clamp01((rp_dx + 0.044f) / 0.088f) * kPi));
+      const float arc_curve2 = rp_dy - (-0.011f - 0.021f * std::sin(clamp01((rp_dx + 0.036f) / 0.072f) * kPi));
+      const float rp_arc = (std::exp(-std::pow(arc_curve1 / 0.0034f, 2.0f)) +
+                            0.85f * std::exp(-std::pow(arc_curve2 / 0.0030f, 2.0f))) *
+                           smoothstep01(0.046f, 0.036f, std::fabs(rp_dx)) * rear_act;
+      const float rp_stitch = (rp_edge + rp_top_stitch * 0.85f + rp_arc * 0.90f) *
+                              smoothstep01(0.08f, 0.62f, std::sin((ax_j * 1.4f + hit.pos.y) * 760.0f));
+      // Center back seat seam & rear horizontal yoke seam (strictly posterior)
+      const float back_seam = (std::exp(-std::pow(hit.pos.x / 0.0055f, 2.0f)) *
+                               smoothstep01(-0.25f, -0.15f, y_pelv) * (1.0f - smoothstep01(0.075f, 0.10f, y_pelv)) +
+                               0.70f * std::exp(-std::pow((y_pelv - 0.072f) / 0.0042f, 2.0f)) *
+                               (1.0f - smoothstep01(0.135f, 0.165f, ax_j))) * rear_act;
+      // Knee-back honeycomb wear/fade & oblique crease network (`y_pelv ~ -0.32..-0.64`)
+      const float knee_back_env = std::exp(-std::pow((y_pelv + 0.47f) / 0.135f, 2.0f)) * rear_act;
+      const float honey_a = std::sin(hit.pos.x * 92.0f + hit.pos.y * 118.0f);
+      const float honey_b = std::sin(hit.pos.x * 92.0f - hit.pos.y * 118.0f);
+      const float knee_honey = smoothstep01(0.18f, 0.82f, honey_a * honey_b) * knee_back_env;
+      const float rear_knee_crease = smoothstep01(0.35f, 0.90f, std::sin(y_pelv * 86.0f + ax_j * 28.0f)) * knee_back_env;
+      wv_u = diag * 1.05f + weave_m * 1.15f + fly_seam * 2.40f + pocket_seam * 1.65f + belt_loop * 1.25f +
+             (rp_in * 1.55f + rp_edge * 1.35f + rp_arc * 1.85f + back_seam * 1.90f + knee_honey * 1.15f) * rear_act;
+      wv_v = std::sin((hit.pos.x - hit.pos.y) * 1850.0f) * 0.42f + whisk * 1.05f + rear_knee_crease * 0.85f;
       // Phase K24 Authentic Vintage Stonewashed Light-Blue Cotton Denim (white faded cotton weft slubs + high-contrast
       // dark-indigo whisker valleys & pocket/fly shadow seams -> kills flat baby-blue plastic shorts on Kira!)
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.22f;
-      const bool is_light_summer_denim = (base_luma > 0.11f && base_c.z > base_c.x * 1.40f);
-      const float fade_w = is_light_summer_denim ? 0.44f : 0.42f;
-      const float whisk_w = is_light_summer_denim ? 0.50f : 0.34f;
-      const float slub_w = is_light_summer_denim ? 0.28f : 0.14f;
+      const float rear_wear = (rp_in * 0.12f + knee_honey * 0.20f + rear_knee_crease * 0.14f) * rear_act;
+      const float fade_w = is_light_summer_denim ? 0.44f : 0.44f;
+      const float whisk_w = is_light_summer_denim ? 0.50f : 0.28f;
+      const float slub_w = is_light_summer_denim ? 0.28f : 0.16f;
       if (is_light_summer_denim) {
         // Dark indigo valley troughs between hip whiskers & along pocket/fly stitch channels
         const float whisk_valley = (1.0f - smoothstep01(-0.20f, 0.45f, std::sin(y_pelv * 124.0f + std::fabs(hit.pos.x) * 32.0f))) * whisk_env;
         const float indigo_grain = clamp01(0.5f - 0.5f * diag) * 0.14f + std::max(0.0f, -slub) * 0.22f;
         base_c = base_c * (1.0f - 0.26f * whisk_valley - 0.24f * pocket_seam - 0.20f * fly_seam - indigo_grain);
+      } else {
+        // Subtle dark-indigo dry-milled crease valleys, fly seam & rear pocket/yoke/seat seam shadows on Lukas's dark jeans
+        const float indigo_twill = clamp01(0.5f - 0.5f * diag) * 0.12f + std::max(0.0f, -slub) * 0.14f;
+        base_c = base_c * (1.0f - 0.14f * pocket_seam - 0.16f * fly_seam - indigo_twill -
+                          rear_act * (0.16f * rp_edge + 0.14f * rp_in + 0.20f * back_seam));
       }
       const V3 denim_fade_col = is_light_summer_denim
                                     ? V3{0.58f, 0.62f, 0.67f}
-                                    : (base_c * 1.55f + V3{0.026f, 0.032f, 0.044f});
+                                    : (base_c * 1.65f + V3{0.032f, 0.042f, 0.058f});
       base_c = lerp3(base_c, denim_fade_col,
-                     clamp01(0.5f + 0.5f * diag) * (is_light_summer_denim ? 0.14f : 0.08f) +
-                         std::max(0.0f, weave_m) * (is_light_summer_denim ? 0.16f : 0.10f) +
-                         thigh_fade * fade_w + whisk * whisk_w + pocket_seam * 0.26f + belt_loop * 0.22f +
-                         std::max(0.0f, slub) * slub_w + seam_wear + fly_seam * 0.28f);
-      base_c = lerp3(base_c, V3{0.34f, 0.23f, 0.10f}, clamp01(fly_stitch * 0.66f + pocket_stitch * 0.58f));  // Classic ochre denim topstitch!
+                     clamp01(0.5f + 0.5f * diag) * (is_light_summer_denim ? 0.14f : 0.12f) +
+                         std::max(0.0f, weave_m) * (is_light_summer_denim ? 0.16f : 0.14f) +
+                         thigh_fade * fade_w + whisk * whisk_w + pocket_seam * (is_light_summer_denim ? 0.26f : 0.14f) +
+                         belt_loop * 0.18f + std::max(0.0f, slub) * slub_w + seam_wear + fly_seam * 0.24f + rear_wear);
+      base_c = lerp3(base_c, is_light_summer_denim ? V3{0.34f, 0.23f, 0.10f} : V3{0.26f, 0.20f, 0.12f},
+                     clamp01(fly_stitch * (is_light_summer_denim ? 0.66f : 0.38f) +
+                             pocket_stitch * (is_light_summer_denim ? 0.58f : 0.34f) +
+                             rp_stitch * 0.52f + back_seam * (is_light_summer_denim ? 0.32f : 0.22f)));  // Ochre/tonal denim stitch!
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
@@ -306,35 +399,36 @@ bool eval_pt_textile_or_gear_material(
         custom_rough = 0.90f;
         custom_sheen = 0.44f;
       } else if (is_heather_marl) {
-        // Salt-and-pepper heather marl wool sweater (Lukas!): rich 2-ply twisted charcoal & oatmeal flecks + true
-        // interlocking stockinette V-knit wales, plus bold 2x2 radial ribbing on crewneck & hem (`ao in [0.705..0.755]`)!
+        // Salt-and-pepper heather marl wool sweater (Lukas!): rich 2-ply twisted charcoal & oatmeal flecks,
+        // crisp interlocking stockinette V-knit wales, directional wool fiber streaks (no macro blotches!), and
+        // bold 2x2 radial ribbing on crewneck & hem (`ao in [0.705..0.755]`)!
         const bool is_rib_band = (hit.ao > 0.705f && hit.ao < 0.755f);
-        const float fleck_a = tx_vnoise3(hit.pos * 240.0f);
-        const float fleck_b = tx_vnoise3(hit.pos * 510.0f + V3{4.2f, 1.9f, 7.1f});
-        const float fleck_c = tx_vnoise3(hit.pos * 98.0f + V3{1.1f, 6.4f, 3.2f});
-        const float marl = (fleck_a * 0.50f + fleck_b * 0.34f + fleck_c * 0.16f) - 0.5f;
+        const float fleck_a = tx_vnoise3(hit.pos * 290.0f);
+        const float fleck_b = tx_vnoise3({hit.pos.x * 440.0f, hit.pos.y * 130.0f, hit.pos.z * 440.0f} + V3{4.2f, 1.9f, 7.1f});
+        const float fleck_c = tx_vnoise3({hit.pos.x * 180.0f, hit.pos.y * 52.0f, hit.pos.z * 180.0f} + V3{1.1f, 6.4f, 3.2f});
+        const float marl = (fleck_a * 0.42f + fleck_b * 0.40f + fleck_c * 0.18f) - 0.5f;
         if (is_rib_band) {
           const float r_ang = std::atan2(hit.pos.x, hit.pos.z + 1e-4f);
-          const float rib2x2 = std::sin(r_ang * 78.0f);
+          const float rib2x2 = std::sin(r_ang * 96.0f);
           const float rib_c = smoothstep01(-0.40f, 0.55f, rib2x2);
-          wv_u = rib2x2 * 3.10f;
-          wv_v = std::sin(hit.pos.y * 540.0f) * 1.10f;
-          base_c = base_c * (0.64f + 0.48f * marl + 0.24f * rib_c);
+          wv_u = rib2x2 * 3.25f;
+          wv_v = std::sin(hit.pos.y * 580.0f) * 1.15f;
+          base_c = base_c * (0.66f + 0.54f * marl + 0.22f * rib_c);
         } else {
-          // Procedural interlocking downward-pointing stockinette V-stitch loops (~4.3 mm gauge)!
-          const float wale_u = hit.pos.x * 230.0f + hit.pos.z * 175.0f;
+          // Procedural interlocking downward-pointing stockinette V-stitch loops (~3.8 mm gauge)!
+          const float wale_u = hit.pos.x * 270.0f + hit.pos.z * 205.0f;
           const float wale_fr = wale_u - std::floor(wale_u);
           const float v_side = std::fabs(wale_fr - 0.5f) * 2.0f;
-          const float course_v = hit.pos.y * 310.0f + v_side * 0.58f;
+          const float course_v = hit.pos.y * 350.0f + v_side * 0.62f;
           const float v_loop = std::sin(course_v * 2.0f * kPi) * (0.35f + 0.65f * std::sin(wale_fr * kPi));
           const float stitch_cleft = smoothstep01(0.06f, 0.24f, v_side);
-          wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.45f;
-          wv_v = v_loop * 1.90f;
-          base_c = lerp3(base_c, base_c * V3{0.80f, 0.81f, 0.83f}, 0.58f) *
-                   std::clamp(0.72f + 0.64f * marl + 0.22f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.52f, 1.12f);
+          wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.70f;
+          wv_v = v_loop * 2.05f;
+          base_c = lerp3(base_c, base_c * V3{0.86f, 0.86f, 0.88f}, 0.56f) *
+                   std::clamp(0.74f + 0.68f * marl + 0.20f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.54f, 1.14f);
         }
         custom_rough = 0.91f;
-        custom_sheen = 0.44f;
+        custom_sheen = 0.46f;
       } else {
         const float rib = std::sin(hit.pos.x * 240.0f + hit.pos.z * 180.0f);
         const float purl = std::sin(hit.pos.y * 460.0f);
@@ -362,22 +456,24 @@ bool eval_pt_textile_or_gear_material(
         const float rip_y = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.y * 580.0f)));
         rip = std::max(rip_x, rip_y) * 0.46f;
       } else if (is_lukas_wool_coat) {
-        // Authentic brushed 2/2 diagonal twill boiled Melton wool weave (Lukas Ref 1!)
-        const float tw_ph = (hit.pos.x + hit.pos.y * 0.85f + hit.pos.z * 0.35f) * 340.0f + tx_vnoise3(hit.pos * 24.0f) * 2.8f;
-        wool_twill = std::sin(tw_ph) * 0.5f + 0.5f;
+        // Authentic brushed 2/2 diagonal twill boiled Melton wool weave (Lukas Ref 1 & 8K!):
+        // fine diagonal ribbed twill + cross-over warp micro-weave + rich brushed wool fiber nap!
+        const float tw_ph = (hit.pos.x + hit.pos.y * 0.85f + hit.pos.z * 0.35f) * 440.0f + tx_vnoise3(hit.pos * 24.0f) * 2.4f;
+        const float cross_w = std::sin((hit.pos.x - hit.pos.y * 0.72f + hit.pos.z * 0.45f) * 520.0f);
+        wool_twill = std::sin(tw_ph) * 0.62f + cross_w * 0.38f * 0.5f + 0.5f;
       }
-      const float edge_patina = smoothstep01(0.86f, 0.96f, hit.ao) * (is_ripstop_vest ? 0.04f : 0.08f);
-      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.20f) + drape_x + rip * 0.35f + (wool_twill - 0.5f) * 1.05f;
-      wv_v = fine * (is_ripstop_vest ? 1.00f : 1.85f) + drape_y + rip * 0.35f - (wool_twill - 0.5f) * 0.90f;
+      const float edge_patina = smoothstep01(0.84f, 0.95f, hit.ao) * (is_ripstop_vest ? 0.04f : 0.10f);
+      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.45f) + drape_x + rip * 0.35f + (wool_twill - 0.5f) * 1.35f;
+      wv_v = fine * (is_ripstop_vest ? 1.00f : 2.10f) + drape_y + rip * 0.35f - (wool_twill - 0.5f) * 1.15f;
       if (is_ripstop_vest) {
         base_c = base_c * (0.94f + 0.14f * nap + 0.06f * (drape_base - 0.5f) + 0.20f * rip + edge_patina);
       } else {
-        base_c = base_c * ((0.82f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.14f * (wool_twill - 0.5f) + edge_patina) *
-                           (is_lukas_wool_coat ? 0.78f : 1.0f)) +
-                 V3{0.010f, 0.012f, 0.018f} * wool_speck;
+        base_c = base_c * ((0.86f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.18f * (wool_twill - 0.5f) + edge_patina) *
+                           (is_lukas_wool_coat ? 0.94f : 1.0f)) +
+                 V3{0.011f, 0.013f, 0.020f} * wool_speck;
       }
-      custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
-      custom_sheen = is_ripstop_vest ? 0.28f : 0.66f;
+      custom_rough = is_ripstop_vest ? 0.82f : 0.90f;
+      custom_sheen = is_ripstop_vest ? 0.28f : 0.62f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-cobalt matte-satin nitrile medical exam gloves (Hannah!): thin limp elastomer crease folds + latex sheen!
       sp.cls = BsdfClass::DiffuseOpaque;
@@ -423,8 +519,8 @@ bool eval_pt_textile_or_gear_material(
     sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
     // Preserve deep rich navy wool chroma under warm sunlight while catching authentic boiled-wool nap sheen!
     if (is_lukas_wool_coat) {
-      sp.sheen_weight = 0.34f;
-      sp.sheen_tint = lerp3(sp.albedo, {0.10f, 0.14f, 0.26f}, 0.48f);
+      sp.sheen_weight = 0.48f;
+      sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.18f, 0.34f}, 0.54f);
     } else if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
       sp.sheen_weight = 0.40f;
       sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.20f, 0.36f}, 0.52f);
@@ -436,8 +532,65 @@ bool eval_pt_textile_or_gear_material(
   }
 
   // 2. Saddle Leather / Matte Black Tactical Nylon & Rubber / Pale Khaki Canvas Belt / Natural Birch Wood (`194u`) & Brushed Metal (`195u`)
+  const bool is_lukas_outfit =
+      (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.3f && opt.cloth.cloth_color0[0] < 0.07f &&
+       opt.cloth.cloth_color1[0] < 0.22f && opt.cloth.cloth_color2[0] < 0.04f &&
+       opt.cloth.cloth_color2[2] > opt.cloth.cloth_color2[0] * 1.5f &&
+       opt.cloth.cloth_color3[1] > opt.cloth.cloth_color3[2] * 1.5f &&
+       opt.cloth.cloth_color3[1] > opt.cloth.cloth_color3[0] * 1.4f);
+  const float y_rel_floor = hit.pos.y - opt.floor_y_m;
   if (m == M::GearLeather) {
     sp.cls = BsdfClass::DiffuseOpaque;
+    if (is_lukas_outfit && y_rel_floor < 0.215f) {
+      // SOTA Lukas Weber Weathered Chestnut Goodyear-Welt Work Boots (8K front/back refs 1:1!):
+      //   - y_rel < 0.023 m: matte dark-brown/espresso vulcanized rubber heel block & lugged outsole
+      //   - 0.023..0.034 m: warm chestnut-tan Goodyear welt rim w/ crisp contrast light-tan slant stitch
+      //   - y_rel >= 0.034 m & ao < 0.705: dark espresso waxed cotton boot laces
+      //   - y_rel >= 0.034 m leather upper: weathered chestnut patina w/ worn toe/heel highlights & grain bump!
+      const Onb ob_b = Onb::from_normal(hit.n_shade);
+      if (y_rel_floor < 0.023f) {
+        const float lug = 0.5f + 0.5f * std::sin(std::atan2(hit.pos.x, hit.pos.z) * 28.0f + y_rel_floor * 480.0f);
+        const float rub_n = tx_vnoise3(hit.pos * 180.0f) - 0.5f;
+        sp.bump_n = norm3(hit.n_shade + ob_b.b * ((lug - 0.5f) * 0.065f) + ob_b.t * (rub_n * 0.04f));
+        sp.albedo = clamp_v3(V3{0.044f, 0.033f, 0.025f} * (0.88f + 0.18f * rub_n + 0.08f * lug), 0.015f, 0.12f);
+        sp.roughness = std::clamp(0.66f + 0.08f * rub_n, 0.52f, 0.80f);
+        sp.spec_weight = 0.24f;
+        sp.ior = 1.46f;
+      } else if (y_rel_floor < 0.034f) {
+        const float st_dash = smoothstep01(0.20f, 0.72f, std::sin((hit.pos.x + hit.pos.z) * 920.0f + hit.pos.y * 620.0f));
+        sp.bump_n = norm3(hit.n_shade + ob_b.t * (st_dash * 0.07f));
+        sp.albedo = clamp_v3(lerp3(V3{0.24f, 0.125f, 0.062f}, V3{0.56f, 0.41f, 0.24f}, st_dash * 0.78f), 0.04f, 0.72f);
+        sp.roughness = 0.48f;
+        sp.spec_weight = 0.34f;
+        sp.ior = 1.47f;
+      } else if (hit.ao < 0.705f) {
+        const float twist = std::sin((hit.pos.x + hit.pos.y + hit.pos.z) * 1400.0f);
+        sp.bump_n = norm3(hit.n_shade + ob_b.b * (twist * 0.08f));
+        sp.albedo = clamp_v3(V3{0.032f, 0.019f, 0.012f} * (0.90f + 0.15f * twist), 0.008f, 0.08f);
+        sp.roughness = 0.58f;
+        sp.spec_weight = 0.32f;
+        sp.ior = 1.46f;
+      } else {
+        const float grain_m = tx_vnoise3(hit.pos * 165.0f) - 0.5f;
+        const float crease_a = std::sin(hit.pos.y * 240.0f + tx_vnoise3(hit.pos * 42.0f) * 4.2f);
+        const float wear_n = tx_vnoise3(hit.pos * 19.0f + V3{2.3f, 1.1f, 4.7f});
+        const float heel_toe = smoothstep01(0.022f, 0.055f, y_rel_floor) *
+                               (1.0f - smoothstep01(0.095f, 0.145f, y_rel_floor));
+        const float patina = clamp01(0.26f + 0.34f * heel_toe + 0.30f * (wear_n - 0.35f) +
+                                     (smoothstep01(0.02f, 0.10f, std::fabs(hit.n_shade.z)) * 0.24f));
+        const V3 dark_chestnut{0.155f, 0.074f, 0.038f};
+        const V3 worn_cognac{0.335f, 0.185f, 0.102f};
+        const V3 leather_c = lerp3(dark_chestnut, worn_cognac, patina) * (0.90f + 0.16f * grain_m);
+        sp.bump_n = norm3(hit.n_shade + ob_b.t * (grain_m * 0.095f + crease_a * 0.045f) +
+                          ob_b.b * (crease_a * 0.065f));
+        const float seam_ao = 1.0f - 0.32f * std::exp(-std::pow((y_rel_floor - 0.035f) / 0.007f, 2.0f));
+        sp.albedo = clamp_v3(leather_c * seam_ao, 0.018f, 0.56f);
+        sp.roughness = std::clamp(0.44f + 0.14f * grain_m - 0.07f * patina, 0.30f, 0.62f);
+        sp.spec_weight = 0.46f;
+        sp.ior = 1.48f;
+      }
+      return true;
+    }
     if (hit.ao > 0.945f) {
       // Phase K7 Pale Khaki-Sand Woven Cotton Canvas D-Ring Belt Webbing (`KiraDenimHalter` Main Concept!)
       sp.cls = BsdfClass::ClothCharlie;
@@ -454,15 +607,16 @@ bool eval_pt_textile_or_gear_material(
       sp.sheen_tint = {0.86f, 0.82f, 0.72f};
       sp.ior = 1.44f;
     } else if (hit.ao > 0.895f) {
-      // Warm European pale silver-birch plywood clipboard (Lukas Ref 1!) with crisp laminated grain & specular wood sheen!
-      const float ring = std::sin(hit.pos.x * 165.0f + tx_vnoise3(hit.pos * 18.0f) * 3.8f) * 0.5f + 0.5f;
-      const float wg = (tx_vnoise3({hit.pos.x * 22.0f, hit.pos.y * 140.0f, hit.pos.z * 22.0f}) - 0.5f) * 0.72f +
-                       (ring - 0.5f) * 0.36f;
+      // Warm European pale silver-birch plywood clipboard (Lukas Ref 1!) with crisp laminated grain & warm varnish sheen!
+      const float ring = std::sin(hit.pos.x * 190.0f + hit.pos.y * 40.0f + tx_vnoise3(hit.pos * 18.0f) * 3.8f) * 0.5f + 0.5f;
+      const float ply_stripe = std::sin(hit.pos.y * 115.0f + hit.pos.x * 30.0f) * 0.5f + 0.5f;
+      const float wg = (tx_vnoise3({hit.pos.x * 24.0f, hit.pos.y * 155.0f, hit.pos.z * 24.0f}) - 0.5f) * 0.72f +
+                       (ring - 0.5f) * 0.34f + (ply_stripe - 0.5f) * 0.20f;
       const Onb ob_w = Onb::from_normal(hit.n_shade);
-      sp.bump_n = norm3(hit.n_shade + ob_w.t * (wg * 0.075f));
-      sp.albedo = clamp_v3(V3{0.67f, 0.52f, 0.35f} * (0.88f + 0.24f * wg), 0.14f, 0.86f);
-      sp.roughness = std::clamp(0.48f + 0.08f * wg, 0.34f, 0.68f);
-      sp.spec_weight = 0.34f;
+      sp.bump_n = norm3(hit.n_shade + ob_w.t * (wg * 0.085f));
+      sp.albedo = clamp_v3(V3{0.52f, 0.38f, 0.22f} * (0.86f + 0.28f * wg), 0.10f, 0.78f);
+      sp.roughness = std::clamp(0.44f + 0.08f * wg, 0.32f, 0.64f);
+      sp.spec_weight = 0.38f;
       sp.ior = 1.48f;
     } else if (hit.ao < 0.755f) {
       // Matte black tactical nylon webbing (fine horizontal weave ribs!), stethoscope tubing, Motorola radio & trauma shears!

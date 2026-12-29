@@ -49,8 +49,8 @@ NeckAnchor measure_neck_anchor(const SkinSubstrate& sub, float h_scale) {
 float sample_garment_front_z(const ProceduralBoneMesh& mesh, float x, float y, float h_scale, float fallback_z) {
   const size_t nv = mesh.positions.size() / 3u;
   float best_z = -1e9f;
-  const float rx = 0.032f * h_scale;
-  const float ry = 0.028f * h_scale;
+  const float rx = 0.015f * h_scale;
+  const float ry = 0.016f * h_scale;
   for (size_t i = 0; i < nv; ++i) {
     const float px = mesh.positions[i * 3u];
     const float py = mesh.positions[i * 3u + 1u];
@@ -59,7 +59,167 @@ float sample_garment_front_z(const ProceduralBoneMesh& mesh, float x, float y, f
       best_z = std::max(best_z, pz);
     }
   }
+  if (best_z < -1e8f) {
+    const float rx_w = 0.032f * h_scale;
+    const float ry_w = 0.028f * h_scale;
+    for (size_t i = 0; i < nv; ++i) {
+      const float px = mesh.positions[i * 3u];
+      const float py = mesh.positions[i * 3u + 1u];
+      const float pz = mesh.positions[i * 3u + 2u];
+      if (pz > 0.02f * h_scale && std::fabs(px - x) <= rx_w && std::fabs(py - y) <= ry_w) {
+        best_z = std::max(best_z, pz);
+      }
+    }
+  }
   return (best_z > -1e8f) ? best_z : fallback_z;
+}
+
+static float sample_garment_back_z(const ProceduralBoneMesh& mesh, float x, float y, float h_scale, float fb) {
+  const size_t nv = mesh.positions.size() / 3u;
+  float best = 1e9f;
+  for (float r : {0.018f, 0.034f}) {
+    const float rx = r * h_scale, ry = r * 0.90f * h_scale;
+    for (size_t i = 0; i < nv; ++i) {
+      const float px = mesh.positions[i * 3u], py = mesh.positions[i * 3u + 1u], pz = mesh.positions[i * 3u + 2u];
+      if (pz < -0.02f * h_scale && std::fabs(px - x) <= rx && std::fabs(py - y) <= ry) best = std::min(best, pz);
+    }
+    if (best < 1e8f) return best;
+  }
+  return fb;
+}
+
+/// SOTA Tailored European Work-Coat Turned-Down Point Collar for Lukas Weber (`#01`):
+/// Low snug stand (`15 mm`) with smooth anatomical front dip resting flat on upper clavicles & nape
+/// (kills tall upright wing tabs while exposing the heather-grey knit crewneck cleanly!)
+void emit_lukas_tailored_collar(
+    ProceduralBoneMesh& dst,
+    const NeckAnchor& na,
+    const GarmentSpec& gs,
+    float h_scale) {
+  constexpr int kU = 44;
+  constexpr int kV = 10;
+  const float y_col_base = na.y_base - 0.008f * h_scale;
+  const float stand_h = 0.0155f * h_scale;
+  const float flap_drop = 0.043f * h_scale;
+  const float flap_flare = 0.0195f * h_scale;
+  const float rx_c = na.rx + 0.0128f * h_scale;
+  const float rz_c = na.rz + 0.0138f * h_scale;
+  const float a_min_base = 0.165f * kPi;
+  const float a_max_base = 1.835f * kPi;
+  std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
+  std::vector<V3> nrms(pts.size());
+  for (int r = 0; r <= kV; ++r) {
+    const float fv = static_cast<float>(r) / static_cast<float>(kV);
+    const float t_flap = (fv > 0.50f) ? ((fv - 0.50f) / 0.50f) : 0.0f;
+    const float tip_spread = 0.048f * kPi * t_flap;
+    const float a_min = a_min_base + tip_spread;
+    const float a_max = a_max_base - tip_spread;
+    for (int c = 0; c <= kU; ++c) {
+      const float fu = static_cast<float>(c) / static_cast<float>(kU);
+      const float ang = a_min + fu * (a_max - a_min);
+      const float sa = std::sin(ang), ca = std::cos(ang);
+      const float front_w = smoothstep01(-0.15f, 0.72f, ca);
+      const float y_dip = -0.014f * h_scale * front_w;
+      const float tip_len = 1.0f + 0.24f * front_w;
+      float rad_add = 0.0020f * h_scale;
+      float dy = 0.0f;
+      float ny = 0.0f;
+      if (fv <= 0.34f) {
+        const float t = fv / 0.34f;
+        rad_add += 0.0018f * h_scale * t;
+        dy = t * stand_h;
+        ny = 0.06f;
+      } else if (fv <= 0.50f) {
+        const float t = (fv - 0.34f) / 0.16f;
+        const float arc = t * kPi;
+        rad_add += (0.0018f + 0.0046f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
+        dy = stand_h + 0.0024f * h_scale * std::sin(arc);
+        ny = std::sin(arc) * 0.86f;
+      } else {
+        const float t = t_flap;
+        rad_add += 0.0064f * h_scale + t * (flap_flare + 0.0032f * h_scale * front_w) * tip_len;
+        dy = stand_h - t * flap_drop * tip_len;
+        ny = 0.26f - 0.12f * t;
+      }
+      const float px = na.cx + sa * (rx_c + rad_add);
+      const float py = y_col_base + y_dip + dy;
+      float pz = na.cz + ca * (rz_c + rad_add);
+      if (ca > 0.10f && fv > 0.58f) {
+        const float z_coat = sample_garment_front_z(dst, px, py, h_scale, pz);
+        pz = std::max(pz, z_coat + 0.0032f * h_scale);
+      } else if (ca < -0.15f && fv > 0.54f) {
+        const float z_bk = sample_garment_back_z(dst, px, py, h_scale, pz);
+        if (z_bk < 1e8f) pz = std::clamp(pz, z_bk - 0.0085f * h_scale, z_bk - 0.0024f * h_scale);
+      }
+      const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+      pts[k] = {px, py, pz};
+      nrms[k] = norm3({sa, ny, ca});
+    }
+  }
+  emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0038f * h_scale, gs.primary_mat, 3u, 0.90f, 0.42f, false);
+}
+
+/// SOTA Flat Tailored Double-Faced Coat Placket + Sculpted Horn Buttons & Recessed Welts (`#01 Lukas`):
+/// Smooth surface-conformal wool placket ribbons flush with live `dst` (eliminates jagged splayed tube fins!)
+void emit_lukas_tailored_placket(
+    ProceduralBoneMesh& dst,
+    const GarmentSpec& gs,
+    float h_scale) {
+  constexpr int kRows = 18;
+  constexpr int kCols = 2;
+  const float y_lo = std::max(gs.y_bottom_h + 0.014f, 0.78f);
+  const float y_hi = 1.445f;
+  std::vector<V3> pts(static_cast<size_t>((kCols + 1) * (kRows + 1)));
+  std::vector<V3> nrms(pts.size());
+  for (float sx : {-1.0f, 1.0f}) {
+    for (int r = 0; r <= kRows; ++r) {
+      const float u = static_cast<float>(r) / static_cast<float>(kRows);
+      const float yh = y_lo + (y_hi - y_lo) * u;
+      const float gap_h = gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh));
+      const float xa = sx * (gap_h - 0.003f) * h_scale;
+      const float xb = sx * (gap_h + 0.024f) * h_scale;
+      const float x0 = std::min(xa, xb);
+      const float x1 = std::max(xa, xb);
+      const float xm = 0.5f * (x0 + x1);
+      const float zm = sample_garment_front_z(dst, xm, yh * h_scale, h_scale, 0.130f * h_scale);
+      for (int c = 0; c <= kCols; ++c) {
+        const float fu = static_cast<float>(c) / static_cast<float>(kCols);
+        const float px = x0 + (x1 - x0) * fu;
+        const float zs = sample_garment_front_z(dst, px, yh * h_scale, h_scale, zm);
+        const float z_clamped = std::clamp(zs, zm - 0.005f * h_scale, zm + 0.005f * h_scale);
+        const size_t k = static_cast<size_t>(r * (kCols + 1) + c);
+        pts[k] = {px, yh * h_scale, z_clamped + 0.0022f * h_scale};
+        nrms[k] = norm3({sx * 0.24f, 0.02f, 0.97f});
+      }
+    }
+    emit_thick_cloth_sheet(dst, pts, nrms, kCols, kRows, 0.0022f * h_scale, gs.primary_mat, 2u, 0.90f, 0.50f, false);
+  }
+  if (gs.emit_lapel_buttons) {
+    for (int bi = 0; bi < 4; ++bi) {
+      const float byh = 1.29f - static_cast<float>(bi) * 0.088f;
+      if (byh < gs.y_bottom_h + 0.055f) break;
+      const float gap_h = gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, byh));
+      const float bx = -(gap_h + 0.013f) * h_scale;
+      const float by = byh * h_scale;
+      const float bz = sample_garment_front_z(dst, bx, by, h_scale, 0.135f * h_scale) + 0.0046f * h_scale;
+      emit_cylinder(dst, {bx, by, bz}, {bx, by, bz + 0.0044f * h_scale},
+                    0.0092f * h_scale, 0.0085f * h_scale, 16, true, gs.button_mat, 2u, gs.button_ao_01);
+      emit_cylinder(dst, {bx, by, bz + 0.0038f * h_scale}, {bx, by, bz + 0.0054f * h_scale},
+                    0.0066f * h_scale, 0.0058f * h_scale, 12, true, gs.button_mat, 2u, gs.button_ao_01 * 0.88f);
+      // 4 stitched cross-thread dimples in center of horn button face
+      for (float dx_t : {-0.0018f, 0.0018f}) {
+        for (float dy_t : {-0.0018f, 0.0018f}) {
+          const V3 tp{bx + dx_t * h_scale, by + dy_t * h_scale, bz + 0.0054f * h_scale};
+          emit_cylinder(dst, tp, tp + V3{0.0f, 0.0f, 0.0008f * h_scale},
+                        0.0009f * h_scale, 0.0009f * h_scale, 6, true, gs.primary_mat, 2u, 0.24f);
+        }
+      }
+      const float hx = +(gap_h + 0.013f) * h_scale;
+      const float hz = sample_garment_front_z(dst, hx, by, h_scale, 0.135f * h_scale) + 0.0042f * h_scale;
+      emit_box(dst, {hx, by, hz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+               {0.0085f * h_scale, 0.0015f * h_scale, 0.0011f * h_scale}, gs.primary_mat, 2u, 0.32f);
+    }
+  }
 }
 
 SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
@@ -375,7 +535,8 @@ void append_draped_garment(
       if (axh > max_vest_x) return false;
     }
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
-    if (yh < gs.y_bottom_h || yh > gs.y_top_h) return false;
+    const float y_bot_eff = gs.ribbed_waist_hem ? (gs.y_bottom_h + 0.017f) : gs.y_bottom_h;
+    if (yh < y_bot_eff || yh > gs.y_top_h) return false;
 
     // Anatomical collarbone neckline cutout around live neck anchor `na`:
     // Keeps shoulders & posterior trapezius fully covered (`1.482+`) while scooping cleanly at the anterior clavicle notch!
@@ -627,11 +788,11 @@ void append_draped_garment(
         const float z_flat = row_post_min - off * 0.82f;
         if (z_flat < q.z) q.z += (z_flat - q.z) * (0.76f * pelv_w);
       }
-      // Phase H34/H37/K21 Smooth Anatomical Trouser Fly Seat (eliminates downward central pubic flap between split legs!)
+      // Phase H34/H37/K21 Smooth Anatomical Trouser Fly Seat (eliminates hanging inverted-V crotch flap!)
       const float g_w = (1.0f - smoothstep01(0.018f, 0.088f, axh)) *
                         smoothstep01(y_pelv_lo + 0.006f, y_pelv_lo + 0.056f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
-      q.y -= 0.0018f * g_w * h_scale;
-      q.z += (zh >= 0.0f ? 0.0032f : -0.0032f) * g_w * h_scale;
+      if (!gs.frayed_denim_hem) q.y += 0.0012f * g_w * h_scale;
+      q.z += (zh >= 0.0f ? 0.0038f : -0.0032f) * g_w * h_scale;
       (void)idx;
     }
 
@@ -703,11 +864,12 @@ void append_draped_garment(
       else if (std::fabs(yh - bib_top) < 0.022f) p.y = bib_top * h_scale;
       else if (yh > 1.03f && std::fabs(axh - 0.132f) < 0.024f) p.x = sx * 0.132f * h_scale;
     } else {
-      const bool on_bot_hem = (!is_arm && std::fabs(yh - gs.y_bottom_h) < 0.044f);
+      const float y_bot_eff = gs.ribbed_waist_hem ? (gs.y_bottom_h + 0.017f) : gs.y_bottom_h;
+      const bool on_bot_hem = (!is_arm && std::fabs(yh - y_bot_eff) < 0.044f);
       if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.042f) {
         p.y = gs.sleeve_min_y_h * h_scale;
       } else {
-        if (on_bot_hem) p.y = gs.y_bottom_h * h_scale;
+        if (on_bot_hem) p.y = y_bot_eff * h_scale;
         if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.44f && yh >= gs.y_bottom_h - 0.044f) {
           const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
                                    ? (0.008f * smoothstep01(1.30f, 1.46f, yh))
@@ -744,12 +906,14 @@ void append_draped_garment(
     const float proj = dot3(p - base_p[li], base_n[li]);
     if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
   }
+  const bool is_lukas_coat_placket = (!gs.is_lower_garment && gs.open_front && gs.straight_placket && gs.sleeve_min_y_h < 1.9f);
   auto clamp_open_front_corner = [&](V3& p, size_t li) {
     if (gs.is_lower_garment || gs.arm_only_sleeves || gs.apron_bib_cut) return;
     if (is_arm_vert(src_ids[li])) return;
     const float yh = p.y / h_scale;
     const float axh = std::fabs(p.x) / h_scale;
-    if (std::fabs(yh - gs.y_bottom_h) < 0.020f) p.y = gs.y_bottom_h * h_scale;
+    const float y_bot_eff = gs.ribbed_waist_hem ? (gs.y_bottom_h + 0.017f) : gs.y_bottom_h;
+    if (std::fabs(yh - y_bot_eff) < 0.020f) p.y = y_bot_eff * h_scale;
     if (gs.open_front && p.z > 0.012f * h_scale && yh < 1.44f) {
       const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
                                ? (0.008f * smoothstep01(1.30f, 1.46f, yh))
@@ -757,7 +921,9 @@ void append_draped_garment(
       const float gap_h = (gs.straight_placket
                                ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
                                : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
-      if (std::fabs(axh - gap_h) < 0.028f) p.x = ((p.x >= 0.0f) ? 1.0f : -1.0f) * gap_h * h_scale;
+      if (std::fabs(axh - gap_h) < (is_lukas_coat_placket ? 0.038f : 0.028f)) {
+        p.x = ((p.x >= 0.0f) ? 1.0f : -1.0f) * gap_h * h_scale;
+      }
     }
   };
   for (int bit = 0; bit < 22; ++bit) {
@@ -899,21 +1065,27 @@ void append_draped_garment(
     cur_p.swap(nxt);
   }
 
-  // Dedicated 8-pass anterior trouser-fly fairing on woven pants & denim jeans (flattens residual sub-pubic
-  // crease cleanly into a realistic tailored front panel without affecting thigh circumference!)
+  // Dedicated 14-pass anterior trouser-fly fairing on woven pants & denim jeans (flattens residual sub-pubic
+  // crease & inverted-V crotch gap cleanly into a realistic tailored front denim panel!)
   if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom) {
-    for (int pit = 0; pit < 8; ++pit) {
+    const int fly_passes = gs.frayed_denim_hem ? 8 : 14;
+    for (int pit = 0; pit < fly_passes; ++pit) {
       auto nxt = cur_p;
       for (size_t li = 0; li < lnv; ++li) {
         if (adj[li].empty() || is_open_edge[li]) continue;
         const float yh = base_p[li].y / h_scale;
         const float axh = std::fabs(base_p[li].x) / h_scale;
-        const float y_fly_lo = gs.frayed_denim_hem ? 0.790f : 0.772f;
-        if (yh < y_fly_lo || yh > 0.96f || axh > 0.115f || base_p[li].z < -0.01f) continue;
+        const float y_fly_lo = gs.frayed_denim_hem ? 0.790f : 0.756f;
+        if (yh < y_fly_lo || yh > 0.96f || axh > 0.125f || base_p[li].z < -0.01f) continue;
         V3 avg{};
         for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
         avg = avg * (1.0f / static_cast<float>(adj[li].size()));
-        V3 p = cur_p[li] * 0.45f + avg * 0.55f;
+        V3 p = cur_p[li] * 0.42f + avg * 0.58f;
+        // Flatten anterior denim fly forward cleanly (+1.8 mm in Z across central fly to close crotch notch!)
+        if (!gs.frayed_denim_hem && axh < 0.075f && yh > 0.755f && yh < 0.87f) {
+          const float z_fly_t = std::max(cur_p[li].z, 0.088f * h_scale);
+          p.z += (z_fly_t - p.z) * 0.35f;
+        }
         const float proj = dot3(p - base_p[li], base_n[li]);
         if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
         nxt[li] = p;
@@ -927,6 +1099,7 @@ void append_draped_garment(
   //   - Gravitational lower-torso vertical drapery flutes + waist/belt cinch radial pleats
   //   - Deep inner-elbow accordion creases + axillary tension rays + knee/ankle trouser stacking
   //   - Gentle 2-pass normal smoothing with strict skin clearance guard!
+  const bool is_lukas_coat_fold = (!gs.is_lower_garment && gs.open_front && gs.straight_placket && gs.sleeve_min_y_h < 1.0f);
   if (gs.fold_amp_m > 1e-5f) {
     for (size_t li = 0; li < lnv; ++li) {
       const uint32_t si = src_ids[li];
@@ -996,6 +1169,30 @@ void append_draped_garment(
         fold_disp += rip * 0.0064f * elb_w;
         crease_ao[li] += (1.0f - rip) * 0.38f * elb_w;
       }
+      // Lukas boiled-wool work coat: asymmetric natural forearm drape creases + crisp cuff gather pleats
+      if (is_lukas_coat_fold && is_arm && !gs.bunched_forearm_folds) {
+        if (yh > gs.sleeve_min_y_h && yh < 1.24f) {
+          const float lslv_w = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.032f, yh) *
+                               (1.0f - smoothstep01(1.12f, 1.23f, yh));
+          const float diag_sw = 0.5f + 0.36f * std::sin(yh * 96.0f + ang * 4.0f + axh * 24.0f) +
+                                0.14f * std::cos(yh * 164.0f - ang * 6.0f + 0.8f);
+          fold_disp += diag_sw * 0.0038f * lslv_w;
+          crease_ao[li] += (1.0f - diag_sw) * 0.28f * lslv_w;
+          const float cuff_g = std::exp(-std::pow((yh - (gs.sleeve_min_y_h + 0.026f)) / 0.018f, 2.0f));
+          const float g_rib = 0.5f + 0.5f * std::sin(ang * 8.0f + 0.6f);
+          fold_disp += g_rib * 0.0026f * cuff_g;
+          crease_ao[li] += (1.0f - g_rib) * 0.18f * cuff_g;
+        }
+      }
+      // Lukas boiled-wool work coat: tailored heavy vertical drape along lower hanging coat panels
+      if (is_lukas_coat_fold && !is_arm && yh > gs.y_bottom_h && yh < 1.14f) {
+        const float c_hem_w = (1.0f - smoothstep01(gs.y_bottom_h, 1.12f, yh)) *
+                              smoothstep01(gs.y_bottom_h - 0.005f, gs.y_bottom_h + 0.035f, yh);
+        const float p_flute = 0.5f + 0.34f * std::sin(ang * 6.0f + yh * 5.5f + 0.9f) +
+                              0.16f * std::cos(axh * 46.0f - yh * 11.0f);
+        fold_disp += p_flute * ((p0.z < -0.02f * h_scale) ? 0.0022f : 0.0030f) * c_hem_w;
+        crease_ao[li] += (1.0f - p_flute) * 0.20f * c_hem_w;
+      }
       // Phase L&H-2/H13 Snug Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
       // Crisp form-fitting horizontal waffle knit rings tapering to snug wrist cuff (ZERO ballooning in `hannah_chest`!)
       if (gs.bunched_forearm_folds && is_arm && yh > gs.sleeve_min_y_h - 0.01f && yh < 1.24f) {
@@ -1023,8 +1220,9 @@ void append_draped_garment(
         const float ph = std::sin(ang * 2.0f + yh * 11.0f) * 1.2f;
         const float krip = 0.5f + 0.34f * std::sin(yh * 128.0f + ph) + 0.16f * std::cos(yh * 210.0f - ph);
         const float thigh_flute = 0.5f + 0.34f * std::sin(ang * 7.0f + yh * 16.0f + 0.5f) + 0.16f * std::sin((p0.x / h_scale) * 44.0f - yh * 22.0f);
-        fold_disp += krip * (0.0054f * knee_w + 0.0058f * ank_w) + thigh_flute * 0.0064f * thigh_w;
-        crease_ao[li] += (1.0f - krip) * 0.24f * (knee_w + ank_w) + (1.0f - thigh_flute) * 0.30f * thigh_w;
+        const float fly_calm = (base_p[li].z > 0.02f * h_scale && yh < 0.89f && axh < 0.085f) ? 0.22f : 1.0f;
+        fold_disp += krip * (0.0054f * knee_w + 0.0058f * ank_w) + thigh_flute * 0.0064f * thigh_w * fly_calm;
+        crease_ao[li] += (1.0f - krip) * 0.24f * (knee_w + ank_w) + (1.0f - thigh_flute) * 0.30f * thigh_w * fly_calm;
       }
       cur_p[li] = cur_p[li] + n0 * (fold_disp * h_scale);
     }
@@ -1183,23 +1381,23 @@ void append_draped_garment(
         const uint8_t cuff_m = (gs.sleeve_mat != 0u && gs.sleeve_min_y_h < gs.sleeve_split_y_h)
                                    ? gs.sleeve_mat
                                    : gs.primary_mat;
-        const float rad_w = (gs.rolled_cuff_ring ? 0.0082f : (is_short_hem ? 0.0028f : 0.0042f)) * h_scale;
-        const float rad_h = (gs.rolled_cuff_ring ? 0.0145f : (is_short_hem ? 0.0095f : 0.0110f)) * h_scale;
+        const float rad_w = (gs.rolled_cuff_ring ? 0.0082f : (is_short_hem ? 0.0028f : 0.0044f)) * h_scale;
+        const float rad_h = (gs.rolled_cuff_ring ? 0.0145f : (is_short_hem ? 0.0095f : 0.0118f)) * h_scale;
         emit_tube(dst, cuff_ring, rad_w, rad_h, 10, true, cuff_m, j_arm, is_short_hem ? 0.90f : 0.84f);
         (void)sx;
       }
     }
   }
 
-  // Phase L&H-3.5 Ribbed Knit Sweater Waistband Hem (`#01 Lukas` heather wool sweater hem above leather belt!)
+  // Phase L&H-3.5 / SOTA Lukas Ribbed Knit Sweater Waistband Hem (sits cleanly ABOVE leather belt at y=0.992!)
   if (gs.ribbed_waist_hem && !gs.is_lower_garment && !gs.open_front) {
     constexpr int kHB = 32;
     std::array<V3, kHB> hb_pts{};
     std::array<int, kHB> hb_cnt{};
-    const float y_hb = gs.y_bottom_h * h_scale;
+    const float y_hb = (gs.y_bottom_h + 0.017f) * h_scale;
     for (size_t li = 0; li < lnv; ++li) {
       if (is_arm_vert(src_ids[li])) continue;
-      if (std::fabs(cur_p[li].y - y_hb) < 0.025f * h_scale) {
+      if (std::fabs(cur_p[li].y - y_hb) < 0.028f * h_scale) {
         const float ang = std::atan2(cur_p[li].x, cur_p[li].z);
         const int bi = std::clamp(static_cast<int>(((ang + kPi) / (2.0f * kPi)) * static_cast<float>(kHB)), 0, kHB - 1);
         hb_pts[static_cast<size_t>(bi)] = hb_pts[static_cast<size_t>(bi)] + cur_p[li];
@@ -1224,10 +1422,10 @@ void append_draped_garment(
           for (int step = 0; step < kHB && hb_cnt[static_cast<size_t>(next)] == 0; ++step) next = (next + 1) % kHB;
           p = (hb_pts[static_cast<size_t>(prev)] + hb_pts[static_cast<size_t>(next)]) * 0.5f;
         }
-        hem_ring.push_back({p.x, y_hb + 0.012f * h_scale, p.z});
+        hem_ring.push_back({p.x, y_hb, p.z});
       }
-      // Vertex AO sentinel `0.73` activates authentic 2x2 radial knit ribbing on Lukas's sweater hem!
-      emit_tube(dst, hem_ring, 0.0046f * h_scale, 0.0165f * h_scale, 8, true, gs.primary_mat, 1u, 0.73f);
+      // Vertex AO sentinel `0.73` activates authentic fine radial knit ribbing on Lukas's sweater hem!
+      emit_tube(dst, hem_ring, 0.0038f * h_scale, 0.0125f * h_scale, 8, true, gs.primary_mat, 1u, 0.73f);
     }
   }
 
@@ -1263,8 +1461,22 @@ void append_draped_garment(
   }
 
   // Emit sculpted tailored 3D front plackets, coat buttons & buttonholes, V-neck binding, collar & trouser waistband!
-  emit_front_plackets_and_vneck(dst, na, gs, h_scale);
-  emit_tailored_collar(dst, na, gs, h_scale);
+  const bool is_lukas_coat_shell =
+      (!gs.is_lower_garment && gs.open_front && gs.straight_placket && gs.emit_lapel_buttons &&
+       gs.sleeve_min_y_h < 1.0f &&
+       gs.primary_mat == static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy));
+  if (is_lukas_coat_shell) {
+    emit_lukas_tailored_placket(dst, gs, h_scale);
+    emit_lukas_tailored_collar(dst, na, gs, h_scale);
+  } else {
+    emit_front_plackets_and_vneck(dst, na, gs, h_scale);
+    NeckAnchor na_col = na;
+    if (gs.ribbed_waist_hem && !gs.is_lower_garment && !gs.open_front) {
+      // Seat Lukas's heather-grey knit crewneck snugly at collarbone height instead of floating above!
+      na_col.y_base -= 0.0055f * h_scale;
+    }
+    emit_tailored_collar(dst, na_col, gs, h_scale);
+  }
   emit_lower_waistband_hardware(dst, cur_p, gs, h_scale);
 }
 

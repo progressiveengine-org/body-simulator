@@ -693,12 +693,12 @@ bool fill_named_body_pose(
   }
   if (preset_name == "hannah_swimsuit_side_straps" || preset_name == "swimsuit_side_straps") {
     // Reference-locked side swimsuit pose (`left/right_side_body_swimsuit_full_leg_2k.png`):
-    // elbows close to ribs, forearms flexed up gripping shoulder straps, relaxed staggered barefoot stance!
+    // smooth elbow bend (-118 deg, zero crease pinch), hands resting up at shoulder straps, staggered barefoot stance!
     out_euler_deg[3]  = {  1.5f,   0.0f,  0.0f}; out_euler_deg[4]  = {  1.5f,   0.0f,  0.0f};
     out_euler_deg[6]  = {  0.0f,   0.0f,  2.0f}; out_euler_deg[7]  = {  0.0f,   0.0f, -2.0f};
-    out_euler_deg[8]  = {  3.0f, -22.0f,  7.0f}; out_euler_deg[9]  = {  3.0f,  22.0f, -7.0f};
-    out_euler_deg[10] = {-132.0f,  0.0f,  0.0f}; out_euler_deg[11] = {-132.0f,  0.0f,  0.0f};
-    out_euler_deg[12] = { -4.0f,   0.0f,  0.0f}; out_euler_deg[13] = { -4.0f,   0.0f,  0.0f};
+    out_euler_deg[8]  = {-12.0f, -24.0f,  6.0f}; out_euler_deg[9]  = {-12.0f,  24.0f, -6.0f};
+    out_euler_deg[10] = {-118.0f,  0.0f,  0.0f}; out_euler_deg[11] = {-118.0f,  0.0f,  0.0f};
+    out_euler_deg[12] = {-10.0f,   0.0f,  0.0f}; out_euler_deg[13] = {-10.0f,   0.0f,  0.0f};
     out_euler_deg[14] = {  2.0f,   2.0f,  1.2f}; out_euler_deg[15] = { -6.5f,  -2.0f, -1.2f};
     out_euler_deg[16] = {  3.0f,   0.0f,  0.0f}; out_euler_deg[17] = {  6.5f,   0.0f,  0.0f};
     out_euler_deg[18] = { -5.0f,   0.0f,  0.0f};
@@ -716,15 +716,15 @@ bool fill_named_body_pose(
   }
   if (preset_name == "hannah_vertical_split" || preset_name == "vertical_split") {
     // Reference-locked gymnastic standing vertical split (`vertical_split_white_2k.png`):
-    // vertical planted left leg, right leg extended overhead with ballet pointe, arms clasping ankle, level forward gaze!
+    // steep trunk fold parallel to standing leg, smooth cervical extension (no chin bunching), ballet pointe!
     out_root_rot_deg  = {128.0f,   0.0f,  0.0f};
-    out_euler_deg[1]  = {  8.0f,   0.0f,  0.0f}; out_euler_deg[2]  = { -6.0f,   0.0f,  0.0f};
-    out_euler_deg[3]  = {-50.0f,   0.0f,  0.0f}; out_euler_deg[4]  = {-42.0f,   0.0f,  0.0f};
+    out_euler_deg[1]  = { 30.0f,   0.0f,  0.0f}; out_euler_deg[2]  = { 14.0f,   0.0f,  0.0f};
+    out_euler_deg[3]  = {-34.0f,   0.0f,  0.0f}; out_euler_deg[4]  = {-24.0f,   0.0f,  0.0f};
     out_euler_deg[6]  = {-12.0f,   0.0f,  6.0f}; out_euler_deg[7]  = {-12.0f,   0.0f, -6.0f};
-    out_euler_deg[8]  = {-68.0f, -12.0f,  9.0f}; out_euler_deg[9]  = {-68.0f,  12.0f, -9.0f};
-    out_euler_deg[10] = {-40.0f,   0.0f,  0.0f}; out_euler_deg[11] = {-40.0f,   0.0f,  0.0f};
-    out_euler_deg[14] = {-128.0f,  0.0f,  1.0f}; out_euler_deg[15] = { 56.0f,  -6.0f, -2.0f};
-    out_euler_deg[19] = { 52.0f,   0.0f,  0.0f};
+    out_euler_deg[8]  = {-94.0f, -14.0f,  8.0f}; out_euler_deg[9]  = {-94.0f,  14.0f, -8.0f};
+    out_euler_deg[10] = {-24.0f,   0.0f,  0.0f}; out_euler_deg[11] = {-24.0f,   0.0f,  0.0f};
+    out_euler_deg[14] = {-128.0f,  0.0f,  1.0f}; out_euler_deg[15] = { 55.0f,  -6.0f, -2.0f};
+    out_euler_deg[19] = { 44.0f,   0.0f,  0.0f};
     return true;
   }
   if (preset_name == "squat" || preset_name == "ergonomic_squat") {

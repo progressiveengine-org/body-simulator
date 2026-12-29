@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Hero Lukas & Hannah Path-Traced Benchmark
+name: Hero 4-Character Parallel Path-Traced Benchmark
 
 on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v201)"
+        description: "Render tag (e.g. v223)"
         type: string
-        default: "v201"
+        default: "v223"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
-        default: "48"
+        default: "40"
       skin_res:
         description: "Procedural skin atlas resolution (2048/4096/8192)"
         type: string
@@ -20,6 +20,10 @@ on:
         description: "Face macro resolution mode (1k=768x1024, 2k=1536x2048)"
         type: string
         default: "2k"
+      with_swimwear:
+        description: "Also render newly wired Kira/Lukas/Sabine swimwear presets (enable after wiring merge)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -106,8 +110,6 @@ jobs:
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --target bs_studio_render bs_face_head_test bs_genotype_skin_test bs_procedural_skin_maps_test -j4
           ccache --show-stats
-          # Full 47-test suite (including bs_pathtracer_test & bs_hair_system_test) runs in parallel on ci.yml;
-          # run the 3 fast (~22s) face/skin gate tests here so 4-view hero renders start in <2 min!
           ./build/bs_face_head_test
           ./build/bs_genotype_skin_test
           ./build/bs_procedural_skin_maps_test
@@ -126,8 +128,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Laser-focus sprint on Hannah's 360-deg head/face/ear + reference-posed front/side/back/vertical-split white swimsuit!
-        shot: [hannah_macro, hannah_side, hannah_side_right, hannah_back, hannah_white_swimsuit, hannah_full_legs, hannah_side_legs, hannah_back_swimsuit, hannah_vertical_split]
+        # Parallel 4-hero fan-out (18 single-shot runners < 10 min wall time total):
+        #   Hannah (9): 360-deg face/ear/back + front/side/back/vertical-split white swimsuit
+        #   Kira   (3): 2K face macro + skatepark full portrait + side profile
+        #   Lukas  (3): courtyard full + 2K face macro + side profile
+        #   Sabina (3): lookout full + 2K face macro + side profile
+        # Optional ready-to-enable new swimwear shots (enable via workflow_dispatch `with_swimwear=true`
+        # after merging `subM4_swimwear_wiring.txt`):
+        #   [kira_white_bikini, kira_white_bikini_back, lukas_white_swim_shorts, lukas_navy_swim_shorts,
+        #    sabine_white_swimsuit, sabine_white_swimsuit_back]
+        shot: [
+          hannah_macro,
+          hannah_side,
+          hannah_side_right,
+          hannah_back,
+          hannah_white_swimsuit,
+          hannah_full_legs,
+          hannah_side_legs,
+          hannah_back_swimsuit,
+          hannah_vertical_split,
+          kira_macro,
+          kira_portrait,
+          kira_side,
+          lukas_courtyard,
+          lukas_macro,
+          lukas_side,
+          sabina_lookout,
+          sabina_macro,
+          sabina_side
+        ]
     steps:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
@@ -165,14 +194,20 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y -q libpng16-16t64 libegl1 libgles2 libharfbuzz0b python3-pil
           chmod +x build/bs_studio_render
 
-      - name: Render single 3:4 shot in CPU Path Tracer
+      - name: Render single hero shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v222' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v223' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
+          WITH_SWIMWEAR: ${{ github.event.inputs.with_swimwear || 'false' }}
           SHOT: ${{ matrix.shot }}
-        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --macro-res "$MACRO_RES" --only "$SHOT"
+        run: |
+          EXTRA_ARGS=""
+          if [ "$WITH_SWIMWEAR" = "true" ]; then
+            EXTRA_ARGS="--with-swimwear"
+          fi
+          python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --macro-res "$MACRO_RES" --only "$SHOT" $EXTRA_ARGS
 
       - name: Upload rendered shot PNG
         uses: actions/upload-artifact@v4
@@ -182,7 +217,7 @@ jobs:
           retention-days: 1
 
   composite_sheet22:
-    name: Composite Sheet 22 & Publish Hero Artifact
+    name: Composite Sheet 22 & Publish 4-Hero Artifacts
     needs: render_shot
     runs-on: ubuntu-24.04
     steps:
@@ -196,22 +231,22 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q python3-pil
 
-      - name: Download all 5 rendered hero PNGs
+      - name: Download all rendered hero PNGs
         uses: actions/download-artifact@v4
         with:
           pattern: hero-shot-*
           merge-multiple: true
           path: hero_renders
 
-      - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
+      - name: Composite Sheet 22 grids (3x1, 4x1 macros, swimwear audit, 2x4 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v222' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v223' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
         run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --macro-res "$MACRO_RES" --composite-only
 
-      - name: Upload hero Lukas & Hannah renders artifact
+      - name: Upload 4-hero benchmark renders artifact
         uses: actions/upload-artifact@v4
         with:
           name: hero-lukas-hannah-renders

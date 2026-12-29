@@ -117,75 +117,190 @@ MeshComponentPartition classify_cloth_components(const ProceduralBoneMesh& mesh,
 FabricPhysicsProfile evaluate_fabric_physics_profile(
     BoneMaterialKind mat,
     CharacterOutfitPreset outfit,
-    bool is_lower_garment) noexcept {
+    bool is_lower_garment,
+    bool is_outer_layer) noexcept {
   FabricPhysicsProfile p{};
 
-  if (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
-      outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
-    // 210 g/m^2 4-way stretch polyamide/elastane athletic swimwear tricot: crisp recovery, near-zero crease plasticity!
-    p.weave_class = FabricWeaveClass::LightCottonScrub;
+  const bool is_swimwear_or_lycra =
+      (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+       outfit == CharacterOutfitPreset::HannahNavySwimsuit ||
+       outfit == CharacterOutfitPreset::KiraSupSwimBarefoot ||
+       (outfit == CharacterOutfitPreset::HannahAthleticLeggings && is_lower_garment));
+
+  // 4-way stretch elastane swimwear / athletic compression Lycra
+  if (is_swimwear_or_lycra) {
+    // 210 g/m^2 4-way stretch polyamide/elastane athletic swimwear tricot / compression Lycra: isotropic recovery, soft bend!
+    p.weave_class = FabricWeaveClass::StretchLycraSwim;
     p.areal_density_kg_m2 = 0.210f;
     p.thickness_m = 0.0008f;
     p.compliance_warp = 1.6e-6f;
     p.compliance_weft = 1.8e-6f;
-    p.compliance_bias = 3.2e-6f;
-    p.compliance_bend = 0.0180f;
-    p.friction_mu = 0.72f;
+    p.compliance_bias = 3.0e-6f;
+    p.compliance_bend = 0.0190f;
+    p.friction_mu = 0.74f;
     p.cuff_rib_scale = 0.995f;
     p.seam_stiffness_scale = 0.30f;
     p.crease_plasticity_01 = 0.02f;
     p.plastic_yield_rad = 0.45f;
+    p.compliance_warp_bend = 0.0185f;
+    p.compliance_weft_bend = 0.0195f;
+    p.shear_softening_01 = 0.04f;
+    p.rayleigh_damping = 0.35f;
+    p.strain_limit_01 = 0.24f;
+    p.seam_pucker_scale = 0.011f;
+    p.loft_m = 0.0008f;
+    p.static_friction_boost = 1.55f;
     return p;
   }
 
+  // Waffle-knit thermal torso inside HannahSurgeonScrubsVest (material tag ClothLayer2Trousers on upper torso!)
+  if (!is_lower_garment && !is_outer_layer && mat == BoneMaterialKind::ClothLayer2Trousers &&
+      outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) {
+    p.weave_class = FabricWeaveClass::ChunkyRibbedKnit;
+    p.areal_density_kg_m2 = 0.270f;
+    p.thickness_m = 0.0016f;
+    p.compliance_warp = 4.5e-6f;
+    p.compliance_weft = 7.8e-6f;
+    p.compliance_bias = 1.4e-5f;
+    p.compliance_bend = 0.0125f;
+    p.friction_mu = 0.68f;
+    p.cuff_rib_scale = 0.88f;
+    p.seam_stiffness_scale = 0.34f;
+    p.crease_plasticity_01 = 0.06f;
+    p.plastic_yield_rad = 0.36f;
+    p.compliance_warp_bend = 0.0115f;
+    p.compliance_weft_bend = 0.0145f;
+    p.shear_softening_01 = 0.10f;
+    p.rayleigh_damping = 0.32f;
+    p.strain_limit_01 = 0.20f;
+    p.seam_pucker_scale = 0.014f;
+    p.loft_m = 0.0010f;
+    p.static_friction_boost = 1.50f;
+    return p;
+  }
+
+  // Cotton/linen lower garments (e.g., Hannah white surgical scrub trousers or athletic running shorts)
+  // keep true woven twill/cotton physics unless flagged as Lycra swimwear/leggings!
   if (is_lower_garment || mat == BoneMaterialKind::ClothLayer2Trousers) {
-    // 410 g/m^2 raw denim / cargo twill: stiff warp, diagonal twill bias, strong knee & ankle crease plasticity!
+    if (is_lower_garment && mat == BoneMaterialKind::ClothLayer1Shirt) {
+      // Lightweight woven cotton scrub trousers / linen shorts: crisp bias shear, soft drape, moderate crease memory
+      p.weave_class = FabricWeaveClass::LightCottonScrub;
+      p.areal_density_kg_m2 = 0.195f;
+      p.thickness_m = 0.0012f;
+      p.compliance_warp = 2.0e-6f;
+      p.compliance_weft = 4.2e-6f;
+      p.compliance_bias = 1.55e-5f;
+      p.compliance_bend = 0.0145f;
+      p.friction_mu = 0.58f;
+      p.cuff_rib_scale = 0.92f;
+      p.seam_stiffness_scale = 0.28f;
+      p.crease_plasticity_01 = 0.18f;
+      p.plastic_yield_rad = 0.25f;
+      p.compliance_warp_bend = 0.0120f;
+      p.compliance_weft_bend = 0.0155f;
+      p.shear_softening_01 = 0.14f;
+      p.rayleigh_damping = 0.27f;
+      p.strain_limit_01 = 0.14f;
+      p.seam_pucker_scale = 0.021f;
+      p.loft_m = 0.0012f;
+      p.static_friction_boost = 1.36f;
+      return p;
+    }
+    if (is_lower_garment && outfit == CharacterOutfitPreset::HannahTrailRunner) {
+      // 185 g/m^2 lightweight ripstop nylon running shorts
+      p.weave_class = FabricWeaveClass::TechnicalShell;
+      p.areal_density_kg_m2 = 0.175f;
+      p.thickness_m = 0.0009f;
+      p.compliance_warp = 1.0e-6f;
+      p.compliance_weft = 2.0e-6f;
+      p.compliance_bias = 6.0e-6f;
+      p.compliance_bend = 0.0075f;
+      p.friction_mu = 0.45f;
+      p.cuff_rib_scale = 0.96f;
+      p.seam_stiffness_scale = 0.22f;
+      p.crease_plasticity_01 = 0.08f;
+      p.plastic_yield_rad = 0.28f;
+      p.compliance_warp_bend = 0.0065f;
+      p.compliance_weft_bend = 0.0085f;
+      p.shear_softening_01 = 0.14f;
+      p.rayleigh_damping = 0.24f;
+      p.strain_limit_01 = 0.11f;
+      p.seam_pucker_scale = 0.014f;
+      p.loft_m = 0.0010f;
+      p.static_friction_boost = 1.25f;
+      return p;
+    }
+    // 410 g/m^2 raw denim / cargo twill: stiff warp, diagonal twill bias shear, strong knee & ankle crease plasticity!
     p.weave_class = FabricWeaveClass::RawDenimTwill;
     p.areal_density_kg_m2 = 0.410f;
     p.thickness_m = 0.0016f;
-    p.compliance_warp = 1.4e-6f;
-    p.compliance_weft = 3.2e-6f;
-    p.compliance_bias = 1.2e-5f;
+    p.compliance_warp = 1.35e-6f;
+    p.compliance_weft = 3.1e-6f;
+    p.compliance_bias = 1.20e-5f;
     p.compliance_bend = 0.0052f;
-    p.friction_mu = 0.62f;
+    p.friction_mu = 0.63f;
     p.cuff_rib_scale = 0.95f;
     p.seam_stiffness_scale = 0.24f;
     p.crease_plasticity_01 = 0.42f;
     p.plastic_yield_rad = 0.21f;
+    p.compliance_warp_bend = 0.0048f;
+    p.compliance_weft_bend = 0.0082f;
+    p.shear_softening_01 = 0.18f;
+    p.rayleigh_damping = 0.28f;
+    p.strain_limit_01 = 0.085f;
+    p.seam_pucker_scale = 0.022f;
+    p.loft_m = 0.0014f;
+    p.static_friction_boost = 1.48f;
     return p;
   }
 
   if (mat == BoneMaterialKind::ClothLayer1Knit) {
-    // 360 g/m^2 chunky wool knit sweater/cardigan: stretchy knit, strong ribbing cuffs/hem (`0.81`) -> blousing!
+    // 360 g/m^2 chunky 2x2 ribbed wool knit sweater/cardigan: directional rib bend, strong ribbing cuffs/hem -> blousing!
     p.weave_class = FabricWeaveClass::ChunkyRibbedKnit;
     p.areal_density_kg_m2 = 0.360f;
     p.thickness_m = 0.0024f;
-    p.compliance_warp = 6.5e-6f;
-    p.compliance_weft = 1.1e-5f;
-    p.compliance_bias = 1.8e-5f;
-    p.compliance_bend = 0.0145f;
-    p.friction_mu = 0.68f;
-    p.cuff_rib_scale = 0.81f;
+    p.compliance_warp = 6.2e-6f;
+    p.compliance_weft = 1.05e-5f;
+    p.compliance_bias = 1.75e-5f;
+    p.compliance_bend = 0.0148f;
+    p.friction_mu = 0.70f;
+    p.cuff_rib_scale = 0.80f;
     p.seam_stiffness_scale = 0.38f;
     p.crease_plasticity_01 = 0.06f;
     p.plastic_yield_rad = 0.34f;
+    p.compliance_warp_bend = 0.0140f;
+    p.compliance_weft_bend = 0.0185f;
+    p.shear_softening_01 = 0.12f;
+    p.rayleigh_damping = 0.30f;
+    p.strain_limit_01 = 0.20f;
+    p.seam_pucker_scale = 0.015f;
+    p.loft_m = 0.0020f;
+    p.static_friction_boost = 1.50f;
     return p;
   }
 
   if (mat == BoneMaterialKind::ClothLayer1Shirt) {
-    // 155 g/m^2 cotton poplin / surgical scrub / plaid flannel: soft drape, crisp 6x bias shear!
+    // 155 g/m^2 cotton poplin / surgical scrub / plaid flannel: soft drape, crisp 7x bias shear!
     p.weave_class = FabricWeaveClass::LightCottonScrub;
     p.areal_density_kg_m2 = 0.155f;
     p.thickness_m = 0.0010f;
-    p.compliance_warp = 2.2e-6f;
-    p.compliance_weft = 4.6e-6f;
-    p.compliance_bias = 1.65e-5f;
-    p.compliance_bend = 0.0160f;
+    p.compliance_warp = 2.1e-6f;
+    p.compliance_weft = 4.4e-6f;
+    p.compliance_bias = 1.60e-5f;
+    p.compliance_bend = 0.0155f;
     p.friction_mu = 0.54f;
     p.cuff_rib_scale = 0.89f;
     p.seam_stiffness_scale = 0.28f;
     p.crease_plasticity_01 = 0.16f;
     p.plastic_yield_rad = 0.25f;
+    p.compliance_warp_bend = 0.0135f;
+    p.compliance_weft_bend = 0.0165f;
+    p.shear_softening_01 = 0.14f;
+    p.rayleigh_damping = 0.26f;
+    p.strain_limit_01 = 0.15f;
+    p.seam_pucker_scale = 0.020f;
+    p.loft_m = 0.0010f;
+    p.static_friction_boost = 1.35f;
     return p;
   }
 
@@ -196,15 +311,49 @@ FabricPhysicsProfile evaluate_fabric_physics_profile(
     p.weave_class = FabricWeaveClass::DistressedLeather;
     p.areal_density_kg_m2 = 0.780f;
     p.thickness_m = 0.0026f;
-    p.compliance_warp = 8.0e-7f;
+    p.compliance_warp = 7.8e-7f;
     p.compliance_weft = 1.1e-6f;
-    p.compliance_bias = 3.2e-6f;
-    p.compliance_bend = 0.0022f;
-    p.friction_mu = 0.52f;
+    p.compliance_bias = 3.0e-6f;
+    p.compliance_bend = 0.0018f;
+    p.friction_mu = 0.55f;
     p.cuff_rib_scale = 0.94f;
     p.seam_stiffness_scale = 0.22f;
     p.crease_plasticity_01 = 0.56f;
     p.plastic_yield_rad = 0.18f;
+    p.compliance_warp_bend = 0.0016f;
+    p.compliance_weft_bend = 0.0020f;
+    p.shear_softening_01 = 0.03f;
+    p.rayleigh_damping = 0.22f;
+    p.strain_limit_01 = 0.07f;
+    p.seam_pucker_scale = 0.016f;
+    p.loft_m = 0.0018f;
+    p.static_friction_boost = 1.45f;
+    return p;
+  }
+
+  if (outfit == CharacterOutfitPreset::LeonCharcoalAnorak ||
+      outfit == CharacterOutfitPreset::NicoLinemanCopperJacket) {
+    // 185 g/m^2 technical windproof ripstop shell: crisp creases, low bias stretch, taut drape!
+    p.weave_class = FabricWeaveClass::TechnicalShell;
+    p.areal_density_kg_m2 = 0.185f;
+    p.thickness_m = 0.0011f;
+    p.compliance_warp = 1.1e-6f;
+    p.compliance_weft = 2.2e-6f;
+    p.compliance_bias = 6.5e-6f;
+    p.compliance_bend = 0.0024f;
+    p.friction_mu = 0.48f;
+    p.cuff_rib_scale = 0.93f;
+    p.seam_stiffness_scale = 0.22f;
+    p.crease_plasticity_01 = 0.15f;
+    p.plastic_yield_rad = 0.22f;
+    p.compliance_warp_bend = 0.0020f;
+    p.compliance_weft_bend = 0.0028f;
+    p.shear_softening_01 = 0.16f;
+    p.rayleigh_damping = 0.22f;
+    p.strain_limit_01 = 0.09f;
+    p.seam_pucker_scale = 0.012f;
+    p.loft_m = 0.0014f;
+    p.static_friction_boost = 1.28f;
     return p;
   }
 
@@ -214,15 +363,23 @@ FabricPhysicsProfile evaluate_fabric_physics_profile(
     p.weave_class = FabricWeaveClass::CanvasApron;
     p.areal_density_kg_m2 = 0.460f;
     p.thickness_m = 0.0020f;
-    p.compliance_warp = 1.2e-6f;
-    p.compliance_weft = 2.0e-6f;
-    p.compliance_bias = 7.5e-6f;
+    p.compliance_warp = 1.15e-6f;
+    p.compliance_weft = 1.95e-6f;
+    p.compliance_bias = 7.2e-6f;
     p.compliance_bend = 0.0038f;
-    p.friction_mu = 0.60f;
+    p.friction_mu = 0.62f;
     p.cuff_rib_scale = 0.94f;
     p.seam_stiffness_scale = 0.24f;
     p.crease_plasticity_01 = 0.34f;
     p.plastic_yield_rad = 0.22f;
+    p.compliance_warp_bend = 0.0032f;
+    p.compliance_weft_bend = 0.0046f;
+    p.shear_softening_01 = 0.11f;
+    p.rayleigh_damping = 0.25f;
+    p.strain_limit_01 = 0.10f;
+    p.seam_pucker_scale = 0.020f;
+    p.loft_m = 0.0015f;
+    p.static_friction_boost = 1.44f;
     return p;
   }
 
@@ -235,27 +392,43 @@ FabricPhysicsProfile evaluate_fabric_physics_profile(
     p.compliance_weft = 7.6e-6f;
     p.compliance_bias = 1.6e-5f;
     p.compliance_bend = 0.0110f;
-    p.friction_mu = 0.64f;
+    p.friction_mu = 0.66f;
     p.cuff_rib_scale = 0.83f;
     p.seam_stiffness_scale = 0.32f;
     p.crease_plasticity_01 = 0.12f;
     p.plastic_yield_rad = 0.28f;
+    p.compliance_warp_bend = 0.0098f;
+    p.compliance_weft_bend = 0.0135f;
+    p.shear_softening_01 = 0.10f;
+    p.rayleigh_damping = 0.29f;
+    p.strain_limit_01 = 0.18f;
+    p.seam_pucker_scale = 0.018f;
+    p.loft_m = 0.0018f;
+    p.static_friction_boost = 1.46f;
     return p;
   }
 
-  // Default: Heavy Wool Coat / Waxed Field Jacket / Parka (`ClothLayer0Heavy`, 520 g/m^2)
+  // Default: Heavy Boiled Wool Coat / Waxed Field Jacket / Parka (`ClothLayer0Heavy`, 520 g/m^2)
   p.weave_class = FabricWeaveClass::HeavyWoolCoat;
   p.areal_density_kg_m2 = 0.520f;
   p.thickness_m = 0.0022f;
-  p.compliance_warp = 1.3e-6f;
-  p.compliance_weft = 2.8e-6f;
-  p.compliance_bias = 1.05e-5f;
-  p.compliance_bend = 0.0046f;
+  p.compliance_warp = 1.25e-6f;
+  p.compliance_weft = 2.5e-6f;
+  p.compliance_bias = 9.5e-6f;
+  p.compliance_bend = 0.0044f;
   p.friction_mu = 0.66f;
   p.cuff_rib_scale = 0.90f;
   p.seam_stiffness_scale = 0.24f;
   p.crease_plasticity_01 = 0.20f;
   p.plastic_yield_rad = 0.24f;
+  p.compliance_warp_bend = 0.0036f;
+  p.compliance_weft_bend = 0.0054f;
+  p.shear_softening_01 = 0.08f;
+  p.rayleigh_damping = 0.26f;
+  p.strain_limit_01 = 0.11f;
+  p.seam_pucker_scale = 0.015f;
+  p.loft_m = 0.0016f;
+  p.static_friction_boost = 1.42f;
   return p;
 }
 

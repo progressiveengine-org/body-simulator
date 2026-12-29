@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 """
-Fast dedicated CPU Path-Traced Hero Reference Benchmark for #01 Lukas Weber (Courtyard Plaza)
-and #07 Hannah Moeller (Clinic Infirmary Photo 1 & Photo 2) + 4K Skin/Eye/Hair Face Macros!
+Multi-Hero Parallel CPU Path-Traced Benchmark for Lukas Weber (#01), Hannah Moeller (#07),
+Kira Neumann (#29), and Sabina Steinbach (S2 #05).
 
-Renders all 5 exact 3:4 vertical portraits with physical 3D procedural environments, random-walk
-subsurface scattering, thin-lens optical Bokeh, and composites Sheet 22 comparison grids.
+Supports single-shot fan-out (`--only <shot>`) across parallel GitHub Actions matrix runners
+covering 360-deg face macros, profile audits, and barefoot swimwear/outfit views, plus
+`--composite-only` Sheet 22 comparison grids.
 """
 import os
 import subprocess
@@ -60,11 +61,12 @@ def save_grid(out_path: str, title: str, items: list, cols: int, cell_w: int, ce
 
 def main() -> int:
     # Supports positional args `[tag] [spp] [skin_res]` plus optional `--only <shot>`, `--macro-res <1k|2k>`,
-    # or `--composite-only` so GitHub Actions renders all 5 portraits in parallel (with 2K 1536x2048 face macros!).
+    # `--with-swimwear` (enables newly wired swimwear presets after coordinator merge), or `--composite-only`.
     pos_args = []
     only_shot = ""
     macro_res = "2k"
     composite_only = False
+    with_swimwear = False
     argv = sys.argv[1:]
     i = 0
     while i < len(argv):
@@ -77,12 +79,15 @@ def main() -> int:
         elif argv[i] == "--composite-only":
             composite_only = True
             i += 1
+        elif argv[i] == "--with-swimwear":
+            with_swimwear = True
+            i += 1
         else:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v181"
-    spp = pos_args[1] if len(pos_args) > 1 else "48"
+    tag = pos_args[0] if len(pos_args) > 0 else "v223"
+    spp = pos_args[1] if len(pos_args) > 1 else "40"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
     os.makedirs(out, exist_ok=True)
@@ -107,62 +112,35 @@ def main() -> int:
     ]
 
     p_lukas = f"{out}/{tag}_hero01_lukas_courtyard.png"
-    p_han1  = f"{out}/{tag}_hero02_hannah_clinic_hip.png"
-    p_han2  = f"{out}/{tag}_hero03_hannah_clinic_chest.png"
+    p_han1 = f"{out}/{tag}_hero02_hannah_clinic_hip.png"
+    p_han2 = f"{out}/{tag}_hero03_hannah_clinic_chest.png"
     p_lface = f"{out}/{tag}_hero04_lukas_face_macro.png"
     p_hface = f"{out}/{tag}_hero05_hannah_face_macro.png"
+    p_kira1 = f"{out}/{tag}_hero06_kira_skatepark_portrait.png"
+    p_kface = f"{out}/{tag}_hero07_kira_face_macro.png"
     p_hside = f"{out}/{tag}_hero08_hannah_side_profile.png"
     p_hsider = f"{out}/{tag}_hero09_hannah_right_profile.png"
     p_hback = f"{out}/{tag}_hero10_hannah_back_ponytail.png"
     p_hswim = f"{out}/{tag}_hero11_hannah_white_swimsuit.png"
     p_hfull = f"{out}/{tag}_hero12_hannah_white_swimsuit_full_legs.png"
     p_hsleg = f"{out}/{tag}_hero13_hannah_white_swimsuit_side_legs.png"
-    p_hbsw  = f"{out}/{tag}_hero14_hannah_white_swimsuit_back.png"
-    p_hvsp  = f"{out}/{tag}_hero15_hannah_vertical_split.png"
-    p_kira1 = f"{out}/{tag}_hero06_kira_skatepark_portrait.png"
-    p_kface = f"{out}/{tag}_hero07_kira_face_macro.png"
+    p_hbsw = f"{out}/{tag}_hero14_hannah_white_swimsuit_back.png"
+    p_hvsp = f"{out}/{tag}_hero15_hannah_vertical_split.png"
+    p_lside = f"{out}/{tag}_hero16_lukas_side_profile.png"
+    p_kside = f"{out}/{tag}_hero17_kira_side_profile.png"
+    p_slook = f"{out}/{tag}_hero18_sabine_lookout_full.png"
+    p_sface = f"{out}/{tag}_hero19_sabine_face_macro.png"
+    p_sside = f"{out}/{tag}_hero20_sabine_side_profile.png"
+    # Ready-to-enable SOTA swimwear presets (activate with `--with-swimwear` after wiring merge)
+    p_kswim = f"{out}/{tag}_hero21_kira_white_bikini.png"
+    p_kswimb = f"{out}/{tag}_hero22_kira_white_bikini_back.png"
+    p_lswim = f"{out}/{tag}_hero23_lukas_white_swim_shorts.png"
+    p_lswimn = f"{out}/{tag}_hero24_lukas_navy_swim_shorts.png"
+    p_sswim = f"{out}/{tag}_hero25_sabine_white_swimsuit.png"
+    p_sswimb = f"{out}/{tag}_hero26_sabine_white_swimsuit_back.png"
 
     jobs = [
-        ("lukas_courtyard", "01 Lukas Courtyard Plaza (Ref 1, 3:4)",
-         base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
-                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.28", "--light-yaw", "0",
-                 "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-x", "0.012", "--cam-y", "0.322", "--dist", "2.08",
-                 "--fov", "32", "--pt-aperture", "6.8", "--width", "768", "--height", "1024", "--out", p_lukas]),
-        ("hannah_hip", "02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
-         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.22", "--gaze-camera",
-                 "--yaw", "0", "--pitch", "1", "--cam-x", "-0.005", "--cam-y", "0.342", "--dist", "2.02",
-                 "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han1]),
-        ("hannah_chest", "03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
-         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_chest_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.22", "--gaze-camera",
-                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.380", "--dist", "1.94",
-                 "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han2]),
-        ("lukas_macro", f"04 Lukas Face/Hair/Skin 8K Macro ({macro_w}x{macro_h})",
-         macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
-                       "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.18", "--light-yaw", "0",
-                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
-                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
-        ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
-         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.39", "--gaze-camera",
-                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
-                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
-        ("hannah_side", "08 Hannah Left Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
-         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
-                       "--yaw", "83", "--pitch", "0", "--cam-y", "0.680", "--cam-z", "-0.012",
-                       "--dist", "1.55", "--fov", "9.55", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hside]),
-        ("hannah_side_right", "09 Hannah Right Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
-         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.30",
-                       "--yaw", "-83", "--pitch", "0", "--cam-y", "0.672", "--cam-z", "-0.002",
-                       "--dist", "0.84", "--fov", "16.0", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hsider]),
-        ("hannah_back", "10 Hannah Back View Occiput/Ponytail (1024x1152, 8K hair)",
-         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
-                       "--yaw", "180", "--pitch", "1", "--cam-y", "0.600", "--cam-z", "0.00",
-                       "--dist", "1.75", "--fov", "14.2", "--pt-aperture", "6.8", "--width", "1024", "--height", "1152", "--out", p_hback]),
+        # --- Hannah Moeller (#07) ---
         ("hannah_white_swimsuit", "11 Hannah Front White One-Piece Swimsuit Studio Audit (1024x1365, 8K skin)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah_white_swimsuit", "--pose", "standing_relaxed",
                  "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
@@ -186,8 +164,40 @@ def main() -> int:
         ("hannah_vertical_split", "15 Hannah Standing Vertical Split White Swimsuit Pose Audit (768x1536)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah_white_swimsuit", "--pose", "hannah_vertical_split",
                  "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.32",
-                 "--yaw", "-88", "--pitch", "0", "--cam-y", "0.10", "--cam-z", "0.18", "--dist", "3.55", "--fov", "32.0",
+                 "--yaw", "-88", "--pitch", "0", "--cam-y", "0.10", "--cam-z", "0.04", "--dist", "3.72", "--fov", "32.0",
                  "--pt-aperture", "7.2", "--width", "768", "--height", "1536", "--out", p_hvsp]),
+        ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
+         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.39", "--gaze-camera",
+                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
+                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
+        ("hannah_side", "08 Hannah Left Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
+         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
+                       "--yaw", "83", "--pitch", "0", "--cam-y", "0.680", "--cam-z", "-0.012",
+                       "--dist", "1.55", "--fov", "9.55", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hside]),
+        ("hannah_side_right", "09 Hannah Right Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
+         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.30",
+                       "--yaw", "-83", "--pitch", "0", "--cam-y", "0.672", "--cam-z", "-0.002",
+                       "--dist", "0.84", "--fov", "16.0", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hsider]),
+        ("hannah_back", "10 Hannah Back View Occiput/Ponytail (1024x1152, 8K hair)",
+         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
+                       "--yaw", "180", "--pitch", "1", "--cam-y", "0.600", "--cam-z", "0.00",
+                       "--dist", "1.75", "--fov", "14.2", "--pt-aperture", "6.8", "--width", "1024", "--height", "1152", "--out", p_hback]),
+        ("hannah_clinic_hip", "02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.22", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "1", "--cam-x", "-0.005", "--cam-y", "0.342", "--dist", "2.02",
+                 "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han1]),
+        ("hannah_clinic_chest", "03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_chest_clipboard",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.22", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.380", "--dist", "1.94",
+                 "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han2]),
+
+        # --- Kira Neumann (#29) ---
         ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",
          base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "kira_skatepark_portrait",
                  "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.58", "--light-yaw", "0",
@@ -198,11 +208,88 @@ def main() -> int:
                        "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-1.10", "--light-yaw", "0",
                        "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.684", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_kface]),
+        ("kira_side", "17 Kira Neumann Side Profile & Silhouette Audit (1024x1365)",
+         base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "standing_relaxed",
+                 "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.35",
+                 "--yaw", "82", "--pitch", "0", "--cam-y", "0.05", "--cam-z", "0.00", "--dist", "3.05",
+                 "--fov", "28.0", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_kside]),
+
+        # --- Lukas Weber (#01) ---
+        ("lukas_courtyard", "01 Lukas Courtyard Plaza (Ref 1, 3:4)",
+         base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
+                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.28", "--light-yaw", "0",
+                 "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-x", "0.012", "--cam-y", "0.322", "--dist", "2.08",
+                 "--fov", "32", "--pt-aperture", "6.8", "--width", "768", "--height", "1024", "--out", p_lukas]),
+        ("lukas_macro", f"04 Lukas Face/Hair/Skin 8K Macro ({macro_w}x{macro_h})",
+         macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
+                       "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.18", "--light-yaw", "0",
+                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
+                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
+        ("lukas_side", "16 Lukas Weber Side Profile & Stance Audit (1024x1365)",
+         base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "standing_relaxed",
+                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.20",
+                 "--yaw", "82", "--pitch", "0", "--cam-y", "0.05", "--cam-z", "0.00", "--dist", "3.05",
+                 "--fov", "28.0", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_lside]),
+
+        # --- Sabina Steinbach (S2 #05) ---
+        ("sabina_lookout", "18 Sabina Steinbach Lookout Full-Body Audit (768x1024)",
+         base + ["--character", "sabine_sova2", "--outfit", "sabine_sova2", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "daylight", "--pt-exposure", "0.10",
+                 "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.08", "--dist", "3.15",
+                 "--fov", "32.0", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_slook]),
+        ("sabina_macro", f"19 Sabina Steinbach Face/Eyes/Braid 8K Macro ({macro_w}x{macro_h})",
+         macro_base + ["--character", "sabine_sova2", "--outfit", "sabine_sova2", "--pose", "standing_relaxed",
+                       "--pt-env", "studio", "--pt-hdri", "daylight", "--pt-exposure", "0.16", "--gaze-camera",
+                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.692", "--cam-z", "0.05",
+                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_sface]),
+        ("sabina_side", "20 Sabina Steinbach Side Profile Audit (1024x1365)",
+         base + ["--character", "sabine_sova2", "--outfit", "sabine_sova2", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "daylight", "--pt-exposure", "0.12",
+                 "--yaw", "82", "--pitch", "0", "--cam-y", "0.08", "--cam-z", "0.00", "--dist", "3.05",
+                 "--fov", "28.0", "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_sside]),
     ]
+
+    # Optional ready-to-enable multi-hero swimwear jobs (require `subM4_swimwear_wiring.txt` presets merged)
+    optional_swimwear_jobs = [
+        ("kira_white_bikini", "21 Kira Neumann White Triangle Bikini Front Audit (1024x1365)",
+         base + ["--character", "kira_neumann", "--outfit", "kira_white_bikini", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "0.23", "--dist", "2.18", "--fov", "31.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_kswim]),
+        ("kira_white_bikini_back", "22 Kira Neumann White Triangle Bikini Back Audit (1024x1365)",
+         base + ["--character", "kira_neumann", "--outfit", "kira_white_bikini", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34",
+                 "--yaw", "180", "--pitch", "0", "--cam-y", "0.20", "--dist", "2.28", "--fov", "31.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_kswimb]),
+        ("lukas_white_swim_shorts", "23 Lukas Weber White Drawstring Swim Shorts Front Audit (1024x1365)",
+         base + ["--character", "lukas_weber", "--outfit", "lukas_white_swim_shorts", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "0.05", "--dist", "2.95", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_lswim]),
+        ("lukas_navy_swim_shorts", "24 Lukas Weber Navy Drawstring Swim Shorts Front Audit (1024x1365)",
+         base + ["--character", "lukas_weber", "--outfit", "lukas_navy_swim_shorts", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "0.05", "--dist", "2.95", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_lswimn]),
+        ("sabine_white_swimsuit", "25 Sabina Steinbach White Scoop-Back One-Piece Front Audit (1024x1365)",
+         base + ["--character", "sabine_sova2", "--outfit", "sabine_white_swimsuit", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "0.23", "--dist", "2.18", "--fov", "31.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_sswim]),
+        ("sabine_white_swimsuit_back", "26 Sabina Steinbach White Scoop-Back One-Piece Back Audit (1024x1365)",
+         base + ["--character", "sabine_sova2", "--outfit", "sabine_white_swimsuit", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34",
+                 "--yaw", "180", "--pitch", "0", "--cam-y", "0.20", "--dist", "2.28", "--fov", "31.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_sswimb]),
+    ]
+
+    all_jobs = list(jobs)
+    if with_swimwear:
+        all_jobs.extend(optional_swimwear_jobs)
 
     if not composite_only:
         matched = False
-        for key, label, cmd in jobs:
+        for key, label, cmd in all_jobs:
             if only_shot and key != only_shot:
                 continue
             matched = True
@@ -225,16 +312,26 @@ def main() -> int:
             ],
             cols=3, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
         )
-    if os.path.exists(p_lface) and os.path.exists(p_hface):
+
+    macro_items = [
+        (lbl, pth)
+        for lbl, pth in [
+            ("A. #01 Lukas Weber — Courtyard 8K Macro", p_lface),
+            ("B. #07 Hannah Moeller — Infirmary 8K Macro", p_hface),
+            ("C. #29 Kira Neumann — Skatepark 8K Macro", p_kface),
+            ("D. S2 Sabine Steinbach — Daylight 8K Macro", p_sface),
+        ]
+        if os.path.exists(pth)
+    ]
+    if len(macro_items) >= 2:
+        m_cols = len(macro_items)
         save_grid(
-            f"{out}/{tag}_sheet22_hero_macros_2x1.png",
-            f"HERO FACE, EYES, SKIN & HAIR 8K MACRO AUDIT — LUKAS & HANNAH ({tag}, {macro_w}x{macro_h}, {macro_spp}spp, 8192px SKIN)",
-            [
-                ("A. #01 Lukas Weber — Courtyard Sunlight, Eyes, Skin & Side-Sweep (2K / 8K)", p_lface),
-                ("B. #07 Hannah Moeller — Blonde Hairline, Eyes, Freckles & Left Window (2K / 8K)", p_hface),
-            ],
-            cols=2, cell_w=int(macro_w), cell_h=int(macro_h), ft=ft, fl=fl, pad=6,
+            f"{out}/{tag}_sheet22_hero_macros_{m_cols}x1.png",
+            f"4-HERO FACE, EYES, SKIN & HAIR 8K MACRO AUDIT ({tag}, {macro_w}x{macro_h}, {macro_spp}spp, 8192px SKIN)",
+            macro_items,
+            cols=m_cols, cell_w=int(macro_w), cell_h=int(macro_h), ft=ft, fl=fl, pad=6,
         )
+
     if os.path.exists(p_kira1) and os.path.exists(p_kface):
         save_grid(
             f"{out}/{tag}_sheet22_hero_kira_2x1.png",
@@ -245,6 +342,33 @@ def main() -> int:
             ],
             cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
         )
+
+    swim_items = [
+        (lbl, pth)
+        for lbl, pth in [
+            ("1. Hannah Front White One-Piece (v223)", p_hswim),
+            ("2. Hannah Full-Body Front & Legs", p_hfull),
+            ("3. Hannah Left Side Straps & Legs", p_hsleg),
+            ("4. Hannah Back Racerback & Glutes", p_hbsw),
+            ("5. Hannah Vertical Split Pose", p_hvsp),
+            ("6. Kira White Triangle Bikini Front", p_kswim),
+            ("7. Kira White Triangle Bikini Back", p_kswimb),
+            ("8. Lukas White Drawstring Shorts", p_lswim),
+            ("9. Lukas Navy Drawstring Shorts", p_lswimn),
+            ("10. Sabina White Scoop-Back Swimsuit Front", p_sswim),
+            ("11. Sabina White Scoop-Back Swimsuit Back", p_sswimb),
+            ("12. Sabina Side Profile", p_sside),
+        ]
+        if os.path.exists(pth)
+    ]
+    if len(swim_items) >= 2:
+        save_grid(
+            f"{out}/{tag}_sheet22_hero_swimwear_audit.png",
+            f"4-HERO SWIMWEAR & FULL-BODY AUDIT — {tag} ({spp}spp, {skin_res}px SKIN)",
+            swim_items,
+            cols=4, cell_w=512, cell_h=768, ft=ft, fl=fl, pad=6,
+        )
+
     vert_items = [
         (lbl, pth)
         for lbl, pth in [
@@ -254,13 +378,15 @@ def main() -> int:
             ("4. Hannah 8K Face Macro", p_hface),
             ("5. Hannah Clinic Chest (Ref 3)", p_han2),
             ("6. Kira Skatepark Halter (K1)", p_kira1),
+            ("7. Sabina Lookout Full-Body", p_slook),
+            ("8. Sabina 8K Face Macro", p_sface),
         ]
         if os.path.exists(pth)
     ]
     if len(vert_items) >= 2:
         save_grid(
-            f"{out}/{tag}_sheet22_hero_vertical_2x3.png",
-            f"LUKAS, HANNAH & KIRA HERO BENCHMARK — {tag} (2x3 VERTICAL)",
+            f"{out}/{tag}_sheet22_hero_vertical_2x4.png",
+            f"4-HERO BENCHMARK — LUKAS, HANNAH, KIRA & SABINA — {tag} (2x4 VERTICAL)",
             vert_items,
             cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
         )
