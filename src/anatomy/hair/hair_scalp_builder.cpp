@@ -353,10 +353,10 @@ void HairBuildState::build_scalp_layer() {
               const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0028f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0022f) * std::sin(t * kPi);
               const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * weave_amp + rand_signed(seed + 19u) * 0.0009f) * std::sin(t * kPi);
               const float lock_loft = is_flyaway
-                                          ? (0.0005f + 0.0010f * rand01(seed + 31u)) * std::sin(t * kPi)
-                                          : ((lock_crest * 0.0026f - 0.00020f + 0.0018f * top_apex + (is_cross_strand ? 0.0005f : 0.0f)) * std::sin(t * kPi * 0.94f));
+                                          ? (0.0004f + 0.0007f * rand01(seed + 31u)) * std::sin(t * kPi)
+                                          : ((lock_crest * 0.0020f - 0.00040f - 0.0004f * top_apex + (is_cross_strand ? 0.0004f : 0.0f)) * std::sin(t * kPi * 0.94f));
               const float radial_off = off_blend +
-                                       ((0.00022f + lift * 0.52f + lock_loft) * env_t + (is_flyaway ? 0.0010f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
+                                       ((0.00020f + lift * 0.28f + lock_loft) * env_t + (is_flyaway ? 0.0007f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
               V3 q = head_c + dt * (r_surf + std::max(0.0f, radial_off));
               const float sway_w = (temple_lat * 0.008f + front_z_w * 0.010f) * std::sin(t * kPi * 0.85f) * h_scale;
               q = q + side_v * (((diag_conv + lock_wave + clump_pull + cross_drift) * env_t) + weave * h_scale)
@@ -722,8 +722,8 @@ void HairBuildState::build_scalp_layer() {
           // Graceful soft female oval forehead arch (gentle 15 mm lift snapped onto curved skull -> ZERO floating forehead wires!)
           const float dx_khl = (p.x / h_scale) / 0.050f;
           const float oval_curve = (is_kira_hl
-                                        ? (0.0265f * std::pow(clamp01(1.0f - dx_khl * dx_khl), 1.65f))
-                                        : (0.0155f * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.15f) + temp_recess_c + left_soft)) * lat_fade;
+                                        ? (0.0095f * std::pow(clamp01(1.0f - dx_khl * dx_khl), 1.65f))
+                                        : (0.0205f * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.15f) + temp_recess_c + left_soft)) * lat_fade;
           const float arch_m = (oval_curve +
                                 (0.0012f * std::sin(p.x * 78.0f + 0.7f) +
                                  0.0007f * std::cos(p.x * 195.0f - 0.5f) +
@@ -1268,10 +1268,10 @@ void HairBuildState::build_scalp_layer() {
             const V3 rp = snap_skull(smp.pos + female_hairline_arch(smp.pos, smp.nrm), 0.00020f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.04f + 0.14f * rand01(hseed + 7u), spine);
             if (spine.size() < 4u) continue;
-            const float rp_front_w = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.065f * h_scale, rp.z);
-            const float bow = ((is_native_halo ? 0.0026f : 0.0008f) +
-                               (is_kira_waves ? 0.0115f : (cfg.gather == GatherKind::HighPonytail ? 0.0062f : 0.0014f)) *
-                                   std::pow(rand01(hseed + 11u), 1.35f)) * (1.0f - (cfg.gather == GatherKind::HighPonytail ? 0.55f * rp_front_w : 0.0f)) * h_scale;
+            const float rp_front_w = smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.060f * h_scale, rp.z);
+            const float bow = ((is_native_halo ? (cfg.gather == GatherKind::HighPonytail ? 0.0010f : 0.0026f) : 0.0008f) +
+                               (is_kira_waves ? 0.0115f : (cfg.gather == GatherKind::HighPonytail ? 0.0028f : 0.0014f)) *
+                                   std::pow(rand01(hseed + 11u), 1.45f)) * (1.0f - (cfg.gather == GatherKind::HighPonytail ? 0.85f * rp_front_w : 0.0f)) * h_scale;
             const float ph_f = rand01(hseed + 13u) * 2.0f * kPi;
             for (size_t k = 1u; k < spine.size(); ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);
@@ -1289,9 +1289,11 @@ void HairBuildState::build_scalp_layer() {
             }
             const uint8_t h_mat = pick_strand_mat(hseed, rp, false);
             if (is_native_halo) {
+              const float halo_ao_lo = (cfg.gather == GatherKind::HighPonytail) ? 0.52f : 0.68f;
+              const float halo_ao_hi = (cfg.gather == GatherKind::HighPonytail) ? 0.78f : 0.98f;
               emit_native_hair_curve(
                   scalp_mesh, spine, (0.000038f + 0.000022f * rand01(hseed + 15u)) * shaft_scale * h_scale,
-                  h_mat, 4u, 4u, 1.0f, 0.68f, 0.98f, rand_signed(hseed + 17u) * 0.14f);
+                  h_mat, 4u, 4u, 1.0f, halo_ao_lo, halo_ao_hi, rand_signed(hseed + 17u) * 0.14f);
             } else {
               const float h_rad = (0.00012f + 0.00007f * rand01(hseed + 15u)) * shaft_scale * h_scale;
               emit_tapered_strand_tube(

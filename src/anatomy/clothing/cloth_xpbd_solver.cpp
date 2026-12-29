@@ -316,6 +316,10 @@ void apply_curvature_guided_fairing(
     (void)collider.resolve_multilayer_contact(
         p_now[i], old_p, n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
         lp.prof.friction_mu, lp.prof.static_friction_boost, pen_m);
+    const V3 d_post = p_now[i] - p_init[i];
+    const float dm_post = len3(d_post);
+    const float post_cap = std::min(max_disp_m * 1.12f, 0.078f);
+    if (dm_post > post_cap) p_now[i] = p_init[i] + d_post * (post_cap / dm_post);
     mesh.positions[i * 3u] = p_now[i].x;
     mesh.positions[i * 3u + 1u] = p_now[i].y;
     mesh.positions[i * 3u + 2u] = p_now[i].z;
@@ -926,6 +930,9 @@ void simulate_single_garment_layer(
         (void)collider.resolve_multilayer_contact(
             p[i], p_prev[i], n_init[i], lp.min_substrate_clearance_m, cloth_half_t,
             lp.layer_lofts, 0.0f, 1.0f, pen_m);
+        const V3 d_sc = p[i] - p_init[i];
+        const float dl_sc = len3(d_sc);
+        if (dl_sc > max_disp_m) p[i] = p_init[i] + d_sc * (max_disp_m / dl_sc);
       }
     }
 

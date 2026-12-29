@@ -175,6 +175,11 @@ bool eval_pt_textile_or_gear_material(
     SurfaceProps& sp) noexcept {
   using M = bs::anatomy::BoneMaterialKind;
   const M m = static_cast<M>(hit.mat_id);
+  const bool is_sabine_outfit =
+      (opt.cloth.cloth_color3[0] > 0.30f && opt.cloth.cloth_color3[1] > 0.14f &&
+       opt.cloth.cloth_color3[1] < 0.26f && opt.cloth.cloth_color3[2] < 0.06f &&
+       opt.cloth.cloth_color0[0] > 0.20f && opt.cloth.cloth_color0[0] < 0.32f &&
+       opt.cloth.cloth_color0[2] > 0.14f && opt.cloth.cloth_color0[2] < 0.22f);
 
   // 1. Woven & Knit Textiles (`188..193u` + `ModestyGarment`)
   if (m == M::ClothLayer0Cotton || m == M::ClothLayer0Heavy || m == M::ClothLayer1Shirt ||
@@ -237,7 +242,69 @@ bool eval_pt_textile_or_gear_material(
       return true;
     }
 
-    if (m == M::ClothLayer1Shirt && base_luma > 0.56f && c[3] > 0.55f) {
+    if (is_sabine_outfit && m == M::ClothLayer0Heavy) {
+      // Sabine stone-taupe/greige matte technical hooded shell parka (outer) + cool medium slate-grey
+      // inner lining & lapel facing (marked by vertex AO < 0.56 on collar/lapel facing & hood lining!).
+      const bool is_slate_lining = (hit.ao < 0.56f);
+      const float rip_x = smoothstep01(0.92f, 0.99f, std::fabs(std::sin(hit.pos.x * 640.0f + hit.pos.z * 480.0f)));
+      const float rip_y = smoothstep01(0.92f, 0.99f, std::fabs(std::sin(hit.pos.y * 640.0f)));
+      const float tech_rip = std::max(rip_x, rip_y) * 0.14f;
+      const float micro_nap = tx_vnoise3(hit.pos * 260.0f) - 0.5f;
+      if (is_slate_lining) {
+        base_c = V3{0.139f, 0.139f, 0.154f} * (0.94f + 0.12f * micro_nap + 0.06f * tech_rip);
+        custom_rough = 0.72f;
+        custom_sheen = 0.20f;
+      } else {
+        base_c = base_c * (0.95f + 0.10f * micro_nap + 0.08f * (tx_vnoise3(hit.pos * 22.0f) - 0.5f) + 0.06f * tech_rip);
+        custom_rough = 0.68f;
+        custom_sheen = 0.22f;
+      }
+      const float drape_n = tx_vnoise3(hit.pos * 17.0f);
+      wv_u = micro_nap * 1.10f + tech_rip * 0.40f + (tx_vnoise3(hit.pos * 17.0f + V3{0.35f, 0.0f, 0.0f}) - drape_n) * 3.0f;
+      wv_v = micro_nap * 0.90f + tech_rip * 0.40f + (tx_vnoise3(hit.pos * 17.0f + V3{0.0f, 0.35f, 0.0f}) - drape_n) * 2.4f;
+    } else if (is_sabine_outfit && m == M::ClothLayer1Knit) {
+      // Warm oatmeal-marl chunky vertical 2x2 ribbed wool crew-neck sweater + ribbed collar/hem bands (ao ~ 0.73)
+      const bool is_rib_band = (hit.ao > 0.70f && hit.ao < 0.76f);
+      const float f_a = tx_vnoise3(hit.pos * 280.0f);
+      const float f_b = tx_vnoise3({hit.pos.x * 430.0f, hit.pos.y * 120.0f, hit.pos.z * 430.0f} + V3{3.7f, 1.4f, 5.9f});
+      const float marl = (f_a * 0.55f + f_b * 0.45f) - 0.5f;
+      if (is_rib_band) {
+        const float ang = std::atan2(hit.pos.x, hit.pos.z + 1e-4f);
+        const float rib2 = std::sin(ang * 84.0f);
+        wv_u = rib2 * 3.1f;
+        wv_v = std::sin(hit.pos.y * 540.0f) * 1.1f;
+        base_c = base_c * (0.72f + 0.44f * marl + 0.20f * smoothstep01(-0.35f, 0.55f, rib2));
+      } else {
+        const float wale_ang = std::atan2(hit.pos.x, hit.pos.z + 0.02f);
+        const float vertical_rib = std::sin(wale_ang * 68.0f + hit.pos.x * 140.0f);
+        const float course = hit.pos.y * 390.0f + std::fabs(vertical_rib) * 0.55f;
+        wv_u = vertical_rib * 2.5f;
+        wv_v = std::sin(course * 2.0f * kPi) * 1.6f;
+        base_c = base_c * std::clamp(0.82f + 0.42f * marl + 0.16f * vertical_rib, 0.60f, 1.16f);
+      }
+      custom_rough = 0.91f;
+      custom_sheen = 0.42f;
+    } else if (is_sabine_outfit && m == M::ClothLayer2Trousers) {
+      // Matte dark charcoal-slate technical outdoor trekking trousers (no indigo denim whiskers!)
+      const float twill = 0.5f + 0.5f * std::sin((hit.pos.x + hit.pos.y * 1.15f + hit.pos.z) * 1850.0f);
+      const float micro = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
+      const float fold_n = tx_vnoise3(hit.pos * 21.0f) - 0.5f;
+      wv_u = (twill - 0.5f) * 0.75f + micro * 0.90f + fold_n * 2.4f;
+      wv_v = micro * 0.70f + fold_n * 1.9f;
+      base_c = base_c * (0.90f + 0.16f * twill + 0.12f * micro + 0.14f * fold_n);
+      custom_rough = 0.82f;
+      custom_sheen = 0.24f;
+    } else if (is_sabine_outfit && m == M::ClothLayer3Accent) {
+      // Rich mustard-ochre chunky vertical ribbed wool beanie tucked in right hip pocket
+      const float rib = std::sin((hit.pos.x * 0.75f + hit.pos.z) * 520.0f + hit.pos.y * 90.0f);
+      const float yarn = std::sin(hit.pos.y * 680.0f + rib * 1.8f);
+      const float nap = tx_vnoise3(hit.pos * 190.0f) - 0.5f;
+      wv_u = rib * 2.35f;
+      wv_v = yarn * 1.15f;
+      base_c = base_c * (0.80f + 0.28f * smoothstep01(-0.45f, 0.55f, rib) + 0.08f * yarn + 0.10f * nap);
+      custom_rough = 0.89f;
+      custom_sheen = 0.44f;
+    } else if (m == M::ClothLayer1Shirt && base_luma > 0.56f && c[3] > 0.55f) {
       // Phase K2 Crisp Sunlit White 2x2 Vertical Ribbed-Knit Cotton Halter (`kira_port_grid.png` 1:1!):
       // Fine ~3.8 mm cylindrical rib wales wrapping smoothly around the chest + soft interlock cotton micro-loops!
       const float rib_coord = std::atan2(hit.pos.x, std::max(0.04f, hit.pos.z + 0.04f)) * 96.0f + hit.pos.x * 165.0f;
@@ -517,10 +584,12 @@ bool eval_pt_textile_or_gear_material(
       b_tx = ob.b;
     }
     const bool is_ripstop_my = (m == M::ClothLayer0Heavy &&
-                                opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
-                                opt.cloth.cloth_color1[0] > 0.55f);
+                                (is_sabine_outfit ||
+                                 (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
+                                  opt.cloth.cloth_color1[0] > 0.55f)));
     const bool is_olive_my = (m == M::ClothLayer1Knit && base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
-    const bool is_denim_my = (m == M::ClothLayer2Trousers && base_luma <= 0.58f && !(base_c.y > base_c.z * 1.15f && base_luma < 0.28f));
+    const bool is_denim_my = (!is_sabine_outfit && m == M::ClothLayer2Trousers && base_luma <= 0.58f &&
+                              !(base_c.y > base_c.z * 1.15f && base_luma < 0.28f));
     const bool is_light_denim_my = (is_denim_my && base_luma > 0.11f && base_c.z > base_c.x * 1.40f);
     bs::render::pt::ClothMicroYarnParams mp{};
     mp.topology = (m == M::ClothLayer0Heavy)
@@ -575,6 +644,43 @@ bool eval_pt_textile_or_gear_material(
   const float y_rel_floor = hit.pos.y - opt.floor_y_m;
   if (m == M::GearLeather) {
     sp.cls = BsdfClass::DiffuseOpaque;
+    if (is_sabine_outfit) {
+      const Onb ob_s = Onb::from_normal(hit.n_shade);
+      if (hit.ao < 0.56f) {
+        // Black rubber lugged outsole, toe bumper, heel counter, eyecups & objective collars
+        const float rn = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
+        const float lug = 0.5f + 0.5f * std::sin(std::atan2(hit.pos.x, hit.pos.z) * 32.0f + hit.pos.y * 460.0f);
+        sp.bump_n = norm3(hit.n_shade + ob_s.b * ((lug - 0.5f) * 0.05f) + ob_s.t * (rn * 0.04f));
+        sp.albedo = clamp_v3(V3{0.036f, 0.036f, 0.034f} * (0.90f + 0.16f * rn + 0.06f * lug), 0.012f, 0.10f);
+        sp.roughness = 0.66f;
+        sp.spec_weight = 0.28f;
+        sp.ior = 1.46f;
+        return true;
+      }
+      if (hit.ao >= 0.74f && y_rel_floor < 0.22f) {
+        // Rugged muted taupe-brown suede/mesh hiking boot upper
+        const float suede = tx_vnoise3(hit.pos * 290.0f) - 0.5f;
+        const float mesh_g = std::sin(hit.pos.x * 520.0f) * std::sin(hit.pos.y * 520.0f);
+        const float crease = std::sin(hit.pos.y * 190.0f + hit.pos.z * 140.0f + suede * 2.4f);
+        sp.bump_n = norm3(hit.n_shade + ob_s.t * (suede * 0.08f + crease * 0.04f) + ob_s.b * (mesh_g * 0.035f));
+        sp.albedo = clamp_v3(V3{0.090f, 0.068f, 0.052f} * (0.86f + 0.22f * suede + 0.10f * crease), 0.035f, 0.22f);
+        sp.roughness = 0.84f;
+        sp.spec_weight = 0.20f;
+        sp.sheen_weight = 0.26f;
+        sp.sheen_tint = {0.72f, 0.64f, 0.56f};
+        sp.ior = 1.45f;
+        return true;
+      }
+      // Matte black woven nylon binocular neck strap, pouch tabs, adjuster tails & boot laces
+      const float grain = tx_vnoise3(hit.pos * 190.0f) - 0.5f;
+      const float weave_rib = 0.5f + 0.5f * std::sin((hit.pos.x + hit.pos.z) * 1400.0f + hit.pos.y * 840.0f);
+      sp.bump_n = norm3(hit.n_shade + ob_s.b * ((weave_rib - 0.5f) * 0.055f) + ob_s.t * (grain * 0.04f));
+      sp.albedo = clamp_v3(V3{0.024f, 0.026f, 0.028f} * (0.88f + 0.16f * grain + 0.10f * weave_rib), 0.008f, 0.09f);
+      sp.roughness = 0.58f;
+      sp.spec_weight = 0.38f;
+      sp.ior = 1.48f;
+      return true;
+    }
     if (is_lukas_outfit && y_rel_floor < 0.215f) {
       // SOTA Lukas Weber Weathered Chestnut Goodyear-Welt Work Boots (8K front/back refs 1:1!):
       //   - y_rel < 0.023 m: matte dark-brown/espresso vulcanized rubber heel block & lugged outsole
@@ -686,6 +792,26 @@ bool eval_pt_textile_or_gear_material(
   }
   if (m == M::GearMetalHardware) {
     sp.cls = BsdfClass::MetalHardware;
+    if (is_sabine_outfit) {
+      const float brush = (tx_vnoise3({hit.pos.x * 185.0f, hit.pos.y * 36.0f, hit.pos.z * 185.0f}) - 0.5f) * 0.08f;
+      const float knurl = 0.5f + 0.5f * std::sin(hit.pos.y * 1800.0f + hit.pos.x * 1200.0f);
+      if (hit.ao < 0.635f) {
+        // Olive-gunmetal binocular barrels, bridge, focus wheel & boot speed hooks
+        sp.albedo = clamp_v3(V3{0.088f + brush * 0.25f, 0.092f + brush * 0.25f, 0.078f + brush * 0.20f}, 0.04f, 0.24f);
+        sp.metallic = 0.74f;
+        sp.roughness = 0.42f;
+      } else if (hit.ao < 0.745f) {
+        // Satin silver-grey parka zipper tracks, bottom slider & hanging pull tab
+        sp.albedo = clamp_v3(V3{0.58f + brush, 0.60f + brush, 0.64f + brush}, 0.42f, 0.82f);
+        sp.metallic = 0.84f;
+        sp.roughness = std::clamp(0.30f + brush * 0.35f, 0.22f, 0.44f);
+      } else {
+        sp.albedo = clamp_v3(V3{0.60f + brush, 0.63f + brush, 0.68f + brush}, 0.42f, 0.84f);
+        sp.metallic = 0.80f;
+        sp.roughness = std::clamp(0.30f + 0.04f * knurl, 0.24f, 0.40f);
+      }
+      return true;
+    }
     // Differentiate metallic hardware by vertex AO sentinel:
     //   ao > 0.975 -> Warm woven gold embroidery trim & chevrons (Lukas union shield patch!)
     //   ao < 0.64  -> Matte dark gunmetal anodized zippers (Hannah vest tracks & hip pockets!)

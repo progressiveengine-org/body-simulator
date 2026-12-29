@@ -209,10 +209,16 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_pattern = {0.0f, 0.0f, 0.38f, 0.0f};
       break;
     case CharacterOutfitPreset::SabineLookoutParkaBraid:
-      u.cloth_color0 = {0.29f, 0.28f, 0.235f, 0.42f};    // Stone-olive hooded field windbreaker
-      u.cloth_color1 = {0.62f, 0.56f, 0.46f, 0.86f};     // Warm oatmeal ribbed knit crew sweater
-      u.cloth_color2 = {0.068f, 0.072f, 0.076f, 0.46f};  // Dark charcoal skinny field trousers
-      u.cloth_color3 = {0.78f, 0.56f, 0.08f, 0.72f};     // Mustard-yellow knit watch beanie tucked at pocket!
+      // Calibrated 1:1 to Sabine daily 2K references (`front/back/side/right_side_daily_2k.png`):
+      // Warm stone-taupe/greige matte technical hooded shell parka (NOT olive green!)
+      u.cloth_color0 = {0.260f, 0.210f, 0.180f, 0.42f};
+      // Warm oatmeal-marl chunky vertical 2x2 ribbed knit crew-neck sweater
+      u.cloth_color1 = {0.460f, 0.370f, 0.295f, 0.86f};
+      // Matte dark charcoal-slate technical outdoor trekking trousers
+      u.cloth_color2 = {0.025f, 0.026f, 0.030f, 0.48f};
+      // Rich warm mustard-ochre chunky ribbed knit beanie tucked in right hip pocket
+      u.cloth_color3 = {0.420f, 0.200f, 0.020f, 0.86f};
+      u.cloth_pattern = {0.0f, 0.0f, 0.0f, 0.0f};
       break;
     case CharacterOutfitPreset::JensWaxedFieldJacket:
       u.cloth_color0 = {0.135f, 0.105f, 0.074f, 0.70f};  // Dark-brown waxed-canvas field jacket

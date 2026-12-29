@@ -52,12 +52,11 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (k_base + k_arch + k_tail) * hs;
       }
       if (is_hannah_brows) {
-        // Phase H51 Open Relaxed Soft-Arched Hannah Eyebrows (`v219_honest_identity_face_sbs.png`!):
-        // Lifts medial brow head +2.6 mm (`0.0120 -> 0.0146`) to eliminate the frowning low-brow expression & match REF!
-        const float arch_peak = 0.0054f * std::sin(std::pow(tb, 1.24f) * kPi * 0.92f);
-        const float tail_drop = -0.0013f * smoothstep01(0.66f, 1.0f, tb);
-        const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
-        return eye_y_ref + (0.0146f + arch_peak + tail_drop + asym) * hs;
+        // Phase H56 Exact REF Eyebrow Arch (`v224_hannah_live_vs_ref_organs.png`: -16.5 mm arch peak, natural lush tail!)
+        const float arch_peak = 0.0044f * std::sin(std::pow(tb, 1.24f) * kPi * 0.92f);
+        const float tail_drop = -0.0012f * smoothstep01(0.66f, 1.0f, tb);
+        const float asym = ((sx_b >= 0.0f) ? 0.00040f : -0.00030f) * std::sin(tb * kPi);
+        return eye_y_ref + (0.0124f + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -113,11 +112,11 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H51/K26 Natural Brows: Airy golden-blonde Hannah (`4400`) vs lush rich espresso Kira (`8600`)!
+    // Phase H56/K26 Natural Brows: Lush natural ash-blonde Hannah (`6200`) vs rich espresso Kira (`8600`)!
     const size_t n_brows = static_cast<size_t>(std::max(
         280.0f, (opt.preserve_morph_topology ? 480.0f
                                              : (is_lukas_brows ? 5800.0f
-                                                               : (is_male ? 5200.0f : (is_hannah_brows ? 4400.0f : (is_kira_brows ? 8600.0f : 7200.0f))))) * dens_sc));
+                                                               : (is_male ? 5200.0f : (is_hannah_brows ? 6200.0f : (is_kira_brows ? 8600.0f : 7200.0f))))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {

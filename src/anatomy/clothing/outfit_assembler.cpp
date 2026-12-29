@@ -252,16 +252,20 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.collar_clearance_m = 0.009f;
         break;
       case CharacterOutfitPreset::SabineLookoutParkaBraid:
+        // Chunky oatmeal-marl vertical 2x2 ribbed knit crew-neck sweater (hem yh=0.94 above charcoal trekking pants)
         gs.sleeve_min_y_h = 0.885f;
         gs.y_top_h = 1.448f;
-        gs.y_bottom_h = 0.960f;
-        gs.offset_m = 0.0096f;
-        gs.sleeve_ease_m = 0.0090f;
-        gs.waist_flare_m = 0.004f;
-        gs.hem_flare_m = 0.004f;
-        gs.chest_bridge_01 = 0.92f;
+        gs.y_bottom_h = 0.922f;  // +0.017 ribbed waist hem -> effective hem yh=0.939f matching 2K ref!
+        gs.offset_m = 0.0092f;
+        gs.sleeve_ease_m = 0.0080f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.002f;
+        gs.chest_bridge_01 = 0.90f;
+        gs.hang_stiffness = 0.992f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
-        gs.collar_clearance_m = 0.009f;
+        gs.collar_height_m = 0.044f;
+        gs.collar_clearance_m = 0.0095f;
+        gs.ribbed_waist_hem = true;
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
         break;
       case CharacterOutfitPreset::JensWaxedFieldJacket:
@@ -557,8 +561,51 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         ls.y_top_h = 0.970f; ls.y_bottom_h = 0.780f;
         ls.offset_m = 0.0044f; ls.fold_amp_m = 0.0004f;
         ls.bikini_bottom = true;
+      } else if (outfit == CharacterOutfitPreset::SabineLookoutParkaBraid) {
+        // Matte dark charcoal-slate technical outdoor trekking trousers (straight cuffs resting over hiking boots)
+        ls.y_top_h = 1.035f;
+        ls.y_bottom_h = 0.150f;
+        ls.offset_m = 0.0128f;
+        ls.fold_amp_m = 0.0038f;
+        ls.hang_stiffness = 0.994f;
+        ls.emit_waistband_hardware = false;
+        ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
       }
       append_draped_garment(low_mesh, sub, na, ls, h_scale);
+
+      // Sabine trekking trousers: angled black-zippered right thigh pocket + articulated knee seams
+      if (outfit == CharacterOutfitPreset::SabineLookoutParkaBraid) {
+        const uint8_t mat_tr = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+        const uint8_t mat_blk = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+        const uint8_t mat_met = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+        std::vector<V3> zip_spine;
+        for (int k = 0; k <= 8; ++k) {
+          const float u = static_cast<float>(k) / 8.0f;
+          const float xh = -0.028f - 0.076f * u;
+          const float yh = 0.708f - 0.052f * u;
+          const float z = sample_garment_front_z(low_mesh, xh * h_scale, yh * h_scale, h_scale, 0.115f * h_scale) + 0.0022f * h_scale;
+          zip_spine.push_back({xh * h_scale, yh * h_scale, z});
+        }
+        // Recessed dark pocket welt rim + crisp matte black zipper track + brushed pull tab
+        emit_tube(low_mesh, zip_spine, 0.0032f * h_scale, 0.0056f * h_scale, 6, false, mat_tr, 14u, 0.68f, true);
+        emit_tube(low_mesh, zip_spine, 0.0016f * h_scale, 0.0020f * h_scale, 6, false, mat_blk, 14u, 0.42f, true);
+        const V3 zp_tab = zip_spine.front() + V3{0.004f * h_scale, -0.008f * h_scale, 0.0038f * h_scale};
+        emit_box(low_mesh, zp_tab, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.0038f * h_scale, 0.0095f * h_scale, 0.0022f * h_scale}, mat_met, 14u, 0.68f);
+        // Articulated stitched knee panel ribs on both legs
+        for (float sx : {-1.0f, 1.0f}) {
+          for (float ky : {0.530f, 0.440f}) {
+            std::vector<V3> kne;
+            for (int k = 0; k <= 6; ++k) {
+              const float u = static_cast<float>(k) / 6.0f;
+              const float xh = sx * (0.032f + 0.088f * u);
+              const float yh = ky - 0.008f * std::sin(u * kPi);
+              const float z = sample_garment_front_z(low_mesh, xh * h_scale, yh * h_scale, h_scale, 0.095f * h_scale) + 0.0012f * h_scale;
+              kne.push_back({xh * h_scale, yh * h_scale, z});
+            }
+            emit_tube(low_mesh, kne, 0.0018f * h_scale, 0.0030f * h_scale, 6, false, mat_tr, sx > 0.0f ? 16u : 17u, 0.74f, true);
+          }
+        }
+      }
     }
 
     if (!low_mesh.positions.empty()) {
@@ -726,12 +773,17 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
         break;
       case CharacterOutfitPreset::SabineLookoutParkaBraid:
-        os.y_bottom_h = 0.78f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.87f;
-        os.open_front = true; os.front_gap_m = 0.072f;
-        os.offset_m = 0.0210f; os.sleeve_ease_m = 0.0165f;
-        os.waist_flare_m = 0.020f; os.hem_flare_m = 0.026f;
+        // Open stone-taupe/greige technical hooded shell parka (worn wide open showing oatmeal knit + binoculars!)
+        os.y_bottom_h = 0.805f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 0.865f;
+        os.open_front = true; os.front_gap_m = 0.090f; os.straight_placket = true;
+        os.offset_m = 0.0215f; os.sleeve_ease_m = 0.0165f;
+        os.chest_bridge_01 = 0.93f; os.hang_stiffness = 0.994f;
+        os.waist_flare_m = 0.015f; os.hem_flare_m = 0.020f;
+        os.fold_amp_m = 0.0036f;
+        os.emit_cuff_band = true; os.emit_lapel_buttons = false;
         os.collar_style = CollarStyle::DrapedHoodieHood;
-        os.collar_height_m = 0.056f; os.collar_clearance_m = 0.018f;
+        os.collar_height_m = 0.064f; os.collar_clearance_m = 0.018f;
+        os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
         break;
       case CharacterOutfitPreset::JensWaxedFieldJacket:
         os.y_bottom_h = 0.84f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;
@@ -895,6 +947,124 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         for (float sx : {-1.0f, 1.0f}) {
           emit_patch_pocket(out_mesh, out_mesh, sx * 0.122f, 0.955f, 0.046f, 0.052f, h_scale, os.primary_mat, 0u, false);
         }
+      } else if (outfit == CharacterOutfitPreset::SabineLookoutParkaBraid) {
+        // Sabine stone-taupe technical hooded shell parka: open hip welt pockets, slate-grey inner lapel facing (ao 0.50)
+        // + silver-grey zipper tracks & bottom pull tab, slate storm-hood lining rim, upper-back yoke seam, velcro cuff
+        // tabs, circular left-upper-sleeve patch, and hem drawcord!
+        const uint8_t m_pk = os.primary_mat, m_met = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+        const uint8_t m_blk = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+        auto back_z = [&](float xh, float yh) -> float {
+          float best = 1e9f;
+          const size_t nv = out_mesh.positions.size() / 3u;
+          for (size_t i = 0; i < nv; ++i) {
+            const float vx = out_mesh.positions[i * 3u], vy = out_mesh.positions[i * 3u + 1u], vz = out_mesh.positions[i * 3u + 2u];
+            if (vz < -0.02f * h_scale && std::fabs(vx - xh * h_scale) <= 0.018f * h_scale &&
+                std::fabs(vy - yh * h_scale) <= 0.018f * h_scale) best = std::min(best, vz);
+          }
+          return (best < 1e8f) ? best : -0.135f * h_scale;
+        };
+        for (float sx : {-1.0f, 1.0f}) {
+          emit_patch_pocket(out_mesh, out_mesh, sx * 0.132f, 0.955f, 0.032f, 0.044f, h_scale, m_pk, 0u, false);
+          std::vector<V3> zip_sp, face_p, face_n;
+          constexpr int kZF = 14;
+          for (int k = 0; k <= kZF; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kZF), yh = 0.818f + u * 0.618f;
+            const float gap = os.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh));
+            const float zx = sx * (gap - 0.0025f) * h_scale;
+            const float zz = sample_garment_front_z(out_mesh, zx, yh * h_scale, h_scale, 0.138f * h_scale);
+            zip_sp.push_back({zx, yh * h_scale, zz + 0.0036f * h_scale});
+            const float fA = sx * (gap + 0.003f) * h_scale, fB = sx * (gap + 0.028f) * h_scale;
+            const float zm = sample_garment_front_z(out_mesh, sx * (gap + 0.015f) * h_scale, yh * h_scale, h_scale, zz);
+            const V3 nF = norm3({-sx * 0.28f, 0.0f, 0.96f});
+            face_p.push_back({fA, yh * h_scale, sample_garment_front_z(out_mesh, fA, yh * h_scale, h_scale, zm) + 0.0022f * h_scale});
+            face_p.push_back({fB, yh * h_scale, sample_garment_front_z(out_mesh, fB, yh * h_scale, h_scale, zm) + 0.0022f * h_scale});
+            face_n.push_back(nF); face_n.push_back(nF);
+          }
+          if (sx < 0.0f) for (int k = 0; k <= kZF; ++k) std::swap(face_p[static_cast<size_t>(k * 2)], face_p[static_cast<size_t>(k * 2 + 1)]);
+          emit_thick_cloth_sheet(out_mesh, face_p, face_n, 1, kZF, 0.0020f * h_scale, m_pk, 2u, 0.50f, 0.46f, false);
+          emit_tube(out_mesh, zip_sp, 0.0018f * h_scale, 0.0052f * h_scale, 6, false, m_pk, 2u, 0.86f, true);
+          emit_tube(out_mesh, zip_sp, 0.0014f * h_scale, 0.0020f * h_scale, 6, false, m_met, 2u, 0.70f, true);
+        }
+        {
+          const float pzx = (os.front_gap_m * 0.96f + 0.002f) * h_scale, pzy = 0.818f * h_scale;
+          const float pzz = sample_garment_front_z(out_mesh, pzx, pzy, h_scale, 0.145f * h_scale) + 0.0055f * h_scale;
+          emit_box(out_mesh, {pzx, pzy, pzz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.0040f * h_scale, 0.0070f * h_scale, 0.0024f * h_scale}, m_met, 2u, 0.70f);
+          emit_box(out_mesh, {pzx, pzy - 0.019f * h_scale, pzz + 0.0008f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.0026f * h_scale, 0.0155f * h_scale, 0.0014f * h_scale}, m_met, 2u, 0.74f);
+          constexpr int kHU = 16, kHV = 3;
+          std::vector<V3> hp(static_cast<size_t>((kHU + 1) * (kHV + 1))), hn(hp.size());
+          for (int r = 0; r <= kHV; ++r) {
+            const float fv = static_cast<float>(r) / static_cast<float>(kHV);
+            for (int c = 0; c <= kHU; ++c) {
+              const float fu = static_cast<float>(c) / static_cast<float>(kHU), ang = 0.56f * kPi + fu * 0.88f * kPi;
+              const float sa = std::sin(ang), ca = std::cos(ang), rad = (0.016f + 0.013f * fv) * h_scale;
+              const size_t k = static_cast<size_t>(r * (kHU + 1) + c);
+              hp[k] = {na.cx + sa * (na.rx + rad), na.y_base + (0.006f + 0.036f * fv - 0.014f * fv * fv) * h_scale,
+                       na.cz + ca * (na.rz + rad * 1.15f)};
+              hn[k] = norm3({sa, 0.25f, ca});
+            }
+          }
+          emit_thick_cloth_sheet(out_mesh, hp, hn, kHU, kHV, 0.0034f * h_scale, m_pk, 3u, 0.50f, 0.46f, false);
+          std::vector<V3> yoke, hem_c;
+          for (int k = 0; k <= 12; ++k) {
+            const float u = static_cast<float>(k) / 12.0f, xh = -0.148f + 0.296f * u, yh = 1.292f - 0.010f * std::sin(u * kPi);
+            yoke.push_back({xh * h_scale, yh * h_scale, back_z(xh, yh) - 0.0020f * h_scale});
+          }
+          emit_tube(out_mesh, yoke, 0.0022f * h_scale, 0.0034f * h_scale, 6, false, m_pk, 2u, 0.76f, true);
+          for (int k = 0; k <= 20; ++k) {
+            const float ang = 0.42f * kPi + (static_cast<float>(k) / 20.0f) * 1.16f * kPi;
+            V3 bp{std::sin(ang) * 0.165f * h_scale, 0.812f * h_scale, std::cos(ang) * 0.130f * h_scale};
+            float bd = 1e9f;
+            for (size_t i = 0; i < out_mesh.positions.size() / 3u; ++i) {
+              const float px = out_mesh.positions[i * 3u], py = out_mesh.positions[i * 3u + 1u], pz = out_mesh.positions[i * 3u + 2u];
+              if (std::fabs(py / h_scale - 0.812f) > 0.018f || std::fabs(px) > 0.215f * h_scale) continue;
+              float da = std::fabs(std::atan2(px, pz) - ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              if (da < bd) { bd = da; bp = {px * 1.004f, 0.812f * h_scale, pz * 1.004f}; }
+            }
+            hem_c.push_back(bp);
+          }
+          emit_tube(out_mesh, hem_c, 0.0024f * h_scale, 0.0044f * h_scale, 6, false, m_pk, 1u, 0.76f, true);
+        }
+        for (int side = 0; side < 2; ++side) {
+          const float sx = (side == 0) ? 1.0f : -1.0f, yt_h = (side == 0) ? 0.880f : 1.255f;
+          const float x_lim = (side == 0) ? 0.16f : 0.16f, y_tol = (side == 0) ? 0.022f : 0.068f;
+          V3 ctr{}; size_t cnt = 0u;
+          for (size_t i = 0; i < out_mesh.positions.size() / 3u; ++i) {
+            const float px = out_mesh.positions[i * 3u], py = out_mesh.positions[i * 3u + 1u], pz = out_mesh.positions[i * 3u + 2u];
+            if (sx * px < x_lim * h_scale || std::fabs(py - yt_h * h_scale) > y_tol * h_scale) continue;
+            if (side == 1 && std::hypot(px - 0.22f * h_scale, pz) > 0.085f * h_scale) continue;
+            ctr = ctr + V3{px, py, pz}; ++cnt;
+          }
+          if (cnt >= 4u) {
+            ctr = ctr * (1.0f / static_cast<float>(cnt));
+            float rmax = 0.0f;
+            const float r_cap = (side == 0) ? 0.070f : 0.068f;
+            for (size_t i = 0; i < out_mesh.positions.size() / 3u; ++i) {
+              const float px = out_mesh.positions[i * 3u], py = out_mesh.positions[i * 3u + 1u], pz = out_mesh.positions[i * 3u + 2u];
+              if (sx * px < x_lim * h_scale || std::fabs(py - yt_h * h_scale) > 0.020f * h_scale) continue;
+              const float d = std::hypot(px - ctr.x, pz - ctr.z);
+              if (d < r_cap * h_scale) rmax = std::max(rmax, d);
+            }
+            if (side == 0) {
+              const float rc = (rmax > 0.030f * h_scale) ? (rmax + 0.0022f * h_scale) : 0.044f * h_scale;
+              const float ba = (sx > 0.0f) ? 0.20f : (kPi - 0.20f);
+              std::vector<V3> tab;
+              for (int k = 0; k <= 6; ++k) {
+                const float a = ba + (static_cast<float>(k) / 6.0f - 0.5f) * 1.75f;
+                tab.push_back({ctr.x + std::cos(a) * rc, yt_h * h_scale + 0.002f * h_scale * (1.0f - k / 12.0f), ctr.z + std::sin(a) * rc});
+              }
+              emit_tube(out_mesh, tab, 0.0020f * h_scale, 0.0085f * h_scale, 6, false, m_pk, 10u, 0.84f, true);
+              emit_box(out_mesh, tab[3] + V3{sx * 0.0018f * h_scale, 0.0f, 0.002f * h_scale}, {sx, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                       {0.0014f * h_scale, 0.0052f * h_scale, 0.0048f * h_scale}, m_blk, 10u, 0.45f);
+            } else {
+              const V3 np = norm3({0.90f, 0.0f, 0.42f});
+              const V3 pc = ctr + np * ((rmax > 0.025f * h_scale ? rmax : 0.052f * h_scale) + 0.0018f * h_scale);
+              emit_cylinder(out_mesh, pc, pc + np * (0.0024f * h_scale), 0.019f * h_scale, 0.018f * h_scale, 16, true, m_pk, 8u, 0.66f);
+              emit_cylinder(out_mesh, pc + np * (0.0020f * h_scale), pc + np * (0.0032f * h_scale), 0.0145f * h_scale, 0.0138f * h_scale, 14, true, m_pk, 8u, 0.62f);
+            }
+          }
+        }
       } else if (outfit == CharacterOutfitPreset::MarekWarehouseQuilted ||
                  outfit == CharacterOutfitPreset::JonasArcticParkaKnit) {
         for (float sx : {-1.0f, 1.0f}) {
@@ -995,6 +1165,59 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       boot_mesh.hounsfield_units = -180.0f;
 
       emit_footwear_variant(boot_mesh, skel, sub, h_scale, fw_style, fw_upper, fw_accent);
+      if (outfit == CharacterOutfitPreset::SabineLookoutParkaBraid) {
+        const ProceduralBoneMesh* feet = nullptr;
+        for (const auto& p : skel.parts) if (p.name == "Skin_Feet" && !p.positions.empty()) { feet = &p; break; }
+        const uint8_t m_rub = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+        const uint8_t m_hwk = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+        for (int side = 0; side < 2; ++side) {
+          const float sx = (side == 0) ? 1.0f : -1.0f;
+          const uint8_t jf = (side == 0) ? 18u : 19u;
+          V3 fmin{1e9f, 1e9f, 1e9f}, fmax{-1e9f, -1e9f, -1e9f};
+          if (feet) {
+            for (size_t i = 0; i < feet->positions.size() / 3u; ++i) {
+              const float x = feet->positions[i * 3u];
+              if ((side == 0 && x < 0.0f) || (side == 1 && x >= 0.0f)) continue;
+              fmin.x = std::min(fmin.x, x); fmax.x = std::max(fmax.x, x);
+              fmin.y = std::min(fmin.y, feet->positions[i * 3u + 1u]); fmax.y = std::max(fmax.y, feet->positions[i * 3u + 1u]);
+              fmin.z = std::min(fmin.z, feet->positions[i * 3u + 2u]); fmax.z = std::max(fmax.z, feet->positions[i * 3u + 2u]);
+            }
+          }
+          if (fmin.x > 1e8f) {
+            fmin = {sx * 0.10f * h_scale - 0.045f * h_scale, 0.0f, -0.065f * h_scale};
+            fmax = {sx * 0.10f * h_scale + 0.045f * h_scale, 0.105f * h_scale, 0.175f * h_scale};
+          }
+          const float cx = 0.5f * (fmin.x + fmax.x), rx = std::max(0.049f * h_scale, 0.5f * (fmax.x - fmin.x) + 0.0085f * h_scale);
+          const float z0 = fmin.z - 0.011f * h_scale, z1 = fmax.z + 0.016f * h_scale;
+          const float yg = std::max(0.0f, fmin.y - 0.004f * h_scale), ys = yg + 0.022f * h_scale;
+          const float yt = std::max(ys + 0.036f * h_scale, fmin.y + 0.058f * h_scale), yc = std::max(0.156f * h_scale, fmax.y + 0.036f * h_scale);
+          emit_cylinder(boot_mesh, {cx, ys + 0.015f * h_scale, z0 + 0.145f * h_scale}, {cx, ys + 0.012f * h_scale, z1 - 0.006f * h_scale},
+                        rx * 0.96f, rx * 0.72f, 16, true, m_rub, jf, 0.42f);
+          emit_cylinder(boot_mesh, {cx, ys + 0.006f * h_scale, z0 + 0.014f * h_scale}, {cx, ys + 0.068f * h_scale, z0 + 0.018f * h_scale},
+                        rx * 0.88f, rx * 0.82f, 14, true, m_rub, jf, 0.44f);
+          for (int li = 0; li < 8; ++li) {
+            const float a = 2.0f * kPi * static_cast<float>(li) / 8.0f;
+            emit_box(boot_mesh, {cx + std::cos(a) * rx * 0.98f, yg + 0.008f * h_scale, 0.5f * (z0 + z1) + std::sin(a) * 0.46f * (z1 - z0)},
+                     {std::cos(a), 0, std::sin(a)}, {0, 1, 0}, {-std::sin(a), 0, std::cos(a)},
+                     {0.0050f * h_scale, 0.0080f * h_scale, 0.0120f * h_scale}, m_rub, jf, 0.38f);
+          }
+          for (int li = 0; li < 5; ++li) {
+            const float t = static_cast<float>(li) / 4.0f;
+            const float ly = (yt + 0.004f * h_scale) + t * (yc - yt - 0.018f * h_scale), lz = (z0 + 0.172f * h_scale) - t * 0.048f * h_scale;
+            const float lw = rx * (0.42f - 0.05f * t);
+            emit_cylinder(boot_mesh, {cx - lw, ly, lz}, {cx + lw, ly + 0.005f * h_scale, lz - 0.002f * h_scale},
+                          0.0026f * h_scale, 0.0026f * h_scale, 6, true, m_rub, jf, 0.66f);
+            if (li >= 3) {
+              for (float es : {-1.0f, 1.0f}) {
+                const V3 hp{cx + es * (lw + 0.003f * h_scale), ly + 0.003f * h_scale, lz + 0.002f * h_scale};
+                emit_tube(boot_mesh, {hp + V3{-es * 0.004f * h_scale, 0, 0}, hp + V3{es * 0.005f * h_scale, 0.002f * h_scale, 0},
+                                      hp + V3{es * 0.003f * h_scale, -0.005f * h_scale, 0}},
+                          0.0018f * h_scale, 0.0018f * h_scale, 6, false, m_hwk, jf, 0.56f, true);
+              }
+            }
+          }
+        }
+      }
       if (!boot_mesh.positions.empty()) {
         res.total_vertices_added += boot_mesh.positions.size() / 3u;
         res.total_triangles_added += boot_mesh.indices.size() / 3u;

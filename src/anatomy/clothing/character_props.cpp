@@ -599,37 +599,123 @@ void emit_character_signature_props(
       }
 
       case CharacterOutfitPreset::SabineLookoutParkaBraid: {
-        // Chest lookout binoculars on neck strap + folded yellow watch beanie tucked at right jacket pocket!
-        const float bin_z = live_z(0.0f, 1.240f, 0.028f);
-        const V3 bin_c{0.0f, 1.240f * h_scale, bin_z};
-        for (float sx : {-1.0f, 1.0f}) {
-          std::vector<V3> bstrap;
-          for (int k = 0; k <= 10; ++k) {
-            const float u = static_cast<float>(k) / 10.0f;
-            const float xh = sx * (0.032f + 0.044f * u);
-            const float yh = 1.280f + 0.165f * u;
-            bstrap.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.008f)});
+        // Compact olive-gunmetal roof-prism binoculars on wide matte-black woven neck strap + twin leather bail tabs
+        // + mustard-ochre ribbed knit beanie tucked organically out of right hip parka pocket!
+        // Tight +-1.5 cm local sweater-front Z sampler (`base_mesh` ONLY) so ZERO floating gap or parka poke-through!
+        auto sweater_z = [&](float xh, float yh, float pad_m = 0.0045f) -> float {
+          const float px = xh * h_scale, py = yh * h_scale;
+          float best = -1e9f;
+          const size_t nv = base_mesh.positions.size() / 3u;
+          for (size_t i = 0; i < nv; ++i) {
+            const float vx = base_mesh.positions[i * 3u], vy = base_mesh.positions[i * 3u + 1u], vz = base_mesh.positions[i * 3u + 2u];
+            if (vz > 0.015f * h_scale && std::fabs(vx - px) <= 0.015f * h_scale && std::fabs(vy - py) <= 0.015f * h_scale) {
+              best = std::max(best, vz);
+            }
           }
-          emit_tube(props, bstrap, 0.0028f * h_scale, 0.0060f * h_scale, 6, false,
-                    static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f, true);
-          emit_cylinder(props, bin_c + V3{sx * 0.028f * h_scale, 0.044f * h_scale, 0.0f},
-                        bin_c + V3{sx * 0.034f * h_scale, -0.052f * h_scale, 0.006f * h_scale},
-                        0.016f * h_scale, 0.023f * h_scale, 14, true,
-                        static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f);
-          emit_cylinder(props, bin_c + V3{sx * 0.034f * h_scale, -0.050f * h_scale, 0.006f * h_scale},
-                        bin_c + V3{sx * 0.034f * h_scale, -0.055f * h_scale, 0.006f * h_scale},
-                        0.020f * h_scale, 0.020f * h_scale, 14, true,
-                        static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 2u, 0.96f);
+          if (best < -1e8f) best = sample_garment_front_z(base_mesh, px, py, h_scale, 0.128f * h_scale);
+          return best + pad_m * h_scale;
+        };
+        const uint8_t c_gun = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+        const uint8_t c_blk = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+        const uint8_t c_len = static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens);
+        const uint8_t c_bee = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+        const float bin_yh = 1.120f, bin_xh = 0.041f;
+        const float bin_z = sweater_z(0.0f, bin_yh, 0.014f);
+        const V3 bin_c{0.0f, bin_yh * h_scale, bin_z};
+        for (float sx : {-1.0f, 1.0f}) {
+          const float bx = sx * bin_xh * h_scale;
+          const float bz = sweater_z(sx * bin_xh, bin_yh, 0.014f);
+          const V3 bc{bx, bin_yh * h_scale, bz};
+          // Main roof-prism olive-gunmetal barrel (ao 0.56f dark gunmetal)
+          emit_cylinder(props, bc + V3{0, -0.044f * h_scale, 0}, bc + V3{0, 0.038f * h_scale, 0},
+                        0.0172f * h_scale, 0.0175f * h_scale, 16, true, c_gun, 2u, 0.56f);
+          // Black rubber eyecup collar & upper eyepiece rim (`y_h ~ 1.15..1.175`)
+          emit_cylinder(props, bc + V3{0, 0.032f * h_scale, 0}, bc + V3{0, 0.054f * h_scale, 0},
+                        0.0162f * h_scale, 0.0152f * h_scale, 16, true, c_blk, 2u, 0.48f);
+          emit_cylinder(props, bc + V3{0, 0.052f * h_scale, 0}, bc + V3{0, 0.057f * h_scale, 0},
+                        0.0132f * h_scale, 0.0128f * h_scale, 14, true, c_blk, 2u, 0.42f);
+          // Black rubber objective collar & recessed crystal glass objective lens (`y_h ~ 1.06..1.08`)
+          emit_cylinder(props, bc + V3{0, -0.050f * h_scale, 0}, bc + V3{0, -0.044f * h_scale, 0},
+                        0.0185f * h_scale, 0.0188f * h_scale, 16, true, c_blk, 2u, 0.46f);
+          emit_cylinder(props, bc + V3{0, -0.047f * h_scale, 0.003f * h_scale},
+                        bc + V3{0, -0.053f * h_scale, 0.004f * h_scale},
+                        0.0145f * h_scale, 0.0138f * h_scale, 16, true, c_len, 2u, 0.96f);
         }
-        emit_box(props, bin_c, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                 {0.028f * h_scale, 0.014f * h_scale, 0.012f * h_scale},
-                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.86f);
-        // Mustard-yellow knit beanie peeking from right jacket pocket
-        emit_cylinder(props, {-0.145f * h_scale, 0.945f * h_scale, live_z(-0.12f, 0.945f, 0.016f)},
-                      {-0.160f * h_scale, 0.870f * h_scale, live_z(-0.12f, 0.870f, 0.022f)},
-                      0.032f * h_scale, 0.026f * h_scale, 12, true,
-                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 1u, 0.90f);
-        res.prop_primitives += 8u;
+        // Twin open-bridge arms + vertical central hinge & knurled focus wheel
+        emit_box(props, bin_c + V3{0, 0.036f * h_scale, 0.003f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.026f * h_scale, 0.0065f * h_scale, 0.0105f * h_scale}, c_gun, 2u, 0.54f);
+        emit_box(props, bin_c + V3{0, -0.022f * h_scale, 0.003f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.026f * h_scale, 0.0060f * h_scale, 0.0105f * h_scale}, c_gun, 2u, 0.54f);
+        emit_cylinder(props, bin_c + V3{0, -0.034f * h_scale, 0.002f * h_scale},
+                      bin_c + V3{0, 0.034f * h_scale, 0.002f * h_scale},
+                      0.0095f * h_scale, 0.0095f * h_scale, 14, true, c_gun, 2u, 0.62f);
+        emit_cylinder(props, bin_c + V3{0, -0.012f * h_scale, 0.003f * h_scale},
+                      bin_c + V3{0, 0.018f * h_scale, 0.003f * h_scale},
+                      0.0122f * h_scale, 0.0122f * h_scale, 16, true, c_gun, 2u, 0.74f);
+        for (float sx : {-1.0f, 1.0f}) {
+          // Wide matte-black woven neck strap looping from barrel lugs up around collar under hood!
+          std::vector<V3> sp;
+          std::vector<float> rx_s, ry_s;
+          for (int k = 0; k <= 14; ++k) {
+            const float u = static_cast<float>(k) / 14.0f;
+            const float xh = sx * (0.044f + 0.024f * std::sin(u * 1.45f) + 0.020f * u * u);
+            const float yh = 1.155f + u * 0.285f;
+            const float z = (u < 0.78f) ? sweater_z(xh, yh, 0.0045f)
+                                        : (sweater_z(sx * 0.072f, 1.415f, 0.0045f) * (1.0f - (u - 0.78f) / 0.22f * 0.45f) +
+                                           (na.cz + na.rz * 0.92f) * ((u - 0.78f) / 0.22f * 0.45f));
+            sp.push_back({xh * h_scale, yh * h_scale, z});
+            rx_s.push_back(0.0042f * h_scale);
+            ry_s.push_back((0.0135f + 0.0028f * u) * h_scale);
+          }
+          emit_tube_var(props, sp, rx_s, ry_s, 8, false, c_blk, 2u, 0.44f, true);
+          // Metal lug link + triangular black leather buckle tab + short flared adjuster tail
+          const float lz = sweater_z(sx * 0.045f, 1.165f, 0.006f);
+          emit_cylinder(props, {sx * 0.043f * h_scale, 1.168f * h_scale, lz},
+                        {sx * 0.048f * h_scale, 1.190f * h_scale, lz},
+                        0.0032f * h_scale, 0.0032f * h_scale, 8, true, c_gun, 2u, 0.64f);
+          emit_box(props, {sx * 0.051f * h_scale, 1.242f * h_scale, sweater_z(sx * 0.051f, 1.242f, 0.008f)},
+                   {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.0115f * h_scale, 0.024f * h_scale, 0.0042f * h_scale}, c_blk, 2u, 0.52f);
+          std::vector<V3> tail;
+          for (int k = 0; k <= 4; ++k) {
+            const float u = static_cast<float>(k) / 4.0f;
+            const float xh = sx * (0.050f + 0.008f * std::sin(u * 2.2f) - 0.010f * u);
+            const float yh = 1.215f - u * 0.048f;
+            tail.push_back({xh * h_scale, yh * h_scale, sweater_z(xh, yh, 0.006f)});
+          }
+          emit_tube(props, tail, 0.0026f * h_scale, 0.0075f * h_scale, 6, false, c_blk, 2u, 0.44f, true);
+          // Curved adjuster keeper loop
+          emit_box(props, {sx * 0.052f * h_scale, 1.275f * h_scale, sweater_z(sx * 0.052f, 1.275f, 0.008f)},
+                   {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.0072f * h_scale, 0.0042f * h_scale, 0.0032f * h_scale}, c_blk, 2u, 0.50f);
+        }
+        // Mustard-ochre chunky ribbed knit beanie protruding organically out of right hip parka pocket (`x < 0`)
+        const float bee_xh = -0.195f, bee_yh = 1.035f;
+        const float bee_pz = sample_garment_front_z(live_chest_ref, bee_xh * h_scale, 0.965f * h_scale, h_scale,
+                                                    live_z(-0.17f, 0.96f, 0.014f));
+        const V3 bee_c{bee_xh * h_scale, bee_yh * h_scale, bee_pz + 0.018f * h_scale};
+        // Core folded dome body tucked down into pocket opening
+        emit_cylinder(props, bee_c + V3{0.010f * h_scale, -0.056f * h_scale, -0.008f * h_scale},
+                      bee_c + V3{-0.006f * h_scale, 0.056f * h_scale, 0.004f * h_scale},
+                      0.029f * h_scale, 0.026f * h_scale, 16, true, c_bee, 1u, 0.88f);
+        // Sculpted chunky ribbed knit cuff lobes & folded crown ridges (reads unmistakably as ribbed wool knit!)
+        for (int ri = 0; ri < 5; ++ri) {
+          const float t = static_cast<float>(ri) / 4.0f;
+          const float rx_o = (ri - 2) * 0.0085f;
+          const V3 p0 = bee_c + V3{rx_o * h_scale + 0.004f * h_scale, -0.042f * h_scale, -0.010f * h_scale};
+          const V3 p1 = bee_c + V3{rx_o * 0.90f * h_scale - 0.004f * h_scale, (0.048f + 0.010f * std::sin(t * kPi)) * h_scale, 0.004f * h_scale};
+          emit_tube(props, {p0, p1}, 0.0064f * h_scale, 0.0105f * h_scale, 8, false, c_bee, 1u, 0.86f + 0.06f * t, true);
+        }
+        // Folded cuff roll wrapping around upper crown rim
+        std::vector<V3> cuff_beam;
+        for (int k = 0; k <= 6; ++k) {
+          const float a = -0.3f * kPi + static_cast<float>(k) / 6.0f * 1.15f * kPi;
+          cuff_beam.push_back(bee_c + V3{std::cos(a) * 0.032f * h_scale + 0.003f * h_scale,
+                                         0.036f * h_scale + std::sin(a) * 0.011f * h_scale,
+                                         -0.014f * h_scale + std::sin(a) * 0.008f * h_scale});
+        }
+        emit_tube(props, cuff_beam, 0.0080f * h_scale, 0.0115f * h_scale, 8, false, c_bee, 1u, 0.90f, true);
+        res.prop_primitives += 24u;
         break;
       }
 

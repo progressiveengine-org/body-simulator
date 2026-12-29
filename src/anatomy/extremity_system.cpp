@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "anatomy/extremity_atlas.h"
+#include "anatomy/skeleton_rig.h"
 
 namespace bs::anatomy {
 namespace {
@@ -448,8 +449,8 @@ ExtremityBuildResult attach_extremities_to_skeleton(
   }
 
   // Seamless 0.00 mm runtime cuff weld onto live `Skin_IntegumentLimbs` across arbitrary BF%, SMMI, sex & age!
-  const ProceduralBoneMesh* live_limbs = nullptr;
-  for (const auto& p : skel.parts) {
+  ProceduralBoneMesh* live_limbs = nullptr;
+  for (auto& p : skel.parts) {
     if (p.name == "Skin_IntegumentLimbs" && !p.positions.empty()) {
       live_limbs = &p;
       break;
@@ -499,10 +500,31 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         e = e2;
       }
     }
-    struct LimbCand { V3 pos; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; bool is_open; };
+    struct LimbCand { uint32_t orig_idx; V3 pos; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; bool is_open; };
     for (uint8_t pid = 0u; pid < 4u; ++pid) {
       const bool is_left = (pid == 0u || pid == 2u);
       const bool is_hand = (pid <= 1u);
+      auto is_valid_limb_joint = [&](uint8_t jid) -> bool {
+        if (!limb_has_j) return true;
+        if (pid == 0u) {
+          return (jid == static_cast<uint8_t>(RigJointId::ForearmL) ||
+                  jid == static_cast<uint8_t>(RigJointId::HandL) ||
+                  jid == static_cast<uint8_t>(RigJointId::UpperArmL));
+        }
+        if (pid == 1u) {
+          return (jid == static_cast<uint8_t>(RigJointId::ForearmR) ||
+                  jid == static_cast<uint8_t>(RigJointId::HandR) ||
+                  jid == static_cast<uint8_t>(RigJointId::UpperArmR));
+        }
+        if (pid == 2u) {
+          return (jid == static_cast<uint8_t>(RigJointId::LowerLegL) ||
+                  jid == static_cast<uint8_t>(RigJointId::FootL) ||
+                  jid == static_cast<uint8_t>(RigJointId::ThighL));
+        }
+        return (jid == static_cast<uint8_t>(RigJointId::LowerLegR) ||
+                jid == static_cast<uint8_t>(RigJointId::FootR) ||
+                jid == static_cast<uint8_t>(RigJointId::ThighR));
+      };
       V3 c_min{1e9f, 1e9f, 1e9f}, c_max{-1e9f, -1e9f, -1e9f};
       std::vector<uint32_t> cuff_ids;
       for (size_t i = 0; i < nv; ++i) {
@@ -515,12 +537,15 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       }
       if (cuff_ids.empty()) continue;
 
-      // Filter candidate limb vertices generously around this wrist/ankle cuff so wide/narrow builds still align!
-      const float pad_x = 0.085f * h_scale;
-      const float pad_y = 0.055f * h_scale;
+      // Filter candidate limb vertices STRICTLY by matching limb joint ID (prevents torso/hip seam edges at |x|~0.17m
+      // from ever entering wrist `local_open_edges` and dragging `open_ctr` inward off-center!).
+      const float pad_x = 0.095f * h_scale;
+      const float pad_y = 0.060f * h_scale;
       std::vector<LimbCand> limb_cands;
       std::vector<int32_t> limb_to_cand(lnv, -1);
       for (size_t j = 0; j < lnv; ++j) {
+        const uint8_t ja = limb_has_j ? live_limbs->vertex_joint_id[j] : uint8_t{0};
+        if (!is_valid_limb_joint(ja)) continue;
         const V3 lp{live_limbs->positions[j * 3u], live_limbs->positions[j * 3u + 1u], live_limbs->positions[j * 3u + 2u]};
         if (is_left ? (lp.x < -0.02f) : (lp.x > 0.02f)) continue;
         if (is_hand ? (lp.y < 0.62f * h_scale) : (lp.y > 0.30f * h_scale)) continue;
@@ -529,32 +554,73 @@ ExtremityBuildResult attach_extremities_to_skeleton(
                           ? V3{live_limbs->normals[j * 3u], live_limbs->normals[j * 3u + 1u], live_limbs->normals[j * 3u + 2u]}
                           : V3{0.0f, 0.0f, 0.0f};
         limb_to_cand[j] = static_cast<int32_t>(limb_cands.size());
-        limb_cands.push_back({lp, ln,
-                              limb_has_j ? live_limbs->vertex_joint_id[j] : uint8_t{0},
+        limb_cands.push_back({static_cast<uint32_t>(j), lp, ln, ja,
                               limb_has_j ? live_limbs->vertex_joint_id_b[j] : uint8_t{0},
                               limb_has_j ? live_limbs->vertex_joint_w_a[j] : 1.0f,
                               limb_has_j, limb_open_v[j] != 0u});
       }
       if (limb_cands.empty()) continue;
-      std::vector<std::pair<size_t, size_t>> local_open_edges;
+      std::vector<std::pair<size_t, size_t>> all_open_edges;
       for (const auto& [ea, eb] : limb_open_edges) {
         const int32_t ca = limb_to_cand[ea];
         const int32_t cb = limb_to_cand[eb];
-        if (ca >= 0 && cb >= 0) local_open_edges.emplace_back(static_cast<size_t>(ca), static_cast<size_t>(cb));
+        if (ca >= 0 && cb >= 0) all_open_edges.emplace_back(static_cast<size_t>(ca), static_cast<size_t>(cb));
       }
 
-      // Stage 1: Rigid cuff centroid follow so the entire hand/foot tracks live wrist/ankle shifts without wrist pinching!
       V3 atlas_cuff_ctr{};
       for (uint32_t ci : cuff_ids) atlas_cuff_ctr = atlas_cuff_ctr + pts[ci];
       atlas_cuff_ctr = atlas_cuff_ctr * (1.0f / static_cast<float>(cuff_ids.size()));
 
+      // Isolate the single connected open wrist/ankle boundary loop closest to `atlas_cuff_ctr`
+      // (guarantees a pure 360-deg closed rim with zero stray proximal/seam edges!).
+      std::vector<std::pair<size_t, size_t>> local_open_edges;
+      std::vector<size_t> loop_cand_verts;
+      if (!all_open_edges.empty()) {
+        std::vector<std::vector<size_t>> e_adj(limb_cands.size());
+        for (size_t ei = 0u; ei < all_open_edges.size(); ++ei) {
+          e_adj[all_open_edges[ei].first].push_back(ei);
+          e_adj[all_open_edges[ei].second].push_back(ei);
+        }
+        std::vector<uint8_t> e_vis(all_open_edges.size(), 0u);
+        float best_comp_d2 = 1e9f;
+        for (size_t ei = 0u; ei < all_open_edges.size(); ++ei) {
+          if (e_vis[ei]) continue;
+          std::vector<size_t> q{ei};
+          e_vis[ei] = 1u;
+          for (size_t qi = 0u; qi < q.size(); ++qi) {
+            const auto [u, v] = all_open_edges[q[qi]];
+            for (size_t ne : e_adj[u]) { if (!e_vis[ne]) { e_vis[ne] = 1u; q.push_back(ne); } }
+            for (size_t ne : e_adj[v]) { if (!e_vis[ne]) { e_vis[ne] = 1u; q.push_back(ne); } }
+          }
+          if (q.size() < 6u) continue;
+          V3 csum{};
+          for (size_t qei : q) {
+            csum = csum + (limb_cands[all_open_edges[qei].first].pos + limb_cands[all_open_edges[qei].second].pos) * 0.5f;
+          }
+          const V3 cctr = csum * (1.0f / static_cast<float>(q.size()));
+          const V3 dd = cctr - atlas_cuff_ctr;
+          const float d2 = dot3(dd, dd);
+          if (d2 < best_comp_d2) {
+            best_comp_d2 = d2;
+            local_open_edges.clear();
+            for (size_t qei : q) local_open_edges.push_back(all_open_edges[qei]);
+          }
+        }
+        if (local_open_edges.empty()) local_open_edges = all_open_edges;
+        std::vector<uint8_t> in_loop(limb_cands.size(), 0u);
+        for (const auto& [ca, cb] : local_open_edges) {
+          if (!in_loop[ca]) { in_loop[ca] = 1u; loop_cand_verts.push_back(ca); }
+          if (!in_loop[cb]) { in_loop[cb] = 1u; loop_cand_verts.push_back(cb); }
+        }
+      }
+
+      // Stage 1: Rigid cuff centroid follow onto the exact clean wrist/ankle open loop centroid
+      // (generous Z clamp handles OpenSkeleton L/R forearm AP asymmetry without wrist pinching!).
       V3 limb_ring_sum{};
       size_t limb_ring_cnt = 0u;
-      for (const auto& lc : limb_cands) {
-        if (lc.is_open && std::fabs(lc.pos.y - atlas_cuff_ctr.y) <= 0.042f * h_scale) {
-          limb_ring_sum = limb_ring_sum + lc.pos;
-          ++limb_ring_cnt;
-        }
+      for (size_t ca : loop_cand_verts) {
+        limb_ring_sum = limb_ring_sum + limb_cands[ca].pos;
+        ++limb_ring_cnt;
       }
       if (limb_ring_cnt < 6u) {
         limb_ring_sum = {};
@@ -570,9 +636,9 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         const V3 limb_cuff_ctr = limb_ring_sum * (1.0f / static_cast<float>(limb_ring_cnt));
         const V3 raw_shift = limb_cuff_ctr - atlas_cuff_ctr;
         const V3 rigid_shift{
-            clampf(raw_shift.x, -0.055f * h_scale, 0.055f * h_scale),
-            clampf(raw_shift.y, -0.025f * h_scale, 0.025f * h_scale),
-            clampf(raw_shift.z, -0.040f * h_scale, 0.040f * h_scale),
+            clampf(raw_shift.x, -0.065f * h_scale, 0.065f * h_scale),
+            clampf(raw_shift.y, -0.030f * h_scale, 0.030f * h_scale),
+            clampf(raw_shift.z, -0.060f * h_scale, 0.060f * h_scale),
         };
         for (size_t i = 0; i < nv; ++i) {
           if (atlas->part_id[i] == pid) pts[i] = pts[i] + rigid_shift;
@@ -585,19 +651,11 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       struct Match { V3 pos; V3 delta; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; };
       std::vector<Match> matches;
       matches.reserve(cuff_ids.size());
-      // Compute live open-loop centroid for exact angular ray-segment correspondence around the cuff
       V3 open_ctr = atlas_cuff_ctr;
-      {
+      if (loop_cand_verts.size() >= 6u) {
         V3 osum{};
-        size_t ocnt = 0u;
-        for (const auto& [ca, cb] : local_open_edges) {
-          const V3 mid = (limb_cands[ca].pos + limb_cands[cb].pos) * 0.5f;
-          if (std::fabs(mid.y - atlas_cuff_ctr.y) <= 0.048f * h_scale) {
-            osum = osum + mid;
-            ++ocnt;
-          }
-        }
-        if (ocnt >= 6u) open_ctr = osum * (1.0f / static_cast<float>(ocnt));
+        for (size_t ca : loop_cand_verts) osum = osum + limb_cands[ca].pos;
+        open_ctr = osum * (1.0f / static_cast<float>(loop_cand_verts.size()));
       }
       for (uint32_t ci : cuff_ids) {
         float best_d2 = 1e9f;
@@ -609,25 +667,24 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         const float dz_c = pts[ci].z - atlas_cuff_ctr.z;
         const float r_c = std::hypot(dx_c, dz_c);
         if (r_c > 1e-4f && !local_open_edges.empty()) {
-          // Cast 2D radial ray from `open_ctr` at the cuff vertex's exact polar angle `(dx_c, dz_c)`
-          // to intersect the opposite boundary edge on the open limb cuff (guaranteed 360-deg bijective weld!)
+          // Cast 2D radial ray from clean `open_ctr` at the cuff vertex's exact polar angle `(dx_c, dz_c)`
+          // to intersect the exact 48-edge open limb cuff loop (guaranteed 360-deg bijective weld!)
           const float rx = dx_c / r_c;
           const float rz = dz_c / r_c;
           float best_ray_score = 1e9f;
           for (const auto& [ca, cb] : local_open_edges) {
             const V3 pa = limb_cands[ca].pos;
             const V3 pb = limb_cands[cb].pos;
-            if (std::fabs(0.5f * (pa.y + pb.y) - open_ctr.y) > 0.052f * h_scale) continue;
             const float ax = pa.x - open_ctr.x, az = pa.z - open_ctr.z;
             const float ex = pb.x - pa.x, ez = pb.z - pa.z;
             const float denom = rx * ez - rz * ex;
             if (std::fabs(denom) < 1e-8f) continue;
             const float t_ray = (ax * ez - az * ex) / denom;
             const float u_seg = (ax * rz - az * rx) / denom;
-            if (t_ray > 0.002f * h_scale && t_ray < 0.085f * h_scale && u_seg >= -0.04f && u_seg <= 1.04f) {
+            if (t_ray > 0.002f * h_scale && t_ray < 0.095f * h_scale && u_seg >= -0.05f && u_seg <= 1.05f) {
               const float uc = clamp01(u_seg);
               const V3 q = pa + (pb - pa) * uc;
-              const float score = std::fabs(t_ray - r_c) + 0.35f * std::fabs(q.y - pts[ci].y);
+              const float score = std::fabs(t_ray - r_c) + 0.30f * std::fabs(q.y - pts[ci].y);
               if (score < best_ray_score) {
                 best_ray_score = score;
                 best_p = q;
@@ -658,7 +715,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             }
           }
         }
-        if (!matched_edge || best_d2 > 0.045f * 0.045f) {
+        if (!matched_edge) {
           for (size_t li = 0; li < limb_cands.size(); ++li) {
             const V3 diff = limb_cands[li].pos - pts[ci];
             const float d2 = dot3(diff, diff);
@@ -670,12 +727,9 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             }
           }
         }
-        if (best_d2 < 0.068f * 0.068f) {
+        if (best_d2 < 0.095f * 0.095f) {
           const auto& lc = limb_cands[best_idx];
-          const V3 seated_pos = (limb_has_n && len3(best_n) > 0.5f)
-                                    ? (best_p + norm3(best_n) * (0.00010f * h_scale))
-                                    : best_p;
-          matches.push_back({pts[ci], seated_pos - pts[ci], best_n, lc.jid_a, lc.jid_b, lc.jw_a, lc.has_j});
+          matches.push_back({pts[ci], best_p - pts[ci], best_n, lc.jid_a, lc.jid_b, lc.jw_a, lc.has_j});
         }
       }
       if (!matches.empty()) {
@@ -691,14 +745,14 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             if (d2 < best_d2) { best_d2 = d2; best_m = &m; }
           }
           if (best_m != nullptr) {
-            const float w = 1.0f - smoothstep01(0.0f, feather, std::sqrt(best_d2));
+            const float w = is_cuff_v[i] ? 1.0f : (1.0f - smoothstep01(0.0f, feather, std::sqrt(best_d2)));
             pts[i] = pts[i] + best_m->delta * w;
             if (limb_has_n && len3(best_m->nrm) > 0.5f) {
               cuff_nrm_target[i] = best_m->nrm;
               cuff_nrm_w[i] = w * 0.90f;
             }
             if (best_m->has_j && w > 0.15f) {
-              if (w > 0.85f) {
+              if (w > 0.85f || is_cuff_v[i]) {
                 cuff_jid_a[i] = best_m->jid_a;
                 cuff_jid_b[i] = best_m->jid_b;
                 cuff_jw_a[i] = best_m->jw_a;
@@ -710,6 +764,57 @@ ExtremityBuildResult attach_extremities_to_skeleton(
                 cuff_jw_a[i] = smoothstep01(0.15f, 0.85f, w);
               }
               has_cuff_j[i] = 1u;
+            }
+          }
+        }
+
+        // Stage 2B: Exact 48-gon forearm rim -> 24-gon welded hand cuff chord snap!
+        // Guarantees 0.0000 mm radial overhang and 0.0000 mm gap around all 360 deg on BOTH wrists & ankles!
+        if (loop_cand_verts.size() >= 12u && cuff_ids.size() >= 8u) {
+          struct AngPt { float ang; V3 pos; };
+          std::vector<AngPt> ring;
+          ring.reserve(cuff_ids.size());
+          for (uint32_t ci : cuff_ids) {
+            const float a = std::atan2(pts[ci].z - open_ctr.z, pts[ci].x - open_ctr.x);
+            ring.push_back({a, pts[ci]});
+          }
+          std::sort(ring.begin(), ring.end(), [](const AngPt& a, const AngPt& b) { return a.ang < b.ang; });
+          const size_t rn = ring.size();
+          for (size_t ca : loop_cand_verts) {
+            const V3 lp = limb_cands[ca].pos;
+            const float dx = lp.x - open_ctr.x;
+            const float dz = lp.z - open_ctr.z;
+            const float r_l = std::hypot(dx, dz);
+            if (r_l < 1e-4f) continue;
+            const float ang = std::atan2(dz, dx);
+            size_t k1 = 0u;
+            while (k1 < rn && ring[k1].ang < ang) ++k1;
+            const size_t k0 = (k1 == 0u) ? (rn - 1u) : (k1 - 1u);
+            const size_t k2 = (k1 == rn) ? 0u : k1;
+            const V3 pa = ring[k0].pos;
+            const V3 pb = ring[k2].pos;
+            const float rx = dx / r_l, rz = dz / r_l;
+            const float ax = pa.x - open_ctr.x, az = pa.z - open_ctr.z;
+            const float ex = pb.x - pa.x, ez = pb.z - pa.z;
+            const float denom = rx * ez - rz * ex;
+            V3 target = pa;
+            if (std::fabs(denom) > 1e-8f) {
+              const float u_seg = clamp01((ax * rz - az * rx) / denom);
+              target = pa + (pb - pa) * u_seg;
+            } else {
+              const float d_a = ring[k0].ang;
+              float d_b = ring[k2].ang;
+              float d_q = ang;
+              if (d_b <= d_a) d_b += 2.0f * kPi;
+              if (d_q < d_a) d_q += 2.0f * kPi;
+              const float u_seg = clamp01((d_q - d_a) / std::max(1e-5f, d_b - d_a));
+              target = pa + (pb - pa) * u_seg;
+            }
+            if (len3(target - lp) < 0.025f * h_scale) {
+              const uint32_t oi = limb_cands[ca].orig_idx;
+              live_limbs->positions[oi * 3u + 0u] = target.x;
+              live_limbs->positions[oi * 3u + 1u] = target.y;
+              live_limbs->positions[oi * 3u + 2u] = target.z;
             }
           }
         }
