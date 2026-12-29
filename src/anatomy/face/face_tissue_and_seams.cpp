@@ -192,8 +192,8 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H61 Zero-Slit Barycentric Collar Lip: +0.35 mm outward chord guard eliminates diagonal micro-slits!
-          const V3 seated = best_tp + best_tn * (0.00035f * h_scale);
+          // Phase H62 Zero-Dot Tucked Barycentric Collar Lip: -0.25 mm subtle inner seating eliminates grazing micro-dots!
+          const V3 seated = best_tp - best_tn * (0.00025f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -223,6 +223,43 @@ void FaceHeadState::weld_neck_collar() {
             const float d = std::sqrt(min_d2);
             const float w = 1.0f - smoothstep01(0.0f, feather_m, d);
             pts[i] = pts[i] + (w_del * (1.0f / w_sum)) * w;
+          }
+        }
+        // Phase H62 Harmonic Posterior-Nape Bridge: 18 passes of smooth Laplacian fairing strictly on the rear nape
+        // strip between the sculpted occiput (top) and welded torso collar (bottom), completely behind the ears!
+        // Eliminates the persistent posterior nape bulge without disturbing ears, face, jawline, or collar weld.
+        if (atlas && !atlas->indices.empty()) {
+          std::vector<std::vector<uint32_t>> nadj(nv);
+          for (size_t t = 0u; t + 2u < atlas->indices.size(); t += 3u) {
+            const uint32_t a = atlas->indices[t], b = atlas->indices[t + 1u], c = atlas->indices[t + 2u];
+            if (a < nv && b < nv && c < nv) {
+              nadj[a].push_back(b); nadj[a].push_back(c);
+              nadj[b].push_back(a); nadj[b].push_back(c);
+              nadj[c].push_back(a); nadj[c].push_back(b);
+            }
+          }
+          std::vector<float> nape_w(nv, 0.0f);
+          for (size_t i = 0u; i < nv; ++i) {
+            if (is_collar_v[i] || nadj[i].empty()) continue;
+            const float dy_n = eye_y - pts[i].y;
+            const float ax_n = std::fabs(pts[i].x);
+            const float z_n = pts[i].z;
+            if (dy_n > 0.020f * h_scale && z_n < head_c.z - 0.015f * h_scale && ax_n < 0.064f * h_scale) {
+              nape_w[i] = smoothstep01(0.020f * h_scale, 0.048f * h_scale, dy_n) *
+                          smoothstep01(head_c.z - 0.015f * h_scale, head_c.z - 0.042f * h_scale, z_n) *
+                          (1.0f - smoothstep01(0.036f * h_scale, 0.064f * h_scale, ax_n));
+            }
+          }
+          for (int pass = 0; pass < 18; ++pass) {
+            std::vector<V3> nxt = pts;
+            for (size_t i = 0u; i < nv; ++i) {
+              if (nape_w[i] < 1e-3f) continue;
+              V3 avg{0.0f, 0.0f, 0.0f};
+              for (uint32_t nb : nadj[i]) avg = avg + pts[nb];
+              avg = avg * (1.0f / static_cast<float>(nadj[i].size()));
+              nxt[i] = pts[i] + (avg - pts[i]) * (0.55f * nape_w[i]);
+            }
+            pts.swap(nxt);
           }
         }
         // Phase K5 Zero-Poke-Through Neck Clearance: keep non-collar `Skin_HeadFace` neck vertices

@@ -247,7 +247,12 @@ void apply_hannah_1to1_vertex_sculpt(
   const float d_post = std::max(0.0f, z_pivot - z0);
   if (d_post > 1e-5f) {
     const float t_post = smoothstep01(0.0f, 0.058f * h_scale, d_post);
-    const float occ_y_env = 1.0f - smoothstep01(0.040f * h_scale, 0.135f * h_scale, dy_eye);
+    // Phase H62 Zero-Nape-Shelf C2 Occiput Taper: smoothly fades posterior cranium pull on the rear nape
+    // (`|x| < 52 mm`, `dy = 18..66 mm`) completely above the collar rim (`dy = 68 mm`) while leaving ears/face 0.000 mm invariant!
+    const float nape_x_w = 1.0f - smoothstep01(0.036f * h_scale, 0.062f * h_scale, ax);
+    const float occ_y_lo = (0.040f - 0.022f * nape_x_w) * h_scale;
+    const float occ_y_hi = (0.135f - 0.069f * nape_x_w) * h_scale;
+    const float occ_y_env = 1.0f - smoothstep01(occ_y_lo, occ_y_hi, dy_eye);
     const float far_occ = smoothstep01(0.060f * h_scale, 0.155f * h_scale, d_post);
     p.z += (0.195f * d_post * t_post + 0.0100f * h_scale * far_occ) * occ_y_env * w_head_zone;
   }
@@ -996,7 +1001,10 @@ void apply_sabina_1to1_vertex_sculpt(
   const float d_post = std::max(0.0f, z_pivot - z0);
   if (d_post > 1e-5f) {
     const float t_post = smoothstep01(0.0f, 0.060f * hs, d_post);
-    const float occ_y_env = 1.0f - smoothstep01(0.045f * hs, 0.155f * hs, dy0);
+    const float nape_x_w = 1.0f - smoothstep01(0.036f * hs, 0.062f * hs, ax);
+    const float occ_y_lo = (0.045f - 0.027f * nape_x_w) * hs;
+    const float occ_y_hi = (0.155f - 0.089f * nape_x_w) * hs;
+    const float occ_y_env = 1.0f - smoothstep01(occ_y_lo, occ_y_hi, dy0);
     const float far_occ = smoothstep01(0.058f * hs, 0.155f * hs, d_post);
     z += (0.165f * d_post * t_post + 0.0090f * hs * far_occ) * occ_y_env * w_head_zone;
   }
