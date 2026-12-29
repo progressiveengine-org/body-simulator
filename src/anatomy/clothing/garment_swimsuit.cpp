@@ -153,12 +153,12 @@ struct SternalBridge {
         if (std::fabs(xh) < 0.130f && vz > -1e4f) row_peak = std::max(row_peak, vz);
       }
       if (row_peak <= z_mid + 0.02f * h_scale) continue;
-      const float y_env = smoothstep01(1.12f, 1.20f, yh) * (1.0f - smoothstep01(1.31f, 1.38f, yh));
+      const float y_env = smoothstep01(1.100f, 1.185f, yh) * (1.0f - smoothstep01(1.31f, 1.38f, yh));
       for (int ix = 0; ix < kXB; ++ix) {
         const float xh = -kXSpan + static_cast<float>(ix) / static_cast<float>(kXB - 1) * (2.0f * kXSpan);
-        const float bw = (1.0f - smoothstep01(0.035f, 0.135f, std::fabs(xh))) * y_env;
+        const float bw = (1.0f - smoothstep01(0.040f, 0.142f, std::fabs(xh))) * y_env;
         const size_t idx = static_cast<size_t>(iy * kXB + ix);
-        if (bridge_z[idx] > -1e4f && row_peak > bridge_z[idx]) bridge_z[idx] += (row_peak - bridge_z[idx]) * (0.80f * bw);
+        if (bridge_z[idx] > -1e4f && row_peak > bridge_z[idx]) bridge_z[idx] += (row_peak - bridge_z[idx]) * (0.82f * bw);
       }
     }
     for (int gp = 0; gp < 8; ++gp) {
@@ -205,10 +205,10 @@ float eval_hannah_swimsuit_sdf(const V3& p, const NeckAnchor& na, float z_mid, f
   float d_neck_front = 0.08f;
   if (yh > 1.265f) {
     if (yh <= 1.460f) {
-      const float ux = axh / 0.0850f, uy = std::max(0.0f, 1.460f - yh) / 0.159f;
+      const float ux = axh / 0.0840f, uy = std::max(0.0f, 1.460f - yh) / 0.144f;
       d_neck_front = (std::pow(std::pow(ux, 2.55f) + std::pow(uy, 2.55f), 1.0f / 2.55f) - 1.0f) * 0.102f;
     } else {
-      d_neck_front = axh - 0.0850f;
+      d_neck_front = axh - 0.0840f;
     }
   }
   float d_neck_back = 0.08f;
@@ -237,10 +237,11 @@ float eval_hannah_swimsuit_sdf(const V3& p, const NeckAnchor& na, float z_mid, f
   const float sh_top_w = smoothstep01(1.380f, 1.445f, yh);
   const float d_arm = (d_arm_front * w_front + d_arm_back * (1.0f - w_front)) * (1.0f - sh_top_w) + (0.110f - axh) * sh_top_w;
 
-  const float u_lf = clamp01((axh - 0.016f) / (0.156f - 0.016f));
-  const float u_lb = clamp01((axh - 0.022f) / (0.156f - 0.022f));
-  const float y_leg = (0.798f + 0.144f * std::pow(u_lf, 0.92f)) * w_front +
-                      (0.772f + 0.170f * std::pow(u_lb, 1.88f)) * (1.0f - w_front);
+  // Smooth continuous athletic leg-cut curve (eliminates flat horizontal outer-hip plateau wing at axh=0.156!)
+  const float u_lf = clamp01((axh - 0.016f) / (0.180f - 0.016f));
+  const float u_lb = clamp01((axh - 0.022f) / (0.180f - 0.022f));
+  const float y_leg = (0.796f + 0.154f * std::pow(u_lf, 1.04f)) * w_front +
+                      (0.774f + 0.168f * std::pow(u_lb, 1.72f)) * (1.0f - w_front);
   return std::min({d_neck_cyl, d_top, d_neck, d_arm, (yh - y_leg) * 0.74f});
 }
 
@@ -534,11 +535,14 @@ SwimClippedMesh build_and_clip_swim_sheet(
             const float yh = verts[i].base_p.y / h_scale, axh = std::fabs(verts[i].base_p.x) / h_scale;
             const V3& ap = (verts[i].pos.x >= 0.0f) ? apex_l : apex_r;
             const float r_ap = std::hypot(verts[i].pos.x - ap.x, verts[i].pos.y - ap.y) / h_scale;
-            const bool in_bust = (r_ap < 0.076f && verts[i].base_n.z > 0.12f);
+            const bool in_bust = (r_ap < 0.086f && verts[i].base_n.z > 0.12f);
+            const bool in_imf = (verts[i].base_n.z > 0.15f && axh < 0.145f && yh > 1.105f && yh < 1.210f);
             const bool in_mid_f = (verts[i].base_n.z > 0.25f && axh < 0.068f && yh > 0.745f && yh < 1.32f);
             const bool in_mid_b = (verts[i].base_n.z < -0.18f && axh < 0.056f && yh > 0.750f && yh < 1.02f);
-            if (cadj[i].empty() || (!in_bust && !in_mid_f && !in_mid_b)) { nxt[i] = verts[i].pos; continue; }
-            const float w_sm = 0.55f * (1.0f - smoothstep01(0.022f, 0.048f, r_ap));
+            if (cadj[i].empty() || (!in_bust && !in_imf && !in_mid_f && !in_mid_b)) { nxt[i] = verts[i].pos; continue; }
+            const float w_sm = (in_imf || in_mid_f || in_mid_b)
+                                   ? 0.50f
+                                   : (0.56f * (1.0f - smoothstep01(0.055f, 0.088f, r_ap)));
             V3 avg{};
             for (uint32_t nb : cadj[i]) avg = avg + verts[nb].pos;
             avg = avg * (1.0f / static_cast<float>(cadj[i].size()));

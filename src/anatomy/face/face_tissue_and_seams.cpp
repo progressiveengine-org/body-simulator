@@ -90,7 +90,7 @@ void FaceHeadState::weld_neck_collar() {
     // Extract upper-neck triangles of `Skin_IntegumentTorso` for EXACT closest-point-on-triangle collar welding!
     // Snapping `Skin_HeadFace` boundary rings onto continuous torso triangles (instead of discrete torso vertices)
     // eliminates chord-edge gaps & the dark horizontal neck seam line 100% with zero topology change!
-    struct TorsoNeckTri { V3 a, b, c; V3 na, nb, nc; uint8_t ja, jb; float wa; };
+    struct TorsoNeckTri { V3 a, b, c; V3 na, nb, nc; uint8_t ja, jb; float wa_a, wa_b, wa_c; };
     std::vector<TorsoNeckTri> neck_tris;
     const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
     const bool has_tj = (live_torso->vertex_joint_id.size() == tnv &&
@@ -113,11 +113,13 @@ void FaceHeadState::weld_neck_collar() {
       if (std::max({a.y, b.y, c.y}) < y_cut_lo) continue;
       const uint8_t ja = has_tj ? live_torso->vertex_joint_id[ia] : 3u;
       const uint8_t jb = has_tj ? live_torso->vertex_joint_id_b[ia] : 4u;
-      const float wa = has_tj ? live_torso->vertex_joint_w_a[ia] : 1.0f;
-      neck_tris.push_back({a, b, c, read_tn(ia, a), read_tn(ib, b), read_tn(ic, c), ja, jb, wa});
+      const float wa_a = has_tj ? live_torso->vertex_joint_w_a[ia] : 1.0f;
+      const float wa_b = (has_tj && live_torso->vertex_joint_id[ib] == ja) ? live_torso->vertex_joint_w_a[ib] : wa_a;
+      const float wa_c = (has_tj && live_torso->vertex_joint_id[ic] == ja) ? live_torso->vertex_joint_w_a[ic] : wa_a;
+      neck_tris.push_back({a, b, c, read_tn(ia, a), read_tn(ib, b), read_tn(ic, c), ja, jb, wa_a, wa_b, wa_c});
     }
 
-    auto closest_on_tri = [](const V3& p, const TorsoNeckTri& tr, V3& out_q, V3& out_n) -> float {
+    auto closest_on_tri = [](const V3& p, const TorsoNeckTri& tr, V3& out_q, V3& out_n, float& out_wa) -> float {
       const V3 ab = tr.b - tr.a;
       const V3 ac = tr.c - tr.a;
       const V3 ap = p - tr.a;
@@ -160,6 +162,7 @@ void FaceHeadState::weld_neck_collar() {
       const float w = 1.0f - u - v;
       out_q = tr.a * w + tr.b * u + tr.c * v;
       out_n = norm3(tr.na * w + tr.nb * u + tr.nc * v);
+      out_wa = std::clamp(tr.wa_a * w + tr.wa_b * u + tr.wa_c * v, 0.0f, 1.0f);
       const V3 diff = out_q - p;
       return dot3(diff, diff);
     };
@@ -177,20 +180,20 @@ void FaceHeadState::weld_neck_collar() {
         float best_wa = 1.0f;
         for (const auto& tr : neck_tris) {
           V3 q{}, qn{};
-          const float d2 = closest_on_tri(pts[i], tr, q, qn);
+          float qwa = 1.0f;
+          const float d2 = closest_on_tri(pts[i], tr, q, qn, qwa);
           if (d2 < best_d2) {
             best_d2 = d2;
             best_tp = q;
             best_tn = qn;
             best_ja = tr.ja;
             best_jb = tr.jb;
-            best_wa = tr.wa;
+            best_wa = qwa;
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H49/H51 Zero-Seam 360-deg Collar Lip: flush 0.00 mm seating all around the neck eliminates BOTH
-          // the front collar shadow crease AND the dark posterior/lateral nape hairline crack (`v220_hero09_right_profile`!)
-          const V3 seated = best_tp;
+          // Phase H61 Zero-Slit Barycentric Collar Lip: +0.35 mm outward chord guard eliminates diagonal micro-slits!
+          const V3 seated = best_tp + best_tn * (0.00035f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }

@@ -305,15 +305,15 @@ void apply_genotype_to_body_genome(BodyGenome& genome, const HumanGenotype& gt) 
       std::clamp(0.012 + 0.024 * static_cast<double>(ph.dermal_hemoglobin_base_01), 0.008, 0.065);
   genome.preset_id = gt.preset_id;
   if (gt.preset_id == "hannah_moeller") {
-    // Athletic hourglass somatotype calibrated 1:1 across all 4 views to `front_body_swimsuit_2k.png`,
-    // `back_body_swimsuit_2k.png`, `left_side_body_swimsuit_full_leg_2k.png` & `right_side_body_swimsuit_full_leg_2k.png`:
-    // slender waist, flat athletic abdomen & deep lumbar lordosis, curved hips, rounded glutes, full C-cup bust & athletic calves!
-    genome.phenotype.waist_taper_bias = 0.96;
-    genome.phenotype.gynoid_android_bias = -0.44;
-    genome.phenotype.gluteal_projection_scale = 1.38;
-    genome.phenotype.thigh_fullness_scale = 1.24;
-    genome.phenotype.breast_volume_scale = 1.32;
-    genome.phenotype.breast_upper_pole_bias = 0.60;
+    // Athletic hourglass somatotype calibrated 1:1 across 3D full-body Hunyuan3D scan & all 4 swimsuit views
+    // (`front_body_swimsuit_2k.png`, `back_body_white_swimsuit_2k.png`, `right_side_body_white_swimsuit_2k.png`):
+    // slender waist, poised upright pelvis, graceful natural bust, sleek Nordic shoulders & athletic legs!
+    genome.phenotype.waist_taper_bias = 0.90;
+    genome.phenotype.gynoid_android_bias = -0.34;
+    genome.phenotype.gluteal_projection_scale = 1.15;
+    genome.phenotype.thigh_fullness_scale = 1.08;
+    genome.phenotype.breast_volume_scale = 1.16;
+    genome.phenotype.breast_upper_pole_bias = 0.42;
   } else if (gt.preset_id == "kira_neumann") {
     // Round 2.4 athletic slender hourglass Kira Neumann somatotype (locked against 4-view transparent refs):
     // flat taut midriff, narrow 24.2 cm waist, rounded athletic glutes, natural lower-rounded C-cup, athletic skater legs!

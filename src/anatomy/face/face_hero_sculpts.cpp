@@ -242,12 +242,12 @@ void apply_hannah_1to1_vertex_sculpt(
                            std::exp(-std::pow((dy_eye - 0.0435f * h_scale) / (0.0078f * h_scale), 2.0f)) * ant_mask;
   p.x -= sx * 0.00065f * alar_w_fix * h_scale;
 
-  // 6. Unified C2 Posterior Cranium, Ear, Occiput & Nape Normalization (ZERO pre-auricular cliff, ZERO nape bulge!)
+  // 6. Unified C2 Posterior Cranium, Ear, Occiput & Nape Normalization (ZERO pre-auricular cliff, ZERO nape step!)
   const float z_pivot = head_c.z + 0.036f * h_scale;
   const float d_post = std::max(0.0f, z_pivot - z0);
   if (d_post > 1e-5f) {
     const float t_post = smoothstep01(0.0f, 0.058f * h_scale, d_post);
-    const float occ_y_env = 1.0f - smoothstep01(0.005f * h_scale, 0.072f * h_scale, dy_eye);
+    const float occ_y_env = 1.0f - smoothstep01(0.040f * h_scale, 0.135f * h_scale, dy_eye);
     const float far_occ = smoothstep01(0.060f * h_scale, 0.155f * h_scale, d_post);
     p.z += (0.195f * d_post * t_post + 0.0100f * h_scale * far_occ) * occ_y_env * w_head_zone;
   }
@@ -985,6 +985,11 @@ void apply_sabina_1to1_vertex_sculpt(
                            smoothstep01(0.012f * hs, 0.040f * hs, ax) *
                            ear_excl * ear_box_excl * w_head_zone;
   x -= sx * 0.0085f * chin_x_env * hs;
+  // Softly round Sabine's central menton tip (prevents flat horizontal chin bottom edge!)
+  const float menton_round = std::exp(-std::pow((dy0 - 0.104f * hs) / (0.014f * hs), 2.0f)) *
+                             std::exp(-std::pow(ax / (0.018f * hs), 2.0f)) *
+                             smoothstep01(head_c.z - 0.010f * hs, head_c.z + 0.030f * hs, z0) * w_head_zone;
+  y -= 0.0024f * menton_round * hs;
 
   // 6. Unified C2 posterior cranium compaction (identical smooth formulation to Hannah: AP ~ 192 mm, CI ~ 74, 0 flips!).
   const float z_pivot = head_c.z + 0.032f * hs;

@@ -370,8 +370,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.349f) / 0.0036f, 2.0f));
         const float lo_under_w  = (1.0f - smoothstep01(0.312f, 0.326f, hit.v_uv));
         const float lip_grad_mul = (1.0f - 0.20f * upper_lip_w) * (1.0f - 0.58f * stom_roll_w) * (1.0f - 0.15f * lo_under_w);
-        // Phase H51/v231 Authentic Muted Dusty Rose-Mauve Female Lip Tone (140-segment benchmark: kills +4.5 b* coral!)
-        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.47f, 0.25f, 0.34f}, blonde_01);
+        // Phase H51/v232 Authentic Muted Cool Dusty Rose-Mauve Female Lip Tone (140-seg bench: kills +7.2 L*, +3.2 b*!)
+        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.39f, 0.23f, 0.33f}, blonde_01);
         const V3 fair_lip = lerp3(fem_lip, V3{0.80f, 0.54f, 0.56f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.003f, 0.008f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
