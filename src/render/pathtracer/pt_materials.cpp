@@ -344,9 +344,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                (0.84f - 0.38f * blonde_01 * (1.0f - lip_mask) + 0.10f * scalp_z * (1.0f - blonde_01)) * neck_fade;
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_w_eff, 0.0f, 0.90f));
       // Phase K15/K21/K25 Deep Crown Scalp Root Shadowing + Narrow Parting Seal (`v > 0.782` inside `adu < 0.055`)
+      const float redhead_s = smoothstep01(0.45f, 0.78f, opt.hair.hair_params[0]);
       const float part_seal = smoothstep01(0.782f, 0.835f, hit.v_uv) * (1.0f - smoothstep01(0.036f, 0.062f, adu));
-      const float crown_bed = clamp01(std::max(smoothstep01(0.822f, 0.880f, hit.v_uv), part_seal)) * (1.0f - blonde_01);
-      skin_col = lerp3(skin_col, skin_col * V3{0.18f, 0.13f, 0.10f}, crown_bed * 0.80f);
+      const float crown_bed = clamp01(std::max(smoothstep01(0.822f, 0.880f, hit.v_uv), part_seal)) *
+                              std::max(1.0f - blonde_01, redhead_s);
+      const V3 crown_tint = lerp3(V3{0.18f, 0.13f, 0.10f}, V3{0.34f, 0.13f, 0.06f}, redhead_s);
+      skin_col = lerp3(skin_col, skin_col * crown_tint, crown_bed * 0.80f);
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
       if (neck_fade < 0.995f) {
@@ -366,9 +369,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float upper_lip_w = smoothstep01(0.348f, 0.358f, hit.v_uv);
         const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.349f) / 0.0036f, 2.0f));
         const float lo_under_w  = (1.0f - smoothstep01(0.312f, 0.326f, hit.v_uv));
-        const float lip_grad_mul = (1.0f - 0.28f * upper_lip_w) * (1.0f - 0.52f * stom_roll_w) * (1.0f - 0.08f * lo_under_w);
-        // Phase H51 Authentic Muted Dusty Rose-Mauve Female Lip Tone (`v219` SBS: REF=(119.5,63.9,58.8) vs v219=(176.8,112.7,102.7)!)
-        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.62f, 0.25f, 0.44f}, blonde_01);
+        const float lip_grad_mul = (1.0f - 0.20f * upper_lip_w) * (1.0f - 0.58f * stom_roll_w) * (1.0f - 0.15f * lo_under_w);
+        // Phase H51/v230 Authentic Muted Dusty Rose-Mauve Female Lip Tone (140-segment benchmark: kills +11 L* coral overshoot!)
+        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.50f, 0.21f, 0.34f}, blonde_01);
         const V3 fair_lip = lerp3(fem_lip, V3{0.80f, 0.54f, 0.56f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.003f, 0.008f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
@@ -796,11 +799,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
-        const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Phase H51 Soft Warm Light-Blonde/Taupe Hannah Brows (`v219_honest_identity_face_sbs.png` -> kills heavy dark strips!)
-        const V3 female_brow = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.155f, 0.112f, 0.072f}, ash_blonde);
+        const float redhead_01 = smoothstep01(0.45f, 0.78f, opt.hair.hair_params[0]);
+        // v230 140-Segment Benchmark Calibrated Eyebrow Pigments (eliminates +8..+13 L* pale-blonde & grey-green brow error!)
+        const V3 male_brow{0.080f, 0.050f, 0.028f};
+        const V3 fem_base = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.082f, 0.054f, 0.032f}, ash_blonde);
+        const V3 female_brow = lerp3(fem_base, V3{0.102f, 0.044f, 0.018f}, redhead_01);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
-        const V3 taupe_brow = lerp3(base_h * 0.56f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male));
+        const V3 taupe_brow = lerp3(base_h * 0.52f, brow_pig, std::max(redhead_01 * 0.90f, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male)));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {

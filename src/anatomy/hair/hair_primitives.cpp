@@ -273,9 +273,10 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       break;
     case HairStylePreset::SabineSideBraid:
       c.len_top_m = 0.19f; c.len_side_m = 0.17f; c.len_back_m = 0.18f;
-      c.part_x = 0.0f; c.sweep_back = 0.62f; c.sweep_side = 0.22f;
-      c.gravity = 0.72f; c.lift_m = 0.010f; c.strand_rad_m = 0.0025f;
-      c.curl_boost = 0.18f; c.flyaway_frac = 0.10f; c.base_clumps = 920u; c.segs_per_strand = 9;
+      c.part_x = 0.0f; c.sweep_back = 0.78f; c.sweep_side = 0.14f;
+      c.gravity = 0.74f; c.lift_m = 0.009f; c.strand_rad_m = 0.00145f;
+      c.curl_boost = 0.06f; c.flyaway_frac = 0.07f; c.base_clumps = 1280u; c.segs_per_strand = 16;
+      c.ribbon_aspect = 1.62f;
       c.gather = GatherKind::SideBraid;
       break;
     case HairStylePreset::HannesShortReceding:

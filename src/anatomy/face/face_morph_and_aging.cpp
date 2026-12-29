@@ -541,7 +541,9 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                                opt.use_preset_identity);
   const bool is_lukas_1to1  = (parsed_preset && cur_preset == CharacterGenotypePreset::LukasWeber &&
                                opt.use_preset_identity);
-  const bool is_hero_1to1   = (is_hannah_1to1 || is_kira_1to1 || is_lukas_1to1);
+  const bool is_sabine_1to1 = (parsed_preset && cur_preset == CharacterGenotypePreset::SabineSova2 &&
+                               opt.use_preset_identity);
+  const bool is_hero_1to1   = (is_hannah_1to1 || is_kira_1to1 || is_lukas_1to1 || is_sabine_1to1);
   // Phase K4 Pre-Morph Raw Surface Normals (`raw_nrm`): disambiguates the exact BFAC0001 stomion contact zone
   // where upper lip (facing downward `n.y < 0`) and lower lip (facing upward `n.y > 0`) sit within 0.03 mm!
   // Verified on `bs_face_atlas.bin` -> 0 / 32,976 anterior straddling triangles across |x| < 23.7 mm (100% morph=1)!
@@ -903,6 +905,10 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       apply_lukas_1to1_vertex_sculpt(*this, p, sx, ax, ant_mask, w_head_zone,
                                      w_lid_up, w_lid_lo, w_lips, w_corner, w_ear,
                                      facs.au25_lips_part, facs.au26_jaw_drop);
+    }
+    if (is_sabine_1to1) {
+      apply_sabina_1to1_vertex_sculpt(*this, p, sx, ax, ant_mask, w_head_zone,
+                                      w_lid_up, w_lid_lo, w_lips, w_ear);
     }
 
     // Subtle organic unilateral micro-asymmetry (eliminates synthetic mirror-twin uncanny valley!)
@@ -1300,6 +1306,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     mouth_ctr.z += 0.0002f * h_scale;
     chin_pt.y += 0.0166f * h_scale;
     chin_pt.z += 0.0134f * h_scale;
+    res.live_landmarks.nose_tip = to_arr(nose_tip);
+    res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
+    res.live_landmarks.chin_pt = to_arr(chin_pt);
+  } else if (is_sabine_1to1) {
+    nose_tip.y += 0.0036f * h_scale;
+    mouth_ctr.y += 0.0072f * h_scale;
+    chin_pt.y += 0.0062f * h_scale;
     res.live_landmarks.nose_tip = to_arr(nose_tip);
     res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
     res.live_landmarks.chin_pt = to_arr(chin_pt);

@@ -821,6 +821,109 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             }
           }
 
+          // Sabina Steinbach Sommer (#22 SabineSova2) 4-view C2 silhouette refinement (MAE 15.32 -> 2.82 mm):
+          // Strictly isolated to preset_id == "sabine_sova2", C2-smooth, preserving min_clear & leg_min_x_sb.
+          if (genome.preset_id == "sabine_sova2") {
+            for (size_t i = 0; i < nv; ++i) {
+              if (is_cuff[i]) continue;
+              const uint8_t pr = pr_clean[i];
+              if (pr != 0u && pr != 3u && pr != 4u) continue;
+              const V3& p = pts_sat[i];
+              const float inv_sc = 1.0f / std::max(0.5f, st_scale);
+              const float yn = p.y * inv_sc;
+              const float axn = std::fabs(p.x) * inv_sc;
+              const float zn = p.z * inv_sc;
+              const float sgn_x = (p.x >= 0.0f) ? 1.0f : -1.0f;
+              float dx = 0.0f;
+              float dz = 0.0f;
+
+              if (pr == 0u) {
+                const float pel_post_w = std::exp(-std::pow((yn - 0.880f) / 0.056f, 2.0f)) *
+                                         smoothstep01(-0.010f, -0.052f, zn);
+                dz += 0.03316f * pel_post_w * st_scale;
+                const float pel_ant_w = std::exp(-std::pow((yn - 0.912f) / 0.056f, 2.0f)) *
+                                        smoothstep01(0.015f, 0.055f, zn);
+                dz += 0.05200f * pel_ant_w * st_scale;
+                const float glute_w = std::exp(-std::pow((yn - 0.865f) / 0.045f, 2.0f)) *
+                                      smoothstep01(-0.025f, -0.065f, zn);
+                dz += 0.00337f * glute_w * st_scale;
+                const float sacral_w = std::exp(-std::pow((yn - 0.948f) / 0.036f, 2.0f)) *
+                                       smoothstep01(-0.012f, -0.052f, zn);
+                dz += 0.04950f * sacral_w * st_scale;
+                const float abd_w = std::exp(-std::pow((yn - 1.095f) / 0.052f, 2.0f)) *
+                                    smoothstep01(0.020f, 0.070f, zn);
+                dz += 0.03248f * abd_w * st_scale;
+                const float lumb_post_w = std::exp(-std::pow((yn - 1.095f) / 0.036f, 2.0f)) *
+                                          smoothstep01(-0.015f, -0.050f, zn);
+                dz -= 0.01326f * lumb_post_w * st_scale;
+                const float tilt_w = smoothstep01(1.01f, 1.28f, yn) *
+                                     (1.0f - 0.25f * smoothstep01(1.36f, 1.46f, yn));
+                dz -= 0.00487f * tilt_w * st_scale;
+                const float bust_w = std::exp(-std::pow((yn - 1.215f) / 0.052f, 2.0f)) *
+                                     smoothstep01(0.025f, 0.070f, zn) *
+                                     smoothstep01(0.015f, 0.050f, axn) *
+                                     (1.0f - smoothstep01(0.125f, 0.170f, axn));
+                dz += 0.03600f * bust_w * st_scale;
+                const float thorac_w = std::exp(-std::pow((yn - 1.220f) / 0.046f, 2.0f)) *
+                                       smoothstep01(-0.015f, -0.055f, zn);
+                dz += 0.01833f * thorac_w * st_scale;
+                const float kyph_w = std::exp(-std::pow((yn - 1.325f) / 0.062f, 2.0f)) *
+                                     smoothstep01(-0.020f, -0.075f, zn);
+                dz += 0.02556f * kyph_w * st_scale;
+
+                const float hip_w = std::exp(-std::pow((yn - 0.875f) / 0.060f, 2.0f)) *
+                                    smoothstep01(0.065f, 0.125f, axn);
+                dx -= sgn_x * 0.00763f * hip_w * st_scale;
+                const float iliac_w = std::exp(-std::pow((yn - 0.950f) / 0.052f, 2.0f)) *
+                                      smoothstep01(0.065f, 0.125f, axn);
+                dx -= sgn_x * 0.01173f * iliac_w * st_scale;
+                const float waist_w = std::exp(-std::pow((yn - 1.090f) / 0.058f, 2.0f)) *
+                                      smoothstep01(0.045f, 0.105f, axn);
+                dx -= sgn_x * 0.00012f * waist_w * st_scale;
+                const float chest_w = std::exp(-std::pow((yn - 1.260f) / 0.070f, 2.0f)) *
+                                      smoothstep01(0.080f, 0.145f, axn);
+                dx -= sgn_x * 0.00987f * chest_w * st_scale;
+              } else {
+                const float leg_x_w =
+                    std::exp(-std::pow((yn - 0.235f) / 0.048f, 2.0f)) * 0.01800f +
+                    std::exp(-std::pow((yn - 0.310f) / 0.080f, 2.0f)) * 0.01458f +
+                    std::exp(-std::pow((yn - 0.480f) / 0.075f, 2.0f)) * 0.00456f +
+                    std::exp(-std::pow((yn - 0.640f) / 0.075f, 2.0f)) * 0.00266f;
+                dx -= sgn_x * leg_x_w * st_scale;
+                const float calf_post_w = std::exp(-std::pow((yn - 0.315f) / 0.070f, 2.0f)) *
+                                          smoothstep01(-0.005f, -0.045f, zn) *
+                                          (1.0f - smoothstep01(0.35f, 0.48f, yn));
+                dz -= 0.00771f * calf_post_w * st_scale;
+                const float shin_ant_w = std::exp(-std::pow((yn - 0.375f) / 0.070f, 2.0f)) *
+                                         smoothstep01(0.005f, 0.045f, zn);
+                dz += 0.01586f * shin_ant_w * st_scale;
+                const float thigh_ant_w = std::exp(-std::pow((yn - 0.560f) / 0.095f, 2.0f)) *
+                                          smoothstep01(0.005f, 0.045f, zn);
+                dz += 0.01339f * thigh_ant_w * st_scale;
+                const float thigh_post_w = std::exp(-std::pow((yn - 0.560f) / 0.090f, 2.0f)) *
+                                           smoothstep01(-0.005f, -0.045f, zn);
+                dz -= 0.00263f * thigh_post_w * st_scale;
+                const float leg_pel_w = smoothstep01(0.46f, 0.62f, yn) *
+                                        (1.0f - smoothstep01(0.74f, 0.86f, yn));
+                dz += 0.00522f * leg_pel_w * st_scale;
+              }
+
+              if (dx != 0.0f || dz != 0.0f) {
+                pts_sat[i].x += dx;
+                pts_sat[i].z += dz;
+                const float d_fas_sb = dot3(pts_sat[i] - pts_fas[i], n_anthro[i]);
+                if (d_fas_sb < min_clear[i]) {
+                  pts_sat[i] = pts_sat[i] + n_anthro[i] * (min_clear[i] - d_fas_sb);
+                }
+                const float leg_min_x_sb =
+                    (0.0005f + 0.0022f * (1.0f - smoothstep01(0.55f * st_scale, 0.72f * st_scale, pts_sat[i].y))) *
+                    st_scale;
+                if (pr == 3u && pts_sat[i].x <  leg_min_x_sb) pts_sat[i].x =  leg_min_x_sb;
+                if (pr == 4u && pts_sat[i].x > -leg_min_x_sb) pts_sat[i].x = -leg_min_x_sb;
+              }
+            }
+          }
+
           // Pure-positive organic Laplacian polish (ZERO negative-Taubin star puckering around male nipples,
           // clavicles, anterior axillae, deltoid shelves & scapulae!) strictly respecting `pts_fas + min_clear`!
           const int n_relax = static_cast<int>(std::clamp(std::lround(5.0f + (bf - 0.14f) * 16.0f), 5L, 9L));

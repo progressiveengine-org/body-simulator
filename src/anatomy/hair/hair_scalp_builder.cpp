@@ -211,7 +211,7 @@ void HairBuildState::build_scalp_layer() {
                                 smoothstep01(head_c.y + 0.036f * h_scale, head_c.y + 0.088f * h_scale, ctr.y);
         const float front_band = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.065f * h_scale, ctr.z);
         const float kira_part_boost = (style == HairStylePreset::KiraWavyEspresso) ? 2.65f : (is_lukas_sweep ? 2.05f : 1.55f);
-        const float front_boost = (cfg.gather == GatherKind::HighPonytail) ? 2.35f : (is_lukas_sweep ? 1.35f : 0.95f);
+        const float front_boost = (cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) ? 2.35f : (is_lukas_sweep ? 1.35f : 0.95f);
         const float nape_peri_boost = (cfg.gather == GatherKind::HighPonytail &&
                                        ctr.z < ear_z_ant + 0.026f * h_scale && ctr.y < ear_max_y + 0.036f * h_scale)
                                           ? 2.40f
@@ -233,7 +233,7 @@ void HairBuildState::build_scalp_layer() {
                           : ((cfg.gather == GatherKind::HighMessyBun)
                                  ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
                                  : ((cfg.gather == GatherKind::SideBraid)
-                                        ? (head_c + V3{-0.064f * h_scale, -0.068f * h_scale, -0.048f * h_scale})
+                                        ? (head_c + V3{-0.058f * h_scale, -0.066f * h_scale, -0.042f * h_scale})
                                         : (head_c + V3{0.0f, -0.042f * h_scale, -0.106f * h_scale})));
 
     // Snap a hairline root radially onto the curved skull surface so it NEVER floats off the forehead!
@@ -305,9 +305,9 @@ void HairBuildState::build_scalp_layer() {
           // For `SideBraid` (Sabine), route ALL crown & left-side strands OVER the occipital back of the head first
           // via a posterior quadratic Bezier waypoint so ZERO hair ever cuts diagonally across the face or eyes!
             const V3 mid_occ = head_c + V3{
-                (root_p.x > 0.0f ? 0.018f : -0.052f) * h_scale,
+                (root_p.x > 0.0f ? 0.018f : -0.054f) * h_scale,
                 std::max(0.024f * h_scale, root_p.y - head_c.y - 0.022f * h_scale),
-                -0.126f * h_scale,
+                -0.118f * h_scale,
             };
           if (cfg.gather == GatherKind::HighPonytail) {
             // Phase H54 Geodesic Skull-Hugging HighPonytail Combing:
@@ -425,7 +425,7 @@ void HairBuildState::build_scalp_layer() {
                                 h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
             const float clr = std::max(0.00028f,
-                                       (0.0012f + 0.0034f * std::sin(t * kPi) + (is_flyaway ? 0.0012f : 0.0f)) * clr_scale * h_scale);
+                                       ((cfg.gather == GatherKind::SideBraid ? 0.0024f : 0.0012f) + 0.0038f * std::sin(t * kPi) + (is_flyaway ? 0.0012f : 0.0f)) * clr_scale * h_scale);
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
               q = collider.push_outside(q, clr);
@@ -453,7 +453,7 @@ void HairBuildState::build_scalp_layer() {
                 const float tk = static_cast<float>(k) / static_cast<float>(ns - 1u);
                 if (tk < 0.88f) {
                   avg = deflect_around_auricles(avg);
-                  avg = collider.push_outside(avg, 0.00032f * clr_scale * h_scale);
+                  avg = collider.push_outside(avg, (cfg.gather == GatherKind::SideBraid ? 0.0022f : 0.00032f) * clr_scale * h_scale);
                   avg = deflect_around_auricles(avg);
                 }
                 sm[k] = avg;

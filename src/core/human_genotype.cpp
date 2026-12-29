@@ -330,6 +330,17 @@ void apply_genotype_to_body_genome(BodyGenome& genome, const HumanGenotype& gt) 
     genome.phenotype.gynoid_android_bias = -0.05;
     genome.phenotype.gluteal_projection_scale = 1.04;
     genome.phenotype.thigh_fullness_scale = 1.00;
+  } else if (gt.preset_id == "sabine_sova2") {
+    // Sabina Steinbach Sommer (#22 SabineSova2) 4-view calibrated slender athletic hourglass somatotype:
+    // narrow 24.4 cm waist, sleek 30-31.5 cm iliac/hip contour, rounded athletic glutes, natural B/C-cup bust
+    // (apex y~122 cm), slender gastrocnemius/ankles & flat taut midriff across all four swimsuit views.
+    genome.phenotype.waist_taper_bias = 0.96;
+    genome.phenotype.gynoid_android_bias = -0.15;
+    genome.phenotype.gluteal_projection_scale = 1.05;
+    genome.phenotype.thigh_fullness_scale = 1.02;
+    genome.phenotype.breast_volume_scale = 1.35;
+    genome.phenotype.breast_upper_pole_bias = 0.60;
+    genome.phenotype.breast_ptosis_bias = 0.0;
   }
 }
 
@@ -688,8 +699,8 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       // Fiery natural copper-ginger hair (MC1R homozygotes + KITLG), warm hazel-green eyes, heavy freckles
       g.snps = {1, 2, 2, 2, 2, 1, 2, 1, 1, 2, 0, 1, 0, 1, 1, 0, 0};
       g.markings = {0.08f, 0.88f, 0.0f, 0.0f, 0.0f};
-      g.polygenic_muscle_z = 0.12f;
-      g.polygenic_adiposity_z = -0.18f;
+      g.polygenic_muscle_z = 0.55f;
+      g.polygenic_adiposity_z = -1.35f;
       break;
 
     case CharacterGenotypePreset::JensSova1:

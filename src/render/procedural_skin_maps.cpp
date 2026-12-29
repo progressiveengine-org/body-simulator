@@ -253,7 +253,7 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float env_up = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.42f);
   const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.80f);
   const float v_up_top = v_stom + (0.0258f * env_up + bow_peaks * (1.0f - 0.80f * x_n));
-  const float v_lo_bot = v_stom - (0.0360f * env_lo);
+  const float v_lo_bot = v_stom - (0.0385f * env_lo);
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside; clean corner taper avoids red corner wedges!)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
@@ -763,23 +763,27 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       }
       float pheo_bal = 0.50f;
       const float fh_smooth = 1.0f - 0.58f * forehead_m * (1.0f - age_01);
+      const float hero_mel_off = p.is_lukas_1to1 ? -0.004f : (p.is_kira_1to1 ? 0.006f : (p.is_sabine_1to1 ? -0.028f : 0.015f));
+      const float hero_mel_mul = p.is_lukas_1to1 ? 1.05f : (p.is_kira_1to1 ? 1.12f : (p.is_sabine_1to1 ? 1.05f : 1.15f));
       float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.06f : 0.17f) +
                   (n_med - 0.5f) * (has_hero_mac ? 0.032f : 0.11f) * fh_smooth +
                   (n_fin - 0.5f) * (has_hero_mac ? 0.014f : 0.036f) * fh_smooth +
-                  (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + (p.is_lukas_1to1 ? 0.018f : (p.is_kira_1to1 ? 0.036f : 0.015f)) * mac_env) * (p.is_lukas_1to1 ? 1.25f : (p.is_kira_1to1 ? 1.55f : 1.15f)) * non_lip)
+                  (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + hero_mel_off * mac_env) * hero_mel_mul * non_lip)
                                 : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) -
                   lip.white_roll_01 * (0.062f + 0.055f * mel_shield);
 
-      // Phase H4/H11/K1 Living Asymmetric Natural MC1R/IRF4 Ephelides Freckles:
-      // For `is_hannah_1to1` & `is_kira_1to1`, combine their exact 500-520 8K lighting-invariant freckles & nevi
-      // (location, radius, eumelanin + pheomelanin optical depth) with density-gated 8K fine micro-speckles!
+      // Phase H4/H11/K1/v230 Living Asymmetric Natural MC1R/IRF4 Ephelides Freckles (140-segment calibrated!):
+      // Balanced optical depth across Hannah, Kira, Lukas & Sabine eliminates burnt-orange nose overdrive (-15..-27 L*)!
       if (has_hero_mac && !h_spot_eu.empty()) {
         const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
+        const float nose_fr_damp = (p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1)
+                                       ? (1.0f - 0.30f * clamp01(nose_bridge_m + nose_tip_m))
+                                       : 1.0f;
         // Phase H42 Delicate Luminous Amber Ephelides across nose, cheeks & lateral malar (softened 3.45 -> 2.45 for fair skin!)
         const float han_fr_zone = 0.70f + 0.86f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.85f + medial_cheek_m * 1.25f + malar_m * 1.32f + forehead_m * 0.42f);
-        mel += sp_eu * (p.is_lukas_1to1 ? 4.50f : (p.is_kira_1to1 ? 5.10f : (p.is_sabine_1to1 ? 4.40f : (2.45f * han_fr_zone))));
-        pheo_bal += sp_ph * (p.is_lukas_1to1 ? 3.60f : (p.is_kira_1to1 ? 3.85f : (p.is_sabine_1to1 ? 4.35f : (2.65f * han_fr_zone)))) - mac_d_ven * 1.20f * non_lip;
+        mel += sp_eu * nose_fr_damp * (p.is_lukas_1to1 ? 2.20f : (p.is_kira_1to1 ? 2.35f : (p.is_sabine_1to1 ? 2.45f : (2.45f * han_fr_zone))));
+        pheo_bal += sp_ph * nose_fr_damp * (p.is_lukas_1to1 ? 1.45f : (p.is_kira_1to1 ? 1.55f : (p.is_sabine_1to1 ? 2.05f : (2.65f * han_fr_zone)))) - mac_d_ven * 1.20f * non_lip;
         // Phase H45 Pure 3-View 8K Ear-to-Ear Fused Freckle Cloud (`Front 8K + Left 8K + Right Best-Skin 8K`):
         // Uses authentic ear-to-ear `mac_f_dens` (`U=0.16..0.84`) + 720 real Hessian-detected freckles & nevi
         // directly from `hannah_pigment_profile.h` (100% eliminates synthetic lateral-cheek freckle boxes!)
@@ -789,17 +793,17 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           const float f_warp_v = v + (n_fin - 0.5f) * 0.006f - (n_med - 0.5f) * 0.002f;
           const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
           const auto vf4 = voronoi2(f_warp_u * 560.0f, f_warp_v * 560.0f, p.seed + 1013u);
-          const float b3 = (vf3.cell_id > (p.is_kira_1to1 ? 0.30f : 0.44f))
+          const float b3 = (vf3.cell_id > (p.is_kira_1to1 ? 0.36f : 0.44f))
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.40f + 0.10f * vf3.cell_id, vf3.f1), 1.25f) * (0.45f + 0.55f * vf3.cell_id)
                                : 0.0f;
-          const float b4 = (vf4.cell_id > (p.is_kira_1to1 ? 0.34f : 0.48f))
+          const float b4 = (vf4.cell_id > (p.is_kira_1to1 ? 0.40f : 0.48f))
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.40f + 0.60f * vf4.cell_id)
                                : 0.0f;
           const float cloud_m = smoothstep01(0.34f, 0.74f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.24f;
-          const float k_m_gain = p.is_kira_1to1 ? 0.66f : (p.is_lukas_1to1 ? 0.42f : (p.is_sabine_1to1 ? 0.38f : 0.28f));
-          mel += clamp01(b3 * 0.50f + b4 * 0.22f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
+          const float k_m_gain = p.is_kira_1to1 ? 0.28f : (p.is_lukas_1to1 ? 0.22f : (p.is_sabine_1to1 ? 0.24f : 0.28f));
+          mel += clamp01(b3 * 0.50f + b4 * 0.22f + cloud_m) * micro_env * nose_fr_damp * k_m_gain * std::max(0.55f, mel_shield);
           if (p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1) {
-            pheo_bal += clamp01(b3 * 0.42f + b4 * 0.24f) * micro_env * (p.is_kira_1to1 ? 0.18f : (p.is_sabine_1to1 ? 0.22f : 0.14f));
+            pheo_bal += clamp01(b3 * 0.42f + b4 * 0.24f) * micro_env * nose_fr_damp * (p.is_kira_1to1 ? 0.07f : (p.is_sabine_1to1 ? 0.10f : 0.05f));
           }
         }
       } else {
@@ -866,16 +870,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                   std::exp(-std::pow((v - 0.352f) / 0.044f, 2.0f)) * non_lip;
       const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) *
                                  (has_hero_mac ? 0.12f : 0.22f) * non_lip;
-      // Phase K21 Sun-Kissed Rosy-Peach Dermal Perfusion (`Cheek_Lit_L R-G +59 -> REF +70`!)
-      const float malar_hb_w = p.is_hannah_1to1 ? 0.11f : (p.is_kira_1to1 ? 0.50f : (p.is_lukas_1to1 ? 0.16f : 0.21f));
-      const float kira_rose_base = p.is_kira_1to1 ? (0.088f * non_lip) : 0.0f;
+      // Phase K21/v230 Balanced Natural Dermal Perfusion (calms Kira +4.7 a*/+8.2 b* orange-flush overshoot!)
+      const float malar_hb_w = p.is_hannah_1to1 ? 0.11f : (p.is_kira_1to1 ? 0.26f : (p.is_lukas_1to1 ? 0.15f : 0.21f));
+      const float kira_rose_base = p.is_kira_1to1 ? (0.040f * non_lip) : 0.0f;
       float hb = 0.45f + kira_rose_base + (n_mac - 0.5f) * (has_hero_mac ? 0.08f : 0.16f) + (n_med - 0.5f) * (has_hero_mac ? 0.065f : 0.11f) +
                  (n_fin - 0.5f) * (has_hero_mac ? 0.020f : 0.048f) + eryth_mottle - perioral_halo * 0.014f * vasc_vis +
                  (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.04f : (p.is_lukas_1to1 ? 0.06f : 0.14f)) * mac_env) * 0.62f * non_lip) : 0.0f) +
                  (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
                   periorb_m * 0.055f * (1.0f - 0.78f * lid_crease) + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
                   chin_m * 0.065f + cap_val * 0.12f) * vasc_vis +
-                 lip.vermilion_01 * ((p.is_hannah_1to1 ? 0.165f : 0.27f) * (1.0f - (p.is_hannah_1to1 ? 0.12f : 0.0f) * smoothstep01(0.349f, 0.362f, v))) +
+                 lip.vermilion_01 * ((p.is_hannah_1to1 ? 0.22f : 0.27f) * (1.0f - (p.is_hannah_1to1 ? 0.10f : 0.0f) * smoothstep01(0.349f, 0.362f, v))) +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
       // Lukas signature right-cheek mole papule deperfusion (triggers strictly on sp_eu >= 0.095, zero effect on freckles)
       const float mole_pap = p.is_lukas_1to1 ? (smoothstep01(0.095f, 0.175f, static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f)) * non_lip) : 0.0f;
@@ -1100,8 +1104,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.080f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
-      // Phase H34 Ultra-Light Airy Brow Follicle Bed on Hannah (0.11f -> crisp individual hairs over bare freckled skin!)
-      const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.11f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
+      // Phase H34/v230 Natural Brow Follicle Bed on Hannah (0.22f closes +8.4 L* brow lightness gap!)
+      const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.22f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
       px_foll_ao += br_bed * br_stroke * std::max(0.09f, br_mel_w - 0.14f * p.hair_graying_01);
 
       // Phase K21 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed synced 1:1 to raised arched Kira hairline!

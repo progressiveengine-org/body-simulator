@@ -210,16 +210,19 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       ++res.scalp_strands;
     }
   } else if (cfg.gather == GatherKind::SideBraid) {
-    // Sculpted 3-strand interlocking copper plait draped forward over RIGHT shoulder onto chest (`S2 #05 Sabine`)!
-    constexpr int kBraidSteps = 32;
-    constexpr int kSubPerStrand = 26;
-    const V3 br_start = head_c + V3{-0.068f * h_scale, -0.064f * h_scale, -0.036f * h_scale};
-    const float br_len = 0.34f * h_scale;
+    // Dense 3-strand interlocking copper-ginger plait draped forward over RIGHT shoulder onto upper chest (`SabineSova2`).
+    // Geometry locked to 8K front/side reference: 50 mm wide plait over right clavicle tapering to 22 mm at tie,
+    // cinched with a double-wrapped matte-black elastic band at `u = 0.86` (h ~ 1.328 m) and a feathered 100 mm tassel.
+    constexpr int kBraidSteps = 40;
+    constexpr int kSubPerStrand = 40;
+    const V3 br_start = head_c + V3{-0.054f * h_scale, -0.068f * h_scale, -0.042f * h_scale};
+    const float br_len = 0.220f * h_scale;
     auto braid_center = [&](float u) -> V3 {
-      // Sweeps gracefully from behind right ear -> forward over right clavicle -> hanging vertically on right chest!
-      const float x = br_start.x - (0.042f * std::sin(std::min(1.0f, u * 1.6f) * 0.5f * kPi) - 0.016f * u) * h_scale;
+      // Sweeps from behind right ear -> forward over right clavicle -> vertically down upper right chest.
+      const float sweep_u = std::sin(std::min(1.0f, u * 1.55f) * 0.5f * kPi);
+      const float x = br_start.x - (0.062f * sweep_u - 0.004f * u) * h_scale;
       const float y = br_start.y - br_len * u;
-      const float z = br_start.z + (0.148f * smoothstep01(0.0f, 0.42f, u) + 0.018f * std::sin(u * kPi)) * h_scale;
+      const float z = br_start.z + (0.142f * smoothstep01(0.0f, 0.44f, u) + 0.012f * std::sin(u * kPi)) * h_scale;
       return {x, y, z};
     };
     std::vector<V3> spine;
@@ -228,46 +231,93 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       for (int si = 0; si < kSubPerStrand; ++si) {
         const uint32_t seed = 0xB8A1u + static_cast<uint32_t>((plait * 64 + si) * 374761393u);
         const float sub_a = rand01(seed + 1u) * 2.0f * kPi;
-        const float sub_r = std::sqrt(rand01(seed + 2u)) * 0.0052f * h_scale;
-        const bool is_wisp = (si % 8 == 0);
+        const float sub_r = std::sqrt(rand01(seed + 2u)) * 0.0068f * h_scale;
+        const bool is_wisp = (si % 9 == 0);
         spine.clear();
         spine.reserve(kBraidSteps + 1);
         for (int k = 0; k <= kBraidSteps; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kBraidSteps);
           const V3 c = braid_center(u);
-          const float taper = 1.0f - 0.52f * u;
-          const float amp_x = 0.0125f * taper * h_scale;
-          const float amp_z = 0.0072f * taper * h_scale;
-          const float cycles = 8.5f * 2.0f * kPi * u + ph0;
-          // Classic figure-8 3-strand weave cross-section (`sin(cycles)` x `sin(2*cycles)`)
+          const float taper = 1.0f - 0.54f * smoothstep01(0.0f, 0.86f, u);
+          const float amp_x = 0.0185f * taper * h_scale;
+          const float amp_z = 0.0105f * taper * h_scale;
+          const float cycles = 8.2f * 2.0f * kPi * u + ph0;
+          // Classic interlocking 3-strand figure-8 cross-section (sin x sin(2x)).
           const float ox = std::sin(cycles) * amp_x + std::cos(sub_a) * sub_r * taper;
           const float oz = std::sin(2.0f * cycles) * amp_z + std::sin(sub_a) * sub_r * taper;
-          const float tassel = smoothstep01(0.84f, 1.0f, u) * 0.011f * h_scale;
-          V3 q = c + V3{ox + std::cos(sub_a) * tassel, 0.0f, oz + std::sin(sub_a) * tassel};
-          if (is_wisp) {
-            q.x += std::sin(u * 14.0f + sub_a) * 0.0032f * h_scale;
+          // Taper braided lobe tightly into cinched waist at `u = 0.86` before tassel releases below the tie!
+          const float tie_cinch = 1.0f - 0.72f * smoothstep01(0.78f, 0.86f, u) * (1.0f - smoothstep01(0.86f, 0.94f, u));
+          V3 q = c + V3{ox * tie_cinch, 0.0f, oz * tie_cinch};
+          if (is_wisp && u < 0.86f) {
+            q.x += std::sin(u * 15.0f + sub_a) * 0.0028f * h_scale;
+            q.z += std::cos(u * 11.0f + sub_a) * 0.0020f * h_scale;
           }
           spine.push_back(q);
         }
         const uint8_t s_mat = pick_strand_mat(seed, br_start, false);
         emit_tapered_strand_tube(
-            scalp_mesh, spine, (is_wisp ? 0.0009f : 0.0022f) * shaft_scale * h_scale,
-            is_wisp ? 1.05f : 1.55f, s_mat, 2u, 3u, 0.65f,
+            scalp_mesh, spine, (is_wisp ? 0.0012f : 0.0030f) * shaft_scale * h_scale,
+            is_wisp ? 1.05f : 1.62f, s_mat, 2u, 3u, 0.65f,
             0.38f, 0.90f, rand_signed(seed + 5u) * 0.11f);
         ++res.scalp_strands;
       }
     }
-    // Subtle dark elastic tie cinched right above the braid tassel (`u = 0.85`)
+    // Dedicated feathered copper tassel below elastic tie (`u = 0.86..1.02`, length ~ 100 mm, flaring 22 -> 42 mm).
     {
-      const V3 bc = braid_center(0.85f);
-      std::vector<V3> band;
-      for (int bi = 0; bi <= 14; ++bi) {
-        const float a = 2.0f * kPi * static_cast<float>(bi) / 14.0f;
-        band.push_back(bc + V3{std::cos(a) * 0.0085f * h_scale, 0.0f, std::sin(a) * 0.0075f * h_scale});
+      constexpr int kTasselStrands = 36;
+      constexpr int kTasselSteps = 14;
+      const V3 c_tie = braid_center(0.86f);
+      for (int ti = 0; ti < kTasselStrands; ++ti) {
+        const uint32_t tseed = 0x7A5Cu + static_cast<uint32_t>(ti * 2654435761u);
+        const float ta = rand01(tseed + 1u) * 2.0f * kPi;
+        const float tr0 = (0.0015f + 0.0062f * std::sqrt(rand01(tseed + 2u))) * h_scale;
+        const float tlen = (0.088f + 0.026f * rand01(tseed + 3u)) * h_scale;
+        const float flare = (0.0085f + 0.0085f * rand01(tseed + 4u)) * h_scale;
+        const float tph = rand01(tseed + 5u) * 2.0f * kPi;
+        const float tw = 0.0030f + 0.0024f * rand01(tseed + 6u);
+        spine.clear();
+        spine.reserve(kTasselSteps + 1);
+        const float ca = std::cos(ta);
+        const float sa = std::sin(ta);
+        for (int k = 0; k <= kTasselSteps; ++k) {
+          const float s = static_cast<float>(k) / static_cast<float>(kTasselSteps);
+          const float radial = tr0 * (1.0f - 0.18f * s) + flare * std::pow(s, 1.35f);
+          const float wave_x = std::sin(s * 2.4f * kPi + tph) * tw * s * h_scale;
+          const float wave_z = std::cos(s * 2.0f * kPi + tph) * (tw * 0.75f) * s * h_scale;
+          V3 q = c_tie + V3{
+              ca * radial + wave_x - 0.004f * s * h_scale,
+              -tlen * s,
+              sa * radial + wave_z,
+          };
+          spine.push_back(q);
+        }
+        const uint8_t t_mat = pick_strand_mat(tseed, c_tie, false);
+        emit_tapered_strand_tube(
+            scalp_mesh, spine, (0.00085f + 0.00035f * rand01(tseed + 7u)) * shaft_scale * h_scale,
+            1.15f, t_mat, 2u, 3u, 0.80f, 0.54f, 0.95f, rand_signed(tseed + 8u) * 0.12f);
+        ++res.scalp_strands;
       }
-      emit_tapered_strand_tube(
-          scalp_mesh, band, 0.0028f * h_scale, 1.25f,
-          static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 2u, 2u, 1.0f, 0.20f, 0.25f, 0.0f);
+    }
+    // Double-wrapped matte-black elastic hair-tie cinched perpendicular to the braid spine at `u = 0.86` (h ~ 1.328 m).
+    {
+      const V3 bc = braid_center(0.86f);
+      const V3 tang = norm3(braid_center(0.88f) - braid_center(0.84f));
+      V3 e1 = norm3(cross3(tang, V3{1.0f, 0.0f, 0.0f}));
+      V3 e2 = norm3(cross3(tang, e1));
+      for (int wrap = 0; wrap < 2; ++wrap) {
+        const float y_off = (wrap == 0 ? -0.0024f : 0.0024f) * h_scale;
+        const float rx = (wrap == 0 ? 0.0140f : 0.0152f) * h_scale;
+        const float rz = (wrap == 0 ? 0.0118f : 0.0128f) * h_scale;
+        std::vector<V3> band;
+        band.reserve(25);
+        for (int bi = 0; bi <= 24; ++bi) {
+          const float a = 2.0f * kPi * static_cast<float>(bi) / 24.0f;
+          band.push_back(bc + tang * y_off + e1 * (std::cos(a) * rx) + e2 * (std::sin(a) * rz));
+        }
+        emit_tapered_strand_tube(
+            scalp_mesh, band, 0.0040f * h_scale, 1.30f,
+            static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 2u, 2u, 1.0f, 0.10f, 0.10f, 0.0f);
+      }
     }
   }
 }
@@ -431,29 +481,35 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         }
       }
       if (side_temp_v.empty()) continue;
-      const int kWispsPerSide = tidy_ponytail ? 16 : 24;
+      const bool is_sabine_braid = (cfg.gather == GatherKind::SideBraid);
+      const int kWispsPerSide = tidy_ponytail ? 16 : (is_sabine_braid ? 14 : 24);
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 64 + wi) * 668265263u);
         const uint32_t vi = side_temp_v[(static_cast<size_t>(wi) * 2654435761u) % side_temp_v.size()];
         const V3 rn = f_nrm[vi];
         const V3 root_w = f_pos[vi] - rn * (0.00018f * h_scale);
         const float wlen = (tidy_ponytail ? (0.016f + 0.014f * rand01(wseed + 3u))
-                                          : (0.032f + 0.042f * rand01(wseed + 3u))) * h_scale;
+                                          : (is_sabine_braid ? (0.018f + 0.020f * rand01(wseed + 3u))
+                                                             : (0.032f + 0.042f * rand01(wseed + 3u)))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
         // Pre-auricular ear-tuck wisps sweep gently back & slightly down behind the upper ear helix (v186 ear audit!)
         const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.10f, -0.14f + 0.28f * rand01(wseed + 7u), -0.96f})
-                                         : norm3(V3{s * 0.08f, -0.92f, -0.25f});
+                                         : (is_sabine_braid
+                                                ? norm3(V3{-s * 0.16f, -0.78f, -0.56f})
+                                                : norm3(V3{s * 0.08f, -0.92f, -0.25f}));
         const V3 tang = norm3(raw_dir - rn * dot3(raw_dir, rn));
         const V3 lat = norm3(cross3(tang, rn));
         wisp_sp.clear();
         constexpr int kWS = 10;
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
-          V3 q = root_w + tang * (wlen * u) +
-                 lat * (std::sin(u * 1.8f * kPi + wph) * (tidy_ponytail ? 0.0012f : 0.0018f) * u * h_scale) +
-                 rn * ((tidy_ponytail ? 0.0008f : 0.0012f) * std::sin(u * kPi) * h_scale);
+          const float bow_amp = (tidy_ponytail ? 0.0012f : (is_sabine_braid ? 0.0014f : 0.0018f)) * u * h_scale;
+          const float lift_amp = (tidy_ponytail ? 0.0008f : (is_sabine_braid ? 0.0009f : 0.0012f)) * std::sin(u * kPi) * h_scale;
+          V3 q = root_w + tang * (wlen * u) + lat * (std::sin(u * 1.6f * kPi + wph) * bow_amp) + rn * lift_amp;
           q = deflect_around_auricles(q);
-          q = collider.push_outside(q, (tidy_ponytail ? (0.00040f + 0.00055f * u) : (0.0008f + 0.0012f * u)) * h_scale);
+          const float clr_k = tidy_ponytail ? (0.00040f + 0.00055f * u)
+                                            : (is_sabine_braid ? (0.00055f + 0.00080f * u) : (0.0008f + 0.0012f * u));
+          q = collider.push_outside(q, clr_k * h_scale);
           wisp_sp.push_back(q);
         }
         for (int sm_i = 0; sm_i < 3 && wisp_sp.size() >= 4u; ++sm_i) {
@@ -467,9 +523,10 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         emit_tapered_strand_tube(
             scalp_mesh, wisp_sp,
             (tidy_ponytail ? (0.00010f + 0.00005f * rand01(wseed + 6u))
-                           : (0.00022f + 0.00010f * rand01(wseed + 6u))) * shaft_scale * h_scale,
+                           : (is_sabine_braid ? (0.00012f + 0.00006f * rand01(wseed + 6u))
+                                              : (0.00022f + 0.00010f * rand01(wseed + 6u)))) * shaft_scale * h_scale,
             1.10f, w_mat, 4u, 4u, 1.0f,
-            tidy_ponytail ? 0.56f : 0.40f, 0.96f, rand_signed(wseed + 5u) * 0.09f);
+            tidy_ponytail ? 0.56f : (is_sabine_braid ? 0.64f : 0.40f), 0.96f, rand_signed(wseed + 5u) * 0.09f);
         ++res.scalp_strands;
       }
 
@@ -700,7 +757,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
 
         // Phase H54 Delicate Anterior-Ear Cheek-Hugging Wisps (`v223` fix: 2 short gossamer wisps curving backward
         // along cheek/jawline — 100% eliminates the 8 cm straight vertical wire in front of right ear!)
-        if (!side_temp_v.empty() && !tidy_ponytail) {
+        if (!side_temp_v.empty() && !tidy_ponytail && cfg.gather != GatherKind::SideBraid) {
           constexpr int kLooseTendrils = 2;
           for (int lt = 0; lt < kLooseTendrils; ++lt) {
             const uint32_t lseed = 0x8A31u + static_cast<uint32_t>((side * 64 + lt) * 2654435761u);

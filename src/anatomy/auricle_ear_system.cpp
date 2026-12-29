@@ -398,7 +398,7 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           break;
         case CharacterGenotypePreset::SabineSova2:
           p.ear_length_scale = -0.16f;
-          p.protrusion_angle_deg = 16.5f;
+          p.protrusion_angle_deg = 18.5f;
           p.earlobe_attachment_01 = 0.14f;
           break;
         case CharacterGenotypePreset::JensSova1:

@@ -142,4 +142,17 @@ void apply_lukas_1to1_vertex_sculpt(
     float au25_lips_part,
     float au26_jaw_drop) noexcept;
 
+/// Sub-millimeter 1:1 Sabine Steinbach Sommer (#22) craniofacial & ear sculpt (morph=1, rig=1).
+void apply_sabina_1to1_vertex_sculpt(
+    const FaceHeadState& st,
+    V3& p,
+    float sx,
+    float ax,
+    float ant_mask,
+    float w_head_zone,
+    float w_lid_up,
+    float w_lid_lo,
+    float w_lips,
+    float w_ear) noexcept;
+
 }  // namespace bs::anatomy::face_detail

@@ -151,8 +151,8 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology) {
           const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.12f);
           const float v_edge = (v_norm < 1.18f) ? std::exp(-v_norm * v_norm * (is_lukas_brows ? 1.55f : (is_male ? 1.65f : 2.15f))) : 0.0f;
-          const float med_fade = (is_lukas_brows ? 0.38f : (is_male ? 0.05f : (is_kira_brows ? 0.24f : (is_hannah_brows ? 0.10f : 0.18f)))) +
-                                 (is_lukas_brows ? 0.78f : (is_male ? 0.95f : (is_kira_brows ? 0.76f : (is_hannah_brows ? 0.90f : 0.82f)))) *
+          const float med_fade = (is_lukas_brows ? 0.38f : (is_male ? 0.05f : (is_kira_brows ? 0.24f : (is_hannah_brows ? 0.30f : 0.22f)))) +
+                                 (is_lukas_brows ? 0.78f : (is_male ? 0.95f : (is_kira_brows ? 0.76f : (is_hannah_brows ? 0.70f : 0.78f)))) *
                                      smoothstep01(0.0f, is_lukas_brows ? 0.22f : (is_male ? 0.38f : (is_kira_brows ? 0.28f : 0.30f)), ax_01);
           const float tail_fade = (1.0f - (is_lukas_brows ? 0.52f : (is_male ? 0.56f : (is_kira_brows ? 0.66f : (is_hannah_brows ? 0.76f : 0.74f)))) *
                                               smoothstep01(is_lukas_brows ? 0.72f : (is_male ? 0.68f : (is_kira_brows ? 0.54f : 0.50f)), 1.0f, ax_01)) *
@@ -203,7 +203,7 @@ void HairBuildState::build_eyebrows_layer() {
         const float r_brow = (is_lukas_brows ? 0.000102f : (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000058f : 0.000078f)))) * med_fine * tail_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
-            is_lukas_brows ? 0.155f : 0.185f, is_lukas_brows ? 0.245f : 0.285f, rand_signed(seed + 5u) * 0.04f);
+            0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
         ++res.eyebrow_strands;
       }
     }

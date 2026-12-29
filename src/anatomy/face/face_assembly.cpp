@@ -220,7 +220,8 @@ bool FaceHeadState::prepare() {
     {
       CharacterGenotypePreset ipd_cp{};
       if (opt.use_preset_identity && parse_character_genotype_preset(genotype.preset_id, ipd_cp) &&
-          (ipd_cp == CharacterGenotypePreset::HannahMoeller || ipd_cp == CharacterGenotypePreset::KiraNeumann)) {
+          (ipd_cp == CharacterGenotypePreset::HannahMoeller || ipd_cp == CharacterGenotypePreset::KiraNeumann ||
+           ipd_cp == CharacterGenotypePreset::SabineSova2)) {
         const float eye_x0 = 0.5f * (std::fabs(eye_l.x) + std::fabs(eye_r.x));
         const float eye_y0 = 0.5f * (eye_l.y + eye_r.y);
         const float ipd_shift = 0.0022f * h_scale;
