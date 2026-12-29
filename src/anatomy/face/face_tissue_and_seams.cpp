@@ -242,7 +242,8 @@ void FaceHeadState::weld_neck_collar() {
           bool found_t = false;
           for (const auto& tr : neck_tris) {
             V3 q{}, qn{};
-            const float d2 = closest_on_tri(pts[i], tr, q, qn);
+            float dummy_wa = 1.0f;
+            const float d2 = closest_on_tri(pts[i], tr, q, qn, dummy_wa);
             if (d2 < best_d2) {
               best_d2 = d2;
               best_q = q;
