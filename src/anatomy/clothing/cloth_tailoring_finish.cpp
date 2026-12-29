@@ -214,7 +214,8 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
           const float needle_dimple = std::max(0.0f, -stitch_wave);
           const float thread_crest = std::max(0.0f, stitch_wave);
           // Asymmetric stepped flat-felled ridge (+0.78 mm base + stepped lap shelf + stitch relief)
-          const float lap_shelf = 0.00024f * smoothstep01(0.05f, 0.28f, seam_w);
+          const float lap_t = std::clamp((seam_w - 0.05f) / 0.23f, 0.0f, 1.0f);
+          const float lap_shelf = 0.00024f * (lap_t * lap_t * (3.0f - 2.0f * lap_t));
           const float ridge_m = seam_w * (0.00072f + 0.00030f * pucker + lap_shelf +
                                           0.00018f * thread_crest - 0.00016f * needle_dimple);
           part.positions[i * 3u]      += nx * ridge_m;
