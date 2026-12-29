@@ -63,13 +63,37 @@ inline bool is_cloth_material(uint8_t m) noexcept {
          m <= static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
 }
 
+/// Anatomical body-region tag preventing cross-limb contact ejection (e.g., vest armhole vertices
+/// ejected +60 mm sideways through the adjacent bicep/sleeve, or left thigh ejected through right thigh!).
+/// 0 = Torso/Head, 1 = LeftArm, 2 = RightArm, 3 = LeftLeg, 4 = RightLeg.
+inline uint8_t body_region_from_joint(uint8_t jid) noexcept {
+  if (jid == 8u || jid == 10u || jid == 12u) return 1u;
+  if (jid == 9u || jid == 11u || jid == 13u) return 2u;
+  if (jid == 14u || jid == 16u || jid == 18u) return 3u;
+  if (jid == 15u || jid == 17u || jid == 19u) return 4u;
+  return 0u;
+}
+
+inline bool regions_compatible(uint8_t cloth_reg, uint8_t col_reg, float y_norm) noexcept {
+  if (cloth_reg == col_reg) return true;
+  // Never eject LeftLeg across RightLeg or LeftArm across RightArm
+  if ((cloth_reg == 3u && col_reg == 4u) || (cloth_reg == 4u && col_reg == 3u)) return false;
+  if ((cloth_reg == 1u && col_reg == 2u) || (cloth_reg == 2u && col_reg == 1u)) return false;
+  // Torso shells (sleeveless vests, shirt flanks) must NEVER be ejected outward through arm/sleeve triangles!
+  if (cloth_reg == 0u && (col_reg == 1u || col_reg == 2u)) return false;
+  // Hanging sleeves below shoulder seam (`y_norm < 1.32`) must NOT be ejected sideways through chest/flank walls
+  if ((cloth_reg == 1u || cloth_reg == 2u) && col_reg == 0u && y_norm < 1.32f) return false;
+  return true;
+}
+
 struct ColliderTri {
   V3 a{};
   V3 b{};
   V3 c{};
   V3 ctr{};         // Triangle centroid for fast sphere lower-bound pruning
   V3 n{};           // Unit outward triangle normal
-  uint8_t layer = 0u;  // 0 = Skin, 1 = BaseLayer, 2 = LowerLayer, 3 = OuterLayer
+  uint8_t layer = 0u;   // 0 = Skin, 1 = BaseLayer, 2 = LowerLayer, 3 = OuterLayer
+  uint8_t region = 0u;  // 0 = Torso, 1 = L-Arm, 2 = R-Arm, 3 = L-Leg, 4 = R-Leg
   float aabb_r2 = 0.0f;  // Max squared distance from centroid to vertex
 };
 
@@ -102,7 +126,9 @@ struct ClothContactGrid {
       float min_clearance_m,
       float friction_mu,
       float& out_pen_m,
-      float static_ratio = 1.35f) const noexcept;
+      float static_ratio = 1.35f,
+      uint8_t cloth_region = 0u,
+      float h_scale = 1.0f) const noexcept;
 
   /// Solves vertex `p` sequentially against ALL active substrate layers in strict inner-to-outer order
   /// (`Skin -> BaseLayer -> LowerLayer`) with true per-layer thickness-offset air-loft clearance,
@@ -118,13 +144,17 @@ struct ClothContactGrid {
       float friction_mu,
       float static_ratio,
       float& out_max_pen_m,
-      uint8_t* out_hit_layers = nullptr) const noexcept;
+      uint8_t* out_hit_layers = nullptr,
+      uint8_t cloth_region = 0u,
+      float h_scale = 1.0f) const noexcept;
 
   /// Measures signed penetration depth (meters, >0 means penetrating inside min_clearance_m) without modifying `p`.
   [[nodiscard]] float measure_penetration_m(
       const V3& p,
       const V3& cloth_n_hint,
-      float min_clearance_m) const noexcept;
+      float min_clearance_m,
+      uint8_t cloth_region = 0u,
+      float h_scale = 1.0f) const noexcept;
 
   /// Same as `measure_penetration_m`, accounting for per-layer thickness-offset air-lofts.
   [[nodiscard]] float measure_multilayer_penetration_m(
@@ -132,7 +162,9 @@ struct ClothContactGrid {
       const V3& cloth_n_hint,
       float min_clearance_m,
       float cloth_half_thickness_m,
-      const std::array<float, 4>& layer_lofts) const noexcept;
+      const std::array<float, 4>& layer_lofts,
+      uint8_t cloth_region = 0u,
+      float h_scale = 1.0f) const noexcept;
 };
 
 /// Extracted waist-belt ring & chest-strap compression field from live `Clothing_Props`.

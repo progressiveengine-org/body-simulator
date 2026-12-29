@@ -63,6 +63,7 @@ void ClothContactGrid::clear() noexcept {
 void ClothContactGrid::append_mesh(const ProceduralBoneMesh& mesh, uint8_t layer_tag) {
   const size_t nv = mesh.positions.size() / 3u;
   if (nv < 3u || mesh.indices.size() < 3u) return;
+  const bool has_j = (mesh.vertex_joint_id.size() == nv);
   const size_t nt = mesh.indices.size() / 3u;
   tris.reserve(tris.size() + nt);
   for (size_t t = 0u; t < nt; ++t) {
@@ -81,7 +82,16 @@ void ClothContactGrid::append_mesh(const ProceduralBoneMesh& mesh, uint8_t layer
     r2 = std::max(r2, len2_3(a - ctr));
     r2 = std::max(r2, len2_3(b - ctr));
     r2 = std::max(r2, len2_3(c - ctr));
-    tris.push_back({a, b, c, ctr, fn * (1.0f / fl), layer_tag, r2});
+    uint8_t reg = 0u;
+    if (has_j) {
+      const uint8_t ra = body_region_from_joint(mesh.vertex_joint_id[ia]);
+      const uint8_t rb = body_region_from_joint(mesh.vertex_joint_id[ib]);
+      const uint8_t rc = body_region_from_joint(mesh.vertex_joint_id[ic]);
+      if (ra == rb || ra == rc) reg = ra;
+      else if (rb == rc) reg = rb;
+      else reg = std::max({ra, rb, rc});
+    }
+    tris.push_back({a, b, c, ctr, fn * (1.0f / fl), layer_tag, reg, r2});
   }
 }
 
@@ -107,7 +117,9 @@ inline LayerQueryResult query_layer_contact(
     const V3& p,
     const V3& cloth_n_hint,
     uint8_t target_layer,
-    float clear_m) noexcept {
+    float clear_m,
+    uint8_t cloth_region,
+    float y_norm) noexcept {
   LayerQueryResult res{};
   if (tris.empty() || nx <= 0 || ny <= 0 || nz <= 0) return res;
   const int ix = static_cast<int>(std::floor((p.x - bmin.x) * inv_cell));
@@ -130,6 +142,7 @@ inline LayerQueryResult query_layer_contact(
   for (uint32_t k = beg; k < end; ++k) {
     const ColliderTri& tr = tris[cell_tris[k]];
     if (tr.layer != target_layer) continue;
+    if (!regions_compatible(cloth_region, tr.region, y_norm)) continue;
     // Smooth front-face alignment guard: feathers multi-layer contact smoothly across [0.16..0.56]
     // instead of a discontinuous binary 0/1 jump at 0.36 that ripped outer vests along flanks & armpits!
     const float ndot = dot3(cloth_n_hint, tr.n);
@@ -308,7 +321,9 @@ bool ClothContactGrid::resolve_vertex_contact(
     float min_clearance_m,
     float friction_mu,
     float& out_pen_m,
-    float static_ratio) const noexcept {
+    float static_ratio,
+    uint8_t cloth_region,
+    float h_scale) const noexcept {
   out_pen_m = 0.0f;
   if (tris.empty() || nx <= 0 || ny <= 0 || nz <= 0) return false;
 
@@ -323,6 +338,7 @@ bool ClothContactGrid::resolve_vertex_contact(
   const uint32_t end = cell_offsets[ci + 1u];
   if (beg >= end) return false;
 
+  const float y_norm = p.y / std::max(0.5f, h_scale);
   const float max_d2 = query_margin * query_margin;
   float best_d2 = max_d2;
   bool found = false;
@@ -331,8 +347,10 @@ bool ClothContactGrid::resolve_vertex_contact(
 
   for (uint32_t k = beg; k < end; ++k) {
     const ColliderTri& tr = tris[cell_tris[k]];
-    // Ignore opposite-facing surface triangles (far side of thin forearm/ankle/collar!)
-    if (dot3(cloth_n_hint, tr.n) < -0.18f) continue;
+    // Strictly resolve against live skin substrate (`layer 0`) with compatible anatomical region & front-facing normal!
+    if (tr.layer != 0u) continue;
+    if (!regions_compatible(cloth_region, tr.region, y_norm)) continue;
+    if (dot3(cloth_n_hint, tr.n) < 0.14f) continue;
     const V3 dctr = p - tr.ctr;
     const float lb = len3(dctr) - std::sqrt(tr.aabb_r2) - min_clearance_m;
     if (lb > 0.0f && lb * lb >= best_d2) continue;
@@ -357,9 +375,10 @@ bool ClothContactGrid::resolve_vertex_contact(
   if (pen > query_margin * 1.15f) return false;
 
   out_pen_m = pen;
-  const float push = std::min(pen, 0.022f);
-  p = p + best_n * push;
-  apply_coulomb_tangent_friction(p, p_prev, best_n, push, friction_mu, static_ratio);
+  const float push = std::min(pen, 0.0085f);
+  const V3 push_dir = norm3(best_n * 0.72f + cloth_n_hint * 0.28f);
+  p = p + push_dir * push;
+  apply_coulomb_tangent_friction(p, p_prev, push_dir, push, friction_mu, static_ratio);
   return true;
 }
 
@@ -373,11 +392,14 @@ bool ClothContactGrid::resolve_multilayer_contact(
     float friction_mu,
     float static_ratio,
     float& out_max_pen_m,
-    uint8_t* out_hit_layers) const noexcept {
+    uint8_t* out_hit_layers,
+    uint8_t cloth_region,
+    float h_scale) const noexcept {
   out_max_pen_m = 0.0f;
   if (out_hit_layers) *out_hit_layers = 0u;
   if (tris.empty() || nx <= 0 || ny <= 0 || nz <= 0) return false;
 
+  const float y_norm = p.y / std::max(0.5f, h_scale);
   bool any_hit = false;
   uint8_t hit_mask = 0u;
   // Strict inner-to-outer sequential projection: Skin(0) -> BaseLayer(1) -> LowerLayer(2) -> Footwear(3).
@@ -387,12 +409,12 @@ bool ClothContactGrid::resolve_multilayer_contact(
         min_clearance_m + cloth_half_thickness_m + std::max(0.0f, layer_lofts[layer]);
     const LayerQueryResult qr = query_layer_contact(
         tris, cell_offsets, cell_tris, bmin, inv_cell, nx, ny, nz, query_margin, p, cloth_n_hint,
-        layer, layer_clear);
+        layer, layer_clear, cloth_region, y_norm);
     if (!qr.found) continue;
 
     out_max_pen_m = std::max(out_max_pen_m, qr.pen_m);
     // Smooth capped per-substep outward lift blended with garment normal (eliminates explosive 28 mm sideways spikes!)
-    const float push = std::min(qr.pen_m, (layer == 0u) ? 0.012f : 0.0075f);
+    const float push = std::min(qr.pen_m, (layer == 0u) ? 0.010f : 0.0065f);
     const V3 push_dir = norm3(qr.n * 0.72f + cloth_n_hint * 0.28f);
     p = p + push_dir * push;
     apply_coulomb_tangent_friction(p, p_prev, push_dir, push, friction_mu, static_ratio);
@@ -406,12 +428,15 @@ bool ClothContactGrid::resolve_multilayer_contact(
 float ClothContactGrid::measure_penetration_m(
     const V3& p,
     const V3& cloth_n_hint,
-    float min_clearance_m) const noexcept {
+    float min_clearance_m,
+    uint8_t cloth_region,
+    float h_scale) const noexcept {
+  const float y_norm = p.y / std::max(0.5f, h_scale);
   float worst = 0.0f;
   for (uint8_t layer = 0u; layer < 4u; ++layer) {
     const LayerQueryResult qr = query_layer_contact(
         tris, cell_offsets, cell_tris, bmin, inv_cell, nx, ny, nz, query_margin, p, cloth_n_hint,
-        layer, min_clearance_m);
+        layer, min_clearance_m, cloth_region, y_norm);
     if (qr.found) worst = std::max(worst, qr.pen_m);
   }
   return worst;
@@ -422,14 +447,17 @@ float ClothContactGrid::measure_multilayer_penetration_m(
     const V3& cloth_n_hint,
     float min_clearance_m,
     float cloth_half_thickness_m,
-    const std::array<float, 4>& layer_lofts) const noexcept {
+    const std::array<float, 4>& layer_lofts,
+    uint8_t cloth_region,
+    float h_scale) const noexcept {
+  const float y_norm = p.y / std::max(0.5f, h_scale);
   float worst = 0.0f;
   for (uint8_t layer = 0u; layer < 4u; ++layer) {
     const float layer_clear =
         min_clearance_m + cloth_half_thickness_m + std::max(0.0f, layer_lofts[layer]);
     const LayerQueryResult qr = query_layer_contact(
         tris, cell_offsets, cell_tris, bmin, inv_cell, nx, ny, nz, query_margin, p, cloth_n_hint,
-        layer, layer_clear);
+        layer, layer_clear, cloth_region, y_norm);
     if (qr.found) worst = std::max(worst, qr.pen_m);
   }
   return worst;

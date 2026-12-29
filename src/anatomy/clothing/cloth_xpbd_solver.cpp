@@ -208,6 +208,7 @@ inline float anisotropic_bending_compliance(
 void apply_curvature_guided_fairing(
     ProceduralBoneMesh& mesh,
     const std::vector<uint8_t>& vert_is_shell,
+    const std::vector<uint8_t>& v_region,
     const std::vector<float>& inv_m,
     const std::vector<V3>& p_init,
     const std::vector<V3>& n_init,
@@ -377,10 +378,10 @@ void apply_curvature_guided_fairing(
       if (cpass == 4 || cpass == 8) {
         (void)collider.resolve_multilayer_contact(
             p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
-            0.0f, 1.0f, pen_m);
+            0.0f, 1.0f, pen_m, nullptr, v_region[i], h_scale);
       } else {
         (void)collider.resolve_vertex_contact(
-            p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, 0.0f, pen_m, 1.0f);
+            p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, 0.0f, pen_m, 1.0f, v_region[i], h_scale);
       }
       const V3 dc = p_now[i] - p_init[i];
       const float dcl = len3(dc);
@@ -463,20 +464,41 @@ void apply_curvature_guided_fairing(
     p_now[i] = p_now[i] + corr;
   }
 
-  // Re-project faired vertices cleanly against live skin (`layer 0`) and write ALL shell vertices back!
+  // Re-project faired vertices cleanly against live skin (`layer 0`, region-filtered!)
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!vert_is_shell[i] || inv_m[i] <= 0.0f) continue;
+    const float dm = len3(p_now[i] - p_init[i]);
+    if (dm > max_disp_m) p_now[i] = p_init[i] + (p_now[i] - p_init[i]) * (max_disp_m / dm);
+    float pen_m = 0.0f;
+    (void)collider.resolve_vertex_contact(
+        p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, 0.0f, pen_m, 1.0f, v_region[i], h_scale);
+    const V3 d_post = p_now[i] - p_init[i];
+    const float dm_post = len3(d_post);
+    const float post_cap = std::min(max_disp_m * 1.12f, 0.078f);
+    if (dm_post > post_cap) p_now[i] = p_init[i] + d_post * (post_cap / dm_post);
+  }
+
+  // Final strictly local single-vertex tent-spike & torn-edge clamp (guarantees zero >8 mm spikes survive!)
+  for (int spass = 0; spass < 6; ++spass) {
+    auto p_next = p_now;
+    bool any_sp = false;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!vert_is_shell[i] || is_bnd_shell[i] || adj[i].size() < 4u) continue;
+      V3 avg{};
+      for (uint32_t nb : adj[i]) avg = avg + p_now[nb];
+      avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+      const float spk = len3(p_now[i] - avg);
+      if (spk > 0.0068f * h_scale) {
+        p_next[i] = p_now[i] + (avg - p_now[i]) * 0.72f;
+        any_sp = true;
+      }
+    }
+    if (!any_sp) break;
+    p_now.swap(p_next);
+  }
+
   for (size_t i = 0u; i < nv; ++i) {
     if (!vert_is_shell[i]) continue;
-    if (inv_m[i] > 0.0f) {
-      const float dm = len3(p_now[i] - p_init[i]);
-      if (dm > max_disp_m) p_now[i] = p_init[i] + (p_now[i] - p_init[i]) * (max_disp_m / dm);
-      float pen_m = 0.0f;
-      (void)collider.resolve_vertex_contact(
-          p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, 0.0f, pen_m, 1.0f);
-      const V3 d_post = p_now[i] - p_init[i];
-      const float dm_post = len3(d_post);
-      const float post_cap = std::min(max_disp_m * 1.12f, 0.078f);
-      if (dm_post > post_cap) p_now[i] = p_init[i] + d_post * (post_cap / dm_post);
-    }
     mesh.positions[i * 3u] = p_now[i].x;
     mesh.positions[i * 3u + 1u] = p_now[i].y;
     mesh.positions[i * 3u + 2u] = p_now[i].z;
@@ -660,6 +682,7 @@ void simulate_single_garment_layer(
   std::vector<float> inv_m(nv, 0.0f);
   std::vector<float> pin_tether(nv, 0.0f);
   std::vector<uint8_t> is_arm_v(nv, 0u);
+  std::vector<uint8_t> v_region(nv, 0u);
   std::vector<uint8_t> is_joint_flex_zone(nv, 0u);
 
   const float live_relax_scale = opt.post_pose_live_mode ? 0.48f : 1.0f;
@@ -669,6 +692,11 @@ void simulate_single_garment_layer(
     const uint8_t jid = has_j ? mesh.vertex_joint_id[i] : 2u;
     const bool is_arm = (jid == 8u || jid == 9u || jid == 10u || jid == 11u);
     is_arm_v[i] = is_arm ? 1u : 0u;
+    uint8_t reg_i = body_region_from_joint(jid);
+    if (lp.is_lower && reg_i == 0u && p_init[i].y < 0.86f * h_scale) {
+      reg_i = (p_init[i].x >= 0.0f) ? 3u : 4u;
+    }
+    v_region[i] = reg_i;
     if (has_jb && mesh.vertex_joint_id_b[i] != jid &&
         mesh.vertex_joint_w_a[i] > 0.06f && mesh.vertex_joint_w_a[i] < 0.94f) {
       is_joint_flex_zone[i] = 1u;
@@ -1068,7 +1096,8 @@ void simulate_single_garment_layer(
       uint8_t hit_layers = 0u;
       if (collider.resolve_multilayer_contact(
               p[i], p_prev[i], n_init[i], lp.min_substrate_clearance_m, cloth_half_t,
-              lp.layer_lofts, lp.prof.friction_mu, lp.prof.static_friction_boost, pen_m, &hit_layers)) {
+              lp.layer_lofts, lp.prof.friction_mu, lp.prof.static_friction_boost, pen_m, &hit_layers,
+              v_region[i], h_scale)) {
         if ((hit_layers & 0x01u) != 0u) ++rep.substrate_contacts_resolved;
         if ((hit_layers & 0x0Eu) != 0u) ++rep.interlayer_rest_contacts;
       }
@@ -1078,6 +1107,22 @@ void simulate_single_garment_layer(
       const float dl = len3(d_cap);
       if (dl > max_disp_m) {
         p[i] = p_init[i] + d_cap * (max_disp_m / dl);
+      }
+    }
+
+    // 3b. Post-contact hard yarn-lock edge-strain clamp (prevents contact ejection from tearing any edge > 1.38x!)
+    for (const auto& ec : edges) {
+      const float wa = inv_m[ec.a];
+      const float wb = inv_m[ec.b];
+      const float wsum = wa + wb;
+      if (wsum <= 0.0f) continue;
+      const V3 diff = p[ec.b] - p[ec.a];
+      const float d = len3(diff);
+      const float d_lim = ec.rest_len * 1.38f + 0.0012f * h_scale;
+      if (d > d_lim) {
+        const float pull = (d - d_lim) / (d * wsum);
+        p[ec.a] = p[ec.a] + diff * (pull * wa);
+        p[ec.b] = p[ec.b] - diff * (pull * wb);
       }
     }
 
@@ -1091,7 +1136,7 @@ void simulate_single_garment_layer(
         float pen_m = 0.0f;
         (void)collider.resolve_multilayer_contact(
             p[i], p_prev[i], n_init[i], lp.min_substrate_clearance_m, cloth_half_t,
-            lp.layer_lofts, 0.0f, 1.0f, pen_m);
+            lp.layer_lofts, 0.0f, 1.0f, pen_m, nullptr, v_region[i], h_scale);
         const V3 d_sc = p[i] - p_init[i];
         const float dl_sc = len3(d_sc);
         if (dl_sc > max_disp_m) p[i] = p_init[i] + d_sc * (max_disp_m / dl_sc);
@@ -1121,7 +1166,7 @@ void simulate_single_garment_layer(
 
   // Curvature- & strain-guided anisotropic fairing: removes numerical zigzag spikes while
   // preserving physical tension folds, elbow creases, waist gathers & knee honeycombs!
-  apply_curvature_guided_fairing(mesh, part.vert_is_shell, inv_m, p_init, n_init, collider, lp, max_disp_m, h_scale, rep);
+  apply_curvature_guided_fairing(mesh, part.vert_is_shell, v_region, inv_m, p_init, n_init, collider, lp, max_disp_m, h_scale, rep);
 
   // Sync fairing positions back to `p` and measure post-solve displacement & residual multi-layer penetration
   for (size_t i = 0u; i < nv; ++i) {
@@ -1132,7 +1177,8 @@ void simulate_single_garment_layer(
     ++cnt_disp;
     rep.max_displacement_mm = std::max(rep.max_displacement_mm, dm * 1000.0f);
     const float res_pen = collider.measure_multilayer_penetration_m(
-        p[i], n_init[i], lp.min_substrate_clearance_m * 0.65f, cloth_half_t, lp.layer_lofts);
+        p[i], n_init[i], lp.min_substrate_clearance_m * 0.65f, cloth_half_t, lp.layer_lofts,
+        v_region[i], h_scale);
     rep.max_interlayer_penetration_after_mm = std::max(rep.max_interlayer_penetration_after_mm, res_pen * 1000.0f);
   }
 
