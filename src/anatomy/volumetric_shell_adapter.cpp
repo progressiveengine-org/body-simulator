@@ -565,7 +565,12 @@ struct ShellUnionIndex {
       }
     }
 
-    // Far outside skin envelope: point outward normal away from local cavity centerline
+    // Far outside skin envelope: only report if inside vertical body span & near AABB (never drag un-skinned hands/feet!)
+    const bool in_y_span = (p.y >= global_bmin.y - 0.015f && p.y <= global_bmax.y + 0.015f);
+    if (!in_y_span || (!groups[2].present && std::fabs(p.x) > 0.24f && p.y < 1.00f) ||
+        (!groups[3].present && p.y < 0.12f)) {
+      return best;  // found = false -> outside covered skin domain
+    }
     const V3 ctr = centerline.query_at_y(p.y);
     const V3 out_dir = norm3(p - ctr);
     const float dx = std::max({global_bmin.x - p.x, 0.0f, p.x - global_bmax.x});
@@ -696,11 +701,10 @@ float pack_visceral_organ_into_cavity(
   if (finite_cnt == 0u) return 0.0f;
   centroid = centroid * (1.0f / static_cast<float>(finite_cnt));
 
-  // Sample organ vertices to detect unilateral shift vs bilateral cavity pinch
+  // Pass 1: Sample organ vertices to determine mean inward push direction & worst wall penetration
   const size_t stride = (nv > 1500u) ? 2u : 1u;
   V3 push_sum{0.0f, 0.0f, 0.0f};
   float max_viol = 0.0f;
-  float min_opp_margin = 999.0f;
   size_t viol_cnt = 0u;
   float max_rad = 1e-4f;
 
@@ -715,22 +719,33 @@ float pack_visceral_organ_into_cavity(
       push_sum = push_sum + (hit.skin_normal * (-viol));
       max_viol = std::max(max_viol, viol);
       ++viol_cnt;
-    } else {
-      min_opp_margin = std::min(min_opp_margin, -viol);
     }
   }
   if (viol_cnt == 0u) return 0.0f;
 
   float peak_applied = 0.0f;
 
-  // Step 1A: Coherent rigid shift inward away from contacting wall (limited by opposite-wall headroom!)
+  // Step 1A: Coherent rigid shift inward away from contacting wall!
+  // Measure headroom ONLY on the leading/destination hemisphere (`dot(p - centroid, push_dir) > 0.20*R`)
+  // so vertices adjacent to the contact boundary never falsely zero out opposite-wall clearance!
   const V3 mean_push = push_sum * (1.0f / static_cast<float>(viol_cnt));
   const float push_len = len3(mean_push);
   if (push_len > 1e-4f) {
-    const float headroom = std::max(0.0f, min_opp_margin * 0.70f);
-    const float shift_mag = std::min({max_viol * 0.85f, headroom, max_shift_m * 0.65f});
+    const V3 push_dir = mean_push * (1.0f / push_len);
+    float min_lead_margin = 999.0f;
+    for (size_t i = 0u; i < nv; i += stride) {
+      const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+      if (dot3(p - centroid, push_dir) <= 0.20f * max_rad) continue;
+      const auto hit = shell.query_union(p);
+      if (!hit.found) continue;
+      const float margin = -(hit.signed_dist_m + target_clr_m);
+      min_lead_margin = std::min(min_lead_margin, margin);
+    }
+    const float headroom = (min_lead_margin > 900.0f) ? max_viol : std::max(0.0f, min_lead_margin * 0.85f);
+    const float shift_mag = std::min({max_viol * 0.98f, headroom, max_shift_m * 0.85f});
     if (shift_mag > 1e-4f) {
-      const V3 shift = norm3(mean_push) * shift_mag;
+      const V3 shift = push_dir * shift_mag;
       for (size_t i = 0u; i < nv; ++i) {
         part.positions[i * 3u] += shift.x;
         part.positions[i * 3u + 1u] += shift.y;

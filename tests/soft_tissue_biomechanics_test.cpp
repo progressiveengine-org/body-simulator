@@ -31,23 +31,32 @@ const bs::anatomy::ProceduralBoneMesh* find_part(const bs::anatomy::ProceduralSk
   return nullptr;
 }
 
-float mean_region_coord(
+std::vector<size_t> collect_region_indices(
     const bs::anatomy::ProceduralBoneMesh& m,
-    float x_lo, float x_hi, float y_lo, float y_hi, float z_lo, float z_hi,
-    int axis) {
-  double s = 0.0;
-  size_t c = 0u;
+    float x_lo, float x_hi, float y_lo, float y_hi, float z_lo, float z_hi) {
+  std::vector<size_t> out;
   const size_t nv = m.positions.size() / 3u;
   for (size_t i = 0u; i < nv; ++i) {
     const float x = m.positions[i * 3u];
     const float y = m.positions[i * 3u + 1u];
     const float z = m.positions[i * 3u + 2u];
     if (x >= x_lo && x <= x_hi && y >= y_lo && y <= y_hi && z >= z_lo && z <= z_hi) {
-      s += static_cast<double>(m.positions[i * 3u + static_cast<size_t>(axis)]);
-      ++c;
+      out.push_back(i);
     }
   }
-  return (c > 0u) ? static_cast<float>(s / static_cast<double>(c)) : 0.0f;
+  return out;
+}
+
+float mean_indexed_coord(
+    const bs::anatomy::ProceduralBoneMesh& m,
+    const std::vector<size_t>& idx,
+    int axis) {
+  if (idx.empty()) return 0.0f;
+  double s = 0.0;
+  for (size_t i : idx) {
+    s += static_cast<double>(m.positions[i * 3u + static_cast<size_t>(axis)]);
+  }
+  return static_cast<float>(s / static_cast<double>(idx.size()));
 }
 
 }  // namespace
@@ -81,8 +90,10 @@ int main() {
     const auto* t_base = find_part(sk_stand, "Skin_IntegumentTorso");
     expect(t_base != nullptr, "Skin_IntegumentTorso must exist");
     if (t_base != nullptr) {
-      const float base_bz = mean_region_coord(*t_base, 0.04f, 0.14f, 1.15f, 1.30f, 0.04f, 0.25f, 2);
-      const float base_bx = mean_region_coord(*t_base, 0.04f, 0.14f, 1.15f, 1.30f, 0.04f, 0.25f, 0);
+      const auto breast_idx = collect_region_indices(*t_base, 0.04f, 0.14f, 1.15f, 1.30f, 0.04f, 0.25f);
+      expect(!breast_idx.empty(), "Mammary ROI must contain skin vertices");
+      const float base_bz = mean_indexed_coord(*t_base, breast_idx, 2);
+      const float base_bx = mean_indexed_coord(*t_base, breast_idx, 0);
 
       bs::anatomy::SoftTissueBiomechanicsState st_stand{};
       st_stand.gravity_dir = {0.0f, -1.0f, 0.0f};
@@ -94,8 +105,8 @@ int main() {
       const auto rep_su = bs::anatomy::apply_living_soft_tissue_biomechanics(sk_supine, bg, st_sup);
 
       const auto* t_sup = find_part(sk_supine, "Skin_IntegumentTorso");
-      const float sup_bz = mean_region_coord(*t_sup, 0.04f, 0.16f, 1.15f, 1.32f, 0.02f, 0.25f, 2);
-      const float sup_bx = mean_region_coord(*t_sup, 0.04f, 0.16f, 1.15f, 1.32f, 0.02f, 0.25f, 0);
+      const float sup_bz = mean_indexed_coord(*t_sup, breast_idx, 2);
+      const float sup_bx = mean_indexed_coord(*t_sup, breast_idx, 0);
 
       std::printf("[GRAVITY] stand(skinV=%zu satV=%zu grav=%.2fmm garm=%.2fmm) supine(dz=%.2fmm dx=%.2fmm)\n",
                   rep_st.skin_verts_deformed, rep_st.sat_verts_deformed, rep_st.max_gravity_shift_mm,

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "anatomy/containment_audit.h"
+#include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/skeleton_mesh.h"
@@ -144,8 +145,8 @@ int main() {
            rep.viscera_parts_adapted == 1u && rep.vessel_nerve_parts_adapted == 1u,
            "All 4 internal tiers (SAT, muscle, organ, vessel) must adapt cleanly");
     expect(aud.clean_no_poke_through, "Post-adaptation containment audit must pass with zero poke-through");
-    expect(organ_vol_after >= organ_vol_before * 0.45f,
-           "Cavity-level organ packing must preserve positive non-collapsed visceral volume");
+    expect(organ_vol_after >= organ_vol_before * 0.80f,
+           "Cavity-level organ packing must rigidly shift organ and preserve >=80% visceral volume");
   }
 
   // 2. Live Full-Body Hannah Moeller + Deliberate Slimmed Waist/Scapula 3D Target Shell Test
@@ -177,6 +178,9 @@ int main() {
     bs::anatomy::FaceHeadBuildOptions fopt{};
     fopt.use_preset_identity = true;
     (void)bs::anatomy::attach_face_head_to_skeleton(sk, bg, gt, fopt);
+
+    bs::anatomy::ExtremityBuildOptions eopt{};
+    (void)bs::anatomy::attach_extremities_to_skeleton(sk, bg, eopt);
 
     // Deliberately slim outer torso skin waist/back by -12 mm (simulating an arbitrary custom 3D scan!)
     std::vector<float> torso_skin_saved;
