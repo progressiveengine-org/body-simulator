@@ -761,9 +761,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto s = sabine_pigment::sample_macro_chromophores(u, v);
         mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
       }
-      float pheo_bal = 0.50f + (p.is_sabine_1to1 ? (0.09f * mac_env * non_lip) : (p.is_kira_1to1 ? (-0.11f * mac_env * non_lip) : 0.0f));
+      float pheo_bal = 0.50f + (p.is_sabine_1to1 ? (0.13f * mac_env * non_lip) : (p.is_kira_1to1 ? (-0.18f * mac_env * non_lip) : 0.0f));
       const float fh_smooth = 1.0f - 0.58f * forehead_m * (1.0f - age_01);
-      const float hero_mel_off = p.is_lukas_1to1 ? -0.004f : (p.is_kira_1to1 ? -0.004f : (p.is_sabine_1to1 ? -0.044f : 0.015f));
+      const float hero_mel_off = p.is_lukas_1to1 ? -0.004f : (p.is_kira_1to1 ? -0.008f : (p.is_sabine_1to1 ? -0.058f : 0.015f));
       const float hero_mel_mul = p.is_lukas_1to1 ? 1.05f : (p.is_kira_1to1 ? 1.12f : (p.is_sabine_1to1 ? 1.05f : 1.15f));
       float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.06f : 0.17f) +
                   (n_med - 0.5f) * (has_hero_mac ? 0.032f : 0.11f) * fh_smooth +
@@ -782,8 +782,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                        : 1.0f;
         // Phase H42 Delicate Luminous Amber Ephelides across nose, cheeks & lateral malar (softened 3.45 -> 2.45 for fair skin!)
         const float han_fr_zone = 0.70f + 0.86f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.85f + medial_cheek_m * 1.25f + malar_m * 1.32f + forehead_m * 0.42f);
-        mel += sp_eu * nose_fr_damp * (p.is_lukas_1to1 ? 2.20f : (p.is_kira_1to1 ? 2.35f : (p.is_sabine_1to1 ? 2.45f : (2.45f * han_fr_zone))));
-        pheo_bal += sp_ph * nose_fr_damp * (p.is_lukas_1to1 ? 1.45f : (p.is_kira_1to1 ? 1.55f : (p.is_sabine_1to1 ? 2.05f : (2.65f * han_fr_zone)))) - mac_d_ven * 1.20f * non_lip;
+        mel += sp_eu * nose_fr_damp * (p.is_lukas_1to1 ? 2.20f : (p.is_kira_1to1 ? 2.85f : (p.is_sabine_1to1 ? 3.05f : (2.45f * han_fr_zone))));
+        pheo_bal += sp_ph * nose_fr_damp * (p.is_lukas_1to1 ? 1.45f : (p.is_kira_1to1 ? 1.65f : (p.is_sabine_1to1 ? 2.75f : (2.65f * han_fr_zone)))) - mac_d_ven * 1.20f * non_lip;
         // Phase H45 Pure 3-View 8K Ear-to-Ear Fused Freckle Cloud (`Front 8K + Left 8K + Right Best-Skin 8K`):
         // Uses authentic ear-to-ear `mac_f_dens` (`U=0.16..0.84`) + 720 real Hessian-detected freckles & nevi
         // directly from `hannah_pigment_profile.h` (100% eliminates synthetic lateral-cheek freckle boxes!)

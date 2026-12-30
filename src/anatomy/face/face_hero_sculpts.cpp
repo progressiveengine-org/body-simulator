@@ -268,10 +268,14 @@ void apply_kira_1to1_vertex_sculpt(
                             smoothstep01(0.022f * h_scale, 0.050f * h_scale, ax) * 0.75f * (1.0f - w_head_zone * 0.25f);
   p.x -= sx * 0.0024f * k_neck_slim * h_scale;
 
-  // 9. DENTAL-REGISTERED SMILE SEAT
+  // 9. DENTAL-REGISTERED SMILE SEAT (v242 50% overlay lock: -2.8 mm smile drop + tapered V-jawline!)
   const float k_mblock = std::exp(-std::pow((dy_eye - 0.072f * h_scale) / (0.022f * h_scale), 2.0f)) *
                          (1.0f - smoothstep01(0.036f * h_scale, 0.060f * h_scale, ax)) * ant_mask;
-  p.y += 0.0076f * k_mblock * h_scale;
+  p.y += 0.0048f * k_mblock * h_scale;
+  const float k_jaw_v = std::exp(-std::pow((dy_eye - 0.094f * h_scale) / (0.024f * h_scale), 2.0f)) *
+                        smoothstep01(0.024f * h_scale, 0.054f * h_scale, ax) *
+                        smoothstep01(head_c.z - 0.016f * h_scale, head_c.z + 0.024f * h_scale, p.z) * (1.0f - w_ear) * w_head_zone;
+  p.x -= sx * 0.0028f * k_jaw_v * h_scale;
 
   // 10. SAGITTAL PERIORAL & CHIN Z-LOCK using LIVE cur_dy
   {
@@ -297,13 +301,13 @@ void apply_kira_1to1_vertex_sculpt(
     const float mouth_env = std::exp(-std::pow((cur_dy - 0.062f * h_scale) / (0.014f * h_scale), 2.0f)) * ant_mask;
     const float k_cancel = smoothstep01(0.018f * h_scale, 0.033f * h_scale, ax) *
                            (1.0f - smoothstep01(0.046f * h_scale, 0.072f * h_scale, ax)) * mouth_env;
-    p.x -= sx * 0.0010f * k_cancel * smile_w * h_scale;
+    p.x += sx * 0.0014f * k_cancel * smile_w * h_scale;
     p.y += 0.0004f * k_cancel * smile_w * h_scale;
     p.z += 0.0008f * k_cancel * smile_w * h_scale;
 
     const float k_corner = smoothstep01(0.019f * h_scale, 0.028f * h_scale, ax) *
                            (1.0f - smoothstep01(0.034f * h_scale, 0.046f * h_scale, ax)) * mouth_env;
-    p.x -= sx * 0.0008f * k_corner * smile_w * h_scale;
+    p.x += sx * 0.0016f * k_corner * smile_w * h_scale;
     p.y += 0.0016f * k_corner * smile_w * h_scale;
     p.z -= 0.0006f * k_corner * smile_w * h_scale;
 
@@ -363,8 +367,8 @@ void apply_lukas_1to1_vertex_sculpt(
   const float lid_mask = clamp01(w_lid_up + w_lid_lo);
   {
     const float up_ctr = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0118f * h_scale), 2.0f));
-    p.y += 0.00220f * (0.25f + 0.75f * up_ctr) * w_lid_up * ant_mask * h_scale;
-    p.y -= 0.00095f * (0.28f + 0.72f * up_ctr) * w_lid_lo * ant_mask * h_scale;
+    p.y += 0.00060f * (0.25f + 0.75f * up_ctr) * w_lid_up * ant_mask * h_scale;
+    p.y += 0.00040f * (0.28f + 0.72f * up_ctr) * w_lid_lo * ant_mask * h_scale;
 
     const float med_c = std::exp(-std::pow((ax - (eye_x - 0.0110f * h_scale)) / (0.0074f * h_scale), 2.0f)) *
                         std::exp(-std::pow((dy0 + 0.0010f * h_scale) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -396,19 +400,19 @@ void apply_lukas_1to1_vertex_sculpt(
   }
 
   {
-    // Phase L5 True Lukas Mouth Elevation (`front_head_2k.png`: crisp philtrum, mouth at dy ~ 72.5 mm instead of 78 mm!)
+    // Phase L5/v242 True Lukas Mouth & Chin Elevation (50% overlay lock: +2.4 mm mouth, +4.2 mm compact male chin!)
     const float mouth_env = std::exp(-std::pow((dy0 - 0.076f * h_scale) / (0.018f * h_scale), 2.0f)) *
                              (1.0f - smoothstep01(0.036f * h_scale, 0.056f * h_scale, ax)) * ant_mask;
-    p.y += 0.0058f * mouth_env * h_scale;
+    p.y += 0.0082f * mouth_env * h_scale;
   }
 
   {
-    // Phase L2 Smooth C2 Chin Height (replaces +16.6 mm pancake squash that created the horizontal under-lip shelf!)
-    const float chin_lift_w = smoothstep01(0.075f * h_scale, 0.130f * h_scale, dy0) *
-                              (1.0f - smoothstep01(0.145f * h_scale, 0.185f * h_scale, dy0)) *
-                              smoothstep01(head_c.z - 0.016f * h_scale, head_c.z + 0.020f * h_scale, p.z) * w_head_zone;
+    // Phase L2/v242 Smooth C2 Chin Height (wide 55 mm ramp -> compact 1:1 chin height with zero under-lip shelf!)
+    const float chin_lift_w = smoothstep01(0.072f * h_scale, 0.128f * h_scale, dy0) *
+                              (1.0f - smoothstep01(0.145f * h_scale, 0.188f * h_scale, dy0)) *
+                              smoothstep01(head_c.z - 0.018f * h_scale, head_c.z + 0.020f * h_scale, p.z) * w_head_zone;
     const float x_center_w = 1.0f - smoothstep01(0.034f * h_scale, 0.072f * h_scale, ax);
-    p.y += 0.0038f * chin_lift_w * (0.45f + 0.55f * x_center_w) * h_scale;
+    p.y += 0.0080f * chin_lift_w * (0.50f + 0.50f * x_center_w) * h_scale;
   }
 
   float w_ear_all = w_ear;
@@ -516,7 +520,7 @@ void apply_lukas_1to1_vertex_sculpt(
     // Phase L5 True Sculpted Male Lips (`front_head_2k.png`):
     // Seal ONLY the inner 2.6 mm mucosal slit (`sigma = 2.6 mm`) while building a full, natural 3D upper lip
     // pillow (+3.0 mm at m_y+4.6 mm) and full lower lip cushion (+2.8 mm at m_y-5.2 mm) — zero squished flat slot!
-    const float m_y_live = eye_y - 0.0725f * h_scale;
+    const float m_y_live = eye_y - 0.0702f * h_scale;
     if (au25_lips_part < 0.02f && au26_jaw_drop < 0.02f) {
       const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0036f * h_scale), 2.0f)) *
                               (1.0f - smoothstep01(0.030f * h_scale, 0.044f * h_scale, ax)) * ant_mask * w_lips;
@@ -632,15 +636,16 @@ void apply_sabina_1to1_vertex_sculpt(
   const float chin_y_env = std::exp(-std::pow((dy0 - 0.106f * hs) / (0.026f * hs), 2.0f));
   const float chin_z_env0 = smoothstep01(head_c.z - 0.018f * hs, head_c.z + 0.028f * hs, z0);
   const float chin_mid = 0.78f + 0.22f * std::exp(-std::pow(ax / (0.048f * hs), 2.0f));
-  y += (0.0038f * sab_nose_y + 0.0040f * sab_mouth_y + 0.0016f * sab_smile_c +
-        0.0096f * chin_y_env * chin_z_env0 * chin_mid * ear_excl * w_head_zone * eye_protect) * hs;
-  // Phase S3/v241 Complete Closed-Lip Warm Smile Seal (zero dark resting oral slit on Sabine macro!)
+  y += (0.0038f * sab_nose_y + 0.0062f * sab_mouth_y + 0.0020f * sab_smile_c +
+        0.0128f * chin_y_env * chin_z_env0 * chin_mid * ear_excl * w_head_zone * eye_protect) * hs;
+  x += sx * 0.0024f * sab_smile_c * hs;
+  // Phase S3/v242 Complete Closed-Lip Warm Smile Seal (corner-synced to raised smile -> 0 dark corner slits!)
   if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
-    const float sab_my = eye_y - 0.0628f * hs;
-    const float sab_seal = std::exp(-std::pow((y - sab_my) / (0.0056f * hs), 2.0f)) *
-                           (1.0f - smoothstep01(0.026f * hs, 0.040f * hs, ax)) * ant_mask * w_lips;
-    const float sab_tgt = sab_my + 0.0012f * smoothstep01(0.014f * hs, 0.028f * hs, ax) * hs;
-    y += (sab_tgt - y) * 0.88f * sab_seal;
+    const float sab_my = eye_y - 0.0606f * hs;
+    const float sab_seal = std::exp(-std::pow((y - sab_my) / (0.0060f * hs), 2.0f)) *
+                           (1.0f - smoothstep01(0.028f * hs, 0.042f * hs, ax)) * ant_mask * w_lips;
+    const float sab_tgt = sab_my + 0.0022f * smoothstep01(0.012f * hs, 0.028f * hs, ax) * hs;
+    y += (sab_tgt - y) * 0.90f * sab_seal;
     z += 0.0018f * sab_seal * hs;
   }
 
@@ -739,8 +744,8 @@ void apply_sabina_1to1_vertex_sculpt(
                           smoothstep01(0.018f * hs, 0.038f * hs, ax) *
                           (1.0f - smoothstep01(0.048f * hs, 0.068f * hs, ax)) *
                           smoothstep01(head_c.z - 0.012f * hs, head_c.z + 0.028f * hs, z0) * w_head_zone;
-  x -= sx * 0.0038f * chin_sq_w * hs;
-  y += 0.0036f * chin_sq_w * hs;
+  x -= sx * 0.0056f * chin_sq_w * hs;
+  y += 0.0050f * chin_sq_w * hs;
   const float sab_ear_f = std::exp(-0.5f * (std::pow((y0 - (eye_y - 0.012f * hs)) / (0.045f * hs), 2.0f) +
                                             std::pow((z0 - (head_c.z - 0.012f * hs)) / (0.040f * hs), 2.0f))) *
                           smoothstep01(0.046f * hs, 0.068f * hs, ax) * w_head_zone;

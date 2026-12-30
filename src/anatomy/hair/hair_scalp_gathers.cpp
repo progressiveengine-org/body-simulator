@@ -559,8 +559,8 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        // Phase H64/v241 Tidy Short Post-Auricular Baby Tendrils (tucked neatly behind ear -> zero long wire strands!)
-        const int kLooseTendrils = 2;
+        // Phase H64/v242 Zero Loose Ear-Wire Tendrils on HighPonytail (1:1 sleek combed side profiles hero08/09!)
+        const int kLooseTendrils = 0;
         for (int ti = 0; ti < kLooseTendrils; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
           const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];

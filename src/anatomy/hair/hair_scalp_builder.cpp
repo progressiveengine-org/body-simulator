@@ -305,7 +305,7 @@ void HairBuildState::build_scalp_layer() {
           // For `SideBraid` (Sabine), route ALL crown & left-side strands OVER the occipital back of the head first
           // via a posterior quadratic Bezier waypoint so ZERO hair ever cuts diagonally across the face or eyes!
             const V3 mid_occ = head_c + V3{
-                (root_p.x > 0.0f ? 0.018f : -0.054f) * h_scale,
+                (-0.018f + 0.036f * std::tanh(root_p.x / (0.032f * h_scale))) * h_scale,
                 std::max(0.024f * h_scale, root_p.y - head_c.y - 0.022f * h_scale),
                 -0.118f * h_scale,
             };

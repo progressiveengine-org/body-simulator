@@ -312,8 +312,8 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Phase H63 Zero-Bell-Tongue Exterior Clearance (+0.80 mm ramp from d_col = 0.5..12 mm -> 0 torso poke-through!)
-            const float min_clr = 0.00080f * h_scale;
+            // Phase H63/v242 Zero-Bell-Tongue Exterior Clearance (+1.45 mm posterior nape wrap -> 0 dark seam triangles!)
+            const float min_clr = ((pts[i].z < head_c.z - 0.015f * h_scale) ? 0.00145f : 0.00080f) * h_scale;
             if (s_dist < min_clr) {
               const float push_w = smoothstep01(0.0005f * h_scale, 0.012f * h_scale, d_col) *
                                    (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col)) * y_k5_w;
@@ -351,12 +351,12 @@ void FaceHeadState::weld_neck_collar() {
           for (float& cy : col_y) {
             if (cy < -1e8f) cy = mean_col_y;
           }
-          // Local-exact collar envelope: never below col_y[bi] (preserves 0-gap welded seam!), without 3-bin max inflation
+          // 3-bin max collar floor preserves watertight 0-gap welded seam while posterior K5 clearance prevents poke-through
           std::array<float, kNB> col_y_safe = col_y;
           for (int bi = 0; bi < kNB; ++bi) {
             const float c_prev = col_y[static_cast<size_t>((bi + kNB - 1) % kNB)];
             const float c_next = col_y[static_cast<size_t>((bi + 1) % kNB)];
-            col_y_safe[static_cast<size_t>(bi)] = std::max(col_y[static_cast<size_t>(bi)], 0.5f * (c_prev + c_next));
+            col_y_safe[static_cast<size_t>(bi)] = std::max(col_y[static_cast<size_t>(bi)], std::max(c_prev, c_next));
           }
           for (size_t ti = 0u; ti < tnv; ++ti) {
             const float ty = live_torso->positions[ti * 3u + 1u];
@@ -367,8 +367,8 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
-            if (dy_ab > 0.0050f * h_scale) {
-              const float tw = smoothstep01(0.0050f * h_scale, 0.0150f * h_scale, dy_ab);
+            if (dy_ab > 0.0040f * h_scale) {
+              const float tw = smoothstep01(0.0040f * h_scale, 0.0155f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);
