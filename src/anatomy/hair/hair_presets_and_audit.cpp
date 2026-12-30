@@ -99,6 +99,12 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
     r_lin = std::clamp(r_lin * 0.92f, 0.34f, 0.68f);
     g_lin = std::clamp(g_lin * 0.84f, 0.125f, 0.28f);
     b_lin = std::clamp(b_lin * 1.18f, 0.024f, 0.072f);
+  } else if (genotype.preset_id == "hannah_moeller") {
+    // Hannah Moeller (#07) warm golden-honey European blonde reflectance calibration (Front 2K & Side Best-Skin 2K!):
+    // Replaces pale cool grey-ash blowout with rich warm honey-caramel blonde (`R/G ~ 1.32, R/B ~ 1.85`).
+    r_lin = std::clamp(r_lin * 0.78f, 0.14f, 0.44f);
+    g_lin = std::clamp(g_lin * 0.65f, 0.085f, 0.30f);
+    b_lin = std::clamp(b_lin * 0.46f, 0.038f, 0.16f);
   }
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader

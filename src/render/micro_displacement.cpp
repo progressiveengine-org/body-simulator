@@ -290,8 +290,8 @@ MicroDisplacementReport apply_head_micro_displacement(
                               std::exp(-std::pow((v - 0.568f) / 0.018f, 2.0f));
       // Keep the entire 360-deg welded neck-collar ring 100% locked to `Skin_IntegumentTorso` (ZERO seam crack!)
       const float d_col = is_neck_open[i] ? 0.0f : (i < d_col_near.size() ? d_col_near[i] : 1.0f);
-      if (v < 0.18f || d_col < 0.022f) continue;
-      const float col_fade = (i < d_col_near.size()) ? smoothstep01(0.022f, 0.058f, d_col) : 1.0f;
+      if (v < 0.18f || d_col < 0.015f) continue;
+      const float col_fade = (i < d_col_near.size()) ? smoothstep01(0.015f, 0.078f, d_col) : 1.0f;
       const float neck_fade = col_fade * (1.0f - clamp01((v - 0.84f) / 0.08f));
       const float mask = (1.0f - 0.85f * eye_guard) * neck_fade;
       if (mask < 0.02f) continue;
@@ -357,10 +357,39 @@ MicroDisplacementReport apply_head_micro_displacement(
 
       // 1. Reuse full 360-deg open neck-collar boundary vertices (`is_neck_open`, `neck_y_lo`)
 
-      // 2. Collect upper-neck triangles of live posed `Skin_IntegumentTorso` (including vertex AO for seamless weld!)
+      // 2. Collect upper-neck INTERIOR triangles of live posed `Skin_IntegumentTorso` (excluding the hidden
+      //    overlapped `tor_cuff` open boundary ring so 4x-subdivided collar re-snap stays 100% on closed interior skin!)
       struct TTri { V3d a, b, c, na, nb, nc; float aoa, aob, aoc; };
       std::vector<TTri> t_tris;
+      std::vector<TTri> t_tris_all;
       const size_t tnv = live_torso->positions.size() / 3u;
+      std::vector<uint8_t> is_tor_open(tnv, 0u);
+      {
+        std::vector<uint64_t> te;
+        te.reserve(live_torso->indices.size());
+        for (size_t t = 0u; t + 2u < live_torso->indices.size(); t += 3u) {
+          const uint32_t tr[3] = {live_torso->indices[t], live_torso->indices[t + 1u], live_torso->indices[t + 2u]};
+          for (int e = 0; e < 3; ++e) {
+            const uint32_t a = std::min(tr[e], tr[(e + 1) % 3]);
+            const uint32_t b = std::max(tr[e], tr[(e + 1) % 3]);
+            te.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+          }
+        }
+        std::sort(te.begin(), te.end());
+        for (size_t e = 0u; e < te.size();) {
+          size_t e2 = e + 1u;
+          while (e2 < te.size() && te[e2] == te[e]) ++e2;
+          if (e2 - e == 1u) {
+            const uint32_t a = static_cast<uint32_t>(te[e] >> 32u);
+            const uint32_t b = static_cast<uint32_t>(te[e] & 0xFFFFFFFFu);
+            if (a < tnv && live_torso->positions[a * 3u + 1u] >= neck_y_lo - 0.045f &&
+                std::fabs(live_torso->positions[a * 3u]) < 0.095f) is_tor_open[a] = 1u;
+            if (b < tnv && live_torso->positions[b * 3u + 1u] >= neck_y_lo - 0.045f &&
+                std::fabs(live_torso->positions[b * 3u]) < 0.095f) is_tor_open[b] = 1u;
+          }
+          e = e2;
+        }
+      }
       const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
       const bool has_tao = (live_torso->vertex_ao.size() == tnv);
       auto rtp = [&](uint32_t j) -> V3d {
@@ -378,8 +407,11 @@ MicroDisplacementReport apply_head_micro_displacement(
         if (ia >= tnv || ib >= tnv || ic >= tnv) continue;
         const V3d a = rtp(ia), b = rtp(ib), c = rtp(ic);
         if (std::max({a.y, b.y, c.y}) < neck_y_lo - 0.085f) continue;
-        t_tris.push_back({a, b, c, rtn(ia), rtn(ib), rtn(ic), rtao(ia), rtao(ib), rtao(ic)});
+        const TTri rec{a, b, c, rtn(ia), rtn(ib), rtn(ic), rtao(ia), rtao(ib), rtao(ic)};
+        t_tris_all.push_back(rec);
+        if (!is_tor_open[ia] && !is_tor_open[ib] && !is_tor_open[ic]) t_tris.push_back(rec);
       }
+      if (t_tris.size() < 48u) t_tris = t_tris_all;
 
       auto closest_tri = [&](V3d pt, const TTri& tr, V3d& out_q, V3d& out_n, float& out_ao) -> float {
         const V3d ab = sub3(tr.b, tr.a), ac = sub3(tr.c, tr.a), ap = sub3(pt, tr.a);
@@ -467,13 +499,11 @@ MicroDisplacementReport apply_head_micro_displacement(
           if (best_m != nullptr) {
             const float d = std::sqrt(best_d2);
             const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
-            // Phase H72/v249 Anterior/Side 0.000 mm Tangent-Flush + Posterior Sub-Surface Rim Bevel:
-            // Dives open rear-nape boundary `-0.18 mm` cleanly UNDER torso skin (0 grazing-ray black slits!)
-            // then rises smoothly `+0.14 mm` proud at `5..14 mm` above rim (0 Z-fighting!).
-            const float post_nape = smooth01(0.15f, 0.45f, -best_m->tn.z);
-            const float rim_bevel = -0.00018f * (1.0f - smooth01(0.0f, 0.006f, d))
-                                  +  0.00014f * smooth01(0.005f, 0.014f, d);
-            const float tuck_n = rim_bevel * post_nape * wp;
+            // Phase H73/v250 Watertight Shingle Collar Flush Seat: exact 0.000 mm tangent-flush along the interior
+            // torso triangle ring (`d = 0..4 mm`, ZERO negative inward gap that could open a black crack!), gently
+            // clearing `+0.10 mm` proud at `6..15 mm` above the rim so ZERO Z-fighting occurs over the overlapped cuff!
+            const float rim_clear = 0.00010f * smooth01(0.005f, 0.015f, d);
+            const float tuck_n = rim_clear * wp;
             p.positions[i * 3u]      += best_m->delta.x * wp + best_m->tn.x * tuck_n;
             p.positions[i * 3u + 1u] += best_m->delta.y * wp + best_m->tn.y * tuck_n;
             p.positions[i * 3u + 2u] += best_m->delta.z * wp + best_m->tn.z * tuck_n;

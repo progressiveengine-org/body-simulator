@@ -135,11 +135,11 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   // Simultaneously solved on 308K 3D Head Scan + Front 2K + Left/Right Profile 2K + Left Ear 2K
   // directly from clean BFAC0001 baseline (0.0000 mm collar drift, 0 ear crush, 0 nape hump).
   CraniofacialParametricSpec s{};
-  s.crown_dy_mm       =  2.0f;
-  s.fh_upper_dz_mm    =  0.8f;
-  s.brow_dz_mm        =  0.6f;
+  s.crown_dy_mm       = -2.2f;   // Sleek natural European skull vault height (eliminates v249 domed top!)
+  s.fh_upper_dz_mm    =  3.6f;   // Tall luminous gently vertical upper forehead matching Side 8K & Full-Head REF
+  s.brow_dz_mm        =  0.8f;
   s.orbit_open_dz_mm  =  1.8f;
-  s.occiput_fwd_mm    = 25.5f;
+  s.occiput_fwd_mm    = 27.5f;   // Clean compact occiput aligned smoothly over slender upright cervical column
 
   s.temple_dx_mm      = -3.0f;
   s.zygoma_dx_mm      = -2.4f;
@@ -158,13 +158,13 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.subnasale_dz_mm   = -1.2f;   // Natural nasolabial angle matching Side 8K photo & 3D scan
   s.alar_dx_mm        = -0.5f;
 
-  s.philtrum_dz_mm    = -1.4f;
-  s.up_lip_dz_mm      = -0.6f;   // Soft youthful upper-lip fullness matching pure-90 Side 8K (0 overhang, 0 pinch!)
-  s.lo_lip_dz_mm      =  1.5f;   // Balanced plush lower-lip fullness aligned with upper lip
-  s.labiomental_dz_mm =  0.6f;
-  s.chin_dz_mm        =  3.4f;   // Crisp delicate projecting feminine chin tip (REF 2K & 3D scan!)
+  s.philtrum_dz_mm    = -2.4f;   // Delicate concave philtrum sweep below nose matching Best-Skin Side 2K
+  s.up_lip_dz_mm      = -0.9f;   // Soft balanced youthful upper lip (0 overhang, 0 pinch!)
+  s.lo_lip_dz_mm      =  1.7f;   // Balanced plush lower-lip fullness aligned with upper lip
+  s.labiomental_dz_mm =  1.5f;   // Gentle natural labiomental curve above sculpted chin
+  s.chin_dz_mm        =  5.2f;   // Crisp sculpted projecting feminine chin tip (Side 8K & Front 2K!)
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   =  9.6f;   // Flat taut horizontal submental jawline (eliminates v247 hanging chin drop!)
+  s.submental_dy_mm   = 10.6f;   // Clean taut horizontal submental jawline matching Side 8K photo
 
   s.ear_dy_mm         = -0.8f;   // Exact eye-corner to subnasale ear band matching pure-90 Side 8K photo
   s.ear_dz_mm         = -5.2f;

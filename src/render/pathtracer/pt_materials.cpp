@@ -284,7 +284,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Phase K5 Exact 360-deg Slanted Neck-Collar Chromophore & Optical Blend (`BFAC0001` collar sits at
       // v=0.140 front -> v=0.208 lateral -> v=0.35 nape, while chin sits at v=0.2015 -> ZERO neck color seam!)
       const float collar_v = 0.144f + 0.30f * std::max(0.0f, adu - 0.08f) + 0.65f * std::max(0.0f, adu - 0.17f);
-      const float neck_fade = smoothstep01(collar_v, collar_v + 0.058f, hit.v_uv);
+      const float neck_fade = smoothstep01(collar_v, collar_v + 0.095f, hit.v_uv);
       const float z_lo = (1.0f - smoothstep01(0.32f, 0.42f, hit.v_uv)) * neck_fade * (1.0f - lip_mask);
       const float z_tt = std::exp(-std::pow((adu - 0.042f) / 0.017f, 2.0f)) *
                          std::exp(-std::pow((hit.v_uv - 0.528f) / 0.013f, 2.0f)) * (1.0f - lip_mask);
@@ -400,7 +400,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Phase H40 Living Tactile Dermal Micro-Relief & Glossy Sunlit Malar Sebum Micro-Glints (`v209` 4x Nose/Cheek Audit!):
       // Restores real 0.8-1.2 mm pore/cristae sheen sparkling across Hannah's sunlit viewer-left cheek (`cc_min_r = 0.132`
       // on cristae peaks, `bump_amp = 0.215` on cheeks/under-eyes) instead of matte dry chalky paper!
-      const float cheek_eye_boost = 1.0f + 0.34f * std::exp(-std::pow((adu - 0.072f) / 0.046f, 2.0f)) *
+      const float cheek_eye_boost = 1.0f + 0.14f * std::exp(-std::pow((adu - 0.072f) / 0.046f, 2.0f)) *
                                     std::exp(-std::pow((hit.v_uv - 0.515f) / 0.072f, 2.0f)) * (1.0f - lip_mask);
       const float lip_relief_boost = 1.0f + 0.48f * lip_mask * (1.0f - ger_el);
       const float fair_relief_base = 0.132f + 0.032f * blonde_01;
@@ -424,16 +424,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float lip_under_spec = (lip_mask > 0.005f) ? (1.0f - lip_mask * (1.0f - smoothstep01(-0.42f, 0.12f, hit.n_shade.y))) : 1.0f;
       sp.spec_weight = (0.58f + 0.18f * nose_tip_gl + 0.14f * malar_gl * crista_peak) * (0.68f + 0.32f * cav_occ) * lip_under_spec * (1.0f - 0.34f * tan_velvet);
       const float cc_zone_mul = 0.50f + 0.62f * tzone_w;
-      const float skin_oil_cc = clamp01((oil_zone * 0.46f + (0.12f + 0.14f * blonde_01) * crista_peak + 0.16f * nose_tip_gl) * cc_zone_mul *
+      const float skin_oil_cc = clamp01((oil_zone * 0.42f + (0.10f + 0.05f * blonde_01) * crista_peak + 0.15f * nose_tip_gl) * cc_zone_mul *
                                         (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask) * (1.0f - 0.62f * tan_velvet);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        // Glossy micro-sebum glints + Toksvig/LEAN 8K normal-variance roughness compensation
-        const float peak_glint = std::max(nose_tip_gl, malar_gl * crista_peak * blonde_01);
+        // Satin-velvet micro-sebum sheen + Toksvig/LEAN 8K normal-variance roughness compensation (0 waxy outer-eye glare!)
+        const float peak_glint = std::max(nose_tip_gl, malar_gl * crista_peak * 0.45f * blonde_01);
         const float toksvig_dr = std::clamp((gx * gx + gy * gy) * 0.042f, 0.0f, 0.065f);
-        const float cc_min_r = 0.220f + (0.140f - 0.220f) * peak_glint + 0.075f * tan_velvet;
-        sp.clearcoat_rough = std::clamp(0.265f - 0.065f * oil_zone - 0.055f * peak_glint - 0.028f * crista_peak +
-                                            0.06f * (1.0f - cav_occ) + toksvig_dr + 0.065f * tan_velvet, cc_min_r, 0.38f);
+        const float cc_min_r = 0.240f + (0.205f - 0.240f) * peak_glint + 0.065f * tan_velvet;
+        sp.clearcoat_rough = std::clamp(0.285f - 0.055f * oil_zone - 0.042f * peak_glint - 0.022f * crista_peak +
+                                            0.06f * (1.0f - cav_occ) + toksvig_dr + 0.065f * tan_velvet, cc_min_r, 0.39f);
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar
       if (neck_fade < 0.995f) {
@@ -481,14 +481,14 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                               smoothstep01(-0.02f, 0.04f, hit.n_shade.z);
       const float venus_ring = std::sin(hit.pos.y * 235.0f + vnoise3(hit.pos * 18.0f) * 1.4f);
       const float venus_grad = std::cos(hit.pos.y * 235.0f + vnoise3(hit.pos * 18.0f) * 1.4f) *
-                               std::pow(clamp01(0.5f - 0.5f * venus_ring), 2.2f) * neck_zone * (0.12f + 0.65f * age_el);
+                               std::pow(clamp01(0.5f - 0.5f * venus_ring), 2.2f) * neck_zone * (0.04f + 0.72f * age_el);
       const float g1 = (vnoise3(p260 + ob.t * 0.18f) - vnoise3(p260 - ob.t * 0.18f)) * 1.45f +
                        (vnoise3(p540 + ob.t * 0.18f) - vnoise3(p540 - ob.t * 0.18f)) * 0.80f +
                        (vnoise3(p920 + ob.t * 0.16f) - vnoise3(p920 - ob.t * 0.16f)) * 0.42f;
       const float g2 = (vnoise3(p260 + ob.b * 0.18f) - vnoise3(p260 - ob.b * 0.18f)) * 1.45f +
                        (vnoise3(p540 + ob.b * 0.18f) - vnoise3(p540 - ob.b * 0.18f)) * 0.80f +
                        (vnoise3(p920 + ob.b * 0.16f) - vnoise3(p920 - ob.b * 0.16f)) * 0.42f;
-      const float pore_amp = 0.145f + 0.09f * ger_el;
+      const float pore_amp = 0.088f + 0.145f * ger_el;
       sp.bump_n = norm3(hit.n_shade - ob.t * (g1 * pore_amp) - ob.b * (g2 * pore_amp) - V3{0.0f, venus_grad * 0.18f, 0.0f});
       const float body_oil = clamp01(sebum * (0.38f + 0.24f * (mottle_mac + 0.5f)) * (1.0f - 0.55f * ger_el));
       rough = std::clamp(0.55f - 0.10f * body_oil + 0.09f * ger_el + 0.03f * mottle_mac, 0.34f, 0.72f);

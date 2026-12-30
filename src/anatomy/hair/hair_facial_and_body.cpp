@@ -49,11 +49,11 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (k_base + k_arch + k_tail) * hs;
       }
       if (is_hannah_brows) {
-        // Phase H67 Exact Pupil-Locked REF Eyebrow Arch (`Hannah_v237_aligned`: Eyebrow dL* = +0.7 -> subtle fullness!)
+        // Phase H67/H73 Exact Pupil-Locked REF Eyebrow Arch (gentle +0.9 mm lift harmonizing Front 2K & Side 8K!)
         const float arch_peak = 0.0058f * std::sin(std::pow(tb, 1.19f) * kPi * 0.92f);
         const float tail_drop = -0.0011f * smoothstep01(0.67f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00038f : -0.00028f) * std::sin(tb * kPi);
-        return eye_y_ref + (0.0135f + arch_peak + tail_drop + asym) * hs;
+        return eye_y_ref + (0.0144f + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -197,10 +197,10 @@ void HairBuildState::build_eyebrows_layer() {
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
         const float med_fine = 0.82f + 0.18f * smoothstep01(0.0f, 0.28f, ax_01);
         const float tail_fine = 1.0f - (is_hannah_brows ? 0.26f : (is_kira_brows ? 0.16f : 0.18f)) * smoothstep01(0.55f, 1.0f, ax_01);
-        const float r_brow = (is_lukas_brows ? 0.000102f : (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000062f : 0.000078f)))) * med_fine * tail_fine * shaft_scale * h_scale;
+        const float r_brow = (is_lukas_brows ? 0.000102f : (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000056f : 0.000078f)))) * med_fine * tail_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
-            0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
+            is_hannah_brows ? 0.285f : 0.185f, is_hannah_brows ? 0.415f : 0.285f, rand_signed(seed + 5u) * 0.04f);
         ++res.eyebrow_strands;
       }
     }

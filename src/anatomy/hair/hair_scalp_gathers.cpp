@@ -82,21 +82,21 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
         const float y_drop = -t_len * std::pow(u, 1.14f) +
                              0.048f * h_scale * std::sin(std::min(1.0f, u * 1.25f) * kPi) * (1.0f - 0.48f * u);
-        // Natural lush arched high-ponytail drape behind tie with organic tapered wavy tips (Side 8K!)
-        const float z_out = -(0.052f * std::pow(u, 0.42f) + 0.018f * std::pow(u, 1.45f) -
-                              0.014f * smoothstep01(0.58f, 1.0f, u)) * h_scale;
-        const float lock_fan = 1.0f + 1.05f * smoothstep01(0.06f, 0.36f, u) * (1.0f - 0.58f * smoothstep01(0.52f, 1.0f, u));
-        const float belly = std::sin(std::min(1.0f, u * 1.22f) * 0.5f * kPi) * (1.0f - 0.42f * smoothstep01(0.48f, 1.0f, u));
+        // Natural lush arched high-ponytail drape behind tie with organic undulating tapered 2B wave tips!
+        const float z_out = -(0.052f * std::pow(u, 0.42f) + 0.020f * std::pow(u, 1.42f) -
+                              0.018f * smoothstep01(0.55f, 1.0f, u)) * h_scale;
+        const float lock_fan = 1.0f + 1.08f * smoothstep01(0.06f, 0.36f, u) * (1.0f - 0.66f * smoothstep01(0.46f, 1.0f, u));
+        const float belly = std::sin(std::min(1.0f, u * 1.22f) * 0.5f * kPi) * (1.0f - 0.46f * smoothstep01(0.46f, 1.0f, u));
         const float tip_pinch = tail_fly
-                                    ? (0.55f + 0.75f * u)
-                                    : (0.48f + 0.52f * std::sin(u * kPi * 0.92f) * (1.0f - 0.60f * smoothstep01(0.48f, 1.0f, u)));
-        const float wave_env = smoothstep01(0.10f, 0.48f, u);
+                                    ? (0.52f + 0.72f * u)
+                                    : (0.44f + 0.56f * std::sin(u * kPi * 0.90f) * (1.0f - 0.68f * smoothstep01(0.44f, 1.0f, u)));
+        const float wave_env = smoothstep01(0.08f, 0.44f, u);
         const float fiber_ox_amp = (tail_fly ? 0.0095f + 0.0046f * u : 0.0072f + 0.0044f * u) * h_scale;
         const float fiber_oz_amp = (tail_fly ? 0.0075f + 0.0036f * u : 0.0056f + 0.0034f * u) * h_scale;
-        const float wave_x = std::sin(u * lock_wave_freq * kPi + lock_wave_ph + fiber_ph_j * wave_env) * lock_wave_amp * wave_env +
-                             tip_curl_dir * 0.006f * smoothstep01(0.68f, 1.0f, u) * h_scale +
-                             lock_x_bias * std::pow(u, 0.78f) * (1.0f - 0.38f * smoothstep01(0.58f, 1.0f, u));
-        const float wave_z = std::cos(u * (lock_wave_freq * 0.94f) * kPi + lock_wave_ph) * (lock_wave_amp * 0.78f) * wave_env;
+        const float wave_x = std::sin(u * lock_wave_freq * kPi + lock_wave_ph + fiber_ph_j * wave_env) * (lock_wave_amp * 1.12f) * wave_env +
+                             tip_curl_dir * 0.0085f * smoothstep01(0.62f, 1.0f, u) * h_scale +
+                             lock_x_bias * std::pow(u, 0.78f) * (1.0f - 0.44f * smoothstep01(0.54f, 1.0f, u));
+        const float wave_z = std::cos(u * (lock_wave_freq * 0.96f) * kPi + lock_wave_ph) * (lock_wave_amp * 0.88f) * wave_env;
         V3 q = r0 + p_out * (0.015f * h_scale * smoothstep01(0.0f, 0.22f, u)) +
                pe1 * (std::cos(lock_ang) * lock_flare * lock_fan * belly + wave_x + fiber_ox_s * fiber_ox_amp * tip_pinch) +
                V3{0.0f, y_drop,
@@ -590,17 +590,18 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        // Phase H64/v242 Zero Loose Ear-Wire Tendrils on HighPonytail (1:1 sleek combed side profiles hero08/09!)
-        const int kLooseTendrils = 0;
+        // Phase H73/v250 Ultra-Delicate Gossamer Post-Auricular & Ear-Framing Golden Tendrils (Side Best-Skin 2K!):
+        // 4 ultra-fine organic wispy strands (`36-54 um`) gently trailing behind the lower helix/lobe (zero stiff wires!).
+        const int kLooseTendrils = 4;
         for (int ti = 0; ti < kLooseTendrils; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
           const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];
           const V3 rn = f_nrm[vi];
           const V3 root_t = f_pos[vi] - rn * (0.00015f * h_scale);
           const bool is_right_arc = (s > 0.0f);
-          const float tlen = (0.018f + 0.010f * rand01(tseed + 1u)) * h_scale;
-          const float out_bow = (0.0020f + 0.0014f * rand01(tseed + 2u)) * h_scale;
-          const float back_drift = (0.018f + 0.010f * rand01(tseed + 3u)) * h_scale;
+          const float tlen = (0.028f + 0.020f * rand01(tseed + 1u)) * h_scale;
+          const float out_bow = (0.0022f + 0.0014f * rand01(tseed + 2u)) * h_scale;
+          const float back_drift = (0.016f + 0.010f * rand01(tseed + 3u)) * h_scale;
           const float ph_w = rand01(tseed + 4u) * 2.0f * kPi;
           wisp_sp.clear();
           constexpr int kTS = 10;
@@ -630,8 +631,8 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
           const uint8_t t_mat = pick_strand_mat(tseed, root_t, false);
           emit_tapered_strand_tube(
-              scalp_mesh, wisp_sp, (0.00011f + 0.00007f * rand01(tseed + 5u)) * shaft_scale * h_scale,
-              1.08f, t_mat, 4u, 3u, 0.85f, 0.72f, 0.98f, rand_signed(tseed + 6u) * 0.14f, false);
+              scalp_mesh, wisp_sp, (0.000048f + 0.000024f * rand01(tseed + 5u)) * shaft_scale * h_scale,
+              1.04f, t_mat, 4u, 3u, 0.85f, 0.72f, 0.98f, rand_signed(tseed + 6u) * 0.14f, false);
           for (int sf = 0; sf < 3; ++sf) {
             const uint32_t ss = tseed ^ static_cast<uint32_t>((sf + 1) * 747796405u);
             std::vector<V3> s_sp = wisp_sp;

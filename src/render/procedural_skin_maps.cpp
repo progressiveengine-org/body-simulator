@@ -532,9 +532,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float wx = (fbm2(u * 26.0f, v * 26.0f, p.seed + 13u, 3) - 0.5f) * 0.008f;
       const float wy = (fbm2(u * 26.0f + 7.1f, v * 26.0f + 3.4f, p.seed + 29u, 3) - 0.5f) * 0.008f;
 
-      // Phase H26/H48 True 8K Broad Polygonal `Cristae Cutis` Micro-Topography (`cell_sc1 = 152..98`, `cell_sc2 = 281`):
-      // Renders authentic 1.3-2.0 mm living epidermal diamond pillows matching 8K REF Col 1 & 2 (eliminates sandy fine stipple!)
-      const float cell_sc1 = lerpf(152.0f, 98.0f, p.elastosis_01);
+      // Phase H26/H73 Fine Silky Young-Adult `Cristae Cutis` Micro-Topography (`210` on 22y young skin -> ~0.9 mm
+      // velvet micro-pores matching Side 8K Best-Skin; transitions smoothly to coarse `98` on geriatric elastosis!)
+      const float cell_sc1 = lerpf(210.0f, 98.0f, p.elastosis_01);
       const float cell_sc2 = cell_sc1 * 1.85f;
       const auto v_pri = voronoi2((lu + wx) * cell_sc1 * 1.18f, (lv + wy) * cell_sc1 * 0.86f, p.seed + 101u);
       const auto v_sec = voronoi2((lu - wy * 0.6f) * cell_sc2, (lv + wx * 0.6f) * cell_sc2, p.seed + 211u);
@@ -582,7 +582,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                  smoothstep01(lo_curve - 0.026f, lo_curve - 0.005f, v) *
                                  (1.0f - smoothstep01(lo_curve - 0.003f, lo_curve + 0.002f, v)) * lo_fold_env * 0.14f;
       const float lid_micro_folds = -(lo_fold_1 * 1.15f + lo_fold_2 * 1.10f + lo_fold_3 * 0.95f + lo_fold_4) * lo_fold_env *
-                                        (1.78f + 0.28f * age_01 + 1.20f * p.smile_01) - yc_lines * (1.15f + 0.45f * p.smile_01) +
+                                        (0.92f + 0.85f * age_01 + 1.65f * p.smile_01) - yc_lines * (0.72f + 0.88f * p.smile_01) +
                                     lo_lid_criss;
       // Phase H31/H33/K24 Silky Cobblestone Dermal Pillows (`0.56x` velvety 21y Kira cheeks -> drops HP_RMS 2.3x->~1.4x!)
       const float kira_velvet = p.is_kira_1to1 ? (0.26f + 0.44f * nose_tip_m) : 1.0f;
@@ -1112,10 +1112,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.22f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
       px_foll_ao += br_bed * br_stroke * std::max(0.09f, br_mel_w - 0.14f * p.hair_graying_01);
 
-      // Phase K21/H67 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed synced 1:1 to lowered Hannah hairline!
+      // Phase K21/H73 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed synced 1:1 to lifted Hannah hairline!
       const float fem_arch_v = (!p.is_male)
-                                   ? ((p.is_hannah_1to1 ? -0.008f : (p.is_kira_1to1 ? 0.044f : 0.014f)) +
-                                      (p.is_kira_1to1 ? 0.0f : (0.007f * smoothstep01(0.022f, 0.068f, adu) *
+                                   ? ((p.is_hannah_1to1 ? 0.016f : (p.is_kira_1to1 ? 0.044f : 0.014f)) +
+                                      (p.is_kira_1to1 ? 0.0f : (0.008f * smoothstep01(0.022f, 0.068f, adu) *
                                                                 (1.0f - smoothstep01(0.092f, 0.145f, adu)))))
                                    : 0.0f;
       const float temple_drop_v = p.is_kira_1to1 ? 0.056f : 0.090f;

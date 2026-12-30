@@ -101,16 +101,48 @@ void FaceHeadState::weld_neck_collar() {
       apply_trap_drop(live_limbs);
       apply_trap_drop(live_sat_limbs);
     }
-    // Extract upper-neck triangles of `Skin_IntegumentTorso` for EXACT closest-point-on-triangle collar welding!
-    // Snapping `Skin_HeadFace` boundary rings onto continuous torso triangles (instead of discrete torso vertices)
-    // eliminates chord-edge gaps & the dark horizontal neck seam line 100% with zero topology change!
+    // Detect live_torso's upper-neck open boundary ring (`tor_cuff`, strictly |x|<95 mm so arm-hole cuffs stay untouched)
+    // so Skin_HeadFace's collar welds 0.000 mm flush onto continuous INTERIOR torso triangles 5-12 mm below tor_cuff
+    // (100% eliminates the vertical open-edge-to-open-edge black neck slit crack across all characters!)
+    std::vector<uint8_t> is_tor_neck_open(tnv, 0u);
+    {
+      std::vector<uint64_t> t_edges;
+      t_edges.reserve(live_torso->indices.size());
+      for (size_t t = 0u; t + 2u < live_torso->indices.size(); t += 3u) {
+        const uint32_t tri[3] = {live_torso->indices[t], live_torso->indices[t + 1u], live_torso->indices[t + 2u]};
+        for (int e = 0; e < 3; ++e) {
+          const uint32_t a = std::min(tri[e], tri[(e + 1) % 3]);
+          const uint32_t b = std::max(tri[e], tri[(e + 1) % 3]);
+          t_edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+        }
+      }
+      std::sort(t_edges.begin(), t_edges.end());
+      const float y_cuff_lo = neck_y_min - 0.045f * h_scale;
+      for (size_t e = 0u; e < t_edges.size();) {
+        size_t e2 = e + 1u;
+        while (e2 < t_edges.size() && t_edges[e2] == t_edges[e]) ++e2;
+        if (e2 - e == 1u) {
+          const uint32_t a = static_cast<uint32_t>(t_edges[e] >> 32u);
+          const uint32_t b = static_cast<uint32_t>(t_edges[e] & 0xFFFFFFFFu);
+          if (a < tnv && live_torso->positions[a * 3u + 1u] >= y_cuff_lo &&
+              std::fabs(live_torso->positions[a * 3u]) < 0.095f * h_scale) is_tor_neck_open[a] = 1u;
+          if (b < tnv && live_torso->positions[b * 3u + 1u] >= y_cuff_lo &&
+              std::fabs(live_torso->positions[b * 3u]) < 0.095f * h_scale) is_tor_neck_open[b] = 1u;
+        }
+        e = e2;
+      }
+    }
+
+    // Extract upper-neck INTERIOR triangles of `Skin_IntegumentTorso` (excluding the topmost open `tor_cuff` ring)
+    // for shingle-overlap collar welding (falls back to all upper-neck triangles if empty).
     struct TorsoNeckTri { V3 a, b, c; V3 na, nb, nc; uint8_t ja, jb; float wa_a, wa_b, wa_c; };
     std::vector<TorsoNeckTri> neck_tris;
+    std::vector<TorsoNeckTri> neck_tris_all;
     const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
     const bool has_tj = (live_torso->vertex_joint_id.size() == tnv &&
                          live_torso->vertex_joint_id_b.size() == tnv &&
                          live_torso->vertex_joint_w_a.size() == tnv);
-    const float y_cut_lo = neck_y_min - 0.075f * h_scale;
+    const float y_cut_lo = neck_y_min - 0.085f * h_scale;
     auto read_tp = [&](uint32_t j) -> V3 {
       return {live_torso->positions[j * 3u], live_torso->positions[j * 3u + 1u], live_torso->positions[j * 3u + 2u]};
     };
@@ -130,8 +162,13 @@ void FaceHeadState::weld_neck_collar() {
       const float wa_a = has_tj ? live_torso->vertex_joint_w_a[ia] : 1.0f;
       const float wa_b = (has_tj && live_torso->vertex_joint_id[ib] == ja) ? live_torso->vertex_joint_w_a[ib] : wa_a;
       const float wa_c = (has_tj && live_torso->vertex_joint_id[ic] == ja) ? live_torso->vertex_joint_w_a[ic] : wa_a;
-      neck_tris.push_back({a, b, c, read_tn(ia, a), read_tn(ib, b), read_tn(ic, c), ja, jb, wa_a, wa_b, wa_c});
+      const TorsoNeckTri tri_rec{a, b, c, read_tn(ia, a), read_tn(ib, b), read_tn(ic, c), ja, jb, wa_a, wa_b, wa_c};
+      neck_tris_all.push_back(tri_rec);
+      if (!is_tor_neck_open[ia] && !is_tor_neck_open[ib] && !is_tor_neck_open[ic]) {
+        neck_tris.push_back(tri_rec);
+      }
     }
+    if (neck_tris.size() < 48u) neck_tris = neck_tris_all;
 
     auto closest_on_tri = [](const V3& p, const TorsoNeckTri& tr, V3& out_q, V3& out_n, float& out_wa) -> float {
       const V3 ab = tr.b - tr.a;
@@ -182,43 +219,97 @@ void FaceHeadState::weld_neck_collar() {
     };
 
     if (!neck_tris.empty()) {
-      struct CollarMatch { V3 pos; V3 delta; V3 tn; };
-      std::vector<CollarMatch> matches;
-      matches.reserve(128u);
-      for (size_t i = 0; i < nv; ++i) {
-        if (!is_collar_v[i]) continue;
+      auto snap_to_interior = [&](const V3& q_in, V3& best_tp, V3& best_tn,
+                                  uint8_t& best_ja, uint8_t& best_jb, float& best_wa) -> float {
         float best_d2 = 1e9f;
-        V3 best_tp = pts[i];
-        V3 best_tn{0.0f, 0.0f, 1.0f};
-        uint8_t best_ja = 3u, best_jb = 4u;
-        float best_wa = 1.0f;
+        best_tp = q_in;
+        best_tn = {0.0f, 0.0f, 1.0f};
+        best_ja = 3u; best_jb = 4u; best_wa = 1.0f;
         for (const auto& tr : neck_tris) {
           V3 q{}, qn{};
           float qwa = 1.0f;
-          const float d2 = closest_on_tri(pts[i], tr, q, qn, qwa);
+          const float d2 = closest_on_tri(q_in, tr, q, qn, qwa);
           if (d2 < best_d2) {
-            best_d2 = d2;
-            best_tp = q;
-            best_tn = qn;
-            best_ja = tr.ja;
-            best_jb = tr.jb;
-            best_wa = qwa;
+            best_d2 = d2; best_tp = q; best_tn = qn;
+            best_ja = tr.ja; best_jb = tr.jb; best_wa = qwa;
           }
         }
-        if (best_d2 < 0.036f * 0.036f) {
-          // Phase H71/v246 Exact Tangent-Flush 0.000 mm Collar Seat (zero overhanging step shadow on anterior & side neck!)
-          const V3 seated = best_tp;
-          matches.push_back({pts[i], seated - pts[i], best_tn});
-          collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
+        return best_d2;
+      };
+      // Build 1D collar-loop neighbor graph so high posterior collar vertices spread evenly across the smooth
+      // interior torso cylinder instead of pinching onto a single corner vertex!
+      std::vector<std::array<uint32_t, 2>> col_nb(nv, {UINT32_MAX, UINT32_MAX});
+      if (atlas && !atlas->indices.empty()) {
+        std::vector<uint64_t> f_edges;
+        f_edges.reserve(atlas->indices.size());
+        for (size_t t = 0u; t + 2u < atlas->indices.size(); t += 3u) {
+          const uint32_t tri[3] = {atlas->indices[t], atlas->indices[t + 1u], atlas->indices[t + 2u]};
+          for (int e = 0; e < 3; ++e) {
+            const uint32_t a = std::min(tri[e], tri[(e + 1) % 3]);
+            const uint32_t b = std::max(tri[e], tri[(e + 1) % 3]);
+            f_edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+          }
+        }
+        std::sort(f_edges.begin(), f_edges.end());
+        for (size_t e = 0u; e < f_edges.size();) {
+          size_t e2 = e + 1u;
+          while (e2 < f_edges.size() && f_edges[e2] == f_edges[e]) ++e2;
+          if (e2 - e == 1u) {
+            const uint32_t a = static_cast<uint32_t>(f_edges[e] >> 32u);
+            const uint32_t b = static_cast<uint32_t>(f_edges[e] & 0xFFFFFFFFu);
+            if (a < nv && b < nv && is_collar_v[a] && is_collar_v[b]) {
+              if (col_nb[a][0] == UINT32_MAX) col_nb[a][0] = b; else col_nb[a][1] = b;
+              if (col_nb[b][0] == UINT32_MAX) col_nb[b][0] = a; else col_nb[b][1] = a;
+            }
+          }
+          e = e2;
         }
       }
+      struct CollarMatch { V3 pos; V3 delta; V3 tn; };
+      std::vector<CollarMatch> matches;
+      matches.reserve(128u);
+      std::vector<V3> col_seated(nv, V3{0.0f, 0.0f, 0.0f});
+      std::vector<uint8_t> col_ok(nv, 0u);
+      for (size_t i = 0; i < nv; ++i) {
+        if (!is_collar_v[i]) continue;
+        // Gently lower high posterior/lateral collar arch onto continuous interior torso cylinder (0 cuff pinch!)
+        V3 q_in = pts[i];
+        q_in.y -= 0.016f * h_scale * smoothstep01(neck_y_min + 0.030f * h_scale, neck_y_min + 0.072f * h_scale, q_in.y);
+        V3 best_tp{}, best_tn{};
+        uint8_t best_ja = 3u, best_jb = 4u;
+        float best_wa = 1.0f;
+        const float best_d2 = snap_to_interior(q_in, best_tp, best_tn, best_ja, best_jb, best_wa);
+        if (best_d2 < 0.048f * 0.048f) {
+          col_seated[i] = best_tp;
+          col_ok[i] = 1u;
+        }
+      }
+      // 8 tangential collar-loop fairing passes re-projected strictly onto interior torso triangles!
+      for (int cf = 0; cf < 8; ++cf) {
+        std::vector<V3> nxt = col_seated;
+        for (size_t i = 0; i < nv; ++i) {
+          if (!col_ok[i]) continue;
+          const uint32_t n0 = col_nb[i][0], n1 = col_nb[i][1];
+          if (n0 >= nv || n1 >= nv || !col_ok[n0] || !col_ok[n1]) continue;
+          const V3 cand = col_seated[i] * 0.50f + (col_seated[n0] + col_seated[n1]) * 0.25f;
+          V3 tp{}, tn{}; uint8_t ja = 3u, jb = 4u; float wa = 1.0f;
+          (void)snap_to_interior(cand, tp, tn, ja, jb, wa);
+          nxt[i] = tp;
+        }
+        col_seated.swap(nxt);
+      }
+      for (size_t i = 0; i < nv; ++i) {
+        if (!col_ok[i]) continue;
+        V3 best_tp{}, best_tn{}; uint8_t best_ja = 3u, best_jb = 4u; float best_wa = 1.0f;
+        (void)snap_to_interior(col_seated[i], best_tp, best_tn, best_ja, best_jb, best_wa);
+        matches.push_back({pts[i], best_tp - pts[i], best_tn});
+        collar_nrm_matches.push_back({best_tp, best_tn, best_ja, best_jb, best_wa});
+      }
       if (!matches.empty()) {
-        // Phase H60/H64 Smooth C2 Distance-Weighted Collar Feathering (`feather_m = 0.065 m`):
-        // Uses a continuous C2 vertical fade (`w_y`) + ear protection (`w_prot`) instead of a hard
-        // `pts[i].y` cutoff cliff so rear occiput-to-nape transitions never form a horizontal step!
-        const float feather_m = 0.065f * h_scale;
+        // Phase H60/H73 Smooth C2 Distance-Weighted Collar Feathering (`76 mm` smooth posterior blend)
+        const float feather_m = 0.076f * h_scale;
         const float feather_m2 = feather_m * feather_m;
-        const float inv_s2 = 1.0f / (0.016f * 0.016f * h_scale * h_scale);
+        const float inv_s2 = 1.0f / (0.018f * 0.018f * h_scale * h_scale);
         for (size_t i = 0; i < nv; ++i) {
           if (pts[i].y > eye_y + 0.015f * h_scale) continue;
           float min_d2 = feather_m2;
@@ -246,9 +337,50 @@ void FaceHeadState::weld_neck_collar() {
             pts[i] = pts[i] + (w_del * (1.0f / w_sum)) * w;
           }
         }
-        // Phase H62 Harmonic Posterior-Nape Bridge: 18 passes of smooth Laplacian fairing strictly on the rear nape
-        // strip between the sculpted occiput (top) and welded torso collar (bottom), completely behind the ears!
-        // Eliminates the persistent posterior nape bulge without disturbing ears, face, jawline, or collar weld.
+        // Phase H73/v250 C2 Posterior Cervical Tangent Envelope: eliminates 100% of the dead-zone pink nape bulge
+        // between the welded torso collar and the suboccipital nuchal hairline (`eye_y - 44 mm`) while leaving ears,
+        // occiput above the hairline, jawline, and anterior throat 100% untouched!
+        {
+          float y_col_post = 0.0f, z_col_post = 0.0f;
+          int n_col_post = 0;
+          for (const auto& m : matches) {
+            const V3 wp = m.pos + m.delta;
+            if (std::fabs(wp.x) < 0.022f * h_scale && wp.z < head_c.z - 0.018f * h_scale) {
+              y_col_post += wp.y;
+              z_col_post += wp.z;
+              ++n_col_post;
+            }
+          }
+          if (n_col_post > 0) {
+            y_col_post /= static_cast<float>(n_col_post);
+            z_col_post /= static_cast<float>(n_col_post);
+            const float y_nuch = eye_y - 0.044f * h_scale;
+            for (size_t i = 0u; i < nv; ++i) {
+              if (is_collar_v[i]) continue;
+              const float py = pts[i].y;
+              const float ax_n = std::fabs(pts[i].x);
+              const float pz = pts[i].z;
+              if (py <= y_col_post - 0.004f * h_scale || py >= eye_y - 0.016f * h_scale ||
+                  ax_n >= 0.066f * h_scale || pz >= head_c.z - 0.014f * h_scale) continue;
+              const float w_ear_f = (atlas && i * 8u + 7u < atlas->facs_weights.size())
+                                        ? (static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f)
+                                        : 0.0f;
+              const float w_prot = 1.0f - smoothstep01(0.06f, 0.42f, w_ear_f);
+              const float w_lat = 1.0f - smoothstep01(0.036f * h_scale, 0.066f * h_scale, ax_n);
+              const float w_bot = smoothstep01(y_col_post - 0.002f * h_scale, y_col_post + 0.008f * h_scale, py);
+              const float w_top = 1.0f - smoothstep01(y_nuch + 0.004f * h_scale, eye_y - 0.016f * h_scale, py);
+              const float t_occ = smoothstep01(y_nuch - 0.008f * h_scale, eye_y - 0.012f * h_scale, py);
+              const float lat_arc = 0.0085f * h_scale * smoothstep01(0.014f * h_scale, 0.056f * h_scale, ax_n);
+              const float z_lim = z_col_post + lat_arc - 0.0010f * h_scale * smoothstep01(y_col_post, y_nuch, py)
+                                  - 0.036f * h_scale * (t_occ * t_occ);
+              if (pz < z_lim) {
+                pts[i].z += (z_lim - pz) * (0.94f * w_bot * w_top * w_lat * w_prot);
+              }
+            }
+          }
+        }
+        // Phase H62/H73 Harmonic Posterior-Nape + Silky Lateral Upper-Neck Fairing:
+        // 32 passes on posterior nape + 8 gentle passes on retromandibular lateral neck below earlobe!
         if (atlas && !atlas->indices.empty()) {
           std::vector<std::vector<uint32_t>> nadj(nv);
           for (size_t t = 0u; t + 2u < atlas->indices.size(); t += 3u) {
@@ -260,18 +392,28 @@ void FaceHeadState::weld_neck_collar() {
             }
           }
           std::vector<float> nape_w(nv, 0.0f);
+          std::vector<float> lat_nk_w(nv, 0.0f);
           for (size_t i = 0u; i < nv; ++i) {
             if (is_collar_v[i] || nadj[i].empty()) continue;
             const float dy_n = eye_y - pts[i].y;
             const float ax_n = std::fabs(pts[i].x);
             const float z_n = pts[i].z;
-            if (dy_n > 0.018f * h_scale && z_n < head_c.z - 0.010f * h_scale && ax_n < 0.072f * h_scale) {
-              nape_w[i] = smoothstep01(0.018f * h_scale, 0.044f * h_scale, dy_n) *
-                          smoothstep01(head_c.z - 0.010f * h_scale, head_c.z - 0.036f * h_scale, z_n) *
-                          (1.0f - smoothstep01(0.040f * h_scale, 0.072f * h_scale, ax_n));
+            const float w_ear_f = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+            const float w_ep = 1.0f - smoothstep01(0.05f, 0.35f, w_ear_f);
+            if (dy_n > 0.014f * h_scale && z_n < head_c.z - 0.008f * h_scale && ax_n < 0.072f * h_scale) {
+              nape_w[i] = smoothstep01(0.014f * h_scale, 0.038f * h_scale, dy_n) *
+                          smoothstep01(head_c.z - 0.008f * h_scale, head_c.z - 0.032f * h_scale, z_n) *
+                          (1.0f - smoothstep01(0.044f * h_scale, 0.072f * h_scale, ax_n)) * w_ep;
+            }
+            if (dy_n > 0.068f * h_scale && ax_n > 0.020f * h_scale && ax_n < 0.068f * h_scale &&
+                z_n < head_c.z + 0.024f * h_scale) {
+              lat_nk_w[i] = smoothstep01(0.068f * h_scale, 0.088f * h_scale, dy_n) *
+                            smoothstep01(0.020f * h_scale, 0.036f * h_scale, ax_n) *
+                            (1.0f - smoothstep01(0.052f * h_scale, 0.068f * h_scale, ax_n)) *
+                            (1.0f - smoothstep01(head_c.z + 0.006f * h_scale, head_c.z + 0.024f * h_scale, z_n)) * w_ep;
             }
           }
-          for (int pass = 0; pass < 24; ++pass) {
+          for (int pass = 0; pass < 32; ++pass) {
             std::vector<V3> nxt = pts;
             for (size_t i = 0u; i < nv; ++i) {
               if (nape_w[i] < 1e-3f) continue;
@@ -279,6 +421,17 @@ void FaceHeadState::weld_neck_collar() {
               for (uint32_t nb : nadj[i]) avg = avg + pts[nb];
               avg = avg * (1.0f / static_cast<float>(nadj[i].size()));
               nxt[i] = pts[i] + (avg - pts[i]) * (0.55f * nape_w[i]);
+            }
+            pts.swap(nxt);
+          }
+          for (int pass = 0; pass < 8; ++pass) {
+            std::vector<V3> nxt = pts;
+            for (size_t i = 0u; i < nv; ++i) {
+              if (lat_nk_w[i] < 1e-3f) continue;
+              V3 avg{0.0f, 0.0f, 0.0f};
+              for (uint32_t nb : nadj[i]) avg = avg + pts[nb];
+              avg = avg * (1.0f / static_cast<float>(nadj[i].size()));
+              nxt[i] = pts[i] + (avg - pts[i]) * (0.38f * lat_nk_w[i]);
             }
             pts.swap(nxt);
           }
@@ -371,13 +524,21 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
+            float shrink_req = 0.0f;
             if (dy_ab > 0.0110f * h_scale) {
-              const float tw = smoothstep01(0.0110f * h_scale, 0.0240f * h_scale, dy_ab);
+              shrink_req = 0.0115f * h_scale * smoothstep01(0.0110f * h_scale, 0.0240f * h_scale, dy_ab);
+            }
+            // Gently tuck the hidden overlapped `tor_cuff` open rim (`>= +2.5 mm` above welded Skin_HeadFace shingle!)
+            // inward `-3.2 mm` so the concealed upper torso cuff NEVER pokes through or Z-fights Skin_HeadFace!
+            if (is_tor_neck_open[ti] && dy_ab > 0.0025f * h_scale) {
+              shrink_req = std::max(shrink_req, 0.0032f * h_scale * smoothstep01(0.0025f * h_scale, 0.0065f * h_scale, dy_ab));
+            }
+            if (shrink_req > 1e-5f) {
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);
               if (r_rad > 0.015f * h_scale) {
-                const float shrink = std::min(0.0115f * h_scale * tw, r_rad * 0.25f);
+                const float shrink = std::min(shrink_req, r_rad * 0.25f);
                 const float sc = (r_rad - shrink) / r_rad;
                 const float dx_t = rx * (sc - 1.0f);
                 const float dz_t = rz * (sc - 1.0f);
