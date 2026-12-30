@@ -761,15 +761,17 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto s = sabine_pigment::sample_macro_chromophores(u, v);
         mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
       }
-      float pheo_bal = 0.50f + (p.is_sabine_1to1 ? (0.13f * mac_env * non_lip) : (p.is_kira_1to1 ? (-0.18f * mac_env * non_lip) : 0.0f));
+      float pheo_bal = 0.50f + (p.is_sabine_1to1 ? (0.16f * mac_env * non_lip) : (p.is_kira_1to1 ? (-0.18f * mac_env * non_lip) : 0.0f));
       const float fh_smooth = 1.0f - 0.58f * forehead_m * (1.0f - age_01);
-      const float hero_mel_off = p.is_lukas_1to1 ? -0.016f : (p.is_kira_1to1 ? -0.008f : (p.is_sabine_1to1 ? -0.074f : 0.015f));
+      const float hero_mel_off = p.is_lukas_1to1 ? -0.016f : (p.is_kira_1to1 ? -0.008f : (p.is_sabine_1to1 ? -0.092f : 0.015f));
       const float hero_mel_mul = p.is_lukas_1to1 ? 1.05f : (p.is_kira_1to1 ? 1.12f : (p.is_sabine_1to1 ? 1.05f : 1.15f));
       float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.06f : 0.17f) +
                   (n_med - 0.5f) * (has_hero_mac ? 0.032f : 0.11f) * fh_smooth +
                   (n_fin - 0.5f) * (has_hero_mac ? 0.014f : 0.036f) * fh_smooth +
                   (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + hero_mel_off * mac_env) * hero_mel_mul * non_lip)
-                                : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) -
+                                : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) +
+                  (p.is_lukas_1to1 ? (lip.vermilion_01 * 0.028f) : 0.0f) -
+                  (p.is_kira_1to1 ? (clamp01(nose_bridge_m + nose_tip_m * 0.85f) * 0.038f * non_lip) : 0.0f) -
                   lip.white_roll_01 * (0.062f + 0.055f * mel_shield);
 
       // Phase H4/H11/K1/v230 Living Asymmetric Natural MC1R/IRF4 Ephelides Freckles (140-segment calibrated!):
@@ -777,9 +779,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (has_hero_mac && !h_spot_eu.empty()) {
         const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
-        const float nose_fr_damp = (p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1)
-                                       ? (1.0f - 0.30f * clamp01(nose_bridge_m + nose_tip_m))
-                                       : 1.0f;
+        const float nose_fr_damp = p.is_kira_1to1
+                                       ? (1.0f - 0.48f * clamp01(nose_bridge_m + nose_tip_m))
+                                       : ((p.is_lukas_1to1 || p.is_sabine_1to1)
+                                              ? (1.0f - 0.30f * clamp01(nose_bridge_m + nose_tip_m))
+                                              : 1.0f);
         // Phase H42 Delicate Luminous Amber Ephelides across nose, cheeks & lateral malar (softened 3.45 -> 2.45 for fair skin!)
         const float han_fr_zone = 0.70f + 0.86f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.85f + medial_cheek_m * 1.25f + malar_m * 1.32f + forehead_m * 0.42f);
         mel += sp_eu * nose_fr_damp * (p.is_lukas_1to1 ? 2.00f : (p.is_kira_1to1 ? 2.85f : (p.is_sabine_1to1 ? 2.45f : (2.45f * han_fr_zone))));
@@ -879,7 +883,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                  (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
                   periorb_m * 0.055f * (1.0f - 0.78f * lid_crease) + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
                   chin_m * 0.065f + cap_val * 0.12f) * vasc_vis +
-                 lip.vermilion_01 * ((p.is_hannah_1to1 ? 0.24f : 0.27f) * (1.0f - (p.is_hannah_1to1 ? 0.08f : 0.0f) * smoothstep01(0.349f, 0.362f, v))) +
+                 lip.vermilion_01 * ((p.is_hannah_1to1 ? 0.24f : (p.is_lukas_1to1 ? 0.31f : 0.27f)) * (1.0f - (p.is_hannah_1to1 ? 0.08f : 0.0f) * smoothstep01(0.349f, 0.362f, v))) +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
       // Lukas signature right-cheek mole papule deperfusion (triggers strictly on sp_eu >= 0.095, zero effect on freckles)
       const float mole_pap = p.is_lukas_1to1 ? (smoothstep01(0.095f, 0.175f, static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f)) * non_lip) : 0.0f;

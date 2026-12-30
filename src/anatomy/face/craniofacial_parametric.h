@@ -166,9 +166,9 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.malar_dz_mm       =  1.6f;
   s.submental_dy_mm   = 15.2f;   // Smooth dual-view taut 100-deg cervicomental floor (ZERO side step, ZERO front notch!)
 
-  s.ear_dy_mm         = -7.6f;
+  s.ear_dy_mm         = -6.0f;   // v244 50% overlay lock: +1.6 mm earlobe lift + -1.4 mm inward tuck
   s.ear_dz_mm         = -6.8f;
-  s.ear_dx_mm         = -3.4f;   // Seamless tucked ear-to-cheek contour (matches Hannah Front & Side REF!)
+  s.ear_dx_mm         = -4.8f;   // Seamless tucked ear-to-cheek contour (matches Hannah Front & Side REF!)
   s.ear_scale_y       = -0.06f;
 
   s.neck_ant_dz_mm    = 15.5f;

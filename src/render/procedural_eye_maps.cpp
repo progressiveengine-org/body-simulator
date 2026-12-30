@@ -537,9 +537,10 @@ void synthesize_optical_eye_atlas(
           l_cr += (0.038f - l_cr) * l_limb;
           l_cg += (0.072f - l_cg) * l_limb;
           l_cb += (0.102f - l_cb) * l_limb;
-          cr_c = l_cr;
-          cg_c = l_cg;
-          cb_c = l_cb;
+          // Phase L8/v244 Natural Calm Nordic Steel-Blue-Grey Depth (replaces neon cyan glare on hero04!)
+          cr_c = l_cr * 0.74f;
+          cg_c = l_cg * 0.64f;
+          cb_c = l_cb * 0.60f;
         } else if (p.is_sabine_1to1) {
           // Sabina Steinbach Sommer (#22 SabineSova2) 1:1 Cool Nordic Blue-Grey Iris
           const float s_w1 = fbm2(ca * 3.4f + rn * 1.3f, sa * 3.4f + rn * 1.3f, p.seed + 2003u, 4);

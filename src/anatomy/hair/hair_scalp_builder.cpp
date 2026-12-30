@@ -1128,7 +1128,7 @@ void HairBuildState::build_scalp_layer() {
                                      : (is_lukas_sweep
                                             ? norm3(V3{sx * 0.08f, -0.86f, -0.44f + rand_signed(tseed + 5u) * 0.12f})
                                             : (is_ear_wisp
-                                                   ? norm3(to_tie_g * 0.65f + V3{-sx * 0.16f, -0.16f, -0.68f} * 0.35f)
+                                                   ? norm3(to_tie_g * 0.82f + V3{-sx * 0.08f, 0.10f, -0.78f} * 0.18f)
                                                    : (is_pt_temp
                                                           ? norm3(to_tie_g * 0.88f + V3{-sx * 0.08f, 0.18f, -0.78f} * 0.12f)
                                                           : norm3(V3{sx * 0.05f, -0.95f, -0.18f}))));

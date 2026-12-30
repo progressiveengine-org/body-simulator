@@ -143,15 +143,15 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sky_gain = 1.12f;
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K13/K21 Soft 5500K Bavarian Summer Afternoon Daylight + Lush Blue-Sky & Warm Concrete Fill:
-      // Balances lit cheek (173->158) & shadow cheek (113->130), softens harsh nose shadow & lowers smile glare!
-      sun_dir = norm3({-0.62f, 0.34f, 0.71f});
-      zenith  = {0.34f, 0.54f, 0.90f};
-      horizon = {0.74f, 0.78f, 0.85f};
-      ground  = {0.62f, 0.58f, 0.54f};
-      sun_col = {13.5f, 12.9f, 12.2f};
-      sun_sharp = 42.0f;
-      sky_gain = 0.88f;
+      // Phase K13/K21/v244 Open-Sky 5500K Summer Daylight + Lush Sky/Concrete Fill (2.4:1 soft ratio,
+      // eliminates harsh -48 L* right-forehead hair shadow & balances both cheeks at identical Whole-Face dL!)
+      sun_dir = norm3({-0.28f, 0.36f, 0.89f});
+      zenith  = {0.48f, 0.66f, 0.95f};
+      horizon = {0.88f, 0.91f, 0.95f};
+      ground  = {0.64f, 0.60f, 0.56f};
+      sun_col = {7.2f, 7.0f, 6.8f};
+      sun_sharp = 24.0f;
+      sky_gain = 1.18f;
       break;
     case PtHdriPreset::OvercastDaylight:
     default:
@@ -265,10 +265,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {4.15f, 4.35f, 4.65f};
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K13/K21 Soft 5500K Summer Afternoon Sun Disk (`cone 0.145`, `{215,206,198}` -> smooth nose shadow & 0 dL cheeks!)
-      key_local = norm3({-0.62f, 0.34f, 0.71f});
-      cone_rad = 0.145f;
-      rad = {215.0f, 206.0f, 198.0f};
+      // Phase K13/K21/v244 Broad Open-Sky Summer Sun (`cone 0.24`, irradiance-matched frontal flux, soft 2.4:1 shadow!)
+      key_local = norm3({-0.28f, 0.36f, 0.89f});
+      cone_rad = 0.24f;
+      rad = {53.0f, 51.5f, 50.0f};
       break;
     case PtHdriPreset::OvercastDaylight:
     default:

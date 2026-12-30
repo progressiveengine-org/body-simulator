@@ -204,9 +204,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H68 Flush Light-Tight Collar Rim (-0.15 mm inside torso): eliminates grazing-angle piercing shadow
-          // cracks AND keeps visible rear-neck torso tongue buried cleanly inside Skin_HeadFace!
-          const V3 seated = best_tp - best_tn * (0.00015f * h_scale);
+          // Phase H68/v244 Flush Exterior Collar Rim (+0.18 mm outside torso): eliminates acute grazing-angle
+          // mesh-intersection micro-slivers on Hannah side profiles while keeping NeckCollarSeam ~0.18 mm!
+          const V3 seated = best_tp + best_tn * (0.00018f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -351,12 +351,15 @@ void FaceHeadState::weld_neck_collar() {
           for (float& cy : col_y) {
             if (cy < -1e8f) cy = mean_col_y;
           }
-          // 3-bin max collar floor preserves watertight 0-gap welded seam while posterior K5 clearance prevents poke-through
+          // 5-bin max collar floor + >11 mm hidden-torso recess preserves every collar-straddling torso triangle
+          // undisturbed right behind Skin_HeadFace (0 black vertical neck slivers on hero08/09, 0 seam gaps!)
           std::array<float, kNB> col_y_safe = col_y;
           for (int bi = 0; bi < kNB; ++bi) {
-            const float c_prev = col_y[static_cast<size_t>((bi + kNB - 1) % kNB)];
-            const float c_next = col_y[static_cast<size_t>((bi + 1) % kNB)];
-            col_y_safe[static_cast<size_t>(bi)] = std::max(col_y[static_cast<size_t>(bi)], std::max(c_prev, c_next));
+            float c_hi = col_y[static_cast<size_t>(bi)];
+            for (int off = -2; off <= 2; ++off) {
+              c_hi = std::max(c_hi, col_y[static_cast<size_t>((bi + off + kNB) % kNB)]);
+            }
+            col_y_safe[static_cast<size_t>(bi)] = c_hi;
           }
           for (size_t ti = 0u; ti < tnv; ++ti) {
             const float ty = live_torso->positions[ti * 3u + 1u];
@@ -367,8 +370,8 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
-            if (dy_ab > 0.0040f * h_scale) {
-              const float tw = smoothstep01(0.0040f * h_scale, 0.0155f * h_scale, dy_ab);
+            if (dy_ab > 0.0110f * h_scale) {
+              const float tw = smoothstep01(0.0110f * h_scale, 0.0240f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

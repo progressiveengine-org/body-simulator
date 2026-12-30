@@ -482,32 +482,36 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       const float s = (side == 0) ? 1.0f : -1.0f;
       std::vector<uint32_t> side_temp_v;
       side_temp_v.reserve(128u);
+      const bool is_sabine_braid = (cfg.gather == GatherKind::SideBraid);
       for (size_t i = 0; i < nv; ++i) {
         if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
         const V3& p = f_pos[i];
-        if (p.x * s > 0.048f * h_scale &&
-            p.y >= ear_max_y - 0.004f * h_scale && p.y <= ear_max_y + 0.036f * h_scale &&
-            p.z >= ear_z_ant - 0.002f * h_scale && p.z <= ear_z_ant + 0.030f * h_scale &&
-            atlas->follicles[i * 4u] >= 28u) {
+        const float y_lo_t = is_sabine_braid ? (ear_min_y + 0.014f * h_scale) : (ear_max_y - 0.004f * h_scale);
+        const float y_hi_t = ear_max_y + (is_sabine_braid ? 0.044f : 0.036f) * h_scale;
+        const float z_lo_t = ear_z_ant - (is_sabine_braid ? 0.006f : 0.002f) * h_scale;
+        const float z_hi_t = ear_z_ant + (is_sabine_braid ? 0.036f : 0.030f) * h_scale;
+        const uint8_t f_min_t = is_sabine_braid ? 8u : 28u;
+        if (p.x * s > (is_sabine_braid ? 0.044f : 0.048f) * h_scale &&
+            p.y >= y_lo_t && p.y <= y_hi_t && p.z >= z_lo_t && p.z <= z_hi_t &&
+            atlas->follicles[i * 4u] >= f_min_t) {
           side_temp_v.push_back(static_cast<uint32_t>(i));
         }
       }
       if (side_temp_v.empty()) continue;
-      const bool is_sabine_braid = (cfg.gather == GatherKind::SideBraid);
-      const int kWispsPerSide = tidy_ponytail ? 32 : (is_sabine_braid ? 18 : 24);
+      const int kWispsPerSide = tidy_ponytail ? 32 : (is_sabine_braid ? 64 : 24);
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 64 + wi) * 668265263u);
         const uint32_t vi = side_temp_v[(static_cast<size_t>(wi) * 2654435761u) % side_temp_v.size()];
         const V3 rn = f_nrm[vi];
         const V3 root_w = f_pos[vi] - rn * (0.00018f * h_scale);
         const float wlen = (tidy_ponytail ? (0.016f + 0.014f * rand01(wseed + 3u))
-                                          : (is_sabine_braid ? (0.018f + 0.020f * rand01(wseed + 3u))
+                                          : (is_sabine_braid ? (0.034f + 0.038f * rand01(wseed + 3u))
                                                              : (0.032f + 0.042f * rand01(wseed + 3u)))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
-        // Pre-auricular ear-tuck wisps sweep gently back & slightly down behind the upper ear helix (v186 ear audit!)
-        const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.10f, -0.14f + 0.28f * rand01(wseed + 7u), -0.96f})
+        // Pre-auricular ear-tuck wisps: Hannah sweeps cleanly back; Sabine drapes soft ginger face-framing wisps!
+        const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.10f, -0.02f + 0.22f * rand01(wseed + 7u), -0.96f})
                                          : (is_sabine_braid
-                                                ? norm3(V3{-s * 0.16f, -0.78f, -0.56f})
+                                                ? norm3(V3{-s * 0.06f, -0.84f, -0.50f + 0.22f * rand_signed(wseed + 7u)})
                                                 : norm3(V3{s * 0.08f, -0.92f, -0.25f}));
         const V3 tang = norm3(raw_dir - rn * dot3(raw_dir, rn));
         const V3 lat = norm3(cross3(tang, rn));
@@ -515,12 +519,12 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         constexpr int kWS = 10;
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
-          const float bow_amp = (tidy_ponytail ? 0.0012f : (is_sabine_braid ? 0.0014f : 0.0018f)) * u * h_scale;
-          const float lift_amp = (tidy_ponytail ? 0.0008f : (is_sabine_braid ? 0.0009f : 0.0012f)) * std::sin(u * kPi) * h_scale;
+          const float bow_amp = (tidy_ponytail ? 0.0012f : (is_sabine_braid ? 0.0020f : 0.0018f)) * u * h_scale;
+          const float lift_amp = (tidy_ponytail ? 0.0008f : (is_sabine_braid ? 0.0011f : 0.0012f)) * std::sin(u * kPi) * h_scale;
           V3 q = root_w + tang * (wlen * u) + lat * (std::sin(u * 1.6f * kPi + wph) * bow_amp) + rn * lift_amp;
           q = deflect_around_auricles(q);
           const float clr_k = tidy_ponytail ? (0.00040f + 0.00055f * u)
-                                            : (is_sabine_braid ? (0.00055f + 0.00080f * u) : (0.0008f + 0.0012f * u));
+                                            : (is_sabine_braid ? (0.00065f + 0.00110f * u) : (0.0008f + 0.0012f * u));
           q = collider.push_outside(q, clr_k * h_scale);
           wisp_sp.push_back(q);
         }
@@ -535,10 +539,26 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         emit_tapered_strand_tube(
             scalp_mesh, wisp_sp,
             (tidy_ponytail ? (0.00010f + 0.00005f * rand01(wseed + 6u))
-                           : (is_sabine_braid ? (0.00012f + 0.00006f * rand01(wseed + 6u))
+                           : (is_sabine_braid ? (0.00018f + 0.00012f * rand01(wseed + 6u))
                                               : (0.00022f + 0.00010f * rand01(wseed + 6u)))) * shaft_scale * h_scale,
             1.10f, w_mat, 4u, 4u, 1.0f,
-            tidy_ponytail ? 0.56f : (is_sabine_braid ? 0.64f : 0.40f), 0.96f, rand_signed(wseed + 5u) * 0.09f);
+            tidy_ponytail ? 0.56f : (is_sabine_braid ? 0.58f : 0.40f), 0.94f, rand_signed(wseed + 5u) * 0.09f);
+        if (is_sabine_braid && wisp_sp.size() >= 4u) {
+          for (int sf = 0; sf < 2; ++sf) {
+            const uint32_t sfs = wseed ^ static_cast<uint32_t>((sf + 1) * 3266489917u);
+            std::vector<V3> ssp = wisp_sp;
+            const float jz = rand_signed(sfs + 1u) * 0.0014f * h_scale;
+            const float jy = rand_signed(sfs + 2u) * 0.0010f * h_scale;
+            for (size_t k = 1u; k < ssp.size(); ++k) {
+              const float uk = static_cast<float>(k) / static_cast<float>(ssp.size() - 1u);
+              ssp[k].z += jz * uk;
+              ssp[k].y += jy * uk;
+            }
+            emit_native_hair_curve(
+                scalp_mesh, ssp, (0.000044f + 0.000022f * rand01(sfs + 3u)) * shaft_scale * h_scale,
+                w_mat, 4u, 4u, 1.0f, 0.54f, 0.92f, rand_signed(sfs + 4u) * 0.12f);
+          }
+        }
         ++res.scalp_strands;
       }
 
@@ -686,12 +706,12 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
                     j_v * (rand_signed(vseed + 2u) * 0.0042f * h_scale);
           r_tv = collider.push_outside(r_tv, 0.00012f * h_scale);
           const bool is_sideburn = (r_tv.y < ear_max_y + 0.016f * h_scale);
-          const float vlen = (is_sideburn ? (0.014f + 0.018f * rand01(vseed + 3u))
-                                          : (0.018f + 0.024f * rand01(vseed + 3u))) * h_scale;
-          // Sideburn wisps feather softly DOWN & BACK in front of the ear; upper temple sweeps diagonally UP & BACK!
+          const float vlen = (is_sideburn ? (0.010f + 0.008f * rand01(vseed + 3u))
+                                          : (0.018f + 0.022f * rand01(vseed + 3u))) * h_scale;
+          // Phase H69/v244 Sleek Pre-Auricular Sweep BACK & gently UP over upper helix (kills pale vertical ear clump!)
           const V3 raw_tv = is_sideburn
-                                ? norm3(V3{-s * 0.08f, -0.46f + 0.24f * rand01(vseed + 4u), -0.88f})
-                                : norm3(V3{s * (0.28f + 0.22f * rand01(vseed + 4u)), 0.34f + 0.22f * rand01(vseed + 5u), -0.86f});
+                                ? norm3(V3{-s * 0.06f, 0.14f + 0.16f * rand01(vseed + 4u), -0.96f})
+                                : norm3(V3{s * (0.24f + 0.18f * rand01(vseed + 4u)), 0.34f + 0.22f * rand01(vseed + 5u), -0.88f});
           const float vph = rand01(vseed + 6u) * 2.0f * kPi;
           wisp_sp.clear();
           wisp_sp.push_back(r_tv);
@@ -724,7 +744,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           const uint8_t tv_mat = pick_strand_mat(vseed, r_tv, false);
           emit_native_hair_curve(
               scalp_mesh, wisp_sp, (0.000036f + 0.000018f * rand01(vseed + 7u)) * shaft_scale * h_scale,
-              tv_mat, 4u, 4u, 1.0f, 0.66f, 0.95f, rand_signed(vseed + 8u) * 0.14f);
+              tv_mat, 4u, 4u, 1.0f, 0.54f, 0.84f, rand_signed(vseed + 8u) * 0.12f);
         }
 
         // Phase H53 Smooth Supra-Auricular Temple Flyaways (`v222` fix: routed strictly ABOVE the ear pinna
