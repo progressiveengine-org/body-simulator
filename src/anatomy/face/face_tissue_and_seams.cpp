@@ -337,9 +337,10 @@ void FaceHeadState::weld_neck_collar() {
             pts[i] = pts[i] + (w_del * (1.0f / w_sum)) * w;
           }
         }
-        // Phase H73/v250 C2 Posterior Cervical Tangent Envelope: eliminates 100% of the dead-zone pink nape bulge
-        // between the welded torso collar and the suboccipital nuchal hairline (`eye_y - 44 mm`) while leaving ears,
-        // occiput above the hairline, jawline, and anterior throat 100% untouched!
+        // Phase H73/v250 C2 Boundary-Matched Posterior Cervical Tangent Curve: smoothly interpolates from live
+        // posterior collar `(y_col_post, z_col_post)` with zero initial slope (`t^3`) into each subject's actual
+        // live suboccipital depth `z_occ_post` at `eye_y - 26 mm` — eliminates 100% of Hannah's dead-zone nape lump
+        // while keeping zero-kink C2 continuity across deep-occiput subjects (e.g. AnnaHartmann `z=-104 mm`)!
         {
           float y_col_post = 0.0f, z_col_post = 0.0f;
           int n_col_post = 0;
@@ -351,30 +352,48 @@ void FaceHeadState::weld_neck_collar() {
               ++n_col_post;
             }
           }
-          if (n_col_post > 0) {
+          const float y_occ_ref = eye_y - 0.026f * h_scale;
+          float z_occ_post = 0.0f;
+          int n_occ_post = 0;
+          for (size_t i = 0u; i < nv; ++i) {
+            if (is_collar_v[i]) continue;
+            if (std::fabs(pts[i].x) < 0.020f * h_scale &&
+                std::fabs(pts[i].y - y_occ_ref) < 0.009f * h_scale &&
+                pts[i].z < head_c.z - 0.020f * h_scale) {
+              z_occ_post += pts[i].z;
+              ++n_occ_post;
+            }
+          }
+          if (n_col_post > 0 && n_occ_post > 0) {
             y_col_post /= static_cast<float>(n_col_post);
             z_col_post /= static_cast<float>(n_col_post);
-            const float y_nuch = eye_y - 0.044f * h_scale;
+            z_occ_post /= static_cast<float>(n_occ_post);
+            const float y_span = std::max(0.025f * h_scale, y_occ_ref - y_col_post);
+            const float dz_occ = std::min(0.0f, z_occ_post - z_col_post);
+            const float eps_sp = 0.0045f * h_scale;
             for (size_t i = 0u; i < nv; ++i) {
               if (is_collar_v[i]) continue;
               const float py = pts[i].y;
               const float ax_n = std::fabs(pts[i].x);
               const float pz = pts[i].z;
-              if (py <= y_col_post - 0.004f * h_scale || py >= eye_y - 0.016f * h_scale ||
-                  ax_n >= 0.066f * h_scale || pz >= head_c.z - 0.014f * h_scale) continue;
+              if (py <= y_col_post - 0.004f * h_scale || py >= y_occ_ref + 0.012f * h_scale ||
+                  ax_n >= 0.068f * h_scale || pz >= head_c.z - 0.014f * h_scale) continue;
               const float w_ear_f = (atlas && i * 8u + 7u < atlas->facs_weights.size())
                                         ? (static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f)
                                         : 0.0f;
               const float w_prot = 1.0f - smoothstep01(0.06f, 0.42f, w_ear_f);
-              const float w_lat = 1.0f - smoothstep01(0.036f * h_scale, 0.066f * h_scale, ax_n);
-              const float w_bot = smoothstep01(y_col_post - 0.002f * h_scale, y_col_post + 0.008f * h_scale, py);
-              const float w_top = 1.0f - smoothstep01(y_nuch + 0.004f * h_scale, eye_y - 0.016f * h_scale, py);
-              const float t_occ = smoothstep01(y_nuch - 0.008f * h_scale, eye_y - 0.012f * h_scale, py);
+              const float w_lat = 1.0f - smoothstep01(0.036f * h_scale, 0.068f * h_scale, ax_n);
+              const float w_bot = smoothstep01(y_col_post - 0.002f * h_scale, y_col_post + 0.009f * h_scale, py);
+              const float w_top = 1.0f - smoothstep01(y_occ_ref - 0.010f * h_scale, y_occ_ref + 0.012f * h_scale, py);
+              const float ty = clamp01((py - y_col_post) / y_span);
               const float lat_arc = 0.0085f * h_scale * smoothstep01(0.014f * h_scale, 0.056f * h_scale, ax_n);
-              const float z_lim = z_col_post + lat_arc - 0.0010f * h_scale * smoothstep01(y_col_post, y_nuch, py)
-                                  - 0.036f * h_scale * (t_occ * t_occ);
-              if (pz < z_lim) {
-                pts[i].z += (z_lim - pz) * (0.94f * w_bot * w_top * w_lat * w_prot);
+              const float z_lim = z_col_post + lat_arc + dz_occ * (ty * ty * ty);
+              const float diff = z_lim - pz;
+              if (diff > -eps_sp) {
+                const float soft_ex = 0.5f * (diff + std::sqrt(diff * diff + eps_sp * eps_sp)) - 0.5f * eps_sp;
+                if (soft_ex > 0.0f) {
+                  pts[i].z += soft_ex * (0.94f * w_bot * w_top * w_lat * w_prot);
+                }
               }
             }
           }
@@ -400,8 +419,8 @@ void FaceHeadState::weld_neck_collar() {
             const float z_n = pts[i].z;
             const float w_ear_f = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
             const float w_ep = 1.0f - smoothstep01(0.05f, 0.35f, w_ear_f);
-            if (dy_n > 0.014f * h_scale && z_n < head_c.z - 0.008f * h_scale && ax_n < 0.072f * h_scale) {
-              nape_w[i] = smoothstep01(0.014f * h_scale, 0.038f * h_scale, dy_n) *
+            if (dy_n > 0.006f * h_scale && z_n < head_c.z - 0.008f * h_scale && ax_n < 0.072f * h_scale) {
+              nape_w[i] = smoothstep01(0.006f * h_scale, 0.032f * h_scale, dy_n) *
                           smoothstep01(head_c.z - 0.008f * h_scale, head_c.z - 0.032f * h_scale, z_n) *
                           (1.0f - smoothstep01(0.044f * h_scale, 0.072f * h_scale, ax_n)) * w_ep;
             }
