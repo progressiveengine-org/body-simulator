@@ -232,17 +232,17 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       for (int si = 0; si < kSubPerStrand; ++si) {
         const uint32_t seed = 0xB8A1u + static_cast<uint32_t>((plait * 64 + si) * 374761393u);
         const float sub_a = rand01(seed + 1u) * 2.0f * kPi;
-        const float sub_r = std::sqrt(rand01(seed + 2u)) * 0.0068f * h_scale;
+        const float sub_r = std::sqrt(rand01(seed + 2u)) * 0.0088f * h_scale;
         const bool is_wisp = (si % 9 == 0);
         spine.clear();
         spine.reserve(kBraidSteps + 1);
         for (int k = 0; k <= kBraidSteps; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kBraidSteps);
           const V3 c = braid_center(u);
-          const float taper = 1.0f - 0.54f * smoothstep01(0.0f, 0.86f, u);
-          const float amp_x = 0.0185f * taper * h_scale;
-          const float amp_z = 0.0105f * taper * h_scale;
-          const float cycles = 8.2f * 2.0f * kPi * u + ph0;
+          const float taper = 1.0f - 0.52f * smoothstep01(0.0f, 0.86f, u);
+          const float amp_x = 0.0145f * taper * h_scale;
+          const float amp_z = 0.0092f * taper * h_scale;
+          const float cycles = 4.2f * 2.0f * kPi * u + ph0;
           // Classic interlocking 3-strand figure-8 cross-section (sin x sin(2x)).
           const float ox = std::sin(cycles) * amp_x + std::cos(sub_a) * sub_r * taper;
           const float oz = std::sin(2.0f * cycles) * amp_z + std::sin(sub_a) * sub_r * taper;

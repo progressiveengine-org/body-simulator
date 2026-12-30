@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "anatomy/containment_audit.h"
+#include "anatomy/face_head_system.h"
+#include "anatomy/muscle_system.h"
+#include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_ssm.h"
+#include "anatomy/skin_system.h"
+#include "anatomy/visceral_organ_system.h"
+#include "anatomy/volumetric_shell_adapter.h"
+#include "core/body_params.h"
+#include "core/human_genotype.h"
+
+namespace {
+
+int g_failures = 0;
+
+void expect(bool cond, const char* msg) {
+  if (!cond) {
+    std::fprintf(stderr, "[FAIL] %s\n", msg);
+    ++g_failures;
+  }
+}
+
+bs::anatomy::ProceduralBoneMesh make_sphere(
+    const char* name,
+    bs::anatomy::BoneMaterialKind mat,
+    float cx, float cy, float cz,
+    float rx, float ry, float rz,
+    int n_lat = 20,
+    int n_lon = 28) {
+  bs::anatomy::ProceduralBoneMesh m{};
+  m.name = name;
+  m.material = mat;
+  constexpr float kPi = 3.14159265358979323846f;
+  for (int il = 0; il <= n_lat; ++il) {
+    const float th = kPi * static_cast<float>(il) / static_cast<float>(n_lat);
+    const float st = std::sin(th);
+    const float ct = std::cos(th);
+    for (int io = 0; io <= n_lon; ++io) {
+      const float ph = 2.0f * kPi * static_cast<float>(io) / static_cast<float>(n_lon);
+      const float nx = st * std::cos(ph);
+      const float ny = ct;
+      const float nz = st * std::sin(ph);
+      m.positions.push_back(cx + nx * rx);
+      m.positions.push_back(cy + ny * ry);
+      m.positions.push_back(cz + nz * rz);
+      m.normals.push_back(nx);
+      m.normals.push_back(ny);
+      m.normals.push_back(nz);
+    }
+  }
+  const uint32_t stride = static_cast<uint32_t>(n_lon + 1);
+  for (int il = 0; il < n_lat; ++il) {
+    for (int io = 0; io < n_lon; ++io) {
+      const uint32_t a = static_cast<uint32_t>(il) * stride + static_cast<uint32_t>(io);
+      const uint32_t b = a + 1u;
+      const uint32_t c = a + stride;
+      const uint32_t d = c + 1u;
+      m.indices.push_back(a); m.indices.push_back(b); m.indices.push_back(c);
+      m.indices.push_back(b); m.indices.push_back(d); m.indices.push_back(c);
+    }
+  }
+  return m;
+}
+
+float part_bbox_volume(const bs::anatomy::ProceduralBoneMesh& m) {
+  if (m.positions.size() < 9u) return 0.0f;
+  float x0 = 1e9f, y0 = 1e9f, z0 = 1e9f, x1 = -1e9f, y1 = -1e9f, z1 = -1e9f;
+  for (size_t i = 0u; i + 2u < m.positions.size(); i += 3u) {
+    x0 = std::min(x0, m.positions[i]);     x1 = std::max(x1, m.positions[i]);
+    y0 = std::min(y0, m.positions[i + 1]); y1 = std::max(y1, m.positions[i + 1]);
+    z0 = std::min(z0, m.positions[i + 2]); z1 = std::max(z1, m.positions[i + 2]);
+  }
+  return std::max(0.0f, x1 - x0) * std::max(0.0f, y1 - y0) * std::max(0.0f, z1 - z0);
+}
+
+}  // namespace
+
+int main() {
+  std::printf("=== Body Simulator Volumetric Shell-to-Internal-Anatomy Adapter Test ===\n");
+
+  // 1. Synthetic Multi-Layer Shell Morph: slimmed outer skin MUST remain 0.000 mm invariant
+  //    while SAT, Muscle, Visceral Organ, and Vessel smoothly adapt inside with zero poke-through!
+  {
+    bs::anatomy::ProceduralSkeleton sk{};
+    sk.parts.push_back(make_sphere("Skin_IntegumentTorso", bs::anatomy::BoneMaterialKind::HumanSkin,
+                                   0.0f, 1.15f, 0.0f, 0.110f, 0.160f, 0.095f, 24, 36));
+    // Subcutaneous adipose protruding +4 mm past slimmed skin
+    sk.parts.push_back(make_sphere("Adipose_TorsoSubcutaneous", bs::anatomy::BoneMaterialKind::SubcutaneousAdipose,
+                                   0.0f, 1.15f, 0.0f, 0.114f, 0.150f, 0.098f, 20, 28));
+    // Skeletal muscle protruding +9 mm laterally past slimmed skin
+    sk.parts.push_back(make_sphere("Muscles_DeltoidPec", bs::anatomy::BoneMaterialKind::SkeletalMuscleBelly,
+                                   0.085f, 1.15f, 0.0f, 0.034f, 0.045f, 0.030f, 14, 20));
+    // Visceral organ displaced to touch/poke past slimmed anterior/lateral wall
+    sk.parts.push_back(make_sphere("Organ_Liver", bs::anatomy::BoneMaterialKind::LungParenchyma,
+                                   -0.072f, 1.15f, 0.025f, 0.046f, 0.040f, 0.038f, 14, 20));
+    // Vessel protruding +6 mm past slimmed skin
+    sk.parts.push_back(make_sphere("Vascular_ThoracicArtery", bs::anatomy::BoneMaterialKind::SystemicArtery,
+                                   0.0f, 1.15f, 0.086f, 0.015f, 0.030f, 0.015f, 12, 16));
+
+    const std::vector<float> skin_orig = sk.parts[0].positions;
+    const float organ_vol_before = part_bbox_volume(sk.parts[3]);
+
+    bs::BodyGenome bg{};
+    bg.height_m = 1.69;
+    bs::anatomy::VolumetricShellAdaptOptions opt{};
+    opt.context_label = "SyntheticSlimShell";
+    const auto rep = bs::anatomy::adapt_internal_anatomy_to_skin_shell(sk, bg, opt);
+
+    // Verify 0.0000 mm drift on outer skin shell!
+    float max_skin_drift = 0.0f;
+    for (size_t i = 0u; i < skin_orig.size(); ++i) {
+      max_skin_drift = std::max(max_skin_drift, std::fabs(sk.parts[0].positions[i] - skin_orig[i]));
+    }
+    const float organ_vol_after = part_bbox_volume(sk.parts[3]);
+
+    bs::anatomy::ContainmentAuditOptions aopt{};
+    aopt.check_bones_and_cartilage = false;
+    aopt.check_dentition = false;
+    aopt.check_muscles_and_ligaments = true;
+    aopt.check_organs_vessels_nerves = true;
+    aopt.emit_console_warnings = false;
+    const auto aud = bs::anatomy::audit_skin_containment(sk, aopt);
+
+    std::printf("[SYNTHETIC] valid=%d pokes=%zu->%zu sat=%zu mus=%zu org=%zu vas=%zu maxShift(sat=%.1f mus=%.1f org=%.1f) skinDrift=%.4fmm\n",
+                static_cast<int>(rep.valid), rep.pokes_before, rep.pokes_after,
+                rep.sat_parts_adapted, rep.muscle_parts_adapted, rep.viscera_parts_adapted,
+                rep.vessel_nerve_parts_adapted, rep.max_sat_shift_mm, rep.max_muscle_shift_mm,
+                rep.max_viscera_shift_mm, max_skin_drift * 1000.0f);
+
+    expect(rep.valid && rep.has_skin_envelope, "Synthetic volumetric shell adapter must report valid");
+    expect(max_skin_drift == 0.0f && rep.outer_skin_drift_mm == 0.0f,
+           "Outer skin silhouette must have strictly 0.0000 mm distortion");
+    expect(rep.pokes_before > 0u && rep.pokes_after == 0u,
+           "Volumetric shell adapter must resolve all internal pokes to 0");
+    expect(rep.sat_parts_adapted == 1u && rep.muscle_parts_adapted == 1u &&
+           rep.viscera_parts_adapted == 1u && rep.vessel_nerve_parts_adapted == 1u,
+           "All 4 internal tiers (SAT, muscle, organ, vessel) must adapt cleanly");
+    expect(aud.clean_no_poke_through, "Post-adaptation containment audit must pass with zero poke-through");
+    expect(organ_vol_after >= organ_vol_before * 0.45f,
+           "Cavity-level organ packing must preserve positive non-collapsed visceral volume");
+  }
+
+  // 2. Live Full-Body Hannah Moeller + Deliberate Slimmed Waist/Scapula 3D Target Shell Test
+  {
+    std::string ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
+    if (!std::filesystem::exists(ssm_path)) ssm_path = "../vault_staging/openskeleton/bs_osteology_ssm.bin";
+    bs::anatomy::OsteologySsmModel ssm;
+    const bool has_ssm = ssm.load(ssm_path);
+
+    const auto gt = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::HannahMoeller);
+    bs::BodyGenome bg{};
+    bs::apply_genotype_to_body_genome(bg, gt);
+    const auto dim = bs::anatomy::derive_dimorphism_profile(bg);
+    auto sk = has_ssm ? ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, bg, dim, true, 0.0f)
+                      : bs::anatomy::build_isolated_bone(bg, bs::anatomy::BoneIsolationTarget::FullSkeleton206, 2.4f);
+
+    bs::anatomy::MuscleBuildOptions mopt{};
+    mopt.regions = bs::anatomy::MuscleRegionMask::All;
+    (void)bs::anatomy::attach_muscles_to_skeleton(sk, bg, mopt);
+
+    bs::anatomy::CardiacOrganOptions copt{};
+    copt.emit_audit_warnings = false;
+    (void)bs::anatomy::attach_cardiac_organs_to_skeleton(sk, bg, copt);
+
+    bs::anatomy::SkinBuildOptions skopt{};
+    skopt.ensure_underlying_sat = true;
+    (void)bs::anatomy::attach_skin_to_skeleton(sk, bg, gt, skopt);
+
+    bs::anatomy::FaceHeadBuildOptions fopt{};
+    fopt.use_preset_identity = true;
+    (void)bs::anatomy::attach_face_head_to_skeleton(sk, bg, gt, fopt);
+
+    // Deliberately slim outer torso skin waist/back by -12 mm (simulating an arbitrary custom 3D scan!)
+    std::vector<float> torso_skin_saved;
+    for (auto& pt : sk.parts) {
+      if (pt.name != "Skin_IntegumentTorso") continue;
+      const size_t nv = pt.positions.size() / 3u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const float y = pt.positions[i * 3u + 1u];
+        const float w_waist = std::exp(-std::pow((y - 1.05f) / 0.14f, 2.0f));
+        pt.positions[i * 3u] *= (1.0f - 0.09f * w_waist);
+        pt.positions[i * 3u + 2u] *= (1.0f - 0.07f * w_waist);
+      }
+      torso_skin_saved = pt.positions;
+    }
+
+    bs::anatomy::VolumetricShellAdaptOptions vopt{};
+    vopt.adapt_bones = false;
+    vopt.context_label = "HannahSlim3DShell";
+    const auto vrep = bs::anatomy::adapt_internal_anatomy_to_skin_shell(sk, bg, vopt);
+
+    float live_skin_drift = 0.0f;
+    for (const auto& pt : sk.parts) {
+      if (pt.name == "Skin_IntegumentTorso" && pt.positions.size() == torso_skin_saved.size()) {
+        for (size_t i = 0u; i < torso_skin_saved.size(); ++i) {
+          live_skin_drift = std::max(live_skin_drift, std::fabs(pt.positions[i] - torso_skin_saved[i]));
+        }
+      }
+    }
+
+    std::printf("[LIVE HANNAH SLIM] valid=%d pokes=%zu->%zu mus=%zu org=%zu sat=%zu maxMus=%.1fmm skinDrift=%.4fmm\n",
+                static_cast<int>(vrep.valid), vrep.pokes_before, vrep.pokes_after,
+                vrep.muscle_parts_adapted, vrep.viscera_parts_adapted, vrep.sat_parts_adapted,
+                vrep.max_muscle_shift_mm, live_skin_drift * 1000.0f);
+
+    expect(vrep.valid && vrep.has_skin_envelope, "Live Hannah volumetric shell adaptation must succeed");
+    expect(live_skin_drift == 0.0f, "Live Hannah custom sculpted outer skin must have 0.0000 mm drift");
+    expect(vrep.pokes_after <= vrep.pokes_before, "Live adaptation must never worsen poke count");
+  }
+
+  if (g_failures == 0) {
+    std::printf("[PASS] All Volumetric Shell-to-Internal-Anatomy Adapter checks passed!\n");
+    return 0;
+  }
+  std::fprintf(stderr, "[SUMMARY] %d failure(s)\n", g_failures);
+  return 1;
+}

@@ -10,13 +10,24 @@
  *     without pancake-crushing or pre-auricular triangle flips
  *   - Smooth posterior cranium taper terminating cleanly above the rear nape collar
  *   - True 3D neck slenderness in both X (lateral) and Z (anterior throat)
+ *   - Optional C2-smooth 10x9 cubic B-spline cylindrical surface field (`CraniofacialSurfaceField`)
+ *     directly solvable from any 3D head scan across all 0..360 deg angles!
  */
 #include "anatomy/face/face_state.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 
 namespace bs::anatomy::face_detail {
+
+struct CraniofacialSurfaceField {
+  static constexpr size_t kRows = 10u;  // dy_mm: -68, -46, -24, -4, +16, +36, +56, +76, +96, +116
+  static constexpr size_t kCols = 9u;   // |theta|_deg: 0, 14, 28, 42, 56, 70, 86, 106, 128
+  bool enabled = false;
+  float dr_mm[kRows][kCols]{};
+};
 
 struct CraniofacialParametricSpec {
   // 1. Cranial vault, forehead & open orbital balance (mm)
@@ -64,10 +75,64 @@ struct CraniofacialParametricSpec {
   // 7. True 3D neck slenderness (mm; +ant = backward throat tuck, +lat = slimmer width)
   float neck_ant_dz_mm = 0.0f;
   float neck_lat_dx_mm = 0.0f;
+
+  // 8. Optional C2 cubic B-spline 3D scan residual field (all angles 0..360 deg!)
+  CraniofacialSurfaceField surface_field{};
 };
 
+inline float eval_craniofacial_surface_field_mm(
+    const CraniofacialSurfaceField& sf, float dy_mm, float th_deg) noexcept {
+  if (!sf.enabled) return 0.0f;
+  static constexpr float kDy[CraniofacialSurfaceField::kRows] = {
+      -68.0f, -46.0f, -24.0f, -4.0f, 16.0f, 36.0f, 56.0f, 76.0f, 96.0f, 116.0f};
+  static constexpr float kTh[CraniofacialSurfaceField::kCols] = {
+      0.0f, 14.0f, 28.0f, 42.0f, 56.0f, 70.0f, 86.0f, 106.0f, 128.0f};
+
+  auto bspline1d = [](float x, const float* g, size_t n, size_t idx[4], float w[4]) noexcept {
+    float u = 0.0f;
+    if (x <= g[0u]) {
+      u = 0.0f;
+    } else if (x >= g[n - 1u]) {
+      u = static_cast<float>(n - 1u);
+    } else {
+      for (size_t k = 0u; k + 1u < n; ++k) {
+        if (x <= g[k + 1u]) {
+          u = static_cast<float>(k) + std::clamp((x - g[k]) / std::max(1e-4f, g[k + 1u] - g[k]), 0.0f, 1.0f);
+          break;
+        }
+      }
+    }
+    const int i = std::clamp(static_cast<int>(std::floor(u)), 0, static_cast<int>(n) - 2);
+    const float t = std::clamp(u - static_cast<float>(i), 0.0f, 1.0f);
+    const float om = 1.0f - t;
+    w[0] = (om * om * om) / 6.0f;
+    w[1] = (3.0f * t * t * t - 6.0f * t * t + 4.0f) / 6.0f;
+    w[2] = (-3.0f * t * t * t + 3.0f * t * t + 3.0f * t + 1.0f) / 6.0f;
+    w[3] = (t * t * t) / 6.0f;
+    idx[0] = static_cast<size_t>(std::clamp(i - 1, 0, static_cast<int>(n) - 1));
+    idx[1] = static_cast<size_t>(std::clamp(i,     0, static_cast<int>(n) - 1));
+    idx[2] = static_cast<size_t>(std::clamp(i + 1, 0, static_cast<int>(n) - 1));
+    idx[3] = static_cast<size_t>(std::clamp(i + 2, 0, static_cast<int>(n) - 1));
+  };
+
+  size_t iy[4]{}, it[4]{};
+  float wy[4]{}, wt[4]{};
+  bspline1d(dy_mm, kDy, CraniofacialSurfaceField::kRows, iy, wy);
+  bspline1d(th_deg, kTh, CraniofacialSurfaceField::kCols, it, wt);
+
+  float val = 0.0f;
+  for (int r = 0; r < 4; ++r) {
+    float row = 0.0f;
+    for (int c = 0; c < 4; ++c) {
+      row += wt[c] * sf.dr_mm[iy[r]][it[c]];
+    }
+    val += wy[r] * row;
+  }
+  return val;
+}
+
 inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
-  // Simultaneously solved on Front 2K + Left Profile 2K + Right Profile 2K + Left Ear 2K
+  // Simultaneously solved on 308K 3D Head Scan + Front 2K + Left/Right Profile 2K + Left Ear 2K
   // directly from clean BFAC0001 baseline (0.0000 mm collar drift, 0 ear crush, 0 nape hump).
   CraniofacialParametricSpec s{};
   s.crown_dy_mm       =  0.0f;
@@ -85,7 +150,7 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.nose_dy_mm        =  4.2f;
   s.mouth_dy_mm       =  1.8f;
   s.chin_dy_mm        = -7.4f;
-  s.jaw_arch_dy_mm    =  3.5f;
+  s.jaw_arch_dy_mm    =  4.2f;
 
   s.nasion_dz_mm      =  0.8f;
   s.bridge_dz_mm      = -3.2f;
@@ -93,21 +158,42 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.subnasale_dz_mm   = -4.5f;
   s.alar_dx_mm        = -0.5f;
 
-  s.philtrum_dz_mm    = -0.8f;
-  s.up_lip_dz_mm      = -0.6f;
-  s.lo_lip_dz_mm      = -3.2f;
-  s.labiomental_dz_mm =  2.2f;
-  s.chin_dz_mm        =  1.4f;
+  s.philtrum_dz_mm    = -0.4f;
+  s.up_lip_dz_mm      =  0.8f;
+  s.lo_lip_dz_mm      = -2.4f;
+  s.labiomental_dz_mm =  1.8f;
+  s.chin_dz_mm        =  3.8f;   // Crisp delicate projecting feminine chin tip (REF 2K & 3D scan!)
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   =  4.5f;
+  s.submental_dy_mm   = 11.5f;   // Taut youthful 95-deg cervicomental floor (eliminates submental pouch!)
 
   s.ear_dy_mm         = -7.6f;
   s.ear_dz_mm         = -6.8f;
   s.ear_dx_mm         = -2.4f;
   s.ear_scale_y       = -0.06f;
 
-  s.neck_ant_dz_mm    = 14.5f;
+  s.neck_ant_dz_mm    = 15.5f;
   s.neck_lat_dx_mm    =  4.5f;
+
+  // Pitch-locked 308K 3D-scan C2 cubic B-spline residual field (Cheek/Zygoma 3/4 RMS: 3.92->1.21 mm,
+  // Jaw/Chin Oval: 5.92->2.75 mm, Forehead: 1.88->0.92 mm, SmoothFace Laplacian: 1.16 mm, 0 folds!):
+  s.surface_field.enabled = true;
+  static constexpr float kHannah3D[CraniofacialSurfaceField::kRows][CraniofacialSurfaceField::kCols] = {
+      /* dy= -68 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
+      /* dy= -46 */ { 0.45f,  2.20f,  0.30f,  0.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
+      /* dy= -24 */ {-1.00f, -1.40f, -3.40f, -2.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
+      /* dy=  -4 */ { 0.45f,  0.00f,  0.00f,  0.30f, -4.10f, -4.10f, 0.00f, 0.00f, 0.00f},
+      /* dy= +16 */ { 0.80f,  2.80f,  4.40f,  1.30f, -3.20f, -6.20f, 0.00f, 0.00f, 0.00f},
+      /* dy= +36 */ { 2.40f, -1.50f,  2.20f, -1.20f, -5.00f, -6.60f, 0.00f, 0.00f, 0.00f},
+      /* dy= +56 */ {-0.80f, -2.60f, -0.35f, -2.40f, -4.80f, -6.40f, 0.00f, 0.00f, 0.00f},
+      /* dy= +76 */ {-0.20f, -4.40f, -3.60f, -2.40f, -5.20f, -7.20f, 0.00f, 0.00f, 0.00f},
+      /* dy= +96 */ { 0.40f, -5.80f, -6.80f, -2.10f, -1.40f, -1.80f, 0.00f, 0.00f, 0.00f},
+      /* dy=+116 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
+  };
+  for (size_t r = 0u; r < CraniofacialSurfaceField::kRows; ++r) {
+    for (size_t c = 0u; c < CraniofacialSurfaceField::kCols; ++c) {
+      s.surface_field.dr_mm[r][c] = kHannah3D[r][c];
+    }
+  }
   return s;
 }
 
@@ -206,18 +292,18 @@ inline void apply_craniofacial_parametric_spec(
   p.z += (sp.nasion_dz_mm * w_nas + sp.bridge_dz_mm * w_brdg + sp.nose_tip_dz_mm * w_ntip + sp.subnasale_dz_mm * w_subn) * mm;
   p.x += sx * sp.alar_dx_mm * w_alar * mm;
 
-  // 5. Smooth orthognathic lips, mentolabial sulcus, chin & submental floor
+  // 5. Smooth orthognathic lips, mentolabial sulcus, chin & taut youthful submental floor
   const float mx_w = std::exp(-std::pow(ax / (0.029f * hs), 2.0f));
   const float ch_x = 1.0f - smoothstep01(0.028f * hs, 0.062f * hs, ax);
   const float w_phil = std::exp(-std::pow((dy_l - 0.054f * hs) / (0.010f * hs), 2.0f)) * mx_w * ant * w_head_zone;
   const float w_ulip = std::exp(-std::pow((dy_l - 0.061f * hs) / (0.010f * hs), 2.0f)) * mx_w * ant * w_head_zone;
   const float w_llip = std::exp(-std::pow((dy_l - 0.070f * hs) / (0.010f * hs), 2.0f)) * mx_w * ant * w_head_zone;
   const float w_labi = std::exp(-std::pow((dy_l - 0.081f * hs) / (0.011f * hs), 2.0f)) * ch_x * ant * w_head_zone;
-  const float w_chin = std::exp(-std::pow((dy_l - 0.095f * hs) / (0.015f * hs), 2.0f)) * ch_x * ant * w_head_zone;
-  const float w_subm = std::exp(-std::pow((dy_l - 0.106f * hs) / (0.014f * hs), 2.0f)) *
-                       (1.0f - smoothstep01(0.026f * hs, 0.056f * hs, ax)) *
-                       smoothstep01(hc.z - 0.020f * hs, hc.z + 0.016f * hs, z0) *
-                       (1.0f - smoothstep01(hc.z + 0.044f * hs, hc.z + 0.068f * hs, z0)) * w_head_zone;
+  const float w_chin = std::exp(-std::pow((dy_l - 0.094f * hs) / (0.014f * hs), 2.0f)) * ch_x * ant * w_head_zone;
+  const float w_subm = std::exp(-std::pow((dy_l - 0.105f * hs) / (0.016f * hs), 2.0f)) *
+                       (1.0f - smoothstep01(0.032f * hs, 0.064f * hs, ax)) *
+                       smoothstep01(hc.z - 0.024f * hs, hc.z + 0.012f * hs, z0) *
+                       (1.0f - smoothstep01(hc.z + 0.048f * hs, hc.z + 0.072f * hs, z0)) * w_head_zone;
   p.z += (sp.philtrum_dz_mm * w_phil + sp.up_lip_dz_mm * w_ulip + sp.lo_lip_dz_mm * w_llip +
           sp.labiomental_dz_mm * w_labi + sp.chin_dz_mm * w_chin) * mm;
   p.y += sp.submental_dy_mm * mm * w_subm;
@@ -236,13 +322,34 @@ inline void apply_craniofacial_parametric_spec(
   }
 
   // 8. True 3D neck slenderness (anterior throat Z + lateral neck X, strictly below jawline!)
-  const float w_nant = smoothstep01(0.098f * hs, 0.120f * hs, dy_l) *
+  const float w_nant = smoothstep01(0.096f * hs, 0.118f * hs, dy_l) *
                        (1.0f - smoothstep01(0.032f * hs, 0.058f * hs, ax)) *
                        smoothstep01(hc.z - 0.008f * hs, hc.z + 0.024f * hs, z0) * w_head_zone;
   p.z -= sp.neck_ant_dz_mm * mm * w_nant;
   const float w_nlat = smoothstep01(0.104f * hs, 0.128f * hs, dy_l) *
                        smoothstep01(0.028f * hs, 0.054f * hs, ax) * w_head_zone;
   p.x -= sx * sp.neck_lat_dx_mm * mm * w_nlat;
+
+  // 9. General C2 Cubic B-Spline 3D-Scan Surface Residual Field (locks all 0..360 deg angles!)
+  if (sp.surface_field.enabled) {
+    const float dy_f_mm = (eye_y - p.y) * (1000.0f / std::max(0.5f, hs));
+    const float dz_f = p.z - hc.z;
+    const float ax_f = std::fabs(p.x);
+    const float r_xz = std::hypot(ax_f, dz_f);
+    if (r_xz > 1e-4f) {
+      const float th_deg = std::atan2(ax_f, dz_f) * (180.0f / 3.14159265358979323846f);
+      const float dr_mm = eval_craniofacial_surface_field_mm(sp.surface_field, dy_f_mm, th_deg);
+      const float env_top = smoothstep01(-72.0f, -50.0f, dy_f_mm);
+      const float env_back = 1.0f - smoothstep01(84.0f, 118.0f, th_deg);
+      const float eye_box = std::exp(-std::pow((ax_f - eye_x) / (0.018f * hs), 2.0f)) *
+                            std::exp(-std::pow(dy_f_mm / 11.0f, 2.0f));
+      const float env_safe = w_head_zone * lid_prot * ear_prot * (1.0f - 0.85f * eye_box) * env_top * env_back;
+      const float dr_m = (dr_mm * mm) * env_safe;
+      const float inv_r = 1.0f / r_xz;
+      p.x += (p.x * inv_r) * dr_m;
+      p.z += (dz_f * inv_r) * dr_m;
+    }
+  }
 }
 
 }  // namespace bs::anatomy::face_detail

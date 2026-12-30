@@ -72,27 +72,30 @@ void apply_hannah_1to1_vertex_sculpt(
     }
   }
 
-  // 3. Soft Natural Closed-Lip Stomion Seal, Subtle Philtrum Columns & Plush Vermilion Cushion (ZERO beak!)
-  const float m_y_live = eye_y - 0.0622f * h_scale;
+  // 3. Soft Natural Closed-Lip Stomion Seal, Subtle Philtrum Columns & Plush Vermilion Cushion (ZERO beak/curl!)
+  // Lock `m_y_live` directly to live shifted BFAC stomion (`mouth_ctr.y - 4.95 mm - 1.8 mm`) so the upper lip
+  // never yanks upward into a thin curled edge or opens a dark resting slit!
+  const float m_y_live = st.mouth_ctr.y - 0.00675f * h_scale;
   if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
-    const float stom_target_y = m_y_live - 0.00045f * std::exp(-std::pow(ax / (0.0055f * h_scale), 2.0f)) * h_scale +
-                                0.00035f * smoothstep01(0.020f * h_scale, 0.028f * h_scale, ax) * h_scale;
-    const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0058f * h_scale), 2.0f)) *
-                            (1.0f - smoothstep01(0.028f * h_scale, 0.042f * h_scale, ax)) * ant_mask * w_lips;
-    p.y += (stom_target_y - p.y) * 0.96f * stom_seal;
-    p.z += 0.00105f * stom_seal * h_scale;
+    const float stom_target_y = m_y_live - 0.00030f * std::exp(-std::pow(ax / (0.0060f * h_scale), 2.0f)) * h_scale +
+                                0.00055f * smoothstep01(0.018f * h_scale, 0.028f * h_scale, ax) * h_scale;
+    const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0046f * h_scale), 2.0f)) *
+                            (1.0f - smoothstep01(0.026f * h_scale, 0.040f * h_scale, ax)) * ant_mask * w_lips;
+    p.y += (stom_target_y - p.y) * 0.42f * stom_seal;
+    p.z += 0.00065f * stom_seal * h_scale;
   }
-  if (ant_mask > 0.25f && ax < 0.046f * h_scale && dy_live > 0.044f * h_scale && dy_live < 0.092f * h_scale) {
-    const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0040f * h_scale)) / (0.0034f * h_scale), 2.0f)) *
-                            std::exp(-std::pow(ax / (0.0180f * h_scale), 2.0f)) * ant_mask;
-    const float lo_lip_3d = std::exp(-std::pow((p.y - (m_y_live - 0.0056f * h_scale)) / (0.0054f * h_scale), 2.0f)) *
-                            std::exp(-std::pow(ax / (0.0210f * h_scale), 2.0f)) * ant_mask;
-    const float bow_col   = std::exp(-std::pow((p.y - (m_y_live + 0.0110f * h_scale)) / (0.0062f * h_scale), 2.0f)) * ant_mask;
+  if (ant_mask > 0.25f && ax < 0.046f * h_scale && dy_live > 0.044f * h_scale && dy_live < 0.094f * h_scale) {
+    const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0044f * h_scale)) / (0.0038f * h_scale), 2.0f)) *
+                            std::exp(-std::pow(ax / (0.0190f * h_scale), 2.0f)) * ant_mask;
+    const float lo_lip_3d = std::exp(-std::pow((p.y - (m_y_live - 0.0054f * h_scale)) / (0.0052f * h_scale), 2.0f)) *
+                            std::exp(-std::pow(ax / (0.0205f * h_scale), 2.0f)) * ant_mask;
+    const float bow_col   = std::exp(-std::pow((p.y - (m_y_live + 0.0115f * h_scale)) / (0.0062f * h_scale), 2.0f)) * ant_mask;
     const float phil_cols = (std::exp(-std::pow((ax - 0.0052f * h_scale) / (0.0024f * h_scale), 2.0f)) -
                              0.85f * std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f))) * bow_col;
-    const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0040f * h_scale), 2.0f)) *
-                            std::exp(-std::pow((ax - 0.0280f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
-    p.z += (0.00145f * up_lip_3d + 0.00185f * lo_lip_3d + 0.00042f * phil_cols - 0.00095f * comm_pkt) * h_scale;
+    const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0042f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((ax - 0.0275f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
+    p.z += (0.00195f * up_lip_3d + 0.00175f * lo_lip_3d + 0.00042f * phil_cols - 0.00080f * comm_pkt) * h_scale;
+    p.y += 0.00065f * comm_pkt * h_scale;
   }
 
   // 4. Delicate Soft Nasal Tip & Nostril Rim Refinement (gentle organic contour, zero sharp wedge!)
@@ -708,17 +711,17 @@ void apply_sabina_1to1_vertex_sculpt(
                            ear_excl * ear_box_excl * w_head_zone;
   x -= sx * 0.0085f * chin_x_env * hs;
   // Softly round Sabine's central menton tip (prevents flat horizontal chin bottom edge!)
-  const float menton_round = std::exp(-std::pow((dy0 - 0.104f * hs) / (0.014f * hs), 2.0f)) *
-                             std::exp(-std::pow(ax / (0.018f * hs), 2.0f)) *
+  const float menton_round = std::exp(-std::pow((dy0 - 0.105f * hs) / (0.014f * hs), 2.0f)) *
+                             std::exp(-std::pow(ax / (0.015f * hs), 2.0f)) *
                              smoothstep01(head_c.z - 0.010f * hs, head_c.z + 0.030f * hs, z0) * w_head_zone;
-  y -= 0.0024f * menton_round * hs;
+  y -= 0.0038f * menton_round * hs;
   // Soft feminine oval lower-chin corner taper (rounds square lateral chin corners cleanly into Sabine's photo oval!).
-  const float chin_sq_w = std::exp(-std::pow((dy0 - 0.095f * hs) / (0.015f * hs), 2.0f)) *
-                          smoothstep01(0.012f * hs, 0.030f * hs, ax) *
+  const float chin_sq_w = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.017f * hs), 2.0f)) *
+                          smoothstep01(0.011f * hs, 0.026f * hs, ax) *
                           (1.0f - smoothstep01(0.044f * hs, 0.062f * hs, ax)) *
                           smoothstep01(head_c.z - 0.012f * hs, head_c.z + 0.028f * hs, z0) * w_head_zone;
-  x -= sx * 0.0032f * chin_sq_w * hs;
-  y += 0.0018f * chin_sq_w * hs;
+  x -= sx * 0.0042f * chin_sq_w * hs;
+  y += 0.0036f * chin_sq_w * hs;
 
   // 6. Unified C2 posterior cranium compaction (identical smooth formulation to Hannah: AP ~ 192 mm, CI ~ 74, 0 flips!).
   const float z_pivot = head_c.z + 0.032f * hs;

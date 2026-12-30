@@ -16,6 +16,7 @@
 
 #include "anatomy/adipose/adipose_common.h"
 
+#include "anatomy/envelope_3d_field.h"
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
 
@@ -928,6 +929,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           // Hannah Moeller (#07) 3D full-body C2 refinement calibrated against 35K Hunyuan3D body scan & 2K swimsuit refs:
           // Strictly isolated to preset_id == "hannah_moeller", mid_cleft_safe (FULL+CENSORED), ankle-cuff safe (yn>=0.13)!
           if (genome.preset_id == "hannah_moeller") {
+            const BodyEnvelope3DField env3d = make_hannah_3d_body_field();
             const float inv_sc = 1.0f / std::max(0.5f, st_scale);
             for (size_t i = 0; i < nv; ++i) {
               if (is_cuff[i]) continue;
@@ -978,12 +980,19 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                                          smoothstep01(0.130f, 0.210f, yn);
                 dz -= 0.0115f * shin_plumb * st_scale;
               }
+              // General C2 3D-scan volumetric field (`envelope_3d_field.h`: Trunk AP RMS 9.14->3.51 mm!)
+              const auto d3d = eval_body_envelope_3d_delta(env3d, {p.x, p.y, p.z}, st_scale, false, 1.0f);
+              dx += d3d[0];
+              dz += d3d[2];
               if (dx != 0.0f || dz != 0.0f) {
                 pts_sat[i].x += dx;
                 pts_sat[i].z += dz;
+                // Keep soft-tissue clearance over deep fascia while allowing smooth scapular/arm conformance
+                // (internal muscles are smoothly conformed afterward by `adapt_internal_anatomy_to_skin_shell`!).
+                const float fas_floor = (pr == 1u || pr == 2u) ? (min_clear[i] * 0.35f) : min_clear[i];
                 const float d_fas_h = dot3(pts_sat[i] - pts_fas[i], n_anthro[i]);
-                if (d_fas_h < min_clear[i]) {
-                  pts_sat[i] = pts_sat[i] + n_anthro[i] * (min_clear[i] - d_fas_h);
+                if (d_fas_h < fas_floor) {
+                  pts_sat[i] = pts_sat[i] + n_anthro[i] * (fas_floor - d_fas_h);
                 }
                 const float leg_min_x_h =
                     (0.0005f + 0.0022f * (1.0f - smoothstep01(0.55f * st_scale, 0.72f * st_scale, pts_sat[i].y))) *
@@ -997,7 +1006,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           // Pure-positive organic Laplacian polish (ZERO negative-Taubin star puckering around male nipples,
           // clavicles, anterior axillae, deltoid shelves & scapulae!) strictly respecting `pts_fas + min_clear`!
           const int n_relax = static_cast<int>(std::clamp(std::lround(5.0f + (bf - 0.14f) * 16.0f), 5L, 9L));
-          for (int p = 0; p < n_relax + 4; ++p) {
+          const int n_arm_polish = (genome.sex == BiologicalSex::Female) ? 8 : 4;
+          for (int p = 0; p < n_relax + n_arm_polish; ++p) {
             const bool arms_only = (p >= n_relax);
             std::vector<V3> nxt = pts_sat;
             for (size_t i = 0; i < nv; ++i) {

@@ -3,6 +3,9 @@
 
 #include "studio_render_common.h"
 
+#include "anatomy/soft_tissue_biomechanics.h"
+#include "anatomy/volumetric_shell_adapter.h"
+
 namespace bs::studio_render_detail {
 
 void eval_post_torso(
@@ -118,6 +121,35 @@ void eval_pose(
                         crep.contacts_resolved, static_cast<int>(crep.deflected_off_cranium),
                         static_cast<int>(crep.deflected_off_thigh_knee));
           }
+          // Phase M2: Living Soft-Tissue Biomechanics in canonical rest frame BEFORE LBS posing
+          // (Cooper's ligament gravity equilibrium + pose-coupled muscle contraction & joint-crease compliance
+          // synchronously across Skin + SAT so dermal clearance stays 100% invariant in extreme poses!)
+          {
+            bs::anatomy::SoftTissueBiomechanicsState st_bio{};
+            if (pose_name == "vertical_split" || pose_name == "hannah_vertical_split") {
+              st_bio.gravity_dir = {0.0f, 0.92f, 0.38f};  // Inverted forward-fold torso frame
+            }
+            st_bio.head_yaw_deg = pe[3][1] + pe[4][1];
+            st_bio.head_pitch_deg = pe[3][0] + pe[4][0];
+            st_bio.left_shoulder_elev_deg = std::hypot(pe[8][0], pe[8][2]);
+            st_bio.right_shoulder_elev_deg = std::hypot(pe[9][0], pe[9][2]);
+            st_bio.left_elbow_flex_deg = std::fabs(pe[10][0]);
+            st_bio.right_elbow_flex_deg = std::fabs(pe[11][0]);
+            st_bio.left_hip_flex_deg = std::fabs(pe[14][0]);
+            st_bio.right_hip_flex_deg = std::fabs(pe[15][0]);
+            st_bio.left_knee_flex_deg = std::fabs(pe[16][0]);
+            st_bio.right_knee_flex_deg = std::fabs(pe[17][0]);
+            st_bio.left_ankle_plantar_deg = std::fabs(pe[18][0]);
+            st_bio.right_ankle_plantar_deg = std::fabs(pe[19][0]);
+            st_bio.outfit = ctx.active_outfit;
+            st_bio.enable_garment_contact = false;  // Handled post-pose by Phase M1 without double-indenting
+            const auto bio_rep = bs::anatomy::apply_living_soft_tissue_biomechanics(sk, g, st_bio);
+            if (bio_rep.skin_verts_deformed > 0u) {
+              std::printf("[bs_studio_render] Phase M2 Living Soft-Tissue Biomechanics: skin=%zu sat=%zu grav=%.2fmm mus=%.2fmm\n",
+                          bio_rep.skin_verts_deformed, bio_rep.sat_verts_deformed,
+                          bio_rep.max_gravity_shift_mm, bio_rep.max_muscle_bulge_mm);
+            }
+          }
           bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &g);
           // Phase M1: Soft-Tissue Garment Indentation + Contralateral Neck SCM Tendon Tension!
           bs::anatomy::SoftTissuePoseDeformOptions m1_opt{};
@@ -184,6 +216,18 @@ void eval_containment(
   auto& mouth_open_live_strip = ctx.mouth_open_live_strip;
 
     if (skin_mode == "full" && !xray_mode && !heart_only && !oral_only && !nasal_anatomy && !lacrimal_anatomy && !ear_anatomy) {
+      // Phase M3 Volumetric Shell-to-Internal-Anatomy Adaptation: smoothly conforms internal SAT, fascia,
+      // muscles, visceral organs, vessels & nerves INSIDE the finalized outer 3D skin shell (0.000 mm skin drift!)
+      bs::anatomy::VolumetricShellAdaptOptions vs_opt{};
+      vs_opt.allow_open_oral_aperture = mouth_open_live_strip;
+      vs_opt.context_label = !gt_inst.preset_id.empty() ? std::string(gt_inst.preset_id) : ("Body_" + pose_name);
+      const auto vs_rep = bs::anatomy::adapt_internal_anatomy_to_skin_shell(sk, ctx.g, vs_opt);
+      if (vs_rep.total_verts_adapted > 0u) {
+        std::printf("[bs_studio_render] Phase M3 Volumetric Shell Adapter: pokes=%zu->%zu sat=%zu mus=%zu org=%zu vas=%zu skinDrift=%.4fmm\n",
+                    vs_rep.pokes_before, vs_rep.pokes_after, vs_rep.sat_parts_adapted,
+                    vs_rep.muscle_parts_adapted, vs_rep.viscera_parts_adapted,
+                    vs_rep.vessel_nerve_parts_adapted, vs_rep.outer_skin_drift_mm);
+      }
       // Always run the Anatomical Containment Engine BEFORE stripping internal layers so raw bone/muscle/organ
       // poke-throughs are never silently swept under the rug!
       bs::anatomy::ContainmentAuditOptions ca_opt{};

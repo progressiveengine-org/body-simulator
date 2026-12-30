@@ -204,8 +204,8 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H63 Zero-Poke-Through Flush Collar Rim: +0.05 mm exterior seating prevents torso bell-tongue clipping!
-          const V3 seated = best_tp + best_tn * (0.00005f * h_scale);
+          // Phase H63/H65 Watertight Flush Collar Rim: +0.25 mm exterior seating eliminates both torso poke & slit!
+          const V3 seated = best_tp + best_tn * (0.00025f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -366,8 +366,8 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
-            if (dy_ab > 0.0035f * h_scale) {
-              const float tw = smoothstep01(0.0035f * h_scale, 0.0160f * h_scale, dy_ab);
+            if (dy_ab > 0.0075f * h_scale) {
+              const float tw = smoothstep01(0.0075f * h_scale, 0.0220f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

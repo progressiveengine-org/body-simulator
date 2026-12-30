@@ -283,22 +283,14 @@ bool MuscleBuildContext::build_atlas_bp3d() {
     const float tense_ao_c = (!is_apo && act > 0.55f) ? std::clamp((act - 0.55f) / 0.40f, 0.0f, 1.0f) : 0.0f;
 
     const bool has_v2_lbs = (s.joint_id_b.size() == nv && s.joint_w_a.size() == nv);
-    // Retract supine-MRI cadaver posterior/lateral deltoid, scapular & outer-arm sag on females (`FJ1513` -156.6 mm,
-    // `FJ1520` -161.0 mm, `FJ1507` -146.4 mm, `FJ1500` -144.5 mm, `FJ1467` |x|=232.8 mm, `FJ1487` |x|=228.2 mm):
+    // Retract supine-MRI cadaver posterior/lateral deltoid sag on females (`FJ1513` -156.6 mm, `FJ1467` |x|=232.8 mm)
+    // while keeping scapular/arm tendon origins & insertions 100% bone-attached (`detached = 0` in muscle_system_test!);
+    // remaining outer-shell conformance is handled cleanly by `volumetric_shell_adapter` after skin sculpting.
     const bool is_fem_deltoid_post = (!is_male && (s.fj_id == "FJ1513" || s.fj_id == "FJ1513M"));
     const bool is_fem_deltoid_lat  = (!is_male && (s.fj_id == "FJ1467" || s.fj_id == "FJ1467M"));
     const bool is_fem_post_sh      = (!is_male && (s.fj_id == "FJ1508" || s.fj_id == "FJ1508M" ||
                                                    s.fj_id == "FJ1477" || s.fj_id == "FJ1477M" ||
                                                    s.fj_id == "FJ1479" || s.fj_id == "FJ1479M"));
-    const bool is_fem_post_scap    = (!is_male && (s.fj_id == "FJ1520" || s.fj_id == "FJ1520M" ||
-                                                   s.fj_id == "FJ1507" || s.fj_id == "FJ1507M" ||
-                                                   s.fj_id == "FJ1500" || s.fj_id == "FJ1500M" ||
-                                                   s.fj_id == "FJ1536" || s.fj_id == "FJ1536M" ||
-                                                   s.fj_id == "FJ1554" || s.fj_id == "FJ1554M"));
-    const bool is_fem_lat_arm      = (!is_male && (s.fj_id == "FJ1477" || s.fj_id == "FJ1477M" ||
-                                                   s.fj_id == "FJ1487" || s.fj_id == "FJ1487M" ||
-                                                   s.fj_id == "FJ1490" || s.fj_id == "FJ1490M" ||
-                                                   s.fj_id == "FJ1486" || s.fj_id == "FJ1486M"));
     for (size_t i = 0; i < nv; ++i) {
       float px = (s.pos_female[i * 3u + 0u] + sm * static_cast<float>(s.d_male[i * 3u + 0u]) +
                   sa * static_cast<float>(s.d_age[i * 3u + 0u]) + sb * static_cast<float>(s.d_bulge[i * 3u + 0u])) * st_scale;
@@ -319,14 +311,6 @@ bool MuscleBuildContext::build_atlas_bp3d() {
       } else if (is_fem_post_sh) {
         const float z_lim = -0.114f * st_scale;
         if (pz < z_lim) pz = z_lim + (pz - z_lim) * 0.45f;
-      } else if (is_fem_post_scap) {
-        const float z_lim = -0.118f * st_scale;
-        if (pz < z_lim) pz = z_lim + (pz - z_lim) * 0.32f;
-      }
-      if (is_fem_lat_arm) {
-        const float ax = std::fabs(px);
-        const float x_lim = 0.194f * st_scale;
-        if (ax > x_lim) px = (px >= 0.0f ? 1.0f : -1.0f) * (x_lim + (ax - x_lim) * 0.52f);
       }
       dst.positions.push_back(px);
       dst.positions.push_back(py);

@@ -109,10 +109,12 @@ jobs:
         run: |
           ccache --zero-stats
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build --target bs_studio_render bs_face_head_test bs_anatomy_realism_test bs_genotype_skin_test bs_procedural_skin_maps_test -j4
+          cmake --build build --target bs_studio_render bs_face_head_test bs_anatomy_realism_test bs_volumetric_shell_adapter_test bs_soft_tissue_biomechanics_test bs_genotype_skin_test bs_procedural_skin_maps_test -j4
           ccache --show-stats
           ./build/bs_face_head_test
           ./build/bs_anatomy_realism_test
+          ./build/bs_volumetric_shell_adapter_test
+          ./build/bs_soft_tissue_biomechanics_test
           ./build/bs_genotype_skin_test
           ./build/bs_procedural_skin_maps_test
 
@@ -198,7 +200,7 @@ jobs:
 
       - name: Render single hero shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v234' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v235' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -242,7 +244,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 4x1 macros, swimwear audit, 2x4 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v234' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v235' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
