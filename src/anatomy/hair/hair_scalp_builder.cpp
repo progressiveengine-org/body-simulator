@@ -113,7 +113,7 @@ void HairBuildState::build_scalp_layer() {
           // cleanly inside the skull below `ear_max_y + 0.024` on `HighPonytail` (where ~64K native 3D hair curves
           // provide dense hair coverage) so ZERO jagged brown triangles clip through post-auricular skin!
           const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail)
-                                          ? (1.0f - smoothstep01(ear_max_y + 0.016f * h_scale, ear_max_y + 0.038f * h_scale, f_pos[vi].y))
+                                          ? (1.0f - smoothstep01(ear_max_y + 0.004f * h_scale, ear_max_y + 0.022f * h_scale, f_pos[vi].y))
                                           : 0.0f;
           const float edge_recess = clamp01(std::max(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck), post_ear_tuck));
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
@@ -185,9 +185,12 @@ void HairBuildState::build_scalp_layer() {
         const float wb = static_cast<float>(atlas->follicles[b * 4u]) / 255.0f;
         const float wc = static_cast<float>(atlas->follicles[c * 4u]) / 255.0f;
         const float w_avg = (wa + wb + wc) / 3.0f;
-        if (w_avg < 0.44f) continue;
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
-        if (cfg.gather == GatherKind::HighPonytail && ctr.z < ear_z_ant + 0.008f * h_scale && ctr.y < ear_min_y + 0.010f * h_scale) continue;
+        const bool is_pt_temple = (cfg.gather == GatherKind::HighPonytail && std::fabs(ctr.x) > 0.044f * h_scale &&
+                                   ctr.y >= ear_max_y - 0.004f * h_scale && ctr.y <= head_c.y + 0.068f * h_scale &&
+                                   ctr.z >= ear_z_ant - 0.022f * h_scale && ctr.z <= head_c.z + 0.048f * h_scale);
+        if (w_avg < (is_pt_temple ? 0.18f : 0.44f)) continue;
+        if (cfg.gather == GatherKind::HighPonytail && ctr.z < ear_z_ant + 0.008f * h_scale && ctr.y < ear_min_y + 0.016f * h_scale) continue;
         float rec_w = 1.0f;
         if (is_lukas_sweep) {
           rec_w = std::max(lukas_front_hairline_recess(ctr), smoothstep01(0.050f * h_scale, 0.062f * h_scale, std::fabs(ctr.x)) * smoothstep01(ear_z_ant - 0.002f * h_scale, ear_z_ant + 0.010f * h_scale, ctr.z) * (1.0f - smoothstep01(ear_max_y - 0.004f * h_scale, ear_max_y + 0.012f * h_scale, ctr.y)));
@@ -213,8 +216,8 @@ void HairBuildState::build_scalp_layer() {
         const float kira_part_boost = (style == HairStylePreset::KiraWavyEspresso) ? 2.65f : (is_lukas_sweep ? 2.05f : 1.55f);
         const float front_boost = (cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) ? 2.35f : (is_lukas_sweep ? 1.35f : 0.95f);
         const float nape_peri_boost = (cfg.gather == GatherKind::HighPonytail &&
-                                       ctr.z < ear_z_ant + 0.026f * h_scale && ctr.y < ear_max_y + 0.036f * h_scale)
-                                          ? 2.40f
+                                       (is_pt_temple || (ctr.z < ear_z_ant + 0.026f * h_scale && ctr.y < ear_max_y + 0.036f * h_scale)))
+                                          ? (is_pt_temple ? 3.20f : 2.10f)
                                           : 0.0f;
         const float lukas_wide_boost = (is_lukas_sweep && ctr.x < eff_part_x) ? (1.0f + 0.45f * smoothstep01(eff_part_x, eff_part_x - 0.045f * h_scale, ctr.x)) : 1.0f;
         scalp_samp.add_tri(a, b, c, f_pos, (1.0f + kira_part_boost * part_band + front_boost * front_band + nape_peri_boost) * rec_w * lukas_wide_boost);
@@ -358,10 +361,10 @@ void HairBuildState::build_scalp_layer() {
               const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0028f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0022f) * std::sin(t * kPi);
               const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * weave_amp + rand_signed(seed + 19u) * 0.0009f) * std::sin(t * kPi);
               const float lock_loft = is_flyaway
-                                          ? (0.0004f + 0.0007f * rand01(seed + 31u)) * std::sin(t * kPi)
-                                          : ((lock_crest * 0.0020f - 0.00040f - 0.0004f * top_apex + (is_cross_strand ? 0.0004f : 0.0f)) * std::sin(t * kPi * 0.94f));
+                                          ? (0.0012f + 0.0016f * rand01(seed + 31u)) * std::sin(t * kPi)
+                                          : ((0.0042f + 0.0036f * top_apex + 0.0022f * front_z_w + lock_crest * 0.0024f + (is_cross_strand ? 0.0008f : 0.0f)) * std::sin(t * kPi * 0.94f));
               const float radial_off = off_blend +
-                                       ((0.00020f + lift * 0.28f + lock_loft) * env_t + (is_flyaway ? 0.0007f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
+                                       ((0.0012f + lift * 0.55f + lock_loft) * env_t + (is_flyaway ? 0.0010f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
               V3 q = head_c + dt * (r_surf + std::max(0.0f, radial_off));
               const float sway_w = (temple_lat * 0.008f + front_z_w * 0.010f) * std::sin(t * kPi * 0.85f) * h_scale;
               q = q + side_v * (((diag_conv + lock_wave + clump_pull + cross_drift) * env_t) + weave * h_scale)

@@ -338,8 +338,8 @@ void HairBuildState::build_eyelashes_layer() {
         const float len_env = (0.24f + 0.76f * std::sin(std::pow(lat_01, 0.80f) * kPi * 0.93f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.74f : 1.10f;
-        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0094f : 0.0088f))
-                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0052f : 0.0052f))) *
+        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0098f : 0.0098f))
+                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0054f))) *
                             len_env * wisp_mul * (0.68f + 0.52f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
         const float curl_y = (is_upper ? (is_kira_lashes ? 0.86f : (is_male ? 0.54f : 0.78f)) : -0.68f) *
                              ((is_kira_lashes ? 0.86f : 0.84f) + (is_kira_lashes ? 0.28f : 0.32f) * rand01(seed + 3u));
@@ -360,7 +360,7 @@ void HairBuildState::build_eyelashes_layer() {
               (splay * u + clump_tip * u * u) * l_len,
               is_upper ? (curl_y * ((is_male ? 0.08f : 0.02f) * u + 0.72f * u * u) * l_len)
                        : (curl_y * (0.28f * u + 0.48f * u * u) * l_len),
-              (is_upper ? (1.12f * u - 0.28f * u * u) : (1.14f * u - 0.24f * u * u)) * l_len,
+              (is_upper ? (1.24f * u - 0.26f * u * u) : (1.16f * u - 0.24f * u * u)) * l_len,
           };
           spine.push_back(r0 + step);
         }

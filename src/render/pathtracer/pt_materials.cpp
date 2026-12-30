@@ -776,25 +776,28 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
       // Phase H51 Luminous Scandinavian Warm Honey-Blonde Calibration (`v220` swimsuit audit: lifts crushed dark-brown
       // `hair_gain 0.405 * root 0.305` up to authentic warm wheat/honey blonde matching `front_body_swimsuit_2k.png`!)
+      // Phase H64 Authentic Rich Warm Honey-Brown Roots to Sunlit Golden-Blonde Highlights (`Side_right_head_2k.png`!):
+      // Eliminates cold pale greenish-olive straw cast on Hannah's ponytail with richer warm honey-caramel depth!
       const float dark_h = 1.0f - smoothstep01(0.025f, 0.095f, base_luma);
-      const float hair_gain = 0.335f + 0.225f * ash_blonde;
-      const float root_depth = (0.26f + 0.22f * ash_blonde) +
-                               (0.66f - 0.18f * ash_blonde) * std::pow(scalp_ao, 0.90f);
-      const float tail_bleach = smoothstep01(0.54f, 0.95f, hit.ao) * ash_blonde * 0.30f;
-      const float tip_lift = (smoothstep01(0.38f, 0.94f, scalp_ao) * (0.18f + 0.20f * ash_blonde) + tail_bleach) *
+      const float hair_gain = 0.335f + 0.165f * ash_blonde;
+      const float root_depth = (0.24f + 0.14f * ash_blonde) +
+                               (0.70f - 0.12f * ash_blonde) * std::pow(scalp_ao, 0.95f);
+      const float tail_bleach = smoothstep01(0.54f, 0.95f, hit.ao) * ash_blonde * 0.26f;
+      const float tip_lift = (smoothstep01(0.38f, 0.94f, scalp_ao) * (0.18f + 0.22f * ash_blonde) + tail_bleach) *
                              (1.0f - 0.68f * dark_h);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.40f + 0.48f * ash_blonde) *
-                             smoothstep01(0.28f, 0.92f, scalp_ao) * (1.0f - 0.38f * dark_h);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.42f + 0.52f * ash_blonde) *
+                             smoothstep01(0.24f, 0.92f, scalp_ao) * (1.0f - 0.38f * dark_h);
       const float mel_eff = mel_var * (1.0f - 0.42f * dark_h);
       const float blonde_boost = hair_gain;
-      const float hb_g_mul = 1.0f - 0.095f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.235f * ash_blonde - 0.14f * dark_h;
+      const float hb_r_mul = 1.0f + 0.120f * ash_blonde;
+      const float hb_g_mul = 1.0f - 0.135f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.330f * ash_blonde - 0.14f * dark_h;
       // Phase K23 Rich Sunlit Mahogany-Chestnut Warmth on dark espresso locks (kills flat charcoal black on Kira's lit wave!)
       const float espresso_warm = dark_h * smoothstep01(0.35f, 0.95f, scalp_ao) * (0.18f + 0.24f * std::max(0.0f, mel_var));
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.88f * mel_eff + tip_lift * 1.12f + sun_gold * 1.24f + espresso_warm * 1.35f),
-          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.80f * mel_eff + tip_lift * 1.04f + sun_gold * 1.02f + espresso_warm * 0.72f),
-          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.68f * mel_eff + tip_lift * 0.86f + sun_gold * 0.16f),
+          base_h.x * blonde_boost * hb_r_mul * root_depth * (1.0f + 0.88f * mel_eff + tip_lift * 1.14f + sun_gold * 1.28f + espresso_warm * 1.35f),
+          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.80f * mel_eff + tip_lift * 1.02f + sun_gold * 0.98f + espresso_warm * 0.72f),
+          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.68f * mel_eff + tip_lift * 0.80f + sun_gold * 0.12f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);

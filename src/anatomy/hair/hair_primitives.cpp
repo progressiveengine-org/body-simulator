@@ -222,11 +222,11 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Phase H1 (8K Panel 6): ultra-fine silky overlapping brushed-back honey-ash blonde strands (`5800` clumps ->
-      // `~7400` fine 0.58 mm strands instead of chunky 1.06 mm strips!) + delicate translucent flyaways!
+      // Phase H64 Photorealistic Layered HighPonytail: natural organic crown loft (`lift_m = 0.0085`),
+      // ultra-fine silky overlapping warm honey-ash blonde strands + delicate temple wisps & flyaways!
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0028f; c.strand_rad_m = 0.00058f;
+      c.gravity = 0.24f; c.lift_m = 0.0085f; c.strand_rad_m = 0.00058f;
       c.flyaway_frac = 0.12f; c.base_clumps = 5800u; c.segs_per_strand = 10; c.ribbon_aspect = 1.48f;
       c.gather = GatherKind::HighPonytail;
       break;

@@ -287,8 +287,8 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           // intertragic notch, neat semi-free rounded lobule (`attachment 0.26`), `31.0 - 18.5 = 12.5 > 10 deg` test safe!
           p.ear_length_scale = -0.02f;
           p.ear_width_scale = 0.22f;
-          p.protrusion_angle_deg = 18.5f;
-          p.asymmetry_flare_deg = 2.4f;
+          p.protrusion_angle_deg = 14.5f;
+          p.asymmetry_flare_deg = 1.8f;
           p.asymmetry_height_mm = -1.2f;
           p.earlobe_attachment_01 = 0.26f;
           p.earlobe_size = 0.06f;
@@ -672,8 +672,8 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float ah_inf  = std::exp(-std::pow((v_y - inf_v) / 0.062f, 2.0f)) *
                           smoothstep01(0.26f, 0.38f, u_z) * (1.0f - smoothstep01(0.56f, 0.68f, u_z));
     const float ah_w = clamp01(ah_stem + 0.68f * ah_sup + 0.92f * ah_inf) * w_ear;
-    // Phase H52/H60 Sculptural C2 Cartilage Relief (2-pass Taubin keeps it silky smooth while unlocking true photo depth!)
-    const float ah_amp = 0.00195f * clampf(params.antihelix_prominence, -1.0f, 1.0f);
+    // Phase H52/H63 Sculptural C2 Cartilage Relief (matches `left_ear_less_hair_2k.png` 1:1 depth & crisp Y-antihelix!)
+    const float ah_amp = 0.00245f * clampf(params.antihelix_prominence, -1.0f, 1.0f);
     p.x += sx * ah_amp * ah_w * (0.30f + 0.70f * front_ear_w) * h_scale;
 
     const float scapha_d = std::exp(-std::pow((u_z - 0.755f) / 0.085f, 2.0f)) *
@@ -682,14 +682,14 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                             std::exp(-std::pow((v_y - 0.77f) / 0.085f, 2.0f)) * w_ear;
     const float intertrag = std::exp(-std::pow((u_z - 0.24f) / 0.075f, 2.0f)) *
                             std::exp(-std::pow((v_y - 0.26f) / 0.065f, 2.0f)) * w_ear;
-    p.x -= sx * (0.00110f * scapha_d + 0.00100f * tri_fossa + 0.00075f * intertrag) * front_ear_w * h_scale;
+    p.x -= sx * (0.00145f * scapha_d + 0.00130f * tri_fossa + 0.00105f * intertrag) * front_ear_w * h_scale;
 
     const float cymba_w = std::exp(-std::pow((u_z - 0.38f) / 0.130f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.59f) / 0.085f, 2.0f)) * w_ear;
     const float cavum_w = std::exp(-std::pow((u_z - 0.32f) / 0.165f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.41f) / 0.145f, 2.0f)) * w_ear;
     const float concha_w = clamp01(std::max(cavum_w, cymba_w * 0.92f));
-    const float concha_amp = 0.00240f * clampf(params.concha_depth, -1.0f, 1.0f);
+    const float concha_amp = 0.00305f * clampf(params.concha_depth, -1.0f, 1.0f);
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
 
     // Crisp Tragus & Antitragus cartilaginous relief
@@ -751,9 +751,9 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                                     ? (std::exp(-std::pow((u_z - 0.34f) / 0.036f, 2.0f)) *
                                        std::exp(-std::pow((v_y - 0.165f) / 0.024f, 2.0f)) * w_ear * 0.22f)
                                     : 0.0f;
-        // Phase H60 Photorealistic Deep Cavity AO inside concha/meatus/scapha/fossa (matches Side_right_head_8k contrast!)
-        ao_f -= (0.44f * meatus_w + 0.26f * concha_w + 0.14f * scapha_w + 0.14f * tri_ao + 0.12f * intertrag + pierce_ao * 0.72f) * front_ear_w;
-        ao_f += (0.06f * rim_env + 0.05f * ah_w) * front_ear_w;
+        // Phase H63 Photorealistic Deep Acoustic-Meatus & Concha Cavity AO (`left_ear_less_hair_2k.png` 1:1 contrast!)
+        ao_f -= (0.62f * meatus_w + 0.34f * concha_w + 0.22f * scapha_w + 0.20f * tri_ao + 0.16f * intertrag + pierce_ao * 0.78f) * front_ear_w;
+        ao_f += (0.08f * rim_env + 0.06f * ah_w) * front_ear_w;
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);
           const float cr_w = std::exp(-std::pow((v_y - line_v) / 0.036f, 2.0f)) *

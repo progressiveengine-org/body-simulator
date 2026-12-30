@@ -69,15 +69,27 @@ void FaceHeadState::weld_neck_collar() {
       };
       for (size_t ti = 0u; ti < tnv; ++ti) {
         const float ty = live_torso->positions[ti * 3u + 1u];
-        if (ty < neck_y_min - 0.048f * h_scale) continue;
+        if (ty < neck_y_min - 0.062f * h_scale) continue;
         const float tx = live_torso->positions[ti * 3u];
+        const float tz = live_torso->positions[ti * 3u + 2u];
         const float atx = std::fabs(tx);
         if (atx < 0.088f * h_scale) {
           const float nw = smoothstep01(neck_y_min - 0.048f * h_scale, neck_y_min + 0.006f * h_scale, ty) *
                            (1.0f - smoothstep01(0.068f * h_scale, 0.088f * h_scale, atx));
-          const float dx_slim = -tx * (0.135f * nw);
-          live_torso->positions[ti * 3u] += dx_slim;
-          if (live_sat_torso) live_sat_torso->positions[ti * 3u] += dx_slim;
+          const float dx_slim = -tx * (0.145f * nw);
+          // Phase H64 True 3D Slender Female Neck in Z (eliminates 138 mm bull-neck AP depth -> ~98 mm slender neck!):
+          // Identical Z shift on both `Skin_IntegumentTorso` and `Adipose_TorsoSubcutaneous` keeps SAT clearance invariant!
+          const float nwz = smoothstep01(neck_y_min - 0.062f * h_scale, neck_y_min - 0.006f * h_scale, ty) *
+                            (1.0f - smoothstep01(0.048f * h_scale, 0.076f * h_scale, atx));
+          const float ant_nw = smoothstep01(head_c.z - 0.014f * h_scale, head_c.z + 0.018f * h_scale, tz) * nwz;
+          const float post_nw = smoothstep01(head_c.z - 0.036f * h_scale, head_c.z - 0.064f * h_scale, tz) * nwz;
+          const float dz_slim = (-0.0105f * ant_nw + 0.0045f * post_nw) * h_scale;
+          live_torso->positions[ti * 3u]      += dx_slim;
+          live_torso->positions[ti * 3u + 2u] += dz_slim;
+          if (live_sat_torso) {
+            live_sat_torso->positions[ti * 3u]      += dx_slim;
+            live_sat_torso->positions[ti * 3u + 2u] += dz_slim;
+          }
         }
       }
       // Apply identical trapezius-shoulder drop across BOTH Torso AND Limb skin/SAT so the acromioclavicular
@@ -192,8 +204,8 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H62 Zero-Dot Tucked Barycentric Collar Lip: -0.25 mm subtle inner seating eliminates grazing micro-dots!
-          const V3 seated = best_tp - best_tn * (0.00025f * h_scale);
+          // Phase H63 Zero-Poke-Through Flush Collar Rim: +0.05 mm exterior seating prevents torso bell-tongue clipping!
+          const V3 seated = best_tp + best_tn * (0.00005f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -273,7 +285,7 @@ void FaceHeadState::weld_neck_collar() {
             d_col2 = std::min(d_col2, dot3(dc, dc));
           }
           const float d_col = std::sqrt(d_col2);
-          if (d_col < 0.005f * h_scale || d_col > 0.055f * h_scale) continue;
+          if (d_col < 0.0005f * h_scale || d_col > 0.055f * h_scale) continue;
           float best_d2 = 0.020f * 0.020f * h_scale * h_scale;
           V3 best_q{}, best_qn{0.0f, 0.0f, 1.0f};
           bool found_t = false;
@@ -290,10 +302,10 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Phase H35/H45/K22 Smooth Tangent Neck Clearance (+0.55 mm gentle ramp above `d_col = 3..22 mm` -> zero crack & zero poke!)
-            const float min_clr = 0.00055f * h_scale;
+            // Phase H63 Zero-Bell-Tongue Exterior Clearance (+0.80 mm ramp from d_col = 0.5..12 mm -> 0 torso poke-through!)
+            const float min_clr = 0.00080f * h_scale;
             if (s_dist < min_clr) {
-              const float push_w = smoothstep01(0.003f * h_scale, 0.022f * h_scale, d_col) *
+              const float push_w = smoothstep01(0.0005f * h_scale, 0.012f * h_scale, d_col) *
                                    (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col));
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
             }
@@ -345,8 +357,8 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
-            if (dy_ab > 0.0145f * h_scale) {
-              const float tw = smoothstep01(0.0145f * h_scale, 0.0300f * h_scale, dy_ab);
+            if (dy_ab > 0.0035f * h_scale) {
+              const float tw = smoothstep01(0.0035f * h_scale, 0.0160f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

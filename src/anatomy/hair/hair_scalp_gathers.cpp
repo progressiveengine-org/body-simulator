@@ -213,8 +213,9 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
     // Dense 3-strand interlocking copper-ginger plait draped forward over RIGHT shoulder onto upper chest (`SabineSova2`).
     // Geometry locked to 8K front/side reference: 50 mm wide plait over right clavicle tapering to 22 mm at tie,
     // cinched with a double-wrapped matte-black elastic band at `u = 0.86` (h ~ 1.328 m) and a feathered 100 mm tassel.
-    constexpr int kBraidSteps = 40;
-    constexpr int kSubPerStrand = 40;
+    // High-resolution silky 96-step 3-strand copper plait (11.7 steps/cycle eliminates coarse faceted ribbon bends!).
+    constexpr int kBraidSteps = 96;
+    constexpr int kSubPerStrand = 64;
     const V3 br_start = head_c + V3{-0.054f * h_scale, -0.068f * h_scale, -0.042f * h_scale};
     const float br_len = 0.220f * h_scale;
     auto braid_center = [&](float u) -> V3 {
@@ -256,8 +257,8 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         }
         const uint8_t s_mat = pick_strand_mat(seed, br_start, false);
         emit_tapered_strand_tube(
-            scalp_mesh, spine, (is_wisp ? 0.0012f : 0.0030f) * shaft_scale * h_scale,
-            is_wisp ? 1.05f : 1.62f, s_mat, 2u, 3u, 0.65f,
+            scalp_mesh, spine, (is_wisp ? 0.0009f : 0.00145f) * shaft_scale * h_scale,
+            is_wisp ? 1.05f : 1.28f, s_mat, 2u, 3u, 0.65f,
             0.38f, 0.90f, rand_signed(seed + 5u) * 0.11f);
         ++res.scalp_strands;
       }
@@ -482,7 +483,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       }
       if (side_temp_v.empty()) continue;
       const bool is_sabine_braid = (cfg.gather == GatherKind::SideBraid);
-      const int kWispsPerSide = tidy_ponytail ? 16 : (is_sabine_braid ? 14 : 24);
+      const int kWispsPerSide = tidy_ponytail ? 32 : (is_sabine_braid ? 18 : 24);
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 64 + wi) * 668265263u);
         const uint32_t vi = side_temp_v[(static_cast<size_t>(wi) * 2654435761u) % side_temp_v.size()];
@@ -547,16 +548,15 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        // Phase H41/H54 Delicate Authentic Loose Temple/Ear Tendrils: clean swept-back right side (`s > 0`: 4 soft wisps)
-        // & zero stray diagonal wire behind viewer-LEFT/right-profile ear (`s < 0`: 0 — clean REF profile!).
-        const int kLooseTendrils = 0;
+        // Phase H64 Delicate Authentic Loose Temple/Ear Tendrils (`Side_view_left_head` & `Side_right_head` 1:1!):
+        const int kLooseTendrils = 5;
         for (int ti = 0; ti < kLooseTendrils; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
           const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];
           const V3 rn = f_nrm[vi];
           const V3 root_t = f_pos[vi] - rn * (0.00015f * h_scale);
           const bool is_right_arc = (s > 0.0f);
-          const float tlen = (0.028f + 0.016f * rand01(tseed + 1u)) * h_scale;
+          const float tlen = (0.052f + 0.032f * rand01(tseed + 1u)) * h_scale;
           const float out_bow = (0.0045f + 0.0030f * rand01(tseed + 2u)) * h_scale;
           const float back_drift = (0.010f + 0.010f * rand01(tseed + 3u)) * h_scale;
           const float ph_w = rand01(tseed + 4u) * 2.0f * kPi;
