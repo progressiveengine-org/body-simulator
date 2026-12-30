@@ -72,7 +72,7 @@ bool HairBuildState::prepare() {
     bmin.x = std::min(bmin.x, f_pos[i].x); bmax.x = std::max(bmax.x, f_pos[i].x);
     bmin.y = std::min(bmin.y, f_pos[i].y); bmax.y = std::max(bmax.y, f_pos[i].y);
     bmin.z = std::min(bmin.z, f_pos[i].z); bmax.z = std::max(bmax.z, f_pos[i].z);
-    if (atlas->facs_weights[i * 8u + 7u] >= 90u) {
+    if (atlas->facs_weights[i * 8u + 7u] >= 75u && std::fabs(atlas->pos_female[i * 3u]) > 0.0772f) {
       ear_min_y = std::min(ear_min_y, f_pos[i].y);
       ear_max_y = std::max(ear_max_y, f_pos[i].y);
       ear_z_post = std::min(ear_z_post, f_pos[i].z);
@@ -183,30 +183,29 @@ bool HairBuildState::prepare() {
 /// without EVER teleporting a ribbon segment straight through the ear concha or external acoustic meatus!
 V3 HairBuildState::deflect_around_auricles(V3 q) const {
   const float ax = std::fabs(q.x);
-  // Phase H44/H49/H50 Full-Pinna Clearance (`v219_hannah_ear_1to1.png` fix!): widens medial `ax` threshold to
-  // `ear_x_root - 0.016` & posterior `z_lo - 0.009` so ZERO dark nape/temple hair strands pierce the back helix!
-  if (ax <= ear_x_root - 0.016f * h_scale) return q;
-  const float y_lo = ear_min_y - 0.005f * h_scale;
-  const float y_hi = ear_max_y + 0.0070f * h_scale;
-  const float z_lo = ear_z_post - 0.0095f * h_scale;
-  const float z_hi = ear_z_ant + 0.0035f * h_scale;
+  // Tight physical pinna clearance anchored to true ear cartilage (`|x|>77.2 mm`, zero phantom dome above helix!)
+  if (ax <= ear_x_root - 0.015f * h_scale) return q;
+  const float y_lo = ear_min_y - 0.0045f * h_scale;
+  const float y_hi = ear_max_y + 0.0045f * h_scale;
+  const float z_lo = ear_z_post - 0.0080f * h_scale;
+  const float z_hi = ear_z_ant + 0.0020f * h_scale;
   if (q.y <= y_lo || q.y >= y_hi || q.z <= z_lo || q.z >= z_hi) return q;
-  const float wx = smoothstep01(ear_x_root - 0.016f * h_scale, ear_x_root - 0.003f * h_scale, ax);
-  const float wy = smoothstep01(y_lo, y_lo + 0.005f * h_scale, q.y) *
-                   (1.0f - smoothstep01(y_hi - 0.005f * h_scale, y_hi, q.y));
-  const float wz = smoothstep01(z_lo, z_lo + 0.006f * h_scale, q.z) *
-                   (1.0f - smoothstep01(z_hi - 0.004f * h_scale, z_hi, q.z));
+  const float wx = smoothstep01(ear_x_root - 0.015f * h_scale, ear_x_root - 0.002f * h_scale, ax);
+  const float wy = smoothstep01(y_lo, y_lo + 0.0045f * h_scale, q.y) *
+                   (1.0f - smoothstep01(y_hi - 0.0040f * h_scale, y_hi, q.y));
+  const float wz = smoothstep01(z_lo, z_lo + 0.0055f * h_scale, q.z) *
+                   (1.0f - smoothstep01(z_hi - 0.0035f * h_scale, z_hi, q.z));
   const float w = clamp01(wx * wy * wz);
   if (w < 1e-4f) return q;
-  const float ear_z_mid = 0.5f * (ear_z_post + ear_z_ant) + 0.004f * h_scale;
-  if (q.y > ear_max_y - 0.009f * h_scale) {
-    const float y_target = std::max(q.y, ear_max_y + 0.0055f * h_scale);
+  const float ear_z_mid = 0.5f * (ear_z_post + ear_z_ant) + 0.003f * h_scale;
+  if (q.y > ear_max_y - 0.0085f * h_scale) {
+    const float y_target = std::max(q.y, ear_max_y + 0.0030f * h_scale);
     q.y = q.y + (y_target - q.y) * w;
   } else if (q.z >= ear_z_mid) {
-    const float z_ant_clear = ear_z_ant + 0.0035f * h_scale;
-    q.z = q.z + (z_ant_clear - q.z) * (0.92f * w);
+    const float z_ant_clear = ear_z_ant + 0.0020f * h_scale;
+    q.z = q.z + (z_ant_clear - q.z) * (0.90f * w);
   } else {
-    const float z_tuck = ear_z_post - 0.0095f * h_scale;
+    const float z_tuck = ear_z_post - 0.0080f * h_scale;
     q.z = q.z + (z_tuck - q.z) * (0.98f * w);
   }
   return q;

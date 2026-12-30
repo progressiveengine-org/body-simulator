@@ -320,7 +320,7 @@ void eval_head(
           fopt.facs.vergence_dist_m = std::clamp(ctx.opts.dist, 0.35f, 6.0f);
         }
         const float gaze_lid_follow = (eff_gaze_pitch < -0.5f)
-                                          ? (std::clamp(-eff_gaze_pitch / 18.0f, 0.0f, 1.0f) * 0.24f)
+                                          ? (std::clamp(-eff_gaze_pitch / 16.0f, 0.0f, 1.0f) * 0.34f)
                                           : 0.0f;
         const float eff_blink = std::max(blink_01, gaze_lid_follow);
         fopt.facs.blink_l = std::max(fopt.facs.blink_l, eff_blink);

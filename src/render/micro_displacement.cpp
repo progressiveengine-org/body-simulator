@@ -467,10 +467,13 @@ MicroDisplacementReport apply_head_micro_displacement(
           if (best_m != nullptr) {
             const float d = std::sqrt(best_d2);
             const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
-            // Phase H72/v247 Anterior/Side 0.000 mm Tangent-Flush + Posterior +0.26 mm Nape Relief:
-            // Keeps anterior/side neck 100% spotless (Lukas & Hannah right profile) while clearing curved rear nape!
+            // Phase H72/v249 Anterior/Side 0.000 mm Tangent-Flush + Posterior Sub-Surface Rim Bevel:
+            // Dives open rear-nape boundary `-0.18 mm` cleanly UNDER torso skin (0 grazing-ray black slits!)
+            // then rises smoothly `+0.14 mm` proud at `5..14 mm` above rim (0 Z-fighting!).
             const float post_nape = smooth01(0.15f, 0.45f, -best_m->tn.z);
-            const float tuck_n = 0.00026f * post_nape * wp;
+            const float rim_bevel = -0.00018f * (1.0f - smooth01(0.0f, 0.006f, d))
+                                  +  0.00014f * smooth01(0.005f, 0.014f, d);
+            const float tuck_n = rim_bevel * post_nape * wp;
             p.positions[i * 3u]      += best_m->delta.x * wp + best_m->tn.x * tuck_n;
             p.positions[i * 3u + 1u] += best_m->delta.y * wp + best_m->tn.y * tuck_n;
             p.positions[i * 3u + 2u] += best_m->delta.z * wp + best_m->tn.z * tuck_n;

@@ -39,25 +39,24 @@ void HairBuildState::build_scalp_layer() {
                                                                    : 0.88f;
     const float eff_curl = clampf(std::max(gen_curl, cfg.curl_boost), 0.02f, 1.0f);
 
-    // Stage 4.33 Exact Pinna/Concha Exclusion Helper:
-    // Excludes BOTH tagged ear vertices (`facs_ear > 16`) AND the 550 leaked posterior-helix/ear-canal vertices
-    // inside the live sculpted pinna box (eliminating hair-cap patches on ear rims & hair bars across ear canals!)
-    // while keeping preauricular sideburns (`z > ear_z_ant + 4 mm`) intact!
+    // Exact physical pinna exclusion (keeps morph=1 invariant; restores supra-auricular temple scalp y > 1.630 m!)
     auto is_in_auricle_exclusion = [&](uint32_t vi) -> bool {
-      if (atlas->facs_weights[vi * 8u + 7u] > 16u) return true;
       if (opt.preserve_morph_topology) {
-        // Morph-invariant canonical BFAC0001 rest-pose ear box (guarantees exact 1:1 WebGL2 morph topology!)
+        if (atlas->facs_weights[vi * 8u + 7u] > 16u) return true;
         const float rx = std::fabs(atlas->pos_female[vi * 3u]);
         const float ry = atlas->pos_female[vi * 3u + 1u];
         const float rz = atlas->pos_female[vi * 3u + 2u];
         return (rx > 0.070f && ry >= 1.570f && ry <= 1.656f && rz >= -0.042f && rz <= 0.002f);
       }
+      if (atlas->facs_weights[vi * 8u + 7u] > 16u &&
+          std::fabs(atlas->pos_female[vi * 3u]) > 0.0768f &&
+          atlas->pos_female[vi * 3u + 1u] <= 1.630f) {
+        return true;
+      }
       const V3& p = f_pos[vi];
-      // Phase H44/H50 Full Pinna & Posterior-Helix Exclusion (`v219_hannah_ear_1to1.png` fix: prevents ANY scalp emitter
-      // or follicular cap triangle from sprouting across the posterior helix rim while keeping sideburns intact!)
-      return (std::fabs(p.x) > ear_x_root - 0.0120f * h_scale &&
-              p.y >= ear_min_y - 0.0050f * h_scale && p.y <= ear_max_y + 0.0055f * h_scale &&
-              p.z >= ear_z_post - 0.0085f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
+      return (std::fabs(p.x) > ear_x_root - 0.0110f * h_scale &&
+              p.y >= ear_min_y - 0.0045f * h_scale && p.y <= ear_max_y + 0.0022f * h_scale &&
+              p.z >= ear_z_post - 0.0075f * h_scale && p.z <= ear_z_ant + 0.0005f * h_scale);
     };
 
     // 1A. Continuous full-coverage scalp follicular base shell (backs crown/occiput/parting cleanly while
@@ -109,8 +108,8 @@ void HairBuildState::build_scalp_layer() {
                          smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.036f * h_scale, f_pos[vi].z);
             }
           }
-          // Phase H44 Zero Retro-Auricular Z-Fighting: bury solid base cap smoothly below ear helix on HighPonytail!
-          const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail) ? (1.0f - smoothstep01(ear_max_y - 0.010f * h_scale, ear_max_y + 0.006f * h_scale, f_pos[vi].y)) : 0.0f;
+          // Bury solid follicular cap cleanly beneath skin around entire supra-auricular & retro-auricular border (0 sawtooth!)
+          const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail) ? ((1.0f - smoothstep01(ear_max_y + 0.004f * h_scale, ear_max_y + 0.032f * h_scale, f_pos[vi].y)) * smoothstep01(ear_z_post - 0.040f * h_scale, ear_z_post - 0.008f * h_scale, f_pos[vi].z)) : 0.0f;
           const float edge_recess = clamp01(std::max(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck), post_ear_tuck));
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
@@ -226,8 +225,8 @@ void HairBuildState::build_scalp_layer() {
       }
     }
 
-    // Phase H54 Reference High-Occiput Ponytail Anchor Projected Outside Live Skull Collider
-    const V3 tie_dir_h = norm3(V3{0.004f, 0.048f, -0.092f});
+    // Phase H54/v249 High-Occiput Ponytail Anchor Projected Outside Live Skull Collider
+    const V3 tie_dir_h = norm3(V3{0.004f, 0.058f, -0.086f});
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
                           ? (head_c + tie_dir_h * (collider.query_radius(tie_dir_h) + 0.0105f * h_scale))
                           : ((cfg.gather == GatherKind::HighMessyBun)
@@ -362,7 +361,7 @@ void HairBuildState::build_scalp_layer() {
               const float loft_t = smoothstep01(0.05f + 0.10f * front_z_w, 0.34f + 0.14f * front_z_w, t);
               const float lock_loft = is_flyaway
                                           ? (0.0010f + 0.0014f * rand01(seed + 31u)) * std::sin(t * kPi)
-                                          : ((0.0018f + 0.0018f * top_apex + 0.0003f * front_z_w + lock_crest * 0.0014f + (is_cross_strand ? 0.0006f : 0.0f)) * std::sin(t * kPi * 0.94f) * sleek_w * loft_t);
+                                          : ((0.0024f + 0.0028f * top_apex + 0.0005f * front_z_w + lock_crest * 0.0016f + (is_cross_strand ? 0.0008f : 0.0f)) * std::sin(t * kPi * 0.94f) * sleek_w * loft_t);
               const float radial_off = off_blend +
                                        ((0.0005f + lift * 0.24f * smoothstep01(0.08f + 0.08f * front_z_w, 0.34f + 0.12f * front_z_w, t) * sleek_w + lock_loft) * env_t + (is_flyaway ? 0.0009f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
               V3 q = head_c + dt * (r_surf + std::max(0.0f, radial_off));
@@ -1102,9 +1101,9 @@ void HairBuildState::build_scalp_layer() {
                 temp_verts.push_back(static_cast<uint32_t>(i));
               }
             } else if (std::fabs(p.x) > (is_pt_temp ? 0.046f : 0.052f) * h_scale &&
-                       p.y >= (is_pt_temp ? (ear_min_y + 0.024f * h_scale) : (ear_min_y + 0.012f * h_scale)) && p.y <= ear_max_y + 0.054f * h_scale &&
-                       p.z >= ear_z_ant - (is_pt_temp ? 0.010f : -0.002f) * h_scale && p.z <= ear_z_ant + (is_pt_temp ? ((p.y >= ear_max_y - 0.004f * h_scale) ? 0.036f : 0.014f) : 0.046f) * h_scale &&
-                       (is_pt_temp || atlas->follicles[i * 4u] >= 24u)) {
+                       p.y >= (is_pt_temp ? (ear_max_y - 0.005f * h_scale) : (ear_min_y + 0.012f * h_scale)) && p.y <= ear_max_y + 0.058f * h_scale &&
+                       p.z >= ear_z_ant - (is_pt_temp ? 0.006f : -0.002f) * h_scale && p.z <= ear_z_ant + (is_pt_temp ? (0.010f + 0.022f * clamp01((p.y - ear_max_y) / (0.042f * h_scale))) : 0.046f) * h_scale &&
+                       atlas->follicles[i * 4u] >= (is_pt_temp ? 48u : 24u)) {
               temp_verts.push_back(static_cast<uint32_t>(i));
             }
           }
@@ -1203,14 +1202,11 @@ void HairBuildState::build_scalp_layer() {
                                         p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.008f * h_scale &&
                                         p.z >= ear_z_post - 0.0015f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
             if (on_pinna_cart) continue;
-            const bool above_ear = (p.y >= ear_max_y - 0.005f * h_scale && p.z <= ear_z_ant + 0.036f * h_scale && p.z >= ear_z_post - 0.018f * h_scale && std::fabs(p.x) > 0.046f * h_scale);
-            const bool behind_ear = (p.z <= ear_z_post + 0.008f * h_scale && p.y >= ear_min_y + 0.004f * h_scale && atlas->follicles[i * 4u] >= 96u);
-            if (std::fabs(p.x) > 0.026f * h_scale &&
-                p.y >= ear_min_y + 0.002f * h_scale &&
-                p.y <= ear_max_y + 0.072f * h_scale &&
-                p.z >= ear_z_post - 0.068f * h_scale &&
-                (above_ear || behind_ear)) {
+            const bool above_ear = (p.y >= ear_max_y + 0.001f * h_scale && p.y <= ear_max_y + 0.046f * h_scale && p.z <= ear_z_ant + 0.018f * h_scale && p.z >= ear_z_post - 0.022f * h_scale && std::fabs(p.x) > 0.044f * h_scale && atlas->follicles[i * 4u] >= 72u);
+            const bool behind_ear = (p.z <= ear_z_post + 0.006f * h_scale && p.y >= ear_min_y + 0.004f * h_scale && atlas->follicles[i * 4u] >= 96u);
+            if (std::fabs(p.x) > 0.026f * h_scale && p.y >= ear_min_y + 0.002f * h_scale && p.y <= ear_max_y + 0.072f * h_scale && p.z >= ear_z_post - 0.068f * h_scale && (above_ear || behind_ear)) {
               retro_v.push_back(static_cast<uint32_t>(i));
+              if (above_ear) retro_v.push_back(static_cast<uint32_t>(i));
             }
           }
           if (!retro_v.empty()) {

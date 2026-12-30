@@ -16,7 +16,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
     // Phase H54 Matte-Black Elastic Hair-Tie Band Seated Cleanly OUTSIDE Ponytail Root Collar:
     // Tilted perpendicular to high-occiput normal `tie_dir`, with +6.3 mm skull clearance and +2.1 mm radial
     // clearance outside root fibers so the black elastic band is unmistakably visible from side & back!
-    const V3 tie_dir_h = norm3(V3{0.004f, 0.048f, -0.092f});
+    const V3 tie_dir_h = norm3(V3{0.004f, 0.058f, -0.086f});
     {
       constexpr int kArcSeg = 22;
       const float r_maj = 0.0238f * h_scale;
@@ -69,8 +69,8 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float lock_x_bias = (std::cos(lock_ang) * 0.014f + rand_signed(lseed + 8u) * 0.010f) * h_scale;
       // Synchronized soft 2B S-wave with gentle phase drift so adjacent locks wave together as one silky curtain!
       const float lock_wave_ph = static_cast<float>(lock_id) * 0.55f + rand_signed(lseed + 5u) * 0.40f;
-      const float lock_wave_freq = 1.55f + 0.36f * rand01(lseed + 11u);
-      const float lock_wave_amp = (0.020f + 0.011f * rand01(lseed + 6u)) * h_scale;
+      const float lock_wave_freq = 1.65f + 0.38f * rand01(lseed + 11u);
+      const float lock_wave_amp = (0.024f + 0.013f * rand01(lseed + 6u)) * h_scale;
       const float tip_curl_dir = (rand01(lseed + 12u) >= 0.5f) ? 1.0f : -1.0f;
       const float fiber_ox_s = rand_signed(seed + 4u);
       const float fiber_oz_s = rand_signed(seed + 5u);
@@ -80,11 +80,12 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       spine.reserve(kTS + 1);
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
-        const float y_drop = -t_len * std::pow(u, 1.12f) +
-                             0.040f * h_scale * std::sin(std::min(1.0f, u * 1.25f) * kPi) * (1.0f - 0.50f * u);
-        // Natural lush arched high-ponytail drape behind tie (living S-wave volume matching Side 8K!)
-        const float z_out = -(0.046f * std::pow(u, 0.44f) + 0.022f * std::pow(u, 1.35f)) * h_scale;
-        const float lock_fan = 1.0f + 0.95f * smoothstep01(0.06f, 0.38f, u) * (1.0f - 0.46f * smoothstep01(0.55f, 1.0f, u));
+        const float y_drop = -t_len * std::pow(u, 1.14f) +
+                             0.048f * h_scale * std::sin(std::min(1.0f, u * 1.25f) * kPi) * (1.0f - 0.48f * u);
+        // Natural lush arched high-ponytail drape behind tie with organic tapered wavy tips (Side 8K!)
+        const float z_out = -(0.052f * std::pow(u, 0.42f) + 0.018f * std::pow(u, 1.45f) -
+                              0.014f * smoothstep01(0.58f, 1.0f, u)) * h_scale;
+        const float lock_fan = 1.0f + 1.05f * smoothstep01(0.06f, 0.36f, u) * (1.0f - 0.58f * smoothstep01(0.52f, 1.0f, u));
         const float belly = std::sin(std::min(1.0f, u * 1.22f) * 0.5f * kPi) * (1.0f - 0.42f * smoothstep01(0.48f, 1.0f, u));
         const float tip_pinch = tail_fly
                                     ? (0.55f + 0.75f * u)
@@ -333,7 +334,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       std::vector<uint32_t> front_v;
       front_v.reserve(160u);
       for (size_t i = 0; i < nv; ++i) {
-        if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+        if (atlas->facs_weights[i * 8u + 7u] > 16u &&
+            std::fabs(atlas->pos_female[i * 3u]) > 0.0768f &&
+            atlas->pos_female[i * 3u + 1u] <= 1.630f) continue;
         const V3& p = f_pos[i];
         const float sx_p = p.x * ks;
         const float dx_kh = (p.x - cfg.part_x * h_scale) / (0.064f * h_scale);
@@ -484,7 +487,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       side_temp_v.reserve(128u);
       const bool is_sabine_braid = (cfg.gather == GatherKind::SideBraid);
       for (size_t i = 0; i < nv; ++i) {
-        if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+        if (atlas->facs_weights[i * 8u + 7u] > 16u &&
+            std::fabs(atlas->pos_female[i * 3u]) > 0.0768f &&
+            atlas->pos_female[i * 3u + 1u] <= 1.630f) continue;
         const V3& p = f_pos[i];
         const float y_lo_t = is_sabine_braid ? (ear_min_y + 0.012f * h_scale) : (ear_max_y + 0.003f * h_scale);
         const float y_hi_t = ear_max_y + (is_sabine_braid ? 0.052f : 0.036f) * h_scale;
@@ -573,7 +578,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         std::vector<uint32_t> ear_tail_v;
         ear_tail_v.reserve(96u);
         for (size_t i = 0; i < nv; ++i) {
-          if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+          if (atlas->facs_weights[i * 8u + 7u] > 16u &&
+            std::fabs(atlas->pos_female[i * 3u]) > 0.0768f &&
+            atlas->pos_female[i * 3u + 1u] <= 1.630f) continue;
           const V3& p = f_pos[i];
           if (p.x * s > 0.044f * h_scale &&
               p.y >= ear_min_y + 0.012f * h_scale && p.y <= ear_max_y + 0.022f * h_scale &&
@@ -689,7 +696,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         std::vector<uint32_t> temple_veil_v;
         temple_veil_v.reserve(160u);
         for (size_t i = 0; i < nv; ++i) {
-          if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+          if (atlas->facs_weights[i * 8u + 7u] > 16u &&
+            std::fabs(atlas->pos_female[i * 3u]) > 0.0768f &&
+            atlas->pos_female[i * 3u + 1u] <= 1.630f) continue;
           const V3& p = f_pos[i];
           if (p.x * s >= 0.036f * h_scale &&
               p.y >= ear_max_y + 0.002f * h_scale && p.y <= head_c.y + 0.095f * h_scale &&
@@ -856,7 +865,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       std::vector<uint32_t> crown_halo_v;
       crown_halo_v.reserve(512u);
       for (size_t i = 0; i < nv; ++i) {
-        if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+        if (atlas->facs_weights[i * 8u + 7u] > 16u &&
+            std::fabs(atlas->pos_female[i * 3u]) > 0.0768f &&
+            atlas->pos_female[i * 3u + 1u] <= 1.630f) continue;
         if (atlas->follicles[i * 4u] >= 120u && f_pos[i].y > head_c.y + 0.025f * h_scale &&
             f_pos[i].z > head_c.z - 0.045f * h_scale) {
           crown_halo_v.push_back(static_cast<uint32_t>(i));

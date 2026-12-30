@@ -139,7 +139,7 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.fh_upper_dz_mm    =  0.8f;
   s.brow_dz_mm        =  0.6f;
   s.orbit_open_dz_mm  =  1.8f;
-  s.occiput_fwd_mm    = 21.5f;
+  s.occiput_fwd_mm    = 25.5f;
 
   s.temple_dx_mm      = -3.0f;
   s.zygoma_dx_mm      = -2.4f;
@@ -154,20 +154,20 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
 
   s.nasion_dz_mm      =  1.2f;
   s.bridge_dz_mm      = -0.2f;   // Straight noble feminine nasal dorsum (eliminates v247 saddle dip!)
-  s.nose_tip_dz_mm    = -2.4f;   // Refined soft nasal tip projection (eliminates pointed upturned beak!)
+  s.nose_tip_dz_mm    = -2.8f;   // Refined soft nasal tip projection matching pure-90 Side 8K photo
   s.subnasale_dz_mm   = -1.2f;   // Natural nasolabial angle matching Side 8K photo & 3D scan
   s.alar_dx_mm        = -0.5f;
 
   s.philtrum_dz_mm    = -1.4f;
-  s.up_lip_dz_mm      = -1.8f;   // Eliminates protruding upper-lip overhang in side profile!
-  s.lo_lip_dz_mm      =  0.8f;   // Balanced soft lower-lip fullness aligned with upper lip
+  s.up_lip_dz_mm      = -0.6f;   // Soft youthful upper-lip fullness matching pure-90 Side 8K (0 overhang, 0 pinch!)
+  s.lo_lip_dz_mm      =  1.5f;   // Balanced plush lower-lip fullness aligned with upper lip
   s.labiomental_dz_mm =  0.6f;
   s.chin_dz_mm        =  3.4f;   // Crisp delicate projecting feminine chin tip (REF 2K & 3D scan!)
   s.malar_dz_mm       =  1.6f;
   s.submental_dy_mm   =  9.6f;   // Flat taut horizontal submental jawline (eliminates v247 hanging chin drop!)
 
-  s.ear_dy_mm         = -3.6f;   // Natural vertical ear placement matching Side 8K profile
-  s.ear_dz_mm         = -6.8f;
+  s.ear_dy_mm         = -0.8f;   // Exact eye-corner to subnasale ear band matching pure-90 Side 8K photo
+  s.ear_dz_mm         = -5.2f;
   s.ear_dx_mm         = -4.6f;   // Seamless tucked ear-to-cheek contour (matches Hannah Front & Side REF!)
   s.ear_scale_y       =  0.04f;
 
@@ -241,9 +241,9 @@ inline void apply_craniofacial_parametric_spec(
   const float d_post = std::max(0.0f, (hc.z - 0.012f * hs) - z0);
   if (d_post > 1e-5f && std::fabs(sp.occiput_fwd_mm) > 1e-4f) {
     const float t_post = smoothstep01(0.0f, 0.075f * hs, d_post);
-    const float nape_x = 1.0f - smoothstep01(0.036f * hs, 0.062f * hs, ax);
-    const float occ_y_env = 1.0f - smoothstep01((0.032f - 0.016f * nape_x) * hs,
-                                                (0.100f - 0.036f * nape_x) * hs, dy);
+    // Extend occipital compaction smoothly down the posterior nape to the collar fade (`w_head_zone`)
+    // so `Skin_HeadFace` merges tangentially into upright `Skin_IntegumentTorso` with ZERO rear-nape sac!
+    const float occ_y_env = 1.0f - smoothstep01(0.088f * hs, 0.132f * hs, dy);
     p.z += sp.occiput_fwd_mm * mm * t_post * occ_y_env * (1.0f - 0.85f * w_ear_field) * w_head_zone;
   }
 

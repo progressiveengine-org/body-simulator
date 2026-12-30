@@ -265,13 +265,13 @@ void FaceHeadState::weld_neck_collar() {
             const float dy_n = eye_y - pts[i].y;
             const float ax_n = std::fabs(pts[i].x);
             const float z_n = pts[i].z;
-            if (dy_n > 0.020f * h_scale && z_n < head_c.z - 0.015f * h_scale && ax_n < 0.064f * h_scale) {
-              nape_w[i] = smoothstep01(0.020f * h_scale, 0.048f * h_scale, dy_n) *
-                          smoothstep01(head_c.z - 0.015f * h_scale, head_c.z - 0.042f * h_scale, z_n) *
-                          (1.0f - smoothstep01(0.036f * h_scale, 0.064f * h_scale, ax_n));
+            if (dy_n > 0.018f * h_scale && z_n < head_c.z - 0.010f * h_scale && ax_n < 0.072f * h_scale) {
+              nape_w[i] = smoothstep01(0.018f * h_scale, 0.044f * h_scale, dy_n) *
+                          smoothstep01(head_c.z - 0.010f * h_scale, head_c.z - 0.036f * h_scale, z_n) *
+                          (1.0f - smoothstep01(0.040f * h_scale, 0.072f * h_scale, ax_n));
             }
           }
-          for (int pass = 0; pass < 18; ++pass) {
+          for (int pass = 0; pass < 24; ++pass) {
             std::vector<V3> nxt = pts;
             for (size_t i = 0u; i < nv; ++i) {
               if (nape_w[i] < 1e-3f) continue;
@@ -313,8 +313,8 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Phase H63/v243 Zero-Bell-Tongue Exterior Clearance (+2.10 mm posterior nape wrap -> 0 dark seam marks!)
-            const float min_clr = ((pts[i].z < head_c.z - 0.015f * h_scale) ? 0.00210f : 0.00080f) * h_scale;
+            // Smooth flush posterior nape clearance (`0.65 mm`, zero step behind upright clean-slate neck!)
+            const float min_clr = ((pts[i].z < head_c.z - 0.015f * h_scale) ? 0.00065f : 0.00080f) * h_scale;
             if (s_dist < min_clr) {
               const float push_w = smoothstep01(0.0005f * h_scale, 0.012f * h_scale, d_col) *
                                    (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col)) * y_k5_w;
