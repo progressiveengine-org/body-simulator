@@ -540,7 +540,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         for (int sm_i = 0; sm_i < 3 && wisp_sp.size() >= 4u; ++sm_i) {
           auto sm = wisp_sp;
           for (size_t k = 1u; k + 1u < wisp_sp.size(); ++k) {
-            sm[k] = wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f;
+            sm[k] = deflect_around_auricles(wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f);
           }
           wisp_sp.swap(sm);
         }
@@ -583,15 +583,15 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             atlas->pos_female[i * 3u + 1u] <= 1.630f) continue;
           const V3& p = f_pos[i];
           if (p.x * s > 0.044f * h_scale &&
-              p.y >= ear_min_y + 0.012f * h_scale && p.y <= ear_max_y + 0.022f * h_scale &&
-              p.z >= ear_z_ant - 0.036f * h_scale && p.z <= ear_z_ant + 0.012f * h_scale &&
+              p.y >= ear_min_y + 0.006f * h_scale && p.y <= ear_min_y + 0.032f * h_scale &&
+              p.z >= ear_z_post - 0.024f * h_scale && p.z <= ear_z_post + 0.004f * h_scale &&
               atlas->follicles[i * 4u] >= 48u) {
             ear_tail_v.push_back(static_cast<uint32_t>(i));
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        // Phase H73/v250 Ultra-Delicate Gossamer Post-Auricular & Ear-Framing Golden Tendrils (Side Best-Skin 2K!):
-        // 4 ultra-fine organic wispy strands (`36-54 um`) gently trailing behind the lower helix/lobe (zero stiff wires!).
+        // Phase H73/v251 Silky Post-Auricular Golden Tendrils (Side Best-Skin 2K & Side Left 2K!):
+        // 4 continuous fine organic wispy strands (`68-92 um`) strictly behind the lower helix/lobe (ZERO upper-ear crossing!).
         const int kLooseTendrils = 4;
         for (int ti = 0; ti < kLooseTendrils; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
@@ -599,9 +599,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           const V3 rn = f_nrm[vi];
           const V3 root_t = f_pos[vi] - rn * (0.00015f * h_scale);
           const bool is_right_arc = (s > 0.0f);
-          const float tlen = (0.028f + 0.020f * rand01(tseed + 1u)) * h_scale;
-          const float out_bow = (0.0022f + 0.0014f * rand01(tseed + 2u)) * h_scale;
-          const float back_drift = (0.016f + 0.010f * rand01(tseed + 3u)) * h_scale;
+          const float tlen = (0.024f + 0.012f * rand01(tseed + 1u)) * h_scale;
+          const float out_bow = (0.0018f + 0.0012f * rand01(tseed + 2u)) * h_scale;
+          const float back_drift = (0.009f + 0.006f * rand01(tseed + 3u)) * h_scale;
           const float ph_w = rand01(tseed + 4u) * 2.0f * kPi;
           wisp_sp.clear();
           constexpr int kTS = 10;
@@ -625,26 +625,26 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           for (int sm_i = 0; sm_i < 2 && wisp_sp.size() >= 4u; ++sm_i) {
             auto sm = wisp_sp;
             for (size_t k = 1u; k + 1u < wisp_sp.size(); ++k) {
-              sm[k] = wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f;
+              sm[k] = deflect_around_auricles(wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f);
             }
             wisp_sp.swap(sm);
           }
           const uint8_t t_mat = pick_strand_mat(tseed, root_t, false);
           emit_tapered_strand_tube(
-              scalp_mesh, wisp_sp, (0.000048f + 0.000024f * rand01(tseed + 5u)) * shaft_scale * h_scale,
+              scalp_mesh, wisp_sp, (0.000068f + 0.000024f * rand01(tseed + 5u)) * shaft_scale * h_scale,
               1.04f, t_mat, 4u, 3u, 0.85f, 0.72f, 0.98f, rand_signed(tseed + 6u) * 0.14f, false);
           for (int sf = 0; sf < 3; ++sf) {
             const uint32_t ss = tseed ^ static_cast<uint32_t>((sf + 1) * 747796405u);
             std::vector<V3> s_sp = wisp_sp;
-            const float sx_j = rand_signed(ss + 1u) * 0.0014f * h_scale;
-            const float sz_j = rand_signed(ss + 2u) * 0.0012f * h_scale;
+            const float sx_j = rand_signed(ss + 1u) * 0.0012f * h_scale;
+            const float sz_j = rand_signed(ss + 2u) * 0.0010f * h_scale;
             for (size_t k = 1u; k < s_sp.size(); ++k) {
               const float uk = static_cast<float>(k) / static_cast<float>(s_sp.size() - 1u);
               s_sp[k].x += sx_j * uk;
               s_sp[k].z += sz_j * uk;
             }
             emit_native_hair_curve(
-                scalp_mesh, s_sp, (0.000044f + 0.000024f * rand01(ss + 3u)) * shaft_scale * h_scale,
+                scalp_mesh, s_sp, (0.000064f + 0.000024f * rand01(ss + 3u)) * shaft_scale * h_scale,
                 t_mat, 4u, 3u, 0.85f, 0.72f, 0.98f, rand_signed(ss + 4u) * 0.16f);
           }
           ++res.scalp_strands;
@@ -751,7 +751,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           for (int sm_i = 0; sm_i < 2 && wisp_sp.size() >= 4u; ++sm_i) {
             auto sm = wisp_sp;
             for (size_t k = 1u; k + 1u < wisp_sp.size(); ++k) {
-              sm[k] = wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f;
+              sm[k] = deflect_around_auricles(wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f);
             }
             wisp_sp.swap(sm);
           }
@@ -1111,7 +1111,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           for (int sm_i = 0; sm_i < 2 && wisp_sp.size() >= 4u; ++sm_i) {
             auto sm = wisp_sp;
             for (size_t k = 1u; k + 1u < wisp_sp.size(); ++k) {
-              sm[k] = wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f;
+              sm[k] = deflect_around_auricles(wisp_sp[k - 1u] * 0.25f + wisp_sp[k] * 0.50f + wisp_sp[k + 1u] * 0.25f);
             }
             wisp_sp.swap(sm);
           }

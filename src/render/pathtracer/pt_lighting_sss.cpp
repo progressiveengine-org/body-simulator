@@ -445,6 +445,18 @@ bool trace_random_walk_sss(
         out_exit_hit.n_geom = -out_exit_hit.n_geom;
         out_exit_hit.n_shade = -out_exit_hit.n_shade;
       }
+      // Shingle outer-sheet promotion: if an outward SSS exit lands on an overlapped interior sheet
+      // (e.g. Skin_IntegumentTorso concealed <= 2.8 mm directly beneath co-oriented Skin_HeadFace collar),
+      // promote exit to the outer sheet so NEE/GI rays launch cleanly into air with ZERO collar seam!
+      HitInfo outer_shingle{};
+      const Ray r_out = Ray::make(
+          out_exit_hit.pos + out_exit_hit.n_geom * 0.00005f, out_exit_hit.n_geom, 1.0e-5f, 0.0028f);
+      if (intersect_bvh_sss_exit(scene, r_out, entry_hit.mat_id, outer_shingle, ray_counter) &&
+          dot3(outer_shingle.n_geom, out_exit_hit.n_geom) < -0.72f) {
+        out_exit_hit = outer_shingle;
+        out_exit_hit.n_geom = -out_exit_hit.n_geom;
+        out_exit_hit.n_shade = -out_exit_hit.n_shade;
+      }
       out_throughput = project_spec_to_rgb(beta4);
       return true;
     }

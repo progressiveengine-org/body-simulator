@@ -188,6 +188,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     V3 skin_col{};
     float rough = 0.40f;
     float lip_mask_s = 0.0f;
+    float neck_fade_s = 1.0f;
     const Onb ob = Onb::from_normal(hit.n_shade);
 
     if (has_face_map) {
@@ -285,6 +286,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // v=0.140 front -> v=0.208 lateral -> v=0.35 nape, while chin sits at v=0.2015 -> ZERO neck color seam!)
       const float collar_v = 0.144f + 0.30f * std::max(0.0f, adu - 0.08f) + 0.65f * std::max(0.0f, adu - 0.17f);
       const float neck_fade = smoothstep01(collar_v, collar_v + 0.095f, hit.v_uv);
+      neck_fade_s = neck_fade;
       const float z_lo = (1.0f - smoothstep01(0.32f, 0.42f, hit.v_uv)) * neck_fade * (1.0f - lip_mask);
       const float z_tt = std::exp(-std::pow((adu - 0.042f) / 0.017f, 2.0f)) *
                          std::exp(-std::pow((hit.v_uv - 0.528f) / 0.013f, 2.0f)) * (1.0f - lip_mask);
@@ -320,7 +322,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Hair-color-calibrated follicular root tint: dark lashes & nostril cavities stay crisp deep brown-black,
       // closed lip stomion line uses warm rose-brown mucosa shadow (NEVER pitch-black mascara!), and eyebrow beds
       // match natural hair pigment!
-      const float scalp_z = smoothstep01(0.73f, 0.82f, hit.v_uv);
+      const float scalp_v_drop = 0.085f * smoothstep01(0.095f, 0.165f, adu);
+      const float scalp_z = smoothstep01(0.73f - scalp_v_drop, 0.82f - scalp_v_drop, hit.v_uv);
       const float brow_z = smoothstep01(0.612f, 0.630f, hit.v_uv) * (1.0f - smoothstep01(0.678f, 0.700f, hit.v_uv)) *
                            (1.0f - smoothstep01(0.090f, 0.115f, adu));
       const float beard_z = (1.0f - smoothstep01(0.415f, 0.445f, hit.v_uv)) * (1.0f - lip_mask);
@@ -370,8 +373,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.349f) / 0.0036f, 2.0f));
         const float lo_under_w  = (1.0f - smoothstep01(0.312f, 0.326f, hit.v_uv));
         const float lip_grad_mul = (1.0f - 0.12f * upper_lip_w) * (1.0f - 0.46f * stom_roll_w) * (1.0f - 0.12f * lo_under_w);
-        // Phase H67 Cool Dusty Rose-Pink Unmadeup Blonde Female Lip Tone (kills +9 db* terracotta-orange cast!)
-        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.62f, 0.36f, 0.54f}, blonde_01);
+        // Phase H67/H74 Natural Unmadeup Soft Dusty Rose-Peach Blonde Female Lip Tone (matches Side 2K REF!)
+        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.70f, 0.44f, 0.55f}, blonde_01);
         const V3 fair_lip = lerp3(fem_lip, V3{0.58f, 0.28f, 0.34f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.003f, 0.008f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
@@ -504,9 +507,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float ndv_g = std::max(0.0f, dot3(sp.bump_n, wo));
     const float graze_ep = smoothstep01(0.58f, 0.14f, ndv_g);
     skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.045f, 0.985f, 0.962f}, graze_ep * 0.55f);
-    if (has_face_map && lip_mask_s < 0.20f) {
+    if (has_face_map && lip_mask_s < 0.20f && neck_fade_s > 0.01f) {
       const float vellus_fair = std::clamp(1.06f - mel * 2.2f, 0.15f, 1.0f);
-      const float vellus_rim = std::pow(smoothstep01(0.40f, 0.04f, ndv_g), 1.65f) * vellus_fair * (1.0f - lip_mask_s);
+      const float vellus_rim = std::pow(smoothstep01(0.40f, 0.04f, ndv_g), 1.65f) * vellus_fair * (1.0f - lip_mask_s) * neck_fade_s;
       const V3 vellus_tint{1.12f, 1.09f, 1.05f};
       skin_col = lerp3(skin_col, clamp_v3(skin_col * vellus_tint + V3{0.018f, 0.016f, 0.013f}, 0.01f, 0.96f), vellus_rim * 0.34f);
     }

@@ -141,7 +141,7 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.orbit_open_dz_mm  =  1.8f;
   s.occiput_fwd_mm    = 27.5f;   // Clean compact occiput aligned smoothly over slender upright cervical column
 
-  s.temple_dx_mm      = -3.0f;
+  s.temple_dx_mm      = -3.8f;
   s.zygoma_dx_mm      = -2.4f;
   s.midcheek_dx_mm    = -0.8f;
   s.jaw_dx_mm         = -0.8f;
@@ -149,22 +149,22 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
 
   s.nose_dy_mm        =  1.3f;   // Exact 3x3 coupled solve: +3.53 mm up at nose -> REF +0.66 IPD!
   s.mouth_dy_mm       = -0.5f;   // Exact 3x3 coupled solve: +3.77 mm up at mouth -> REF +1.06 IPD!
-  s.chin_dy_mm        = -10.2f;  // Exact dual-view lock: preserves Front 2K oval & aligns side menton!
+  s.chin_dy_mm        = -10.2f;  // Exact dual-view lock: preserves Front 2K oval & chin height!
   s.jaw_arch_dy_mm    =  3.6f;
 
-  s.nasion_dz_mm      =  1.2f;
-  s.bridge_dz_mm      = -0.2f;   // Straight noble feminine nasal dorsum (eliminates v247 saddle dip!)
-  s.nose_tip_dz_mm    = -2.8f;   // Refined soft nasal tip projection matching pure-90 Side 8K photo
+  s.nasion_dz_mm      =  1.5f;
+  s.bridge_dz_mm      =  0.2f;   // Straight noble feminine nasal dorsum matching Side 2K/8K profile
+  s.nose_tip_dz_mm    = -2.2f;   // Crisp refined feminine nasal tip projection matching pure-90 Side 8K photo
   s.subnasale_dz_mm   = -1.2f;   // Natural nasolabial angle matching Side 8K photo & 3D scan
   s.alar_dx_mm        = -0.5f;
 
   s.philtrum_dz_mm    = -2.4f;   // Delicate concave philtrum sweep below nose matching Best-Skin Side 2K
-  s.up_lip_dz_mm      = -0.9f;   // Soft balanced youthful upper lip (0 overhang, 0 pinch!)
-  s.lo_lip_dz_mm      =  1.7f;   // Balanced plush lower-lip fullness aligned with upper lip
+  s.up_lip_dz_mm      = -1.3f;   // Soft delicate youthful upper lip matching Side 2K profile
+  s.lo_lip_dz_mm      =  1.2f;   // Balanced delicate lower-lip profile aligned with upper lip
   s.labiomental_dz_mm =  1.5f;   // Gentle natural labiomental curve above sculpted chin
   s.chin_dz_mm        =  5.2f;   // Crisp sculpted projecting feminine chin tip (Side 8K & Front 2K!)
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   = 10.6f;   // Clean taut horizontal submental jawline matching Side 8K photo
+  s.submental_dy_mm   = 12.2f;   // Crisp taut youthful submental contour matching Side 2K/8K profile!
 
   s.ear_dy_mm         = -0.8f;   // Exact eye-corner to subnasale ear band matching pure-90 Side 8K photo
   s.ear_dz_mm         = -5.2f;

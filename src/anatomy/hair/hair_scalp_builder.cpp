@@ -184,8 +184,8 @@ void HairBuildState::build_scalp_layer() {
         const bool is_pt_temple = ((cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) &&
                                    std::fabs(ctr.x) > 0.040f * h_scale &&
                                    ctr.y >= ear_max_y - 0.006f * h_scale && ctr.y <= head_c.y + 0.070f * h_scale &&
-                                   ctr.z >= ear_z_post - 0.010f * h_scale && ctr.z <= head_c.z + 0.052f * h_scale);
-        if (w_avg < (is_pt_temple ? 0.14f : 0.44f)) continue;
+                                   ctr.z >= ear_z_post - 0.010f * h_scale && ctr.z <= head_c.z + (cfg.gather == GatherKind::HighPonytail ? 0.026f : 0.052f) * h_scale);
+        if (w_avg < (is_pt_temple ? (cfg.gather == GatherKind::HighPonytail ? 0.30f : 0.14f) : 0.44f)) continue;
         if (cfg.gather == GatherKind::HighPonytail && ctr.z < ear_z_ant + 0.008f * h_scale && ctr.y < ear_min_y + 0.016f * h_scale) continue;
         float rec_w = 1.0f;
         if (is_lukas_sweep) {
@@ -213,7 +213,7 @@ void HairBuildState::build_scalp_layer() {
         const float front_boost = (cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) ? 2.35f : (is_lukas_sweep ? 1.35f : 0.95f);
         const float nape_peri_boost = ((cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) &&
                                        (is_pt_temple || (ctr.z < ear_z_ant + 0.026f * h_scale && ctr.y < ear_max_y + 0.036f * h_scale)))
-                                          ? (is_pt_temple ? 3.20f : 2.10f)
+                                          ? (is_pt_temple ? (cfg.gather == GatherKind::HighPonytail ? 1.65f : 3.20f) : 2.10f)
                                           : 0.0f;
         const float lukas_wide_boost = (is_lukas_sweep && ctr.x < eff_part_x) ? (1.0f + 0.45f * smoothstep01(eff_part_x, eff_part_x - 0.045f * h_scale, ctr.x)) : 1.0f;
         scalp_samp.add_tri(a, b, c, f_pos, (1.0f + kira_part_boost * part_band + front_boost * front_band + nape_peri_boost) * rec_w * lukas_wide_boost);
@@ -356,8 +356,8 @@ void HairBuildState::build_scalp_layer() {
                                       std::sin(t * kPi * 0.85f);
               const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0036f + std::cos(t * 2.4f * kPi + phi_w * 4.5f) * 0.0030f) * std::sin(t * kPi);
               const float weave = (std::sin(t * 2.4f * kPi + curl_ph) * weave_amp + rand_signed(seed + 19u) * 0.0011f) * std::sin(t * kPi);
-              const float side_lat = smoothstep01(0.36f, 0.72f, std::fabs(dt.x));
-              const float sleek_w = (1.0f - 0.80f * side_lat) * (1.0f - 0.58f * temple_lat);
+              const float side_lat = smoothstep01(0.24f, 0.62f, std::fabs(dt.x));
+              const float sleek_w = (1.0f - 0.86f * side_lat) * (1.0f - 0.58f * temple_lat);
               const float loft_t = smoothstep01(0.05f + 0.10f * front_z_w, 0.34f + 0.14f * front_z_w, t);
               const float lock_loft = is_flyaway
                                           ? (0.0010f + 0.0014f * rand01(seed + 31u)) * std::sin(t * kPi)
@@ -725,14 +725,14 @@ void HairBuildState::build_scalp_layer() {
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
           const float lat_fade = 1.0f - smoothstep01(0.068f, 0.092f, ax);
-          const float temp_recess_c = (is_kira_hl || is_sab_hl) ? 0.0f : (0.0003f * smoothstep01(0.022f, 0.052f, ax) * (1.0f - smoothstep01(0.062f, 0.086f, ax)));
+          const float temp_recess_c = (is_kira_hl || is_sab_hl) ? 0.0f : (0.0085f * smoothstep01(0.022f, 0.054f, ax) * (1.0f - smoothstep01(0.064f, 0.088f, ax)));
           const float left_soft = (is_kira_hl || is_sab_hl) ? 0.0f : (-0.0018f * smoothstep01(-0.012f, -0.056f, p.x / h_scale) * lat_fade);
           const float dx_khl = (p.x / h_scale) / 0.048f;
           const float oval_curve = (is_kira_hl ? (0.0095f * std::exp(-dx_khl * dx_khl * 1.25f))
                                                : (is_sab_hl ? (0.0105f * std::exp(-dx_khl * dx_khl * 1.10f))
                                                             : (0.0155f * std::pow(1.0f - smoothstep01(0.008f, 0.068f, ax), 1.15f) + temp_recess_c + left_soft))) * lat_fade;
           const float hl_floor_y = head_c.y + ((is_sab_hl ? 0.064f : 0.0820f) - 0.026f * smoothstep01(0.008f, 0.072f, ax)) * h_scale;
-          const float vtooth_trim = (!is_kira_hl && p.y < hl_floor_y) ? ((hl_floor_y - p.y) / h_scale * 0.86f * lat_fade) : 0.0f;
+          const float vtooth_trim = (!is_kira_hl && p.y < hl_floor_y) ? ((hl_floor_y - p.y) / h_scale * 0.44f * lat_fade) : 0.0f;
           const float arch_m = (oval_curve + vtooth_trim +
                                 (0.0012f * std::sin(p.x * 78.0f + 0.7f) +
                                  0.0007f * std::cos(p.x * 195.0f - 0.5f) +
@@ -754,7 +754,7 @@ void HairBuildState::build_scalp_layer() {
           const float fu_r = rand01(seed + 17u);
           const float front_set_u = (is_ponytail_sleek_under || cfg.gather == GatherKind::SideBraid)
                                         ? (smoothstep01(head_c.z + 0.018f * h_scale, head_c.z + 0.064f * h_scale, smp.pos.z) *
-                                           (-0.0018f + 0.0155f * fu_r * fu_r) * h_scale)
+                                           (0.0022f + 0.0220f * fu_r) * h_scale)
                                         : 0.0f;
           const V3 up_back_u = norm3(V3{0.0f, 0.42f, -0.90f} - smp.nrm * dot3(V3{0.0f, 0.42f, -0.90f}, smp.nrm));
           V3 rp = (cfg.gather != GatherKind::None || is_kira_waves)
@@ -816,7 +816,7 @@ void HairBuildState::build_scalp_layer() {
                                    smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.056f * h_scale, smp.pos.z);
           const V3 back_dir = norm3(V3{0.0f, 0.22f, -0.97f} - smp.nrm * dot3(V3{0.0f, 0.22f, -0.97f}, smp.nrm));
           const float fg_r = rand01(gseed + 29u);
-          const float setback_m = front_edge * (is_ponytail_sleek ? (-0.0015f + 0.0155f * fg_r * fg_r)
+          const float setback_m = front_edge * (is_ponytail_sleek ? (0.0022f + 0.0220f * fg_r)
                                                                   : (0.0018f + 0.0042f * fg_r)) * h_scale;
           const float sink_m = (cfg.gather != GatherKind::None)
                                    ? ((0.00012f + 0.00018f * front_edge) * h_scale)
@@ -853,7 +853,7 @@ void HairBuildState::build_scalp_layer() {
             const float tip_splay = rand_signed(cseed + 13u) * 0.0016f * h_scale;
             // Phase H58: Feather posterior/nape roots cleanly (`root_feather = 0.42`) while keeping frontal
             // forehead hairline clumps broad & overlapping (`1.18`, zero dark comb-teeth sawtooth gaps!).
-            const bool is_nape_root = (g_root.z < head_c.z + 0.018f * h_scale);
+            const bool is_nape_root = (g_root.z < head_c.z + 0.022f * h_scale || std::fabs(g_root.x) > 0.044f * h_scale);
             const float root_stagger = is_ponytail_sleek
                                            ? (rand_signed(cseed + 17u) * (is_nape_root ? 0.0042f : 0.0044f) * h_scale)
                                            : 0.0f;
@@ -1023,7 +1023,7 @@ void HairBuildState::build_scalp_layer() {
                                    rand_signed(bseed + 15u) * 0.0022f * h_scale;
             const V3 back_c = norm3(V3{0.0f, 0.35f, -0.94f} - smp.nrm * dot3(V3{0.0f, 0.35f, -0.94f}, smp.nrm));
             const float fwd_feather = is_ponytail_sleek
-                                          ? (-0.0038f + 0.0124f * rand01(bseed + 18u)) * h_scale
+                                          ? (0.0010f + 0.0165f * rand01(bseed + 18u)) * h_scale
                                           : (0.0014f + 0.0028f * rand01(bseed + 12u)) * h_scale;
             V3 r0 = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_c * fwd_feather +
                     V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00020f * h_scale);

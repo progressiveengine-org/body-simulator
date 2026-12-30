@@ -592,6 +592,10 @@ bool intersect_bvh_sss_exit(
         if ((raw_i & kHairSegFlag) != 0u) continue;
         const uint8_t m = scene.tris[raw_i].mat_id;
         if (m != sss_mat_id && m != kSkin && m != kLip) continue;
+        // True dermal SSS exit rays always traverse the skin boundary FROM INSIDE TO OUTSIDE (`dot(dir, fn) > 0`).
+        // Skipping front-facing internal shingle overlaps (e.g. concealed Skin_IntegumentTorso under Skin_HeadFace
+        // neck collar) lets Random-Walk SSS photons traverse head-neck overlap as one continuous volumetric medium!
+        if (dot3(ray.dir, to_v3(scene.tris[raw_i].fn)) <= 0.0f) continue;
         float th = 0.0f, u = 0.0f, v = 0.0f;
         if (intersect_triangle_mt(scene.tris[raw_i], ray, best_t, th, u, v)) {
           best_t = th;

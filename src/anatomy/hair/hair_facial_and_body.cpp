@@ -200,7 +200,7 @@ void HairBuildState::build_eyebrows_layer() {
         const float r_brow = (is_lukas_brows ? 0.000102f : (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000056f : 0.000078f)))) * med_fine * tail_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
-            is_hannah_brows ? 0.285f : 0.185f, is_hannah_brows ? 0.415f : 0.285f, rand_signed(seed + 5u) * 0.04f);
+            is_hannah_brows ? 0.345f : 0.185f, is_hannah_brows ? 0.495f : 0.285f, rand_signed(seed + 5u) * 0.04f);
         ++res.eyebrow_strands;
       }
     }

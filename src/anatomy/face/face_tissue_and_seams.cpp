@@ -284,14 +284,17 @@ void FaceHeadState::weld_neck_collar() {
           col_ok[i] = 1u;
         }
       }
-      // 8 tangential collar-loop fairing passes re-projected strictly onto interior torso triangles!
-      for (int cf = 0; cf < 8; ++cf) {
+      // 2 Y-only collar-height fairing passes re-projected onto interior torso triangles (keeps radial X/Z
+      // un-shrunk so the posterior neck collar NEVER pinches inward at the shingle rim!)
+      for (int cf = 0; cf < 2; ++cf) {
         std::vector<V3> nxt = col_seated;
         for (size_t i = 0; i < nv; ++i) {
           if (!col_ok[i]) continue;
           const uint32_t n0 = col_nb[i][0], n1 = col_nb[i][1];
           if (n0 >= nv || n1 >= nv || !col_ok[n0] || !col_ok[n1]) continue;
-          const V3 cand = col_seated[i] * 0.50f + (col_seated[n0] + col_seated[n1]) * 0.25f;
+          const V3 cand{col_seated[i].x,
+                        col_seated[i].y * 0.50f + (col_seated[n0].y + col_seated[n1].y) * 0.25f,
+                        col_seated[i].z};
           V3 tp{}, tn{}; uint8_t ja = 3u, jb = 4u; float wa = 1.0f;
           (void)snap_to_interior(cand, tp, tn, ja, jb, wa);
           nxt[i] = tp;
@@ -352,7 +355,7 @@ void FaceHeadState::weld_neck_collar() {
               ++n_col_post;
             }
           }
-          const float y_occ_ref = eye_y - 0.026f * h_scale;
+          const float y_occ_ref = eye_y - 0.016f * h_scale;
           float z_occ_post = 0.0f;
           int n_occ_post = 0;
           for (size_t i = 0u; i < nv; ++i) {
@@ -370,7 +373,7 @@ void FaceHeadState::weld_neck_collar() {
             z_occ_post /= static_cast<float>(n_occ_post);
             const float y_span = std::max(0.025f * h_scale, y_occ_ref - y_col_post);
             const float dz_occ = std::min(0.0f, z_occ_post - z_col_post);
-            const float eps_sp = 0.0045f * h_scale;
+            const float eps_sp = 0.0025f * h_scale;
             for (size_t i = 0u; i < nv; ++i) {
               if (is_collar_v[i]) continue;
               const float py = pts[i].y;
@@ -383,16 +386,17 @@ void FaceHeadState::weld_neck_collar() {
                                         : 0.0f;
               const float w_prot = 1.0f - smoothstep01(0.06f, 0.42f, w_ear_f);
               const float w_lat = 1.0f - smoothstep01(0.036f * h_scale, 0.068f * h_scale, ax_n);
-              const float w_bot = smoothstep01(y_col_post - 0.002f * h_scale, y_col_post + 0.009f * h_scale, py);
+              const float w_bot = smoothstep01(y_col_post - 0.002f * h_scale, y_col_post + 0.007f * h_scale, py);
               const float w_top = 1.0f - smoothstep01(y_occ_ref - 0.010f * h_scale, y_occ_ref + 0.012f * h_scale, py);
               const float ty = clamp01((py - y_col_post) / y_span);
+              const float ty2 = ty * ty;
               const float lat_arc = 0.0085f * h_scale * smoothstep01(0.014f * h_scale, 0.056f * h_scale, ax_n);
-              const float z_lim = z_col_post + lat_arc + dz_occ * (ty * ty * ty);
+              const float z_lim = z_col_post + lat_arc + dz_occ * (ty2 * ty2);
               const float diff = z_lim - pz;
               if (diff > -eps_sp) {
                 const float soft_ex = 0.5f * (diff + std::sqrt(diff * diff + eps_sp * eps_sp)) - 0.5f * eps_sp;
                 if (soft_ex > 0.0f) {
-                  pts[i].z += soft_ex * (0.94f * w_bot * w_top * w_lat * w_prot);
+                  pts[i].z += soft_ex * (0.97f * w_bot * w_top * w_lat * w_prot);
                 }
               }
             }
@@ -432,7 +436,7 @@ void FaceHeadState::weld_neck_collar() {
                             (1.0f - smoothstep01(head_c.z + 0.006f * h_scale, head_c.z + 0.024f * h_scale, z_n)) * w_ep;
             }
           }
-          for (int pass = 0; pass < 32; ++pass) {
+          for (int pass = 0; pass < 36; ++pass) {
             std::vector<V3> nxt = pts;
             for (size_t i = 0u; i < nv; ++i) {
               if (nape_w[i] < 1e-3f) continue;
@@ -485,11 +489,11 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Smooth flush posterior nape clearance (`0.65 mm`, zero step behind upright clean-slate neck!)
-            const float min_clr = ((pts[i].z < head_c.z - 0.015f * h_scale) ? 0.00065f : 0.00080f) * h_scale;
+            // Ultra-flush gradual neck clearance (`0.16 mm` feathered over `4..26 mm` -> 0.4 deg max slope, ZERO pale collar ridge!)
+            const float min_clr = 0.00016f * h_scale;
             if (s_dist < min_clr) {
-              const float push_w = smoothstep01(0.0005f * h_scale, 0.012f * h_scale, d_col) *
-                                   (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col)) * y_k5_w;
+              const float push_w = smoothstep01(0.004f * h_scale, 0.026f * h_scale, d_col) *
+                                   (1.0f - smoothstep01(0.042f * h_scale, 0.058f * h_scale, d_col)) * y_k5_w;
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
             }
           }

@@ -186,9 +186,9 @@ V3 HairBuildState::deflect_around_auricles(V3 q) const {
   // Tight physical pinna clearance anchored to true ear cartilage (`|x|>77.2 mm`, zero phantom dome above helix!)
   if (ax <= ear_x_root - 0.015f * h_scale) return q;
   const float y_lo = ear_min_y - 0.0045f * h_scale;
-  const float y_hi = ear_max_y + 0.0045f * h_scale;
+  const float y_hi = ear_max_y + 0.0080f * h_scale;
   const float z_lo = ear_z_post - 0.0080f * h_scale;
-  const float z_hi = ear_z_ant + 0.0020f * h_scale;
+  const float z_hi = ear_z_ant + 0.0040f * h_scale;
   if (q.y <= y_lo || q.y >= y_hi || q.z <= z_lo || q.z >= z_hi) return q;
   const float wx = smoothstep01(ear_x_root - 0.015f * h_scale, ear_x_root - 0.002f * h_scale, ax);
   const float wy = smoothstep01(y_lo, y_lo + 0.0045f * h_scale, q.y) *
@@ -198,8 +198,8 @@ V3 HairBuildState::deflect_around_auricles(V3 q) const {
   const float w = clamp01(wx * wy * wz);
   if (w < 1e-4f) return q;
   const float ear_z_mid = 0.5f * (ear_z_post + ear_z_ant) + 0.003f * h_scale;
-  if (q.y > ear_max_y - 0.0085f * h_scale) {
-    const float y_target = std::max(q.y, ear_max_y + 0.0030f * h_scale);
+  if (q.y > ear_max_y - 0.0120f * h_scale) {
+    const float y_target = std::max(q.y, ear_max_y + 0.0055f * h_scale);
     q.y = q.y + (y_target - q.y) * w;
   } else if (q.z >= ear_z_mid) {
     const float z_ant_clear = ear_z_ant + 0.0020f * h_scale;
