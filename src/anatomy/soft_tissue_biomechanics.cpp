@@ -81,8 +81,6 @@ struct SoftTissueEvalResult {
 };
 
 struct BiomechContext {
-  float body_ymin = 0.0f;
-  float H = 1.74f;
   float hs = 1.0f;
   bool is_female = true;
   float fat_frac = 0.22f;
@@ -106,7 +104,7 @@ SoftTissueEvalResult eval_living_field(
     const SoftTissueBiomechanicsState& st) noexcept {
   SoftTissueEvalResult out{};
   const float hs = ctx.hs;
-  const float yn = (p.y - ctx.body_ymin) / hs;  // Canonical 1.74 m normalized height
+  const float yn = p.y / hs;  // Canonical 1.74 m floor-referenced stature height (invariant to Skin_Feet!)
   const float xn = p.x / hs;
   const float zn = p.z / hs;
   const float axn = std::fabs(xn);
@@ -356,8 +354,6 @@ SoftTissueBiomechanicsReport apply_living_soft_tissue_biomechanics(
   }
 
   BiomechContext ctx{};
-  ctx.body_ymin = body_ymin;
-  ctx.H = body_ymax - body_ymin;
   ctx.hs = std::clamp(static_cast<float>(genome.height_m) / 1.74f, 0.78f, 1.30f);
   ctx.is_female = (genome.sex == BiologicalSex::Female);
   ctx.fat_frac = static_cast<float>(std::clamp(genome.metabolic.body_fat_fraction, 0.08, 0.50));
