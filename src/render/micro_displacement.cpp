@@ -570,7 +570,7 @@ void apply_body_and_limb_skin_atlas_and_relief(
           slot = 3u; is_up_seg = l_tr; classified = true;
           is_blend = (ja == static_cast<uint8_t>(J::ThighR) && jb == static_cast<uint8_t>(J::LowerLegR)) ||
                      (ja == static_cast<uint8_t>(J::LowerLegR) && jb == static_cast<uint8_t>(J::ThighR));
-        } else if (ja == static_cast<uint8_t>(J::Pelvis) || ja == static_cast<uint8_t>(J::SpineLower)) {
+        } else if (ja == static_cast<uint8_t>(J::PelvisRoot) || ja == static_cast<uint8_t>(J::Lumbar)) {
           // Upper-hip / trochanteric limb cuff vertices weighted to Pelvis ALWAYS belong to Legs, never Arms!
           slot = (p.x >= 0.0f) ? 2u : 3u;
           is_up_seg = true;
