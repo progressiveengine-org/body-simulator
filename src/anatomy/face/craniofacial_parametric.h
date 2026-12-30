@@ -102,7 +102,7 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.submental_dy_mm   =  4.5f;
 
   s.ear_dy_mm         = -7.6f;
-  s.ear_dz_mm         = -5.2f;
+  s.ear_dz_mm         = -6.8f;
   s.ear_dx_mm         = -2.4f;
   s.ear_scale_y       = -0.06f;
 

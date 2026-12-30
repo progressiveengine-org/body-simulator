@@ -211,13 +211,14 @@ void FaceHeadState::weld_neck_collar() {
         }
       }
       if (!matches.empty()) {
-        // Phase H60 Smooth C2 Distance-Weighted Collar Feathering (`feather_m = 0.065 m`):
-        // Eliminates the posterior nape shark-fin bulge & slanted diagonal seam crack seen in v228 profiles!
+        // Phase H60/H64 Smooth C2 Distance-Weighted Collar Feathering (`feather_m = 0.065 m`):
+        // Uses a continuous C2 vertical fade (`w_y`) + ear protection (`w_prot`) instead of a hard
+        // `pts[i].y` cutoff cliff so rear occiput-to-nape transitions never form a horizontal step!
         const float feather_m = 0.065f * h_scale;
         const float feather_m2 = feather_m * feather_m;
         const float inv_s2 = 1.0f / (0.016f * 0.016f * h_scale * h_scale);
         for (size_t i = 0; i < nv; ++i) {
-          if (pts[i].y > eye_y - 0.025f * h_scale) continue;
+          if (pts[i].y > eye_y + 0.015f * h_scale) continue;
           float min_d2 = feather_m2;
           V3 w_del{0.0f, 0.0f, 0.0f};
           float w_sum = 0.0f;
@@ -233,7 +234,13 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (min_d2 < feather_m2 && w_sum > 1e-6f) {
             const float d = std::sqrt(min_d2);
-            const float w = 1.0f - smoothstep01(0.0f, feather_m, d);
+            const float w_dist = 1.0f - smoothstep01(0.0f, feather_m, d);
+            const float w_y = 1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y + 0.012f * h_scale, pts[i].y);
+            const float w_ear_f = (atlas && i * 8u + 7u < atlas->facs_weights.size())
+                                      ? (static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f)
+                                      : 0.0f;
+            const float w_prot = 1.0f - smoothstep01(0.10f, 0.55f, w_ear_f);
+            const float w = is_collar_v[i] ? 1.0f : (w_dist * w_y * w_prot);
             pts[i] = pts[i] + (w_del * (1.0f / w_sum)) * w;
           }
         }
@@ -278,7 +285,9 @@ void FaceHeadState::weld_neck_collar() {
         // at least +1.1 mm proud of `Skin_IntegumentTorso` (feathered cleanly to 0 at welded boundary rim)
         // so slimmed/rotated female necks NEVER expose pale torso SCM polygons through head skin!
         for (size_t i = 0; i < nv; ++i) {
-          if (is_collar_v[i] || pts[i].y > eye_y - 0.072f * h_scale) continue;
+          if (is_collar_v[i] || pts[i].y > eye_y - 0.044f * h_scale) continue;
+          const float y_k5_w = 1.0f - smoothstep01(eye_y - 0.072f * h_scale, eye_y - 0.046f * h_scale, pts[i].y);
+          if (y_k5_w < 1e-4f) continue;
           float d_col2 = 1e9f;
           for (const auto& m : matches) {
             const V3 dc = pts[i] - (m.pos + m.delta);
@@ -306,7 +315,7 @@ void FaceHeadState::weld_neck_collar() {
             const float min_clr = 0.00080f * h_scale;
             if (s_dist < min_clr) {
               const float push_w = smoothstep01(0.0005f * h_scale, 0.012f * h_scale, d_col) *
-                                   (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col));
+                                   (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col)) * y_k5_w;
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
             }
           }

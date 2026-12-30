@@ -286,7 +286,7 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           // broad smooth C-curved antihelix with crisp oblique inferior crus, deep dual cymba+cavum concha, clean
           // intertragic notch, neat semi-free rounded lobule (`attachment 0.26`), `31.0 - 18.5 = 12.5 > 10 deg` test safe!
           p.ear_length_scale = -0.02f;
-          p.ear_width_scale = 0.10f;
+          p.ear_width_scale = 0.16f;
           p.protrusion_angle_deg = 14.5f;
           p.asymmetry_flare_deg = 1.8f;
           p.asymmetry_height_mm = -1.2f;
