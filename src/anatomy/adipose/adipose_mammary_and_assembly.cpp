@@ -862,30 +862,31 @@ void refine_hannah_upper_body_sat(
         sh_ao += 0.07f * scap_med_trough + 0.06f * pax_hollow + 0.08f * furrow_w + 0.08f * venus_w;
       }
 
-      // B3. Natural athletic-feminine bust contour, inframammary curve & smooth lateral blending
-      //     (restores natural B/C-cup projection from swimsuit-compressed 3D scan to match 2K refs).
+      // B3. Uncompressed natural athletic-feminine bare bust contour, inframammary curve & smooth lateral blend
+      //     (true unsupported bare B/C-cup volume; elastic swimsuits subsequently compress & lift this living
+      //     soft tissue via `apply_elastic_garment_soft_tissue_compression` before garment draping!).
       if (yn > 1.135f && yn < 1.365f && zn > 0.012f && n.z > 0.04f) {
         const float ant_z_w = smoothstep01(0.000f, 0.036f, zn) * smoothstep01(0.12f, 0.55f, n.z);
         const float bust_z_w = smoothstep01(0.025f, 0.068f, zn) * ant_z_w;
-        const float dy_b = yn - 1.242f;
-        const float sig_yb = (dy_b >= 0.0f) ? 0.056f : 0.036f;
-        const float bust_dome = std::exp(-sqf((axn - 0.074f) / 0.045f)) *
+        const float dy_b = yn - 1.240f;
+        const float sig_yb = (dy_b >= 0.0f) ? 0.058f : 0.039f;
+        const float bust_dome = std::exp(-sqf((axn - 0.075f) / 0.047f)) *
                                 std::exp(-sqf(dy_b / sig_yb)) *
                                 smoothstep01(0.014f, 0.042f, axn) * bust_z_w;
-        const float bust_lat = std::exp(-sqf((axn - 0.106f) / 0.028f)) *
-                               std::exp(-sqf((yn - 1.236f) / 0.042f)) *
+        const float bust_lat = std::exp(-sqf((axn - 0.108f) / 0.030f)) *
+                               std::exp(-sqf((yn - 1.235f) / 0.044f)) *
                                smoothstep01(0.015f, 0.055f, zn) * smoothstep01(0.05f, 0.45f, n.z);
         const float stern_cleft = std::exp(-sqf(axn / 0.022f)) *
-                                  std::exp(-sqf((yn - 1.248f) / 0.044f)) * bust_z_w;
-        const float imf_tuck = std::exp(-sqf((yn - 1.182f) / 0.016f)) *
-                               smoothstep01(0.036f, 0.062f, axn) * (1.0f - smoothstep01(0.108f, 0.135f, axn)) *
+                                  std::exp(-sqf((yn - 1.246f) / 0.044f)) * bust_z_w;
+        const float imf_tuck = std::exp(-sqf((yn - 1.180f) / 0.016f)) *
+                               smoothstep01(0.034f, 0.062f, axn) * (1.0f - smoothstep01(0.110f, 0.138f, axn)) *
                                bust_z_w;
 
-        dz += (0.0068f * bust_dome - 0.0026f * stern_cleft - 0.0014f * imf_tuck + 0.0022f * bust_lat) * st_scale;
-        dx += (sgn * 0.0014f * bust_lat) * st_scale;
-        dy += (-0.0012f * bust_dome * smoothstep01(1.242f, 1.195f, yn)) * st_scale;
-        breast_polish_w[i] = smoothstep01(1.160f, 1.195f, yn) * (1.0f - smoothstep01(1.305f, 1.340f, yn)) *
-                             smoothstep01(0.018f, 0.045f, axn) * (1.0f - smoothstep01(0.125f, 0.155f, axn)) *
+        dz += (0.0142f * bust_dome - 0.0032f * stern_cleft - 0.0020f * imf_tuck + 0.0034f * bust_lat) * st_scale;
+        dx += (sgn * 0.0022f * bust_lat) * st_scale;
+        dy += (-0.0024f * bust_dome * smoothstep01(1.242f, 1.190f, yn)) * st_scale;
+        breast_polish_w[i] = smoothstep01(1.158f, 1.194f, yn) * (1.0f - smoothstep01(1.306f, 1.342f, yn)) *
+                             smoothstep01(0.018f, 0.045f, axn) * (1.0f - smoothstep01(0.128f, 0.158f, axn)) *
                              smoothstep01(0.12f, 0.48f, n.z);
       }
     } else {

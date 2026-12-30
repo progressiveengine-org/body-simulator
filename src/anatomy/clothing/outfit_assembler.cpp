@@ -4,6 +4,7 @@
  */
 #include "anatomy/clothing/clothing_common.h"
 #include "anatomy/clothing/cloth_xpbd_solver.h"
+#include "anatomy/soft_tissue_biomechanics.h"
 
 namespace bs::anatomy {
 
@@ -33,6 +34,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
   res.resolved_outfit = outfit;
   res.shader = evaluate_cloth_shader_uniforms(outfit);
   if (outfit == CharacterOutfitPreset::None) return res;
+
+  // Apply real volume-conserving elastic garment compression (mammary & gluteal soft-tissue coupling)
+  // synchronously across Skin + SAT + MammaryCooper BEFORE extracting the skin substrate for draping!
+  (void)apply_elastic_garment_soft_tissue_compression(skel, genome, outfit);
 
   const SkinSubstrate sub = merge_skin_substrate(skel);
   if (sub.pos.empty()) return res;

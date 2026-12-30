@@ -744,4 +744,131 @@ SoftTissueBiomechanicsReport apply_living_soft_tissue_biomechanics(
   return rep;
 }
 
+SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    CharacterOutfitPreset outfit) {
+  SoftTissueBiomechanicsReport rep{};
+  rep.valid = true;
+
+  // Classify elastic compression level of the target garment (0 = loose non-compressive clothing)
+  const bool is_onepiece_swim = (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+                                 outfit == CharacterOutfitPreset::HannahNavySwimsuit);
+  const bool is_bikini = (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot);
+  const bool is_athletic_tank = (outfit == CharacterOutfitPreset::HannahAthleticLeggings ||
+                                 outfit == CharacterOutfitPreset::HannahTrailRunner);
+  if (!is_onepiece_swim && !is_bikini && !is_athletic_tank) return rep;
+
+  const float hs = std::clamp(static_cast<float>(genome.height_m) / 1.74f, 0.78f, 1.30f);
+  const bool is_female = (genome.sex == BiologicalSex::Female);
+  const float fat_frac = static_cast<float>(std::clamp(genome.metabolic.body_fat_fraction, 0.08, 0.50));
+  const float age_f = static_cast<float>(std::clamp(genome.age_years, 18.0, 95.0));
+  const float comp_scale = std::clamp(0.75f + 1.15f * (fat_frac - 0.14f) + 0.15f * smoothstep01(30.0f, 65.0f, age_f),
+                                      0.72f, 1.25f);
+
+  // Mammary & gluteal elastic compression magnitudes calibrated to real 4-way polyamide/elastane tension
+  const float bust_comp_k = is_onepiece_swim ? 1.00f : (is_athletic_tank ? 0.68f : 0.45f);
+  const float glute_comp_k = is_onepiece_swim ? 1.00f : (is_bikini ? 0.55f : 0.35f);
+
+  for (auto& pt : skel.parts) {
+    const bool is_skin_body = (pt.name == "Skin_IntegumentTorso" || pt.name == "Skin_IntegumentLimbs");
+    const bool is_sat_body = (pt.name == "Adipose_TorsoSubcutaneous" || pt.name == "Adipose_LimbsGluteal" ||
+                              pt.name == "Adipose_MammaryCooper");
+    if (!is_skin_body && !is_sat_body) continue;
+
+    const size_t nv = pt.positions.size() / 3u;
+    if (nv < 3u) continue;
+    const bool has_n = (pt.normals.size() == nv * 3u);
+    const bool has_j = (pt.vertex_joint_id.size() == nv);
+    bool modified = false;
+
+    for (size_t i = 0u; i < nv; ++i) {
+      if (has_j && pt.vertex_joint_id[i] >= 8u && pt.vertex_joint_id[i] <= 13u) continue;
+      const V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+        ++rep.non_finite_verts;
+        continue;
+      }
+      const V3 n_out = has_n ? norm3({pt.normals[i * 3u], pt.normals[i * 3u + 1u], pt.normals[i * 3u + 2u]})
+                             : norm3({p.x, 0.0f, p.z});
+      const float yn = p.y / hs;
+      const float axn = std::fabs(p.x) / hs;
+      const float zn = p.z / hs;
+      const float sgn = (p.x >= 0.0f) ? 1.0f : -1.0f;
+
+      // Strict 0.0000 mm neck-collar, wrist-cuff & ankle-cuff guard (never moves any open boundary!)
+      const float trunk_safe = (1.0f - smoothstep01(1.425f, 1.460f, yn)) * smoothstep01(0.700f, 0.755f, yn);
+      if (trunk_safe < 1e-4f) continue;
+
+      V3 disp{0.0f, 0.0f, 0.0f};
+
+      // A. Volume-conserving female mammary elastic compression + superior Cooper's ligament unloading
+      if (is_female && yn > 1.135f && yn < 1.365f && zn > 0.015f && axn < 0.165f) {
+        const float ant_w = smoothstep01(0.015f, 0.058f, zn) * smoothstep01(0.08f, 0.48f, n_out.z) * trunk_safe;
+        if (ant_w > 1e-4f) {
+          const float dy_b = yn - 1.240f;
+          const float sig_yb = (dy_b >= 0.0f) ? 0.056f : 0.038f;
+          const float dome = std::exp(-std::pow((axn - 0.075f) / 0.047f, 2.0f)) *
+                             std::exp(-std::pow(dy_b / sig_yb, 2.0f)) *
+                             smoothstep01(0.014f, 0.042f, axn) * ant_w;
+          // Conserved soft-tissue redistribution gently fills upper breast slope under taut fabric
+          const float upper_fill = std::exp(-std::pow((axn - 0.074f) / 0.046f, 2.0f)) *
+                                   std::exp(-std::pow((yn - 1.294f) / 0.028f, 2.0f)) *
+                                   smoothstep01(0.016f, 0.044f, axn) * ant_w;
+          // Lateral consolidation pulls wide unsupported bare breast gently inward toward athletic contour
+          const float lat_hold = std::exp(-std::pow((axn - 0.108f) / 0.028f, 2.0f)) *
+                                 std::exp(-std::pow((yn - 1.236f) / 0.042f, 2.0f)) * ant_w;
+          // Softens sharp bare inframammary crease slightly under vertical fabric tension
+          const float imf_bridge = std::exp(-std::pow((yn - 1.180f) / 0.016f, 2.0f)) *
+                                   smoothstep01(0.034f, 0.062f, axn) * (1.0f - smoothstep01(0.110f, 0.138f, axn)) *
+                                   ant_w;
+
+          const float k = bust_comp_k * comp_scale * hs;
+          disp.z += (-0.0076f * dome + 0.0017f * upper_fill - 0.0013f * lat_hold + 0.0007f * imf_bridge) * k;
+          disp.y += (0.0030f * dome * (0.45f + 0.55f * smoothstep01(1.260f, 1.190f, yn))) * k;
+          disp.x += (-sgn * 0.0014f * lat_hold) * k;
+        }
+      }
+
+      // B. Volume-conserving elastic gluteal support & lower-pole lift under taut swimwear back panel
+      if (glute_comp_k > 0.05f && yn > 0.740f && yn < 0.960f && zn < -0.025f && axn < 0.185f) {
+        const float post_w = smoothstep01(-0.025f, -0.065f, zn) * smoothstep01(0.12f, 0.52f, -n_out.z) * trunk_safe;
+        if (post_w > 1e-4f) {
+          const float gl_peak = std::exp(-std::pow((axn - 0.088f) / 0.055f, 2.0f)) *
+                                std::exp(-std::pow((yn - 0.858f) / 0.048f, 2.0f)) *
+                                smoothstep01(0.012f, 0.034f, axn) * post_w;
+          const float gl_low = std::exp(-std::pow((axn - 0.086f) / 0.052f, 2.0f)) *
+                               std::exp(-std::pow((yn - 0.802f) / 0.030f, 2.0f)) *
+                               smoothstep01(0.014f, 0.036f, axn) * post_w;
+          const float kg = glute_comp_k * comp_scale * hs;
+          disp.z += (0.0018f * gl_peak) * kg;  // +Z compresses posterior glute peak gently anteriorly
+          disp.y += (0.0020f * gl_low) * kg;   // +Y lifts lower gluteal pole smoothly under elastic tension
+        }
+      }
+
+      const float d_mm = len3(disp) * 1000.0f;
+      if (d_mm > 0.005f) {
+        pt.positions[i * 3u] += disp.x;
+        pt.positions[i * 3u + 1u] += disp.y;
+        pt.positions[i * 3u + 2u] += disp.z;
+        modified = true;
+        if (is_sat_body) {
+          ++rep.sat_verts_deformed;
+        } else {
+          ++rep.skin_verts_deformed;
+          rep.max_garment_indent_mm = std::max(rep.max_garment_indent_mm, d_mm);
+          rep.max_total_disp_mm = std::max(rep.max_total_disp_mm, d_mm);
+        }
+      }
+    }
+
+    if (modified && pt.indices.size() >= 3u) {
+      recompute_smooth_normals(pt);
+    }
+  }
+
+  rep.valid = (rep.non_finite_verts == 0u);
+  return rep;
+}
+
 }  // namespace bs::anatomy

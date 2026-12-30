@@ -88,4 +88,12 @@ struct SoftTissueBiomechanicsReport {
     const BodyGenome& genome,
     const SoftTissueBiomechanicsState& state = {});
 
+/// Pre-drape physical soft-body compression equilibrium under elastic compression swimwear / athletic
+/// activewear (volume-conserving mammary posterior compression + superior elastic lift + gentle gluteal
+/// support, synchronized across Skin, SAT, and Adipose_MammaryCooper BEFORE garment draping!).
+[[nodiscard]] SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    CharacterOutfitPreset outfit);
+
 }  // namespace bs::anatomy

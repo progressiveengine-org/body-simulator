@@ -1109,7 +1109,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           }
           std::sort(ring.begin(), ring.end(), [](const AngPt& a, const AngPt& b) { return a.ang < b.ang; });
           const size_t rn = ring.size();
-          if (is_hand && !opt.preserve_morph_topology && rn >= 10u) {
+          if (is_hand && !opt.preserve_morph_topology && is_hannah_3d && rn >= 10u) {
             std::vector<V3> ring_d(rn, {0.0f, 0.0f, 0.0f});
             for (int fp = 0; fp < 2; ++fp) {
               std::vector<V3> nxt(rn);
@@ -1226,7 +1226,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             const float b_lo = (is_hannah_3d ? 0.032f : 0.026f) * h_scale;
             const float b_hi = (is_hannah_3d ? 0.110f : 0.095f) * h_scale;
             for (size_t i = 0u; i < nv; ++i) {
-              if (atlas->part_id[i] != pid) continue;
+              if (atlas->part_id[i] != pid || is_cuff_v[i]) continue;
               const float wb = smoothstep01(b_lo, b_hi, atlas_cuff_ctr.y - pts[i].y);
               pts[i].x += dx * wb; pts[i].z += dz * wb;
             }
