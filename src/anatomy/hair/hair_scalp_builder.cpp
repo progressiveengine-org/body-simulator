@@ -227,7 +227,7 @@ void HairBuildState::build_scalp_layer() {
     }
 
     // Phase H54 Reference High-Occiput Ponytail Anchor Projected Outside Live Skull Collider
-    const V3 tie_dir_h = norm3(V3{0.004f, 0.028f, -0.096f});
+    const V3 tie_dir_h = norm3(V3{0.004f, 0.048f, -0.092f});
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
                           ? (head_c + tie_dir_h * (collider.query_radius(tie_dir_h) + 0.0105f * h_scale))
                           : ((cfg.gather == GatherKind::HighMessyBun)
@@ -1101,10 +1101,10 @@ void HairBuildState::build_scalp_layer() {
                   atlas->follicles[i * 4u] >= 32u) {
                 temp_verts.push_back(static_cast<uint32_t>(i));
               }
-            } else if (std::fabs(p.x) > (is_pt_temp ? 0.044f : 0.052f) * h_scale &&
-                       p.y >= (is_pt_temp ? (ear_max_y - 0.005f * h_scale) : (ear_min_y + 0.012f * h_scale)) && p.y <= ear_max_y + 0.054f * h_scale &&
-                       p.z >= ear_z_ant - (is_pt_temp ? 0.008f : -0.002f) * h_scale && p.z <= ear_z_ant + 0.046f * h_scale &&
-                       atlas->follicles[i * 4u] >= (is_pt_temp ? 2u : 24u)) {
+            } else if (std::fabs(p.x) > (is_pt_temp ? 0.046f : 0.052f) * h_scale &&
+                       p.y >= (is_pt_temp ? (ear_min_y + 0.024f * h_scale) : (ear_min_y + 0.012f * h_scale)) && p.y <= ear_max_y + 0.054f * h_scale &&
+                       p.z >= ear_z_ant - (is_pt_temp ? 0.010f : -0.002f) * h_scale && p.z <= ear_z_ant + (is_pt_temp ? ((p.y >= ear_max_y - 0.004f * h_scale) ? 0.036f : 0.014f) : 0.046f) * h_scale &&
+                       (is_pt_temp || atlas->follicles[i * 4u] >= 24u)) {
               temp_verts.push_back(static_cast<uint32_t>(i));
             }
           }
@@ -1198,14 +1198,13 @@ void HairBuildState::build_scalp_layer() {
           std::vector<uint32_t> retro_v;
           retro_v.reserve(1280u);
           for (size_t i = 0; i < nv; ++i) {
-            if (atlas->follicles[i * 4u] < 96u) continue;
             const V3& p = f_pos[i];
             const bool on_pinna_cart = (std::fabs(p.x) > ear_x_root + 0.0020f * h_scale &&
-                                        p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.012f * h_scale &&
+                                        p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.008f * h_scale &&
                                         p.z >= ear_z_post - 0.0015f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
             if (on_pinna_cart) continue;
-            const bool above_ear = (p.y >= ear_max_y - 0.007f * h_scale && p.z <= ear_z_ant + 0.046f * h_scale);
-            const bool behind_ear = (p.z <= ear_z_post + 0.008f * h_scale && p.y >= ear_min_y + 0.004f * h_scale);
+            const bool above_ear = (p.y >= ear_max_y - 0.005f * h_scale && p.z <= ear_z_ant + 0.036f * h_scale && p.z >= ear_z_post - 0.018f * h_scale && std::fabs(p.x) > 0.046f * h_scale);
+            const bool behind_ear = (p.z <= ear_z_post + 0.008f * h_scale && p.y >= ear_min_y + 0.004f * h_scale && atlas->follicles[i * 4u] >= 96u);
             if (std::fabs(p.x) > 0.026f * h_scale &&
                 p.y >= ear_min_y + 0.002f * h_scale &&
                 p.y <= ear_max_y + 0.072f * h_scale &&
@@ -1241,7 +1240,7 @@ void HairBuildState::build_scalp_layer() {
                 const V3 du = geodesic_dir(u0_r, u1_r, u);
                 const float rs_u = collider.query_radius(du);
                 const float st_u = u * u * (3.0f - 2.0f * u);
-                const float loft_u = (0.00205f + 0.00185f * std::sin(u * kPi)) * h_scale;
+                const float loft_u = (0.00360f + 0.00260f * std::sin(u * kPi)) * h_scale;
                 V3 q = head_c + du * (rs_u + off0_r * (1.0f - st_u) + off1_r * st_u + loft_u);
                 q = q + ju * (std::sin(u * 1.8f * kPi + wave_ph_r) * 0.0014f * h_scale * std::sin(u * kPi));
                 if (u < 0.90f) {

@@ -99,7 +99,9 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             const CleanSlate3DBodyField cs_field = make_clean_3d_body_field(genome.preset_id);
             std::vector<int> ring_dist(nv, 99);
             for (size_t i = 0; i < nv; ++i) {
-              if (is_cuff[i]) ring_dist[i] = 0;
+              // Lock wrist & ankle cuffs strictly to rigid Skin_Hands/Skin_Feet (`pr_clean != 0`), while allowing
+              // the upper neck collar (`pr_clean == 0`) to take full 3D-scan RBF contour (eliminates rear-nape flare!).
+              if (is_cuff[i] && pr_clean[i] != 0u) ring_dist[i] = 0;
             }
             for (int r = 1; r <= 6; ++r) {
               for (size_t i = 0; i < nv; ++i) {

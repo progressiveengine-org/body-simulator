@@ -135,11 +135,11 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   // Simultaneously solved on 308K 3D Head Scan + Front 2K + Left/Right Profile 2K + Left Ear 2K
   // directly from clean BFAC0001 baseline (0.0000 mm collar drift, 0 ear crush, 0 nape hump).
   CraniofacialParametricSpec s{};
-  s.crown_dy_mm       =  0.0f;
-  s.fh_upper_dz_mm    =  7.2f;
-  s.brow_dz_mm        =  3.8f;
-  s.orbit_open_dz_mm  =  2.0f;
-  s.occiput_fwd_mm    = 14.0f;
+  s.crown_dy_mm       =  2.0f;
+  s.fh_upper_dz_mm    =  0.8f;
+  s.brow_dz_mm        =  0.6f;
+  s.orbit_open_dz_mm  =  1.8f;
+  s.occiput_fwd_mm    = 21.5f;
 
   s.temple_dx_mm      = -3.0f;
   s.zygoma_dx_mm      = -2.4f;
@@ -149,33 +149,32 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
 
   s.nose_dy_mm        =  1.3f;   // Exact 3x3 coupled solve: +3.53 mm up at nose -> REF +0.66 IPD!
   s.mouth_dy_mm       = -0.5f;   // Exact 3x3 coupled solve: +3.77 mm up at mouth -> REF +1.06 IPD!
-  s.chin_dy_mm        = -10.6f;  // Exact 3x3 coupled solve: +3.40 mm up at chin -> REF youthful oval!
+  s.chin_dy_mm        = -10.2f;  // Exact dual-view lock: preserves Front 2K oval & aligns side menton!
   s.jaw_arch_dy_mm    =  3.6f;
 
-  s.nasion_dz_mm      =  0.8f;
-  s.bridge_dz_mm      = -3.2f;
-  s.nose_tip_dz_mm    =  1.2f;
-  s.subnasale_dz_mm   = -4.5f;
+  s.nasion_dz_mm      =  1.2f;
+  s.bridge_dz_mm      = -0.2f;   // Straight noble feminine nasal dorsum (eliminates v247 saddle dip!)
+  s.nose_tip_dz_mm    = -2.4f;   // Refined soft nasal tip projection (eliminates pointed upturned beak!)
+  s.subnasale_dz_mm   = -1.2f;   // Natural nasolabial angle matching Side 8K photo & 3D scan
   s.alar_dx_mm        = -0.5f;
 
-  s.philtrum_dz_mm    = -0.4f;
-  s.up_lip_dz_mm      =  0.8f;
-  s.lo_lip_dz_mm      = -2.4f;
-  s.labiomental_dz_mm =  1.8f;
-  s.chin_dz_mm        =  3.8f;   // Crisp delicate projecting feminine chin tip (REF 2K & 3D scan!)
+  s.philtrum_dz_mm    = -1.4f;
+  s.up_lip_dz_mm      = -1.8f;   // Eliminates protruding upper-lip overhang in side profile!
+  s.lo_lip_dz_mm      =  0.8f;   // Balanced soft lower-lip fullness aligned with upper lip
+  s.labiomental_dz_mm =  0.6f;
+  s.chin_dz_mm        =  3.4f;   // Crisp delicate projecting feminine chin tip (REF 2K & 3D scan!)
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   = 15.2f;   // Smooth dual-view taut 100-deg cervicomental floor (ZERO side step, ZERO front notch!)
+  s.submental_dy_mm   =  9.6f;   // Flat taut horizontal submental jawline (eliminates v247 hanging chin drop!)
 
-  s.ear_dy_mm         = -6.0f;   // v244 50% overlay lock: +1.6 mm earlobe lift + -1.4 mm inward tuck
+  s.ear_dy_mm         = -3.6f;   // Natural vertical ear placement matching Side 8K profile
   s.ear_dz_mm         = -6.8f;
-  s.ear_dx_mm         = -4.8f;   // Seamless tucked ear-to-cheek contour (matches Hannah Front & Side REF!)
-  s.ear_scale_y       = -0.06f;
+  s.ear_dx_mm         = -4.6f;   // Seamless tucked ear-to-cheek contour (matches Hannah Front & Side REF!)
+  s.ear_scale_y       =  0.04f;
 
-  s.neck_ant_dz_mm    = 15.5f;
+  s.neck_ant_dz_mm    = 14.0f;
   s.neck_lat_dx_mm    =  4.5f;
 
-  // Pitch-locked 308K 3D-scan C2 cubic B-spline residual field (v236: orbital-safe zero-poke under-eye
-  // & monotonic smooth oval jaw/chin eliminating the v235 under-eye occlusion dip & chin-pinch step!):
+  // Pitch-locked 308K 3D-scan C2 cubic B-spline residual field (v248: zero nose-tip beak overshoot!):
   s.surface_field.enabled = true;
   static constexpr float kHannah3D[CraniofacialSurfaceField::kRows][CraniofacialSurfaceField::kCols] = {
       /* dy= -68 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
@@ -183,7 +182,7 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
       /* dy= -24 */ {-0.80f, -1.00f, -1.80f, -1.20f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
       /* dy=  -4 */ { 0.35f,  0.00f,  0.00f,  0.00f, -0.80f, -1.00f,  0.00f,  0.00f,  0.00f},
       /* dy= +16 */ { 0.50f,  0.80f,  1.10f,  0.40f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
-      /* dy= +36 */ { 1.60f, -0.60f,  1.40f, -0.60f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
+      /* dy= +36 */ { 0.00f, -0.60f,  1.40f, -0.60f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
       /* dy= +56 */ {-0.40f, -1.40f, -0.60f, -1.50f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
       /* dy= +76 */ { 0.00f, -1.80f, -2.00f, -1.60f, -0.60f, -0.60f,  0.00f,  0.00f,  0.00f},
       /* dy= +96 */ { 0.20f, -1.60f, -2.20f, -1.80f, -1.20f, -1.00f,  0.00f,  0.00f,  0.00f},
@@ -303,18 +302,18 @@ inline void apply_craniofacial_parametric_spec(
   // Smooth Gaussian submental lift (`v236` profile perfection!) narrowed medially (`ax=18..44 mm`) & bounded by
   // parabolic mandibular arch `z_mand(ax)` -> ZERO side throat step AND ZERO front bilateral chin notch!
   const float ax_n = ax / std::max(0.5f, hs);
-  const float z_mand = hc.z + (0.084f - 14.0f * ax_n * ax_n) * hs;
-  const float w_subm = std::exp(-std::pow((dy_l - 0.1125f * hs) / (0.022f * hs), 2.0f)) *
-                       (1.0f - smoothstep01(0.018f * hs, 0.044f * hs, ax)) *
+  const float z_mand = hc.z + (0.088f - 14.0f * ax_n * ax_n) * hs;
+  const float w_subm = std::exp(-std::pow((dy_l - 0.1125f * hs) / (0.023f * hs), 2.0f)) *
+                       (1.0f - smoothstep01(0.022f * hs, 0.052f * hs, ax)) *
                        smoothstep01(hc.z + 0.008f * hs, hc.z + 0.032f * hs, z0) *
-                       (1.0f - smoothstep01(z_mand - 0.020f * hs, z_mand + 0.004f * hs, z0)) * w_head_zone;
+                       (1.0f - smoothstep01(z_mand - 0.016f * hs, z_mand + 0.008f * hs, z0)) * w_head_zone;
   const float w_cm_tuck = std::exp(-std::pow((dy_l - 0.1155f * hs) / (0.020f * hs), 2.0f)) *
                           (1.0f - smoothstep01(0.018f * hs, 0.042f * hs, ax)) *
                           smoothstep01(hc.z + 0.008f * hs, hc.z + 0.030f * hs, z0) *
-                          (1.0f - smoothstep01(z_mand - 0.026f * hs, z_mand - 0.004f * hs, z0)) * w_head_zone;
+                          (1.0f - smoothstep01(z_mand - 0.028f * hs, z_mand - 0.006f * hs, z0)) * w_head_zone;
   p.z += (sp.philtrum_dz_mm * w_phil + sp.up_lip_dz_mm * w_ulip + sp.lo_lip_dz_mm * w_llip +
           sp.labiomental_dz_mm * w_labi + sp.chin_dz_mm * w_chin -
-          std::max(0.0f, sp.submental_dy_mm - 8.0f) * 0.85f * w_cm_tuck) * mm;
+          std::max(0.0f, sp.submental_dy_mm - 8.0f) * 0.45f * w_cm_tuck) * mm;
   p.y += sp.submental_dy_mm * mm * w_subm;
 
   // 6. Soft malar cheek fullness

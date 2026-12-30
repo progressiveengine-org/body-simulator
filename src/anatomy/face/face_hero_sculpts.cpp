@@ -94,7 +94,7 @@ void apply_hannah_1to1_vertex_sculpt(
                              0.85f * std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f))) * bow_col;
     const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0042f * h_scale), 2.0f)) *
                             std::exp(-std::pow((ax - 0.0275f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
-    p.z += (0.00195f * up_lip_3d + 0.00175f * lo_lip_3d + 0.00042f * phil_cols - 0.00080f * comm_pkt) * h_scale;
+    p.z += (0.00120f * up_lip_3d + 0.00195f * lo_lip_3d + 0.00042f * phil_cols - 0.00080f * comm_pkt) * h_scale;
     p.y += 0.00065f * comm_pkt * h_scale;
   }
 
@@ -107,7 +107,7 @@ void apply_hannah_1to1_vertex_sculpt(
                               std::exp(-std::pow((dy_live - 0.0390f * h_scale) / (0.0030f * h_scale), 2.0f)) * nost_gate * ant_mask;
     const float tip_round   = std::exp(-std::pow(ax / (0.0078f * h_scale), 2.0f)) *
                               std::exp(-std::pow((dy_live - 0.0320f * h_scale) / (0.0055f * h_scale), 2.0f)) * ant_mask;
-    p.z += (-0.00135f * alar_groove - 0.00210f * nost_3d + 0.00095f * tip_round) * h_scale;
+    p.z += (-0.00135f * alar_groove - 0.00210f * nost_3d + 0.00035f * tip_round) * h_scale;
   }
 
   // 5. Smooth Feminine Anterior Throat Contour (softens residual thyroid prominence on 22F side profiles!)
