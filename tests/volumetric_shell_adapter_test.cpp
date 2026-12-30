@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "anatomy/clean_slate_3d_body.h"
 #include "anatomy/containment_audit.h"
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
@@ -219,6 +220,33 @@ int main() {
     expect(vrep.valid && vrep.has_skin_envelope, "Live Hannah volumetric shell adaptation must succeed");
     expect(live_skin_drift == 0.0f, "Live Hannah custom sculpted outer skin must have 0.0000 mm drift");
     expect(vrep.pokes_after <= vrep.pokes_before, "Live adaptation must never worsen poke count");
+  }
+
+  // 3. Clean-Slate 3D-Scan-First 4D Bilateral Wendland-C2 RBF Engine Check (`clean_slate_3d_body.h`)
+  {
+    expect(bs::anatomy::has_clean_3d_body_target("hannah_moeller"),
+           "Hannah Moeller must use Clean-Slate 3D-Scan-First body engine");
+    expect(!bs::anatomy::has_clean_3d_body_target("lukas_weber"),
+           "Non-3D-scan characters must remain untouched by Clean-Slate branch");
+    const auto cs = bs::anatomy::make_clean_3d_body_field("hannah_moeller");
+    expect(cs.enabled && cs.num_anchors == 260u, "Hannah Clean-Slate 4D RBF field must load all 260 anchors");
+    // Exact 0.0000 mm cuff lock
+    const auto d_cuff = bs::anatomy::eval_clean_slate_3d_body_disp(cs, 0.25f, 0.85f, -0.06f, 1u, 0.97f, 0.0f);
+    expect(d_cuff[0] == 0.0f && d_cuff[1] == 0.0f && d_cuff[2] == 0.0f,
+           "Clean-Slate 4D RBF must guarantee exact 0.0000 mm cuff drift");
+    // Exact 0.0000 mm bilateral symmetry across torso and legs
+    const auto d_pos = bs::anatomy::eval_clean_slate_3d_body_disp(cs,  0.12f, 1.05f, 0.06f, 0u, 0.97f, 1.0f);
+    const auto d_neg = bs::anatomy::eval_clean_slate_3d_body_disp(cs, -0.12f, 1.05f, 0.06f, 0u, 0.97f, 1.0f);
+    expect(std::fabs(d_pos[0] + d_neg[0]) < 1e-6f &&
+               std::fabs(d_pos[1] - d_neg[1]) < 1e-6f &&
+               std::fabs(d_pos[2] - d_neg[2]) < 1e-6f,
+           "Clean-Slate 4D RBF torso must satisfy exact 0.0000 mm bilateral symmetry");
+    const auto l_pos = bs::anatomy::eval_clean_slate_3d_body_disp(cs,  0.07f, 0.55f, 0.02f, 3u, 0.97f, 1.0f);
+    const auto l_neg = bs::anatomy::eval_clean_slate_3d_body_disp(cs, -0.07f, 0.55f, 0.02f, 4u, 0.97f, 1.0f);
+    expect(std::fabs(l_pos[0] + l_neg[0]) < 1e-6f &&
+               std::fabs(l_pos[1] - l_neg[1]) < 1e-6f &&
+               std::fabs(l_pos[2] - l_neg[2]) < 1e-6f,
+           "Clean-Slate 4D RBF legs must satisfy exact 0.0000 mm bilateral symmetry");
   }
 
   if (g_failures == 0) {

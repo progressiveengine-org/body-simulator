@@ -1157,8 +1157,8 @@ void HairBuildState::build_scalp_layer() {
                 const float qr = len3(qd);
                 if (qr > 1e-4f) {
                   const V3 qdir = qd * (1.0f / qr);
-                  const float r_lim = collider.query_radius(qdir) + (0.00045f + 0.00110f * std::sin(u * kPi)) * h_scale;
-                  q = collider.center + qdir * std::min(std::max(qr, r_lim), r_lim + 0.0012f * h_scale);
+                  const float r_lim = collider.query_radius(qdir) + ((is_pt_temp ? 0.0020f : 0.00045f) + 0.00145f * std::sin(u * kPi)) * h_scale;
+                  q = collider.center + qdir * std::min(std::max(qr, r_lim), r_lim + 0.0015f * h_scale);
                 }
                 spine.push_back(q);
                 cur_t = q;
@@ -1214,7 +1214,7 @@ void HairBuildState::build_scalp_layer() {
             }
           }
           if (!retro_v.empty()) {
-            const size_t n_retro = static_cast<size_t>(std::max(180.0f, 2400.0f * dens_sc));
+            const size_t n_retro = static_cast<size_t>(std::max(180.0f, 3000.0f * dens_sc));
             const V3 u1_r = norm3(tie_pt - head_c);
             for (size_t ri = 0; ri < n_retro; ++ri) {
               const uint32_t rseed = 0x7E70u + static_cast<uint32_t>(ri * 2654435761u);
@@ -1224,7 +1224,7 @@ void HairBuildState::build_scalp_layer() {
               const V3 jv = norm3(cross3(rn, ju));
               V3 r0 = f_pos[vi] + ju * (rand_signed(rseed + 1u) * 0.0028f * h_scale) +
                       jv * (rand_signed(rseed + 2u) * 0.0028f * h_scale) - rn * (0.00018f * h_scale);
-              r0 = snap_skull(r0, 0.00032f * h_scale);
+              r0 = snap_skull(r0, 0.00185f * h_scale);
               const V3 d0_r = r0 - head_c;
               const float r0_l = std::max(0.02f, len3(d0_r));
               const V3 u0_r = d0_r * (1.0f / r0_l);
@@ -1240,12 +1240,12 @@ void HairBuildState::build_scalp_layer() {
                 const V3 du = geodesic_dir(u0_r, u1_r, u);
                 const float rs_u = collider.query_radius(du);
                 const float st_u = u * u * (3.0f - 2.0f * u);
-                const float loft_u = (0.00025f + 0.00135f * std::sin(u * kPi)) * h_scale;
+                const float loft_u = (0.00205f + 0.00185f * std::sin(u * kPi)) * h_scale;
                 V3 q = head_c + du * (rs_u + off0_r * (1.0f - st_u) + off1_r * st_u + loft_u);
                 q = q + ju * (std::sin(u * 1.8f * kPi + wave_ph_r) * 0.0014f * h_scale * std::sin(u * kPi));
                 if (u < 0.90f) {
                   q = deflect_around_auricles(q);
-                  q = collider.push_outside(q, 0.00035f * h_scale);
+                  q = collider.push_outside(q, 0.00210f * h_scale);
                 }
                 spine.push_back(q);
               }
@@ -1268,7 +1268,7 @@ void HairBuildState::build_scalp_layer() {
                   rsp[k].z += jz * sv;
                 }
                 emit_native_hair_curve(
-                    scalp_mesh, rsp, (0.000058f + 0.000022f * rand01(fs + 2u)) * shaft_scale * h_scale,
+                    scalp_mesh, rsp, (0.000068f + 0.000024f * rand01(fs + 2u)) * shaft_scale * h_scale,
                     r_mat, 4u, 4u, 1.0f, 0.44f, 0.88f, rand_signed(fs + 3u) * 0.12f);
               }
               ++res.scalp_strands;

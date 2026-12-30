@@ -16,6 +16,7 @@
 
 #include "anatomy/adipose/adipose_common.h"
 
+#include "anatomy/clean_slate_3d_body.h"
 #include "anatomy/envelope_3d_field.h"
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
@@ -41,9 +42,11 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
   const V3 sym_c = ctx.sym_c;
   const bool m_hemi = ctx.m_hemi;
   const bool m_mcut = ctx.m_mcut;
+  const bool do_fas = ctx.do_fas;
   const bool do_tor = ctx.do_tor;
   const bool do_mam = ctx.do_mam;
   const bool do_lmb = ctx.do_lmb;
+  TissueMeshAccum& acc_fas = *ctx.acc_fas;
   TissueMeshAccum& acc_tor = *ctx.acc_tor;
   TissueMeshAccum& acc_lmb = *ctx.acc_lmb;
   const float mam_rx = ctx.mam_rx;
@@ -65,8 +68,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
   const std::vector<uint8_t>& pr_clean = env.pr_clean;
   const std::vector<uint8_t>& ja_clean = env.ja_clean;
   const std::vector<uint8_t>& jb_clean = env.jb_clean;
-  const std::vector<V3>& pts_fas = env.pts_fas;
-  const std::vector<V3>& nrm_fas = env.nrm_fas;
+  std::vector<V3>& pts_fas = env.pts_fas;
+  std::vector<V3>& nrm_fas = env.nrm_fas;
   std::vector<V3>& pts_sat_intact = env.pts_sat_intact;
   auto eval_45_55_offset = [&](float u_norm, float cph, float sph) -> float {
       return gravity_draped_breast_offset(u_norm, cph, sph, is_male, mam_proj);
@@ -85,7 +88,80 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
 #endif
 
         if (has_v2) {
-          auto n_anthro = compute_mesh_normals(p_anthro, atlas->indices);
+          const auto& ph = genome.phenotype;
+          std::vector<V3> n_anthro;
+          std::vector<float> min_clear(nv, 0.0020f);
+
+          if (has_clean_3d_body_target(genome.preset_id)) {
+            // Clean-Slate 3D-Scan-First 4D Bilateral Wendland-C2 RBF Body Synthesis (`clean_slate_3d_body.h`):
+            // Starts directly from raw canonical `atlas->pos_female * st_scale` (ZERO legacy supine-MRI patches,
+            // ZERO `pts_fas` distortions on arms/shoulders/back, strict `0.0000 mm` cuff drift & bilateral symmetry).
+            const CleanSlate3DBodyField cs_field = make_clean_3d_body_field(genome.preset_id);
+            std::vector<int> ring_dist(nv, 99);
+            for (size_t i = 0; i < nv; ++i) {
+              if (is_cuff[i]) ring_dist[i] = 0;
+            }
+            for (int r = 1; r <= 6; ++r) {
+              for (size_t i = 0; i < nv; ++i) {
+                if (ring_dist[i] != 99) continue;
+                for (uint32_t nb : adj[i]) {
+                  if (ring_dist[nb] == r - 1) { ring_dist[i] = r; break; }
+                }
+              }
+            }
+            std::vector<float> cuff_w(nv, 1.0f);
+            for (size_t i = 0; i < nv; ++i) {
+              const float t = clamp01(static_cast<float>(ring_dist[i]) / 5.0f);
+              cuff_w[i] = t * t * (3.0f - 2.0f * t);
+            }
+            for (size_t i = 0; i < nv; ++i) {
+              const V3 pb{
+                  atlas->pos_female[i * 3u + 0u] * st_scale,
+                  atlas->pos_female[i * 3u + 1u] * st_scale,
+                  atlas->pos_female[i * 3u + 2u] * st_scale};
+              const auto d = eval_clean_slate_3d_body_disp(
+                  cs_field, pb.x, pb.y, pb.z, pr_clean[i], st_scale, cuff_w[i]);
+              pts_sat[i] = V3{pb.x + d[0], pb.y + d[1], pb.z + d[2]};
+            }
+            for (int fp = 0; fp < 3; ++fp) {
+              std::vector<V3> nxt = pts_sat;
+              for (size_t i = 0; i < nv; ++i) {
+                if (is_cuff[i] || adj[i].empty()) continue;
+                V3 avg{0.0f, 0.0f, 0.0f};
+                for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
+                avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+                nxt[i] = pts_sat[i] + (avg - pts_sat[i]) * (0.28f * cuff_w[i]);
+              }
+              pts_sat.swap(nxt);
+            }
+            for (size_t i = 0; i < nv; ++i) {
+              if (pr_clean[i] == 3u && pts_sat[i].x <  0.0045f * st_scale) pts_sat[i].x =  0.0045f * st_scale;
+              if (pr_clean[i] == 4u && pts_sat[i].x > -0.0045f * st_scale) pts_sat[i].x = -0.0045f * st_scale;
+            }
+            n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
+            // Conform `Fascia_DeepInvesting` (`pts_fas`) smoothly INSIDE the clean-slate 3D outer shell (`>= 2.2 mm`)
+            // so deep fascia NEVER pokes through sculpted 3D skin/SAT even before full-body `volumetric_shell_adapter`!
+            bool fas_adjusted = false;
+            for (size_t i = 0; i < nv; ++i) {
+              min_clear[i] = 0.0014f * st_scale;
+              if (is_cuff[i]) continue;
+              const float clr_m = 0.0022f * st_scale;
+              const float d_out = dot3(pts_fas[i] - pts_sat[i], n_anthro[i]);
+              if (d_out > -clr_m) {
+                pts_fas[i] = pts_fas[i] - n_anthro[i] * (d_out + clr_m);
+                fas_adjusted = true;
+              }
+            }
+            if (fas_adjusted && do_fas) {
+              nrm_fas = compute_mesh_normals(pts_fas, atlas->indices);
+              const auto ao_fas = bake_manifold_crevice_ao(pts_fas, nrm_fas, adj, atlas->crease_tether, 0.28f, 92.0f);
+              acc_fas.init("FMA20394", "Fascia_DeepInvesting", BoneMaterialKind::DeepFasciaAponeurosis, 58.0f);
+              emit_unified_manifold_subset(
+                  *atlas, pr_clean, ja_clean, jb_clean, pts_fas, nrm_fas, ao_fas,
+                  BoneMaterialKind::DeepFasciaAponeurosis, -1, false, acc_fas);
+            }
+          } else {
+          n_anthro = compute_mesh_normals(p_anthro, atlas->indices);
           // Match divergence-free posterior-trunk direction on `n_anthro` so lumbar/spinal SAT displacement
           // NEVER develops horizontal waist or vertical midline swallowtail folds!
           for (size_t i = 0; i < nv; ++i) {
@@ -135,9 +211,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           // `1.0 mm` distal wrist, `2.6 mm` proximal elbow/forearm, `4.0 mm` posterior lumbar/back +
           // convex-only 1-ring chord sagitta guard -> ZERO lumbar or elbow fascia poke-through while
           // preserving razor-crisp concave spinal/gluteal/inframammary creases!).
-          std::vector<float> min_clear(nv, 0.0020f);
           const float liped_l = std::clamp(opt.physio_in.lipedema_severity_01, 0.0f, 1.0f);
-          const auto& ph = genome.phenotype;
           const float eff_cup_delta = std::clamp(static_cast<float>(ph.breast_volume_scale) * opt.physio_in.bra_cup_scale, 0.45f, 2.20f) - 1.0f;
           const float gyn_and = std::clamp(static_cast<float>(ph.gynoid_android_bias), -1.0f, 1.0f);
           const float waist_tap = std::clamp(static_cast<float>(ph.waist_taper_bias), -1.0f, 1.0f);
@@ -1072,6 +1146,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               pts_sat.swap(nxt);
             }
           }
+          }  // end legacy vs clean-slate 3D body branch
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
           // Seamless Macroscopic Adult Perineal SAT Relief (FULL edition ONLY; 100% excluded in CENSORED!):

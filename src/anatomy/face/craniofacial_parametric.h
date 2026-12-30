@@ -300,14 +300,21 @@ inline void apply_craniofacial_parametric_spec(
   const float w_llip = std::exp(-std::pow((dy_l - 0.070f * hs) / (0.010f * hs), 2.0f)) * mx_w * ant * w_head_zone;
   const float w_labi = std::exp(-std::pow((dy_l - 0.081f * hs) / (0.011f * hs), 2.0f)) * ch_x * ant * w_head_zone;
   const float w_chin = std::exp(-std::pow((dy_l - 0.094f * hs) / (0.014f * hs), 2.0f)) * ch_x * ant * w_head_zone;
-  const float w_subm = std::exp(-std::pow((dy_l - 0.118f * hs) / (0.024f * hs), 2.0f)) *
-                       (1.0f - smoothstep01(0.036f * hs, 0.072f * hs, ax)) *
-                       smoothstep01(hc.z + 0.008f * hs, hc.z + 0.034f * hs, z0) *
-                       (1.0f - smoothstep01(hc.z + 0.068f * hs, hc.z + 0.090f * hs, z0)) * w_head_zone;
-  const float w_cm_tuck = std::exp(-std::pow((dy_l - 0.120f * hs) / (0.020f * hs), 2.0f)) *
-                          (1.0f - smoothstep01(0.030f * hs, 0.062f * hs, ax)) *
-                          smoothstep01(hc.z + 0.008f * hs, hc.z + 0.032f * hs, z0) *
-                          (1.0f - smoothstep01(hc.z + 0.052f * hs, hc.z + 0.078f * hs, z0)) * w_head_zone;
+  // Parabolic mandibular arch boundary `z_mand(ax)`: keeps taut youthful submental floor lift strictly BEHIND
+  // and BELOW the visible front mandibular arch (`ax=0: +76mm`, `ax=25mm: +65mm`, `ax=40mm: +48mm`) so front
+  // macro keeps a silky continuous convex oval chin/jawline while side profile keeps a crisp 100-deg jaw!
+  const float ax_n = ax / std::max(0.5f, hs);
+  const float z_mand = hc.z + (0.076f - 17.5f * ax_n * ax_n) * hs;
+  const float w_subm = smoothstep01(0.104f * hs, 0.118f * hs, dy_l) *
+                       (1.0f - smoothstep01(0.132f * hs, 0.156f * hs, dy_l)) *
+                       (1.0f - smoothstep01(0.032f * hs, 0.062f * hs, ax)) *
+                       smoothstep01(hc.z + 0.008f * hs, hc.z + 0.030f * hs, z0) *
+                       (1.0f - smoothstep01(z_mand - 0.022f * hs, z_mand + 0.002f * hs, z0)) * w_head_zone;
+  const float w_cm_tuck = smoothstep01(0.106f * hs, 0.120f * hs, dy_l) *
+                          (1.0f - smoothstep01(0.134f * hs, 0.156f * hs, dy_l)) *
+                          (1.0f - smoothstep01(0.028f * hs, 0.056f * hs, ax)) *
+                          smoothstep01(hc.z + 0.008f * hs, hc.z + 0.030f * hs, z0) *
+                          (1.0f - smoothstep01(z_mand - 0.026f * hs, z_mand - 0.004f * hs, z0)) * w_head_zone;
   p.z += (sp.philtrum_dz_mm * w_phil + sp.up_lip_dz_mm * w_ulip + sp.lo_lip_dz_mm * w_llip +
           sp.labiomental_dz_mm * w_labi + sp.chin_dz_mm * w_chin -
           std::max(0.0f, sp.submental_dy_mm - 8.0f) * 0.85f * w_cm_tuck) * mm;

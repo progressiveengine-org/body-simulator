@@ -687,7 +687,7 @@ bool fill_named_body_pose(
     // Natural relaxed upright studio stance matching `front_body_swimsuit_2k.png` 1:1.
     out_euler_deg[3]  = { 2.0f,   0.0f,  0.0f}; out_euler_deg[4]  = { 2.4f,   0.0f,  0.0f};
     out_euler_deg[6]  = { 0.0f,   0.0f, -1.6f}; out_euler_deg[7]  = { 0.0f,   0.0f,  1.6f};
-    out_euler_deg[8]  = { 1.2f, -10.0f, -3.2f}; out_euler_deg[9]  = { 1.2f,  10.0f,  3.2f};
+    out_euler_deg[8]  = {-4.5f, -10.0f, -6.8f}; out_euler_deg[9]  = {-4.5f,  10.0f,  6.8f};
     out_euler_deg[10] = {-4.0f,   0.0f,  0.0f}; out_euler_deg[11] = {-4.0f,   0.0f,  0.0f};
     return true;
   }
