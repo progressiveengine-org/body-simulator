@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v234)"
+        description: "Render tag (e.g. v235)"
         type: string
-        default: "v234"
+        default: "v235"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
@@ -31,6 +31,9 @@ on:
       - "src/core/human_genotype.cpp"
       - "src/anatomy/adipose/**"
       - "src/anatomy/anatomy_realism_validator.*"
+      - "src/anatomy/envelope_3d_field.h"
+      - "src/anatomy/soft_tissue_biomechanics.*"
+      - "src/anatomy/volumetric_shell_adapter.*"
       - "src/anatomy/skin_system.cpp"
       - "src/anatomy/auricle_ear_system.cpp"
       - "src/anatomy/extremity_system.cpp"

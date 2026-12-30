@@ -726,24 +726,31 @@ float pack_visceral_organ_into_cavity(
   float peak_applied = 0.0f;
 
   // Step 1A: Coherent rigid shift inward away from contacting wall!
-  // Measure headroom ONLY on the leading/destination hemisphere (`dot(p - centroid, push_dir) > 0.20*R`)
-  // so vertices adjacent to the contact boundary never falsely zero out opposite-wall clearance!
+  // Compute directional headroom ONLY against surfaces opposing `push_dir` (`dot(skin_normal, push_dir) > 0.15`)
+  // so vertices moving parallel to or AWAY from a nearby wall never falsely clamp rigid cavity centering!
   const V3 mean_push = push_sum * (1.0f / static_cast<float>(viol_cnt));
   const float push_len = len3(mean_push);
   if (push_len > 1e-4f) {
     const V3 push_dir = mean_push * (1.0f / push_len);
-    float min_lead_margin = 999.0f;
+    float min_lead_dist = 999.0f;
     for (size_t i = 0u; i < nv; i += stride) {
       const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
       if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-      if (dot3(p - centroid, push_dir) <= 0.20f * max_rad) continue;
+      if (dot3(p - centroid, push_dir) <= 0.10f * max_rad) continue;
       const auto hit = shell.query_union(p);
       if (!hit.found) continue;
-      const float margin = -(hit.signed_dist_m + target_clr_m);
-      min_lead_margin = std::min(min_lead_margin, margin);
+      if (hit.has_surface) {
+        const float opp_cos = dot3(hit.skin_normal, push_dir);
+        if (opp_cos <= 0.15f) continue;  // Moving away from or tangent to this wall
+        const float margin = -(hit.signed_dist_m + target_clr_m);
+        min_lead_dist = std::min(min_lead_dist, margin / opp_cos);
+      } else {
+        const float margin = -(hit.signed_dist_m + target_clr_m);
+        min_lead_dist = std::min(min_lead_dist, margin);
+      }
     }
-    const float headroom = (min_lead_margin > 900.0f) ? max_viol : std::max(0.0f, min_lead_margin * 0.85f);
-    const float shift_mag = std::min({max_viol * 0.98f, headroom, max_shift_m * 0.85f});
+    const float headroom = (min_lead_dist > 900.0f) ? (max_viol * 1.05f) : std::max(0.0f, min_lead_dist * 0.90f);
+    const float shift_mag = std::min({max_viol * 1.02f, headroom, max_shift_m * 0.90f});
     if (shift_mag > 1e-4f) {
       const V3 shift = push_dir * shift_mag;
       for (size_t i = 0u; i < nv; ++i) {

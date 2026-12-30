@@ -130,11 +130,12 @@ int main() {
     aopt.emit_console_warnings = false;
     const auto aud = bs::anatomy::audit_skin_containment(sk, aopt);
 
-    std::printf("[SYNTHETIC] valid=%d pokes=%zu->%zu sat=%zu mus=%zu org=%zu vas=%zu maxShift(sat=%.1f mus=%.1f org=%.1f) skinDrift=%.4fmm\n",
+    std::printf("[SYNTHETIC] valid=%d pokes=%zu->%zu sat=%zu mus=%zu org=%zu vas=%zu maxShift(sat=%.1f mus=%.1f org=%.1f) orgVol=%.2f skinDrift=%.4fmm\n",
                 static_cast<int>(rep.valid), rep.pokes_before, rep.pokes_after,
                 rep.sat_parts_adapted, rep.muscle_parts_adapted, rep.viscera_parts_adapted,
                 rep.vessel_nerve_parts_adapted, rep.max_sat_shift_mm, rep.max_muscle_shift_mm,
-                rep.max_viscera_shift_mm, max_skin_drift * 1000.0f);
+                rep.max_viscera_shift_mm, organ_vol_after / std::max(1e-9f, organ_vol_before),
+                max_skin_drift * 1000.0f);
 
     expect(rep.valid && rep.has_skin_envelope, "Synthetic volumetric shell adapter must report valid");
     expect(max_skin_drift == 0.0f && rep.outer_skin_drift_mm == 0.0f,
