@@ -142,10 +142,10 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.occiput_fwd_mm    = 14.0f;
 
   s.temple_dx_mm      = -3.0f;
-  s.zygoma_dx_mm      = -2.2f;
-  s.midcheek_dx_mm    =  0.4f;
-  s.jaw_dx_mm         =  0.6f;
-  s.chin_dx_mm        = -1.8f;
+  s.zygoma_dx_mm      = -2.4f;
+  s.midcheek_dx_mm    = -0.8f;
+  s.jaw_dx_mm         = -0.8f;
+  s.chin_dx_mm        = -2.0f;
 
   s.nose_dy_mm        =  1.3f;   // Exact 3x3 coupled solve: +3.53 mm up at nose -> REF +0.66 IPD!
   s.mouth_dy_mm       = -0.5f;   // Exact 3x3 coupled solve: +3.77 mm up at mouth -> REF +1.06 IPD!

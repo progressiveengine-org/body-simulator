@@ -783,7 +783,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.fold_amp_m = 0.0036f;
         os.emit_cuff_band = true; os.emit_lapel_buttons = false;
         os.collar_style = CollarStyle::DrapedHoodieHood;
-        os.collar_height_m = 0.064f; os.collar_clearance_m = 0.018f;
+        os.collar_height_m = 0.038f; os.collar_clearance_m = 0.012f;
         os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
         break;
       case CharacterOutfitPreset::JensWaxedFieldJacket:

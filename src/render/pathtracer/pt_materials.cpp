@@ -372,7 +372,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_grad_mul = (1.0f - 0.12f * upper_lip_w) * (1.0f - 0.46f * stom_roll_w) * (1.0f - 0.12f * lo_under_w);
         // Phase H67 Cool Dusty Rose-Pink Unmadeup Blonde Female Lip Tone (kills +9 db* terracotta-orange cast!)
         const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.62f, 0.36f, 0.54f}, blonde_01);
-        const V3 fair_lip = lerp3(fem_lip, V3{0.80f, 0.54f, 0.56f}, is_male);
+        const V3 fair_lip = lerp3(fem_lip, V3{0.76f, 0.44f, 0.48f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.003f, 0.008f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
         // Soft rose-pink depth inside vertical lip pillow grooves (matches 8K Col 4!)
@@ -382,7 +382,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_under = smoothstep01(-0.10f, -0.58f, hit.n_shade.y);
         const float lip_cc_vis = smoothstep01(-0.38f, 0.16f, hit.n_shade.y);
         skin_col = lerp3(skin_col, verm * (1.0f - 0.14f * lip_under),
-                         lip_mask * (0.70f + 0.14f * blonde_01 * (1.0f - is_male) - 0.22f * is_male - 0.18f * ger_el));
+                         lip_mask * (0.70f + 0.14f * blonde_01 * (1.0f - is_male) - 0.12f * is_male - 0.18f * ger_el));
         // Natural hydrated satin lip-pillow sheen
         const float crest_wet = lip_wet * (0.42f + 0.58f * smoothstep01(0.46f, 0.92f, cav_occ));
         sp.clearcoat_weight = (0.14f * lip_mask * cav_occ + 0.32f * crest_wet) * lip_cc_vis;
@@ -805,7 +805,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float redhead_01 = smoothstep01(0.45f, 0.78f, opt.hair.hair_params[0]);
         // v231 140-Segment Benchmark Calibrated Eyebrow Pigments (closes Hannah +4.6 L* & Sabine -11.2 L* brow errors!)
         const V3 male_brow{0.080f, 0.050f, 0.028f};
-        const V3 fem_base = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.056f, 0.038f, 0.024f}, ash_blonde);
+        const V3 fem_base = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.065f, 0.043f, 0.026f}, ash_blonde);
         const V3 female_brow = lerp3(fem_base, V3{0.165f, 0.072f, 0.026f}, redhead_01);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.52f, brow_pig, std::max(redhead_01 * 0.90f, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male)));

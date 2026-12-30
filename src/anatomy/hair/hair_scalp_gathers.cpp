@@ -412,20 +412,24 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           const V3 r0 = f_pos[vi] - rn * (0.00015f * h_scale);
           const float tlen = ((kside == 0 ? 0.19f : 0.15f) + 0.07f * rand01(tseed + 1u)) * h_scale;
           const float tph = rand01(tseed + 2u) * 2.0f * kPi;
-          const float keep_in = (0.010f + 0.008f * rand01(tseed + 3u)) * h_scale;
+          const float keep_in = (0.006f + 0.004f * rand01(tseed + 3u)) * h_scale;
           const float out_curl = (0.009f + 0.007f * rand01(tseed + 4u)) * h_scale;
           fl_sp.clear();
           constexpr int kTS = 16;
           for (int k = 0; k <= kTS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kTS);
-            const float jaw_tuck = -keep_in * std::sin(std::min(1.0f, u * 1.65f) * kPi) * h_scale;
+            // Keep Kira face-framing tendrils outside cheekbone contour (eliminates stray vertical strand across right cheek!)
+            const float jaw_tuck = keep_in * std::sin(std::min(1.0f, u * 1.55f) * kPi);
             const float s_wave = out_curl * std::sin(u * 1.9f * kPi + tph) * smoothstep01(0.12f, 0.72f, u) * h_scale;
-            const float fwd_drift = (0.012f + 0.010f * std::sin(u * kPi)) * smoothstep01(0.20f, 0.85f, u) * h_scale;
+            const float fwd_drift = (0.005f + 0.005f * std::sin(u * kPi)) * smoothstep01(0.24f, 0.88f, u) * h_scale;
             V3 q{
-                r0.x + ks * (0.004f * u + jaw_tuck + s_wave),
+                r0.x + ks * (0.008f * u + jaw_tuck + s_wave),
                 r0.y - tlen * std::pow(u, 1.06f),
-                r0.z + fwd_drift - 0.006f * u * h_scale,
+                r0.z + fwd_drift - 0.010f * u * h_scale,
             };
+            if (q.y > head_c.y - 0.125f * h_scale && q.z > head_c.z + 0.005f * h_scale && std::fabs(q.x) < 0.069f * h_scale) {
+              q.x = ks * 0.069f * h_scale;
+            }
             if (u > 0.05f && u < 0.88f) {
               const float cw = smoothstep01(head_c.y - 0.155f * h_scale, head_c.y - 0.090f * h_scale, q.y);
               if (cw > 1e-3f) {

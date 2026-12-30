@@ -158,8 +158,8 @@ void emit_tailored_collar(
     constexpr int kU = 36;
     constexpr int kV = 9;
     const float h_fold = gs.collar_height_m * h_scale;
-    const float a_min = gs.open_front ? (0.14f * kPi) : (0.04f * kPi);
-    const float a_max = gs.open_front ? (1.86f * kPi) : (1.96f * kPi);
+    const float a_min = gs.open_front ? (0.22f * kPi) : (0.04f * kPi);
+    const float a_max = gs.open_front ? (1.78f * kPi) : (1.96f * kPi);
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
@@ -169,20 +169,21 @@ void emit_tailored_collar(
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
         const float back_w = smoothstep01(-0.15f, 0.85f, -ca);  // Heavy bunched hood mass behind neck/shoulders!
-        // Layered accordion fold billows behind neck
-        const float billow = (0.016f + 0.042f * back_w) * h_scale * std::sin(fv * kPi * 0.92f) +
-                             0.0045f * h_scale * std::sin(fv * 3.0f * kPi) * (0.4f + 0.6f * back_w);
-        const float y_rise = h_fold * (0.65f + 0.45f * back_w) * std::sin(fv * kPi * 0.72f) -
-                             0.024f * h_scale * fv * fv * back_w -
-                             0.018f * h_scale * std::max(0.0f, ca) * (1.0f - 0.4f * fv);
+        const float front_taper = gs.open_front ? (smoothstep01(0.0f, 0.16f, fu) * smoothstep01(1.0f, 0.84f, fu)) : 1.0f;
+        // Layered accordion fold billows behind neck, tapering softly at open lapel edges (zero thick cardboard walls!)
+        const float billow = ((0.008f + 0.036f * back_w) * h_scale * std::sin(fv * kPi * 0.92f) +
+                              0.0038f * h_scale * std::sin(fv * 3.0f * kPi) * (0.4f + 0.6f * back_w)) * (0.35f + 0.65f * front_taper);
+        const float y_rise = (h_fold * (0.55f + 0.48f * back_w) * std::sin(fv * kPi * 0.72f) * (0.28f + 0.72f * front_taper)) -
+                             0.022f * h_scale * fv * fv * back_w -
+                             0.016f * h_scale * std::max(0.0f, ca) * (1.0f - 0.4f * fv);
         const size_t k = static_cast<size_t>(r * (kU + 1) + c);
-        pts[k] = {na.cx + sa * (rx0 + 0.008f * h_scale + billow * 0.75f),
+        pts[k] = {na.cx + sa * (rx0 + 0.006f * h_scale + billow * 0.75f),
                   y0 + y_rise,
-                  na.cz + ca * (rz0 + 0.008f * h_scale + billow)};
+                  na.cz + ca * (rz0 + 0.006f * h_scale + billow)};
         nrms[k] = norm3({sa, 0.35f * (1.0f - fv), ca});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0085f * h_scale, cmat, 3u, 0.86f, 0.82f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0042f * h_scale, cmat, 3u, 0.86f, 0.82f, false);
 
     // Optional braided cotton hoodie drawstrings hanging down anterior chest (`#06 Timur`, `#09 Jonas`)
     // with realistic tied overhand knot / bow loops & crimped metal/plastic aglets!

@@ -585,7 +585,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                         (1.78f + 0.28f * age_01 + 1.20f * p.smile_01) - yc_lines * (1.15f + 0.45f * p.smile_01) +
                                     lo_lid_criss;
       // Phase H31/H33/K24 Silky Cobblestone Dermal Pillows (`0.56x` velvety 21y Kira cheeks -> drops HP_RMS 2.3x->~1.4x!)
-      const float kira_velvet = p.is_kira_1to1 ? (0.56f + 0.44f * nose_tip_m) : 1.0f;
+      const float kira_velvet = p.is_kira_1to1 ? (0.26f + 0.44f * nose_tip_m) : 1.0f;
       float h = (crista_dome * (0.285f + 0.028f * nose_relief + 0.045f * p.elastosis_01) -
                  sulcus_pri * (0.195f + 0.032f * nose_relief + 0.36f * p.elastosis_01) -
                  sulcus_sec * (0.052f + 0.014f * nose_relief + 0.16f * p.elastosis_01)) * micro_zone_amp * kira_velvet +
@@ -1105,12 +1105,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                            smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.080f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
       // Phase H34/v230 Natural Brow Follicle Bed on Hannah (0.22f closes +8.4 L* brow lightness gap!)
-      const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.26f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
+      const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.22f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
       px_foll_ao += br_bed * br_stroke * std::max(0.09f, br_mel_w - 0.14f * p.hair_graying_01);
 
       // Phase K21/H67 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed synced 1:1 to lowered Hannah hairline!
       const float fem_arch_v = (!p.is_male)
-                                   ? ((p.is_hannah_1to1 ? -0.026f : (p.is_kira_1to1 ? 0.044f : 0.014f)) +
+                                   ? ((p.is_hannah_1to1 ? -0.008f : (p.is_kira_1to1 ? 0.044f : 0.014f)) +
                                       (p.is_kira_1to1 ? 0.0f : (0.007f * smoothstep01(0.022f, 0.068f, adu) *
                                                                 (1.0f - smoothstep01(0.092f, 0.145f, adu)))))
                                    : 0.0f;

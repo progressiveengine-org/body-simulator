@@ -28,7 +28,7 @@ void HairBuildState::build_scalp_layer() {
       const float ax_p = std::fabs(p.x);
       const float sb = smoothstep01(0.050f * h_scale, 0.062f * h_scale, ax_p) * smoothstep01(ear_z_ant - 0.002f * h_scale, ear_z_ant + 0.010f * h_scale, p.z);
       const float tm = 0.008f * smoothstep01(0.020f * h_scale, 0.042f * h_scale, ax_p) * (1.0f - smoothstep01(0.052f * h_scale, 0.070f * h_scale, ax_p));
-      const float ry = head_c.y + (0.056f + 0.012f * smoothstep01(eff_part_x - 0.010f * h_scale, eff_part_x + 0.036f * h_scale, p.x) + tm) * h_scale;
+      const float ry = head_c.y + (0.068f + 0.012f * smoothstep01(eff_part_x - 0.010f * h_scale, eff_part_x + 0.036f * h_scale, p.x) + tm) * h_scale;
       return 1.0f - clamp01(smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.042f * h_scale, p.z) * (1.0f - sb) * (1.0f - smoothstep01(ry - 0.010f * h_scale, ry + 0.008f * h_scale, p.y)));
     };
     const float gen_curl = (gp.hair_curl == HairCurlClass::Type1A) ? 0.04f
@@ -99,8 +99,8 @@ void HairBuildState::build_scalp_layer() {
               const float dx_kv = (f_pos[vi].x - cfg.part_x * h_scale) / (0.064f * h_scale);
               const float oval_kv = 0.0365f * std::pow(clamp01(1.0f - dx_kv * dx_kv), 1.35f);
               const float rec_y = head_c.y + (0.044f + oval_kv) * h_scale;
-              rec_tuck = (1.0f - smoothstep01(rec_y - 0.012f * h_scale, rec_y + 0.016f * h_scale, f_pos[vi].y)) *
-                         smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.040f * h_scale, f_pos[vi].z);
+              rec_tuck = (1.0f - smoothstep01(rec_y - 0.012f * h_scale, rec_y + 0.018f * h_scale, f_pos[vi].y)) *
+                         smoothstep01(head_c.z - 0.012f * h_scale, head_c.z + 0.020f * h_scale, f_pos[vi].z);
             } else {
               const float tw = smoothstep01(0.018f * h_scale, 0.058f * h_scale, ax_v) *
                                smoothstep01(head_c.z + 0.018f * h_scale, head_c.z + 0.064f * h_scale, f_pos[vi].z);
@@ -589,6 +589,7 @@ void HairBuildState::build_scalp_layer() {
                 const float occipit_widen = (root_p.z < head_c.z - 0.030f * h_scale) ? 0.011f * back_w * smoothstep01(0.25f, 0.70f, t) : 0.0f;
                 nxt.x -= right_tuck_x;
                 nxt.x += (nxt.x >= 0.0f ? 1.0f : -1.0f) * occipit_widen;
+                if (nxt.y < head_c.y + 0.028f * h_scale && nxt.z > head_c.z + 0.012f * h_scale && std::fabs(nxt.x) < 0.066f * h_scale) nxt.x = (nxt.x >= 0.0f ? 0.066f : -0.066f) * h_scale;
                 nxt = collider.push_outside(nxt, lay_clr * side_clr + crown_loft);
               } else {
                 // Smooth Shoulder & Clavicle Cascade Clearance (keeps bust drape forward & right deltoid arm clean!)
@@ -718,21 +719,19 @@ void HairBuildState::build_scalp_layer() {
         // Dense Crown Under-Volume + 460x11 Ultra-Fine Sub-Clumped Strands + Organic Rounded Female Hairline Arch!
         auto female_hairline_arch = [&](const V3& p, const V3& n) -> V3 {
           const bool is_kira_hl = (style == HairStylePreset::KiraWavyEspresso);
-          if (cfg.gather != GatherKind::HighPonytail && !is_kira_hl) return {0.0f, 0.0f, 0.0f};
+          const bool is_sab_hl = (cfg.gather == GatherKind::SideBraid);
+          if (cfg.gather != GatherKind::HighPonytail && !is_kira_hl && !is_sab_hl) return {0.0f, 0.0f, 0.0f};
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Phase H32/K19 Exact 1:1 Female Forehead Hairline Arch:
-          // Hannah (`0.0250f`): drops frontal hairline -7.5 mm directly onto cyan REF contour (`-78 mm` above eyes);
-          // Kira (`0.0175f` centered on off-center part `x=-18 mm`, ZERO temple recession): graceful rounded oval forehead!
           const float lat_fade = 1.0f - smoothstep01(0.068f, 0.092f, ax);
-          const float temp_recess_c = is_kira_hl ? 0.0f : (0.0003f * smoothstep01(0.022f, 0.052f, ax) * (1.0f - smoothstep01(0.062f, 0.086f, ax)));
-          const float left_soft = is_kira_hl ? 0.0f : (-0.0018f * smoothstep01(-0.012f, -0.056f, p.x / h_scale) * lat_fade);
+          const float temp_recess_c = (is_kira_hl || is_sab_hl) ? 0.0f : (0.0003f * smoothstep01(0.022f, 0.052f, ax) * (1.0f - smoothstep01(0.062f, 0.086f, ax)));
+          const float left_soft = (is_kira_hl || is_sab_hl) ? 0.0f : (-0.0018f * smoothstep01(-0.012f, -0.056f, p.x / h_scale) * lat_fade);
           const float dx_khl = (p.x / h_scale) / 0.048f;
-          const float oval_curve = (is_kira_hl
-                                        ? (0.0095f * std::exp(-dx_khl * dx_khl * 1.25f))
-                                        : (0.0040f * std::pow(1.0f - smoothstep01(0.008f, 0.068f, ax), 1.15f) + temp_recess_c + left_soft)) * lat_fade;
-          const float hl_floor_y = head_c.y + (0.067f - 0.032f * smoothstep01(0.008f, 0.072f, ax)) * h_scale;
+          const float oval_curve = (is_kira_hl ? (0.0095f * std::exp(-dx_khl * dx_khl * 1.25f))
+                                               : (is_sab_hl ? (0.0105f * std::exp(-dx_khl * dx_khl * 1.10f))
+                                                            : (0.0115f * std::pow(1.0f - smoothstep01(0.008f, 0.068f, ax), 1.15f) + temp_recess_c + left_soft))) * lat_fade;
+          const float hl_floor_y = head_c.y + ((is_sab_hl ? 0.064f : 0.0745f) - 0.028f * smoothstep01(0.008f, 0.072f, ax)) * h_scale;
           const float vtooth_trim = (!is_kira_hl && p.y < hl_floor_y) ? ((hl_floor_y - p.y) / h_scale * 1.12f * lat_fade) : 0.0f;
           const float arch_m = (oval_curve + vtooth_trim +
                                 (0.0012f * std::sin(p.x * 78.0f + 0.7f) +
@@ -1081,7 +1080,7 @@ void HairBuildState::build_scalp_layer() {
         {
           std::vector<uint32_t> temp_verts;
           temp_verts.reserve(512u);
-          const bool is_pt_temp = (cfg.gather == GatherKind::HighPonytail);
+          const bool is_pt_temp = (cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid);
           const bool is_kira_temp = (style == HairStylePreset::KiraWavyEspresso);
           for (size_t i = 0; i < nv; ++i) {
             if (is_in_auricle_exclusion(static_cast<uint32_t>(i))) continue;

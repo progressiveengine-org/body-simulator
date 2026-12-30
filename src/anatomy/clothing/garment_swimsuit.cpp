@@ -237,11 +237,11 @@ float eval_hannah_swimsuit_sdf(const V3& p, const NeckAnchor& na, float z_mid, f
   const float sh_top_w = smoothstep01(1.380f, 1.445f, yh);
   const float d_arm = (d_arm_front * w_front + d_arm_back * (1.0f - w_front)) * (1.0f - sh_top_w) + (0.110f - axh) * sh_top_w;
 
-  // Smooth continuous athletic leg-cut curve wrapping cleanly under 3D-scan crotch nadir (ZERO 3-px gusset cutout!)
-  const float u_lf = clamp01((axh - 0.016f) / (0.180f - 0.016f));
-  const float u_lb = clamp01((axh - 0.022f) / (0.180f - 0.022f));
-  const float y_leg = (0.768f + 0.182f * std::pow(u_lf, 1.06f)) * w_front +
-                      (0.762f + 0.180f * std::pow(u_lb, 1.72f)) * (1.0f - w_front);
+  // Smooth continuous athletic leg-cut curve wrapping cleanly under 3D-scan crotch nadir (zero gusset cutout & zero inner-thigh tab!)
+  const float u_lf = clamp01((axh - 0.010f) / (0.180f - 0.010f));
+  const float u_lb = clamp01((axh - 0.016f) / (0.180f - 0.016f));
+  const float y_leg = (0.782f + 0.168f * std::pow(u_lf, 1.04f)) * w_front +
+                      (0.772f + 0.170f * std::pow(u_lb, 1.68f)) * (1.0f - w_front);
   return std::min({d_neck_cyl, d_top, d_neck, d_arm, (yh - y_leg) * 0.74f});
 }
 

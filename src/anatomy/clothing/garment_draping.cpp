@@ -530,9 +530,12 @@ void append_draped_garment(
     // Phase H19/H37 Sleek Fitted Armhole Scye & Full 10 cm Vest Shoulder (`v194` fix: eliminates jutting lower armhole wings!)
     // Also keeps Hannah's inner olive thermal collar bib (`RibbedCrewNeck`, `y_bottom >= 1.28`) strictly within the
     // anterior clavicle/V-neck zone (`axh <= 0.105`) so zero olive slivers ever peek out at the scrub armpits!
-    if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop && !gs.apron_bib_cut && yh > 1.15f) {
+    if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop && !gs.apron_bib_cut && yh > 1.135f) {
       const bool is_inner_collar_bib = (gs.collar_style == CollarStyle::RibbedCrewNeck && gs.y_bottom_h >= 1.28f);
-      const float max_vest_x = is_inner_collar_bib ? 0.105f : (0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh));
+      // Smooth curved U-scye armhole transition (`yh 1.135..1.25`) eliminates hard 90-deg bottom-armhole step notch!
+      const float scye_in = smoothstep01(1.135f, 1.245f, yh);
+      const float vest_scye_x = 0.215f - 0.068f * scye_in + 0.011f * smoothstep01(1.32f, 1.43f, yh);
+      const float max_vest_x = is_inner_collar_bib ? 0.105f : vest_scye_x;
       if (axh > max_vest_x) return false;
     }
     if (is_leg && gs.y_bottom_h > 0.82f) return false;

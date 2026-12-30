@@ -32,8 +32,8 @@ void HairBuildState::build_eyebrows_layer() {
     // Phase H14 / K1 / L1 1:1 REF Eyebrow Arch
     auto eval_brow_arch_y = [&](float tb, float sx_b) noexcept -> float {
       if (is_lukas_brows) {
-        const float flat_arch = 0.00065f * std::sin(std::pow(tb, 1.15f) * kPi * 0.85f) - 0.00030f * tb * tb;
-        return eye_y_ref + (0.0105f + flat_arch) * hs;
+        const float flat_arch = 0.0014f * std::sin(std::pow(tb, 1.18f) * kPi * 0.88f) - 0.00045f * tb * tb;
+        return eye_y_ref + (0.0146f + flat_arch) * hs;
       }
       if (is_male) {
         const float ac = 0.0020f * std::sin(std::pow(tb, 1.15f) * kPi * 0.90f) - 0.0014f * tb * tb -
@@ -41,14 +41,11 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_kira_brows) {
-        // Phase K26 1:1 Kira 2K Portrait Eyebrow Arch (`dc073b19.png` / `e11390e7.png`):
-        // Thick natural softly-arched dark-espresso brows sitting close to upper lid crease:
-        // Viewer-L peak dy=-16.5 mm at x=+36 mm, Viewer-R peak dy=-15.0 mm at x=-40 mm (lively subtle asymmetry!),
-        // medial head dy=-12.2 mm, graceful tapered tail dy=-13.2 mm at x=+50 mm.
-        const float k_base = (sx_b >= 0.0f) ? 0.0126f : 0.0120f;
-        const float k_arch = ((sx_b >= 0.0f) ? 0.0044f : 0.0034f) *
-                             std::sin(std::pow(tb, 1.15f) * kPi * 0.90f);
-        const float k_tail = -((sx_b >= 0.0f) ? 0.0006f : 0.0005f) * smoothstep01(0.58f, 1.0f, tb);
+        // Phase K31 Exact 50% Pupil-Locked Kira Curved Arch (`Kira_Lukas_Sabine_v237_pupil_locked_overlay.png`!)
+        const float k_base = (sx_b >= 0.0f) ? 0.0138f : 0.0134f;
+        const float k_arch = ((sx_b >= 0.0f) ? 0.0066f : 0.0060f) *
+                             std::sin(std::pow(tb, 1.18f) * kPi * 0.90f);
+        const float k_tail = -0.0022f * smoothstep01(0.62f, 1.0f, tb);
         return eye_y_ref + (k_base + k_arch + k_tail) * hs;
       }
       if (is_hannah_brows) {
@@ -116,7 +113,7 @@ void HairBuildState::build_eyebrows_layer() {
     const size_t n_brows = static_cast<size_t>(std::max(
         280.0f, (opt.preserve_morph_topology ? 480.0f
                                              : (is_lukas_brows ? 5800.0f
-                                                               : (is_male ? 5200.0f : (is_hannah_brows ? 7400.0f : (is_kira_brows ? 8600.0f : 7200.0f))))) * dens_sc));
+                                                               : (is_male ? 5200.0f : (is_hannah_brows ? 6600.0f : (is_kira_brows ? 8600.0f : 7200.0f))))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -144,7 +141,7 @@ void HairBuildState::build_eyebrows_layer() {
         const float arch_y = eval_brow_arch_y(ax_01, sx);
         const float half_h = is_lukas_brows
                                  ? (0.0052f * (1.0f - 0.56f * ax_01 * ax_01) * hs)
-                                 : ((is_male ? 0.0044f : (is_kira_brows ? 0.0052f : (is_hannah_brows ? 0.0047f : 0.0040f))) *
+                                 : ((is_male ? 0.0044f : (is_kira_brows ? 0.0044f : (is_hannah_brows ? 0.0047f : 0.0040f))) *
                                     (0.92f + 0.12f * std::sin(ax_01 * kPi * 0.75f)) *
                                     (1.0f - (is_male ? 0.64f : (is_kira_brows ? 0.68f : (is_hannah_brows ? 0.66f : 0.72f))) * ax_01 * ax_01) * hs);
         const float dy_b = std::fabs(r0.y - arch_y);
@@ -154,7 +151,7 @@ void HairBuildState::build_eyebrows_layer() {
           const float med_fade = (is_lukas_brows ? 0.38f : (is_male ? 0.05f : (is_kira_brows ? 0.24f : (is_hannah_brows ? 0.30f : 0.22f)))) +
                                  (is_lukas_brows ? 0.78f : (is_male ? 0.95f : (is_kira_brows ? 0.76f : (is_hannah_brows ? 0.70f : 0.78f)))) *
                                      smoothstep01(0.0f, is_lukas_brows ? 0.22f : (is_male ? 0.38f : (is_kira_brows ? 0.28f : 0.30f)), ax_01);
-          const float tail_fade = (1.0f - (is_lukas_brows ? 0.52f : (is_male ? 0.56f : (is_kira_brows ? 0.66f : (is_hannah_brows ? 0.56f : 0.74f)))) *
+          const float tail_fade = (1.0f - (is_lukas_brows ? 0.52f : (is_male ? 0.56f : (is_kira_brows ? 0.66f : (is_hannah_brows ? 0.62f : 0.74f)))) *
                                               smoothstep01(is_lukas_brows ? 0.72f : (is_male ? 0.68f : (is_kira_brows ? 0.54f : 0.50f)), 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
@@ -200,7 +197,7 @@ void HairBuildState::build_eyebrows_layer() {
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
         const float med_fine = 0.82f + 0.18f * smoothstep01(0.0f, 0.28f, ax_01);
         const float tail_fine = 1.0f - (is_hannah_brows ? 0.26f : (is_kira_brows ? 0.16f : 0.18f)) * smoothstep01(0.55f, 1.0f, ax_01);
-        const float r_brow = (is_lukas_brows ? 0.000102f : (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000068f : 0.000078f)))) * med_fine * tail_fine * shaft_scale * h_scale;
+        const float r_brow = (is_lukas_brows ? 0.000102f : (is_male ? 0.000112f : (is_kira_brows ? 0.000084f : (is_hannah_brows ? 0.000062f : 0.000078f)))) * med_fine * tail_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
