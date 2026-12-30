@@ -164,7 +164,7 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.labiomental_dz_mm =  1.8f;
   s.chin_dz_mm        =  3.8f;   // Crisp delicate projecting feminine chin tip (REF 2K & 3D scan!)
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   = 11.5f;   // Taut youthful 95-deg cervicomental floor (eliminates submental pouch!)
+  s.submental_dy_mm   = 16.5f;   // Taut youthful 100-deg cervicomental floor (308K scan = 100-103 mm!)
 
   s.ear_dy_mm         = -7.6f;
   s.ear_dz_mm         = -6.8f;
@@ -174,20 +174,20 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.neck_ant_dz_mm    = 15.5f;
   s.neck_lat_dx_mm    =  4.5f;
 
-  // Pitch-locked 308K 3D-scan C2 cubic B-spline residual field (Cheek/Zygoma 3/4 RMS: 3.92->1.21 mm,
-  // Jaw/Chin Oval: 5.92->2.75 mm, Forehead: 1.88->0.92 mm, SmoothFace Laplacian: 1.16 mm, 0 folds!):
+  // Pitch-locked 308K 3D-scan C2 cubic B-spline residual field (v236: orbital-safe zero-poke under-eye
+  // & monotonic smooth oval jaw/chin eliminating the v235 under-eye occlusion dip & chin-pinch step!):
   s.surface_field.enabled = true;
   static constexpr float kHannah3D[CraniofacialSurfaceField::kRows][CraniofacialSurfaceField::kCols] = {
-      /* dy= -68 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
-      /* dy= -46 */ { 0.45f,  2.20f,  0.30f,  0.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
-      /* dy= -24 */ {-1.00f, -1.40f, -3.40f, -2.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
-      /* dy=  -4 */ { 0.45f,  0.00f,  0.00f,  0.30f, -4.10f, -4.10f, 0.00f, 0.00f, 0.00f},
-      /* dy= +16 */ { 0.80f,  2.80f,  4.40f,  1.30f, -3.20f, -6.20f, 0.00f, 0.00f, 0.00f},
-      /* dy= +36 */ { 2.40f, -1.50f,  2.20f, -1.20f, -5.00f, -6.60f, 0.00f, 0.00f, 0.00f},
-      /* dy= +56 */ {-0.80f, -2.60f, -0.35f, -2.40f, -4.80f, -6.40f, 0.00f, 0.00f, 0.00f},
-      /* dy= +76 */ {-0.20f, -4.40f, -3.60f, -2.40f, -5.20f, -7.20f, 0.00f, 0.00f, 0.00f},
-      /* dy= +96 */ { 0.40f, -5.80f, -6.80f, -2.10f, -1.40f, -1.80f, 0.00f, 0.00f, 0.00f},
-      /* dy=+116 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f, 0.00f, 0.00f, 0.00f},
+      /* dy= -68 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
+      /* dy= -46 */ { 0.45f,  1.80f,  0.30f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
+      /* dy= -24 */ {-0.80f, -1.00f, -1.80f, -1.20f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
+      /* dy=  -4 */ { 0.35f,  0.00f,  0.00f,  0.00f, -1.80f, -2.40f,  0.00f,  0.00f,  0.00f},
+      /* dy= +16 */ { 0.50f,  0.80f,  1.10f,  0.40f, -1.80f, -3.40f,  0.00f,  0.00f,  0.00f},
+      /* dy= +36 */ { 1.60f, -0.60f,  1.40f, -0.60f, -2.80f, -3.80f,  0.00f,  0.00f,  0.00f},
+      /* dy= +56 */ {-0.40f, -1.40f, -0.60f, -1.50f, -2.60f, -3.60f,  0.00f,  0.00f,  0.00f},
+      /* dy= +76 */ { 0.00f, -1.80f, -2.00f, -2.20f, -2.80f, -3.40f,  0.00f,  0.00f,  0.00f},
+      /* dy= +96 */ { 0.20f, -1.60f, -2.20f, -1.80f, -1.20f, -1.00f,  0.00f,  0.00f,  0.00f},
+      /* dy=+116 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
   };
   for (size_t r = 0u; r < CraniofacialSurfaceField::kRows; ++r) {
     for (size_t c = 0u; c < CraniofacialSurfaceField::kCols; ++c) {
@@ -300,12 +300,17 @@ inline void apply_craniofacial_parametric_spec(
   const float w_llip = std::exp(-std::pow((dy_l - 0.070f * hs) / (0.010f * hs), 2.0f)) * mx_w * ant * w_head_zone;
   const float w_labi = std::exp(-std::pow((dy_l - 0.081f * hs) / (0.011f * hs), 2.0f)) * ch_x * ant * w_head_zone;
   const float w_chin = std::exp(-std::pow((dy_l - 0.094f * hs) / (0.014f * hs), 2.0f)) * ch_x * ant * w_head_zone;
-  const float w_subm = std::exp(-std::pow((dy_l - 0.105f * hs) / (0.016f * hs), 2.0f)) *
-                       (1.0f - smoothstep01(0.032f * hs, 0.064f * hs, ax)) *
-                       smoothstep01(hc.z - 0.024f * hs, hc.z + 0.012f * hs, z0) *
-                       (1.0f - smoothstep01(hc.z + 0.048f * hs, hc.z + 0.072f * hs, z0)) * w_head_zone;
+  const float w_subm = std::exp(-std::pow((dy_l - 0.118f * hs) / (0.024f * hs), 2.0f)) *
+                       (1.0f - smoothstep01(0.036f * hs, 0.072f * hs, ax)) *
+                       smoothstep01(hc.z + 0.008f * hs, hc.z + 0.034f * hs, z0) *
+                       (1.0f - smoothstep01(hc.z + 0.068f * hs, hc.z + 0.090f * hs, z0)) * w_head_zone;
+  const float w_cm_tuck = std::exp(-std::pow((dy_l - 0.120f * hs) / (0.020f * hs), 2.0f)) *
+                          (1.0f - smoothstep01(0.030f * hs, 0.062f * hs, ax)) *
+                          smoothstep01(hc.z + 0.008f * hs, hc.z + 0.032f * hs, z0) *
+                          (1.0f - smoothstep01(hc.z + 0.052f * hs, hc.z + 0.078f * hs, z0)) * w_head_zone;
   p.z += (sp.philtrum_dz_mm * w_phil + sp.up_lip_dz_mm * w_ulip + sp.lo_lip_dz_mm * w_llip +
-          sp.labiomental_dz_mm * w_labi + sp.chin_dz_mm * w_chin) * mm;
+          sp.labiomental_dz_mm * w_labi + sp.chin_dz_mm * w_chin -
+          std::max(0.0f, sp.submental_dy_mm - 8.0f) * 0.85f * w_cm_tuck) * mm;
   p.y += sp.submental_dy_mm * mm * w_subm;
 
   // 6. Soft malar cheek fullness
@@ -341,9 +346,9 @@ inline void apply_craniofacial_parametric_spec(
       const float dr_mm = eval_craniofacial_surface_field_mm(sp.surface_field, dy_f_mm, th_deg);
       const float env_top = smoothstep01(-72.0f, -50.0f, dy_f_mm);
       const float env_back = 1.0f - smoothstep01(84.0f, 118.0f, th_deg);
-      const float eye_box = std::exp(-std::pow((ax_f - eye_x) / (0.018f * hs), 2.0f)) *
-                            std::exp(-std::pow(dy_f_mm / 11.0f, 2.0f));
-      const float env_safe = w_head_zone * lid_prot * ear_prot * (1.0f - 0.85f * eye_box) * env_top * env_back;
+      const float eye_box = std::exp(-std::pow((ax_f - eye_x) / (0.028f * hs), 2.0f)) *
+                            std::exp(-std::pow((dy_f_mm - 2.0f) / 20.0f, 2.0f));
+      const float env_safe = w_head_zone * lid_prot * ear_prot * (1.0f - eye_box) * env_top * env_back;
       const float dr_m = (dr_mm * mm) * env_safe;
       const float inv_r = 1.0f / r_xz;
       p.x += (p.x * inv_r) * dr_m;

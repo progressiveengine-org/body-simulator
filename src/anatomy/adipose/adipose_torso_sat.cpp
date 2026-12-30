@@ -1004,9 +1004,11 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           }
 
           // Pure-positive organic Laplacian polish (ZERO negative-Taubin star puckering around male nipples,
-          // clavicles, anterior axillae, deltoid shelves & scapulae!) strictly respecting `pts_fas + min_clear`!
+          // clavicles, anterior axillae, deltoid shelves & scapulae!). On female arms & upper posterior scapula,
+          // soften the fascia floor (`0.15x..0.25x`) so bumpy supine-MRI arm/scapula fascia never overrides smooth
+          // feminine contours (internal muscles conform automatically afterward in `volumetric_shell_adapter`!).
           const int n_relax = static_cast<int>(std::clamp(std::lround(5.0f + (bf - 0.14f) * 16.0f), 5L, 9L));
-          const int n_arm_polish = (genome.sex == BiologicalSex::Female) ? 8 : 4;
+          const int n_arm_polish = (genome.sex == BiologicalSex::Female) ? 10 : 4;
           for (int p = 0; p < n_relax + n_arm_polish; ++p) {
             const bool arms_only = (p >= n_relax);
             std::vector<V3> nxt = pts_sat;
@@ -1014,13 +1016,19 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               if (is_cuff[i] || adj[i].empty()) continue;
               if (arms_only && pr_clean[i] != 1u && pr_clean[i] != 2u) continue;
               const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
-              const float lam = (arms_only ? 0.28f : (0.24f + 0.08f * clamp01((bf - 0.14f) / 0.22f))) * (1.0f - 0.68f * cr);
+              const float lam = (arms_only ? 0.34f : (0.24f + 0.08f * clamp01((bf - 0.14f) / 0.22f))) * (1.0f - 0.68f * cr);
               V3 avg{0.0f, 0.0f, 0.0f};
               for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
               avg = avg * (1.0f / static_cast<float>(adj[i].size()));
               V3 cand = pts_sat[i] + (avg - pts_sat[i]) * lam;
+              const float yn_i = p_anthro[i].y / std::max(0.5f, st_scale);
+              const bool is_fem_arm = (genome.sex == BiologicalSex::Female && (pr_clean[i] == 1u || pr_clean[i] == 2u));
+              const bool is_fem_scap = (genome.sex == BiologicalSex::Female && pr_clean[i] == 0u &&
+                                        yn_i > 1.24f && yn_i < 1.42f && p_anthro[i].z < -0.045f * st_scale);
+              const float fas_floor_p = is_fem_arm ? (min_clear[i] * 0.15f)
+                                                   : (is_fem_scap ? (min_clear[i] * 0.25f) : min_clear[i]);
               const float d_fas = dot3(cand - pts_fas[i], n_anthro[i]);
-              if (d_fas < min_clear[i]) cand = cand + n_anthro[i] * (min_clear[i] - d_fas);
+              if (d_fas < fas_floor_p) cand = cand + n_anthro[i] * (fas_floor_p - d_fas);
               const float leg_min_x = (0.0005f + 0.0022f * (1.0f - smoothstep01(0.55f * st_scale, 0.72f * st_scale, cand.y))) * st_scale;
               if (pr_clean[i] == 3u && cand.x <  leg_min_x) cand.x =  leg_min_x;
               if (pr_clean[i] == 4u && cand.x > -leg_min_x) cand.x = -leg_min_x;

@@ -705,23 +705,22 @@ void apply_sabina_1to1_vertex_sculpt(
                           ear_excl * ear_box_excl * w_head_zone * eye_protect;
   x -= sx * 0.0112f * jaw_broad * hs;
 
-  const float chin_x_env = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.024f * hs), 2.0f)) *
+  const float chin_x_env = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.032f * hs), 2.0f)) *
                            smoothstep01(head_c.z - 0.018f * hs, head_c.z + 0.025f * hs, z0) *
-                           smoothstep01(0.012f * hs, 0.040f * hs, ax) *
+                           smoothstep01(0.016f * hs, 0.048f * hs, ax) *
                            ear_excl * ear_box_excl * w_head_zone;
-  x -= sx * 0.0085f * chin_x_env * hs;
-  // Softly round Sabine's central menton tip (prevents flat horizontal chin bottom edge!)
-  const float menton_round = std::exp(-std::pow((dy0 - 0.105f * hs) / (0.014f * hs), 2.0f)) *
-                             std::exp(-std::pow(ax / (0.015f * hs), 2.0f)) *
-                             smoothstep01(head_c.z - 0.010f * hs, head_c.z + 0.030f * hs, z0) * w_head_zone;
-  y -= 0.0038f * menton_round * hs;
-  // Soft feminine oval lower-chin corner taper (rounds square lateral chin corners cleanly into Sabine's photo oval!).
-  const float chin_sq_w = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.017f * hs), 2.0f)) *
-                          smoothstep01(0.011f * hs, 0.026f * hs, ax) *
-                          (1.0f - smoothstep01(0.044f * hs, 0.062f * hs, ax)) *
+  x -= sx * 0.0046f * chin_x_env * hs;
+  // Smooth continuous parabolic feminine oval chin curve (eliminates flat horizontal chin block & lateral pinch!)
+  const float menton_round = std::exp(-std::pow((dy0 - 0.106f * hs) / (0.018f * hs), 2.0f)) *
+                             std::exp(-std::pow(ax / (0.026f * hs), 2.0f)) *
+                             smoothstep01(head_c.z - 0.012f * hs, head_c.z + 0.030f * hs, z0) * w_head_zone;
+  y -= 0.0044f * menton_round * hs;
+  const float chin_sq_w = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.022f * hs), 2.0f)) *
+                          smoothstep01(0.018f * hs, 0.038f * hs, ax) *
+                          (1.0f - smoothstep01(0.048f * hs, 0.068f * hs, ax)) *
                           smoothstep01(head_c.z - 0.012f * hs, head_c.z + 0.028f * hs, z0) * w_head_zone;
-  x -= sx * 0.0042f * chin_sq_w * hs;
-  y += 0.0036f * chin_sq_w * hs;
+  x -= sx * 0.0022f * chin_sq_w * hs;
+  y += 0.0028f * chin_sq_w * hs;
 
   // 6. Unified C2 posterior cranium compaction (identical smooth formulation to Hannah: AP ~ 192 mm, CI ~ 74, 0 flips!).
   const float z_pivot = head_c.z + 0.032f * hs;

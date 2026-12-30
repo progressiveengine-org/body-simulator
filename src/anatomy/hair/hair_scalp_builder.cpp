@@ -109,12 +109,8 @@ void HairBuildState::build_scalp_layer() {
                          smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.036f * h_scale, f_pos[vi].z);
             }
           }
-          // Phase H44 Zero Retro-Auricular Z-Fighting (`v213` side-profile fix!): bury the solid follicular base cap
-          // cleanly inside the skull below `ear_max_y + 0.024` on `HighPonytail` (where ~64K native 3D hair curves
-          // provide dense hair coverage) so ZERO jagged brown triangles clip through post-auricular skin!
-          const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail)
-                                          ? (1.0f - smoothstep01(ear_max_y - 0.004f * h_scale, ear_max_y + 0.014f * h_scale, f_pos[vi].y))
-                                          : 0.0f;
+          // Phase H44 Zero Retro-Auricular Z-Fighting: bury solid base cap smoothly below ear helix on HighPonytail!
+          const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail) ? (1.0f - smoothstep01(ear_max_y - 0.010f * h_scale, ear_max_y + 0.006f * h_scale, f_pos[vi].y)) : 0.0f;
           const float edge_recess = clamp01(std::max(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck), post_ear_tuck));
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
@@ -372,7 +368,8 @@ void HairBuildState::build_scalp_layer() {
                     + dt * (sway_w * 0.15f);
               if (t < 0.90f) {
                 q = deflect_around_auricles(q);
-                const float clr_safe = std::max(0.00024f, (0.00028f * h_scale + 0.55f * std::max(0.0f, radial_off))) * clr_scale;
+                const float ear_arch_clr = (std::fabs(q.x) > 0.044f * h_scale && q.z < ear_z_ant + 0.032f * h_scale) ? (0.0024f * smoothstep01(0.06f, 0.22f, t) * h_scale) : 0.0f;
+                const float clr_safe = std::max(ear_arch_clr, std::max(0.00024f, (0.00028f * h_scale + 0.55f * std::max(0.0f, radial_off))) * clr_scale);
                 q = collider.push_outside(q, clr_safe);
                 q = deflect_around_auricles(q);
               }
@@ -387,7 +384,8 @@ void HairBuildState::build_scalp_layer() {
                   const float tk = static_cast<float>(k) / static_cast<float>(ns - 1u);
                   if (tk < 0.92f) {
                     avg = deflect_around_auricles(avg);
-                    avg = collider.push_outside(avg, 0.00022f * clr_scale * h_scale);
+                    const float ear_clr = (std::fabs(avg.x) > 0.044f * h_scale && avg.z < ear_z_ant + 0.032f * h_scale) ? (0.0024f * smoothstep01(0.06f, 0.22f, tk) * h_scale) : 0.0f;
+                    avg = collider.push_outside(avg, std::max(ear_clr, 0.00022f * clr_scale * h_scale));
                     avg = deflect_around_auricles(avg);
                   }
                   sm[k] = avg;

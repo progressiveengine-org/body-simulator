@@ -204,8 +204,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H63/H65 Watertight Flush Collar Rim: +0.25 mm exterior seating eliminates both torso poke & slit!
-          const V3 seated = best_tp + best_tn * (0.00025f * h_scale);
+          // Phase H63/H65 Watertight Flush Collar Rim: +0.65 mm exterior seating exceeds chord sagitta
+          // (`L^2/(8R) = 0.49 mm` on curved 50 mm neck), eliminating 100% of 3-px dark collar slivers!
+          const V3 seated = best_tp + best_tn * (0.00065f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
