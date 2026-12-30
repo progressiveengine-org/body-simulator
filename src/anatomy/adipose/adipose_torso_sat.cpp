@@ -24,6 +24,18 @@
 namespace bs::anatomy {
 namespace adipose_detail {
 
+// Forward declaration for clean-slate Hannah upper-body, arms, clavicles, back & bust sculpt
+// (defined in `adipose_mammary_and_assembly.cpp` to keep both translation units modular).
+void refine_hannah_upper_body_sat(
+    std::vector<V3>& pts_sat,
+    const std::vector<V3>& nrm_sat,
+    const std::vector<uint8_t>& pr_clean,
+    const std::vector<uint8_t>& is_cuff,
+    const std::vector<float>& cuff_w,
+    const std::vector<std::vector<uint32_t>>& adj,
+    float st_scale,
+    std::vector<float>& extra_shadow);
+
 // ---------------------------------------------------------------------------------------------
 // 1C/1D. `Adipose_TorsoSubcutaneous` + `Adipose_LimbsGluteal` viscoelastic standing SAT.
 //     Starts from the standing ANSUR II + Avsar/Westreich `p_anthro`, couples LIVE muscle
@@ -143,6 +155,11 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               if (pr_clean[i] == 4u && pts_sat[i].x > -0.0050f * st_scale) pts_sat[i].x = -0.0050f * st_scale;
             }
             n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
+            if (genome.preset_id == "hannah_moeller") {
+              refine_hannah_upper_body_sat(
+                  pts_sat, n_anthro, pr_clean, is_cuff, cuff_w, adj, st_scale, imf_shadow);
+              n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
+            }
             // Conform `Fascia_DeepInvesting` (`pts_fas`) smoothly INSIDE the clean-slate 3D outer shell (`>= 2.2 mm`)
             // so deep fascia NEVER pokes through sculpted 3D skin/SAT even before full-body `volumetric_shell_adapter`!
             bool fas_adjusted = false;
@@ -1289,7 +1306,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               const float dx = (ax - mam_x_off) / (0.068f * st_scale);
               const float dy = (pts_sat[i].y - imf_y_est) / (0.016f * st_scale);
               if (std::fabs(dx) < 1.35f && std::fabs(dy) < 2.2f) {
-                imf_shadow[i] = 0.24f * std::exp(-(dx * dx * 0.65f + dy * dy));
+                imf_shadow[i] = std::max(imf_shadow[i], 0.24f * std::exp(-(dx * dx * 0.65f + dy * dy)));
               }
             }
           }

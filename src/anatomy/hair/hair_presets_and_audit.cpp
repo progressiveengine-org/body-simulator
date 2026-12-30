@@ -100,18 +100,23 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
     g_lin = std::clamp(g_lin * 0.84f, 0.125f, 0.28f);
     b_lin = std::clamp(b_lin * 1.18f, 0.024f, 0.072f);
   } else if (genotype.preset_id == "hannah_moeller") {
-    // Hannah Moeller (#07) sunlit warm golden-honey European blonde reflectance calibration
-    // (`Side_view_left_2k` & `Best-Skin Side 2K`: linear ~0.341/0.237/0.119 -> luminance 0.250 > 0.24 keeps blonde_01=1.0!).
-    r_lin = std::clamp(r_lin * 1.20f, 0.31f, 0.41f);
-    g_lin = std::clamp(g_lin * 1.10f, 0.21f, 0.29f);
-    b_lin = std::clamp(b_lin * 0.82f, 0.105f, 0.16f);
+    // Hannah Moeller (#07) authentic Nordic ash-champagne blonde reflectance calibration
+    // (`head_transparent_2k`, `head_back_2k`, `Side_view_left_2k`: balanced cool-ash B & warm wheat R/G;
+    // linear ~0.311/0.236/0.145 -> luminance ~0.246 keeps blonde_01=1.0 and ash_blonde=1.0 cleanly!).
+    r_lin = std::clamp(r_lin * 1.12f, 0.295f, 0.345f);
+    g_lin = std::clamp(g_lin * 1.15f, 0.225f, 0.260f);
+    b_lin = std::clamp(b_lin * 1.06f, 0.132f, 0.168f);
   }
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader
-  const float curl_rough = (gp.hair_curl == HairCurlClass::Type1A) ? 0.22f
-                         : (gp.hair_curl == HairCurlClass::Type1B) ? 0.26f
-                         : (gp.hair_curl == HairCurlClass::Type2A || gp.hair_curl == HairCurlClass::Type2B) ? 0.30f
-                                                                                                             : 0.36f;
+  float curl_rough = (gp.hair_curl == HairCurlClass::Type1A) ? 0.22f
+                   : (gp.hair_curl == HairCurlClass::Type1B) ? 0.26f
+                   : (gp.hair_curl == HairCurlClass::Type2A || gp.hair_curl == HairCurlClass::Type2B) ? 0.30f
+                                                                                                       : 0.36f;
+  if (genotype.preset_id == "hannah_moeller") {
+    // Sleek fine brushed Scandinavian blonde cuticle sheen for crisp glossy combed hair ribbons.
+    curl_rough = 0.235f;
+  }
   u.hair_color = {r_lin, g_lin, b_lin, eum};
   u.hair_params = {phe, gray, curl_rough, 3.6f};
   return u;

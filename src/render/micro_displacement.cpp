@@ -4,6 +4,8 @@
  */
 #include "render/micro_displacement.h"
 
+#include "anatomy/skeleton_rig.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,6 +16,27 @@
 namespace bs::render {
 
 namespace {
+
+constexpr float kPiMd = 3.14159265358979323846f;
+
+struct Vec3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+inline Vec3 operator+(Vec3 a, Vec3 b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline Vec3 operator-(Vec3 a, Vec3 b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline Vec3 operator*(Vec3 a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+inline float vdot(Vec3 a, Vec3 b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline Vec3 vcross(Vec3 a, Vec3 b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline float vlen(Vec3 a) noexcept { return std::sqrt(std::max(0.0f, vdot(a, a))); }
+inline Vec3 vnorm(Vec3 a, Vec3 fallback = {0.0f, 1.0f, 0.0f}) noexcept {
+  const float l = vlen(a);
+  return (l > 1e-7f) ? (a * (1.0f / l)) : fallback;
+}
 
 inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
 inline float smoothstep01(float e0, float e1, float x) noexcept {
@@ -195,6 +218,697 @@ void recompute_area_normals(bs::anatomy::ProceduralBoneMesh& part) {
   }
 }
 
+struct PeriodicTile {
+  float u_a = 0.0f;
+  float u_b = 0.0f;
+  float u0 = 0.0f;
+  float uW = 0.1f;
+  float v0 = 0.672f;
+  float vH = 0.064f;
+};
+
+// Exact lateral UV side-band tiles synchronized 1:1 with `eval_body_atlas_texel` in procedural_skin_maps.cpp
+constexpr PeriodicTile kTileTorso{0.009f, 0.215f, 0.024f, 0.176f, 0.672f, 0.064f};
+constexpr PeriodicTile kTileLegs {0.009f, 0.215f, 0.024f, 0.176f, 0.750f, 0.064f};
+constexpr PeriodicTile kTileArms {0.785f, 0.991f, 0.800f, 0.176f, 0.672f, 0.064f};
+constexpr PeriodicTile kTileHands{0.785f, 0.885f, 0.793f, 0.084f, 0.750f, 0.064f};
+constexpr PeriodicTile kTileFeet {0.893f, 0.991f, 0.901f, 0.082f, 0.750f, 0.064f};
+
+inline Vec3 read_pos(const bs::anatomy::ProceduralBoneMesh& m, size_t i) noexcept {
+  return {m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
+}
+
+inline Vec3 read_nrm(const bs::anatomy::ProceduralBoneMesh& m, size_t i) noexcept {
+  if (m.normals.size() != m.positions.size()) return {0.0f, 1.0f, 0.0f};
+  return vnorm({m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]});
+}
+
+inline void write_ao(bs::anatomy::ProceduralBoneMesh& m, size_t i, float ao_01, long lo = 48L, long hi = 252L) noexcept {
+  if (i < m.vertex_ao.size()) {
+    m.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_01 * 255.0f), lo, hi));
+  }
+}
+
+uint32_t duplicate_vertex_with_uv(
+    bs::anatomy::ProceduralBoneMesh& part,
+    uint32_t src,
+    float new_u,
+    float new_v) {
+  const size_t nv = part.positions.size() / 3u;
+  const bool has_n  = (part.normals.size() == nv * 3u);
+  const bool has_ao = (part.vertex_ao.size() == nv);
+  const bool has_vm = (part.vertex_material.size() == nv);
+  const bool has_uv = (part.vertex_uv.size() == nv * 2u);
+  const bool has_fb = (part.vertex_fiber_oct.size() == nv * 2u);
+  const bool has_ja = (part.vertex_joint_id.size() == nv);
+  const bool has_jb = (part.vertex_joint_id_b.size() == nv);
+  const bool has_jw = (part.vertex_joint_w_a.size() == nv);
+  const uint32_t dst = static_cast<uint32_t>(nv);
+  const float px = part.positions[src * 3u], py = part.positions[src * 3u + 1u], pz = part.positions[src * 3u + 2u];
+  part.positions.push_back(px);
+  part.positions.push_back(py);
+  part.positions.push_back(pz);
+  if (has_n) {
+    const float nx = part.normals[src * 3u], ny = part.normals[src * 3u + 1u], nz = part.normals[src * 3u + 2u];
+    part.normals.push_back(nx);
+    part.normals.push_back(ny);
+    part.normals.push_back(nz);
+  }
+  if (has_ao) { const uint8_t v = part.vertex_ao[src]; part.vertex_ao.push_back(v); }
+  if (has_vm) { const uint8_t v = part.vertex_material[src]; part.vertex_material.push_back(v); }
+  if (has_uv) {
+    part.vertex_uv.push_back(new_u);
+    part.vertex_uv.push_back(new_v);
+  }
+  if (has_fb) {
+    const int8_t f0 = part.vertex_fiber_oct[src * 2u], f1 = part.vertex_fiber_oct[src * 2u + 1u];
+    part.vertex_fiber_oct.push_back(f0);
+    part.vertex_fiber_oct.push_back(f1);
+  }
+  if (has_ja) { const uint8_t v = part.vertex_joint_id[src]; part.vertex_joint_id.push_back(v); }
+  if (has_jb) { const uint8_t v = part.vertex_joint_id_b[src]; part.vertex_joint_id_b.push_back(v); }
+  if (has_jw) { const float v = part.vertex_joint_w_a[src]; part.vertex_joint_w_a.push_back(v); }
+  return dst;
+}
+
+/// Detects open mesh boundary vertices + expands a 1-ring watertight lock so shared cuffs never crack.
+std::vector<uint8_t> collect_open_boundary_lock(
+    const bs::anatomy::ProceduralBoneMesh& part,
+    std::vector<uint8_t>* out_open_rim = nullptr) {
+  const size_t nv = part.positions.size() / 3u;
+  std::vector<uint8_t> locked(nv, 0u);
+  if (nv < 3u || part.indices.size() < 3u) {
+    if (out_open_rim != nullptr) *out_open_rim = locked;
+    return locked;
+  }
+  std::vector<uint64_t> edges;
+  edges.reserve(part.indices.size());
+  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+    const uint32_t tr[3] = {part.indices[t], part.indices[t + 1u], part.indices[t + 2u]};
+    for (int e = 0; e < 3; ++e) {
+      const uint32_t a = std::min(tr[e], tr[(e + 1) % 3]);
+      const uint32_t b = std::max(tr[e], tr[(e + 1) % 3]);
+      edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+    }
+  }
+  std::sort(edges.begin(), edges.end());
+  for (size_t e = 0u; e < edges.size();) {
+    size_t e2 = e + 1u;
+    while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
+    if (e2 - e == 1u) {
+      const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
+      const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
+      if (a < nv) locked[a] = 1u;
+      if (b < nv) locked[b] = 1u;
+    }
+    e = e2;
+  }
+  if (out_open_rim != nullptr) *out_open_rim = locked;
+  // Expand lock by 1 triangle ring for smooth C1 normal preservation at cuffs & seams
+  std::vector<uint8_t> exp_lock = locked;
+  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+    const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    if (locked[a] || locked[b] || locked[c]) {
+      exp_lock[a] = exp_lock[b] = exp_lock[c] = 1u;
+    }
+  }
+  return exp_lock;
+}
+
+/// Recomputes smooth normals strictly on unlocked interior vertices while preserving locked boundary normals.
+void recompute_interior_normals(
+    bs::anatomy::ProceduralBoneMesh& part,
+    const std::vector<uint8_t>& locked) {
+  const size_t nv = part.positions.size() / 3u;
+  if (nv < 3u || part.indices.size() < 3u || part.normals.size() != nv * 3u) return;
+  std::vector<float> acc(nv * 3u, 0.0f);
+  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+    const uint32_t ia = part.indices[t], ib = part.indices[t + 1u], ic = part.indices[t + 2u];
+    if (ia >= nv || ib >= nv || ic >= nv) continue;
+    const Vec3 a = read_pos(part, ia), b = read_pos(part, ib), c = read_pos(part, ic);
+    const Vec3 fn = vcross(b - a, c - a);
+    for (uint32_t k : {ia, ib, ic}) {
+      acc[k * 3u] += fn.x;
+      acc[k * 3u + 1u] += fn.y;
+      acc[k * 3u + 2u] += fn.z;
+    }
+  }
+  for (size_t i = 0u; i < nv; ++i) {
+    if (i < locked.size() && locked[i]) continue;
+    const Vec3 nn = vnorm({acc[i * 3u], acc[i * 3u + 1u], acc[i * 3u + 2u]}, read_nrm(part, i));
+    part.normals[i * 3u] = nn.x;
+    part.normals[i * 3u + 1u] = nn.y;
+    part.normals[i * 3u + 2u] = nn.z;
+  }
+}
+
+/// Unwraps cylindrical periodic UV seams cleanly into each tile's padded apron (`[u_a, u_b]`), duplicating only
+/// seam-crossing vertices so ZERO triangles ever streak across the atlas.
+void unwrap_periodic_tile_seams(
+    bs::anatomy::ProceduralBoneMesh& part,
+    const PeriodicTile& tile,
+    const std::vector<float>& raw_tu,
+    const std::vector<uint8_t>& tri_active) {
+  const size_t nt = part.indices.size() / 3u;
+  if (nt == 0u || part.vertex_uv.empty()) return;
+  std::unordered_map<uint64_t, uint32_t> seam_dup;
+  seam_dup.reserve(256u);
+
+  auto get_shifted = [&](uint32_t v_idx, int shift_dir) -> uint32_t {
+    const uint64_t key = (static_cast<uint64_t>(v_idx) << 2u) | static_cast<uint64_t>(shift_dir > 0 ? 1u : 2u);
+    const auto it = seam_dup.find(key);
+    if (it != seam_dup.end()) return it->second;
+    const float tu_new = raw_tu[v_idx] + static_cast<float>(shift_dir);
+    const float u_new = std::clamp(tile.u0 + tu_new * tile.uW, tile.u_a, tile.u_b);
+    const float v_orig = part.vertex_uv[v_idx * 2u + 1u];
+    const uint32_t nv_id = duplicate_vertex_with_uv(part, v_idx, u_new, v_orig);
+    seam_dup.emplace(key, nv_id);
+    return nv_id;
+  };
+
+  for (size_t t = 0u; t < nt; ++t) {
+    if (t >= tri_active.size() || !tri_active[t]) continue;
+    uint32_t* tri = &part.indices[t * 3u];
+    if (tri[0] >= raw_tu.size() || tri[1] >= raw_tu.size() || tri[2] >= raw_tu.size()) continue;
+    const float ta = raw_tu[tri[0]], tb = raw_tu[tri[1]], tc = raw_tu[tri[2]];
+    const float mn = std::min({ta, tb, tc});
+    const float mx = std::max({ta, tb, tc});
+    if (mx - mn <= 0.50f) continue;
+    // Shift vertices on the minor side into the periodic apron `[u_a, u_b]`
+    int n_lo = (ta < 0.5f ? 1 : 0) + (tb < 0.5f ? 1 : 0) + (tc < 0.5f ? 1 : 0);
+    const bool shift_lo_up = (n_lo <= 1) || ((mn + 1.0f) <= 1.09f);
+    for (int k = 0; k < 3; ++k) {
+      const float tk = raw_tu[tri[k]];
+      if (shift_lo_up && tk < 0.5f) {
+        tri[k] = get_shifted(tri[k], +1);
+      } else if (!shift_lo_up && tk >= 0.5f) {
+        tri[k] = get_shifted(tri[k], -1);
+      }
+    }
+  }
+}
+
+/// Refines 4x-subdivided ear pinna `vertex_ao` strictly on lateral auricle vertices (`adu >= 0.228`),
+/// enhancing concha/scapha/meatus depth & thin-cartilage helix/lobule warm translucency with ZERO front-face touch.
+void refine_auricle_pinna_micro_shading(bs::anatomy::ProceduralBoneMesh& head) {
+  const size_t nv = head.positions.size() / 3u;
+  if (nv < 100u || head.vertex_uv.size() != nv * 2u || head.vertex_ao.size() != nv) return;
+  struct Box { Vec3 mn{1e9f, 1e9f, 1e9f}, mx{-1e9f, -1e9f, -1e9f}; size_t cnt = 0u; };
+  Box bL{}, bR{};
+  for (size_t i = 0u; i < nv; ++i) {
+    const float adu = std::fabs(head.vertex_uv[i * 2u] - 0.50f);
+    const float v = head.vertex_uv[i * 2u + 1u];
+    if (adu < 0.228f || v < 0.415f || v > 0.650f) continue;
+    const Vec3 p = read_pos(head, i);
+    Box& b = (p.x >= 0.0f) ? bL : bR;
+    b.mn.x = std::min(b.mn.x, p.x); b.mx.x = std::max(b.mx.x, p.x);
+    b.mn.y = std::min(b.mn.y, p.y); b.mx.y = std::max(b.mx.y, p.y);
+    b.mn.z = std::min(b.mn.z, p.z); b.mx.z = std::max(b.mx.z, p.z);
+    ++b.cnt;
+  }
+  if (bL.cnt < 20u || bR.cnt < 20u) return;
+
+  for (size_t i = 0u; i < nv; ++i) {
+    const float adu = std::fabs(head.vertex_uv[i * 2u] - 0.50f);
+    const float v = head.vertex_uv[i * 2u + 1u];
+    const float ear_g = smoothstep01(0.228f, 0.242f, adu) * smoothstep01(0.415f, 0.445f, v) *
+                        (1.0f - smoothstep01(0.618f, 0.650f, v));
+    if (ear_g < 0.01f) continue;
+    const Vec3 p = read_pos(head, i);
+    const Vec3 n = read_nrm(head, i);
+    const bool is_l = (p.x >= 0.0f);
+    const float sx = is_l ? 1.0f : -1.0f;
+    const Box& b = is_l ? bL : bR;
+    const float v_y = clamp01((p.y - b.mn.y) / std::max(0.025f, b.mx.y - b.mn.y));
+    const float u_z = clamp01((b.mx.z - p.z) / std::max(0.012f, b.mx.z - b.mn.z));
+    const float lat_front = smoothstep01(-0.25f, 0.28f, n.z * 0.48f + (n.x * sx) * 0.88f);
+    const float meatus_w = std::exp(-std::pow((u_z - 0.26f) / 0.10f, 2.0f)) * std::exp(-std::pow((v_y - 0.41f) / 0.095f, 2.0f));
+    const float concha_w = std::exp(-std::pow((u_z - 0.34f) / 0.15f, 2.0f)) * std::exp(-std::pow((v_y - 0.47f) / 0.155f, 2.0f));
+    const float scapha_w = std::exp(-std::pow((u_z - 0.75f) / 0.075f, 2.0f)) * smoothstep01(0.32f, 0.48f, v_y) * (1.0f - smoothstep01(0.80f, 0.94f, v_y));
+    const float tri_w = std::exp(-std::pow((u_z - 0.46f) / 0.105f, 2.0f)) * std::exp(-std::pow((v_y - 0.77f) / 0.075f, 2.0f));
+    const float helix_w = clamp01(std::max(smoothstep01(0.79f, 0.94f, u_z) * smoothstep01(0.24f, 0.42f, v_y),
+                                           smoothstep01(0.81f, 0.95f, v_y) * smoothstep01(0.24f, 0.82f, u_z)));
+    const float lobe_w = (1.0f - smoothstep01(0.08f, 0.30f, v_y)) * smoothstep01(0.15f, 0.55f, u_z);
+    float ao = static_cast<float>(head.vertex_ao[i]) / 255.0f;
+    ao -= (0.20f * meatus_w + 0.14f * concha_w + 0.10f * scapha_w + 0.09f * tri_w) * lat_front * ear_g;
+    ao += (0.11f * helix_w + 0.09f * lobe_w) * ear_g;
+    write_ao(head, i, clamp01(ao), 26L, 253L);
+  }
+}
+
+/// Applies subtle pose-invariant anatomical relief, AO & seamless periodic atlas UVs to Torso, Limbs, Hands & Feet.
+void apply_body_and_limb_skin_atlas_and_relief(
+    bs::anatomy::ProceduralSkeleton& skel,
+    float head_collar_y,
+    float age_years) {
+  using J = bs::anatomy::RigJointId;
+  using M = bs::anatomy::BoneMaterialKind;
+  const float age_01 = clamp01((age_years - 20.0f) / 60.0f);
+  const float hs = std::clamp(skel.landmarks.height_scale, 0.75f, 1.35f);
+
+  // 1. Torso (`Skin_IntegumentTorso` -> Tile 0)
+  for (auto& part : skel.parts) {
+    if (part.name != "Skin_IntegumentTorso") continue;
+    const size_t nv = part.positions.size() / 3u;
+    if (nv < 20u || part.indices.size() < 3u) continue;
+    if (part.normals.size() != nv * 3u) recompute_area_normals(part);
+    if (part.vertex_ao.size() != nv) part.vertex_ao.assign(nv, 234u);
+
+    float y_lo = 1e9f, y_hi = -1e9f;
+    double sx = 0.0, sz = 0.0;
+    for (size_t i = 0u; i < nv; ++i) {
+      const Vec3 p = read_pos(part, i);
+      y_lo = std::min(y_lo, p.y);
+      y_hi = std::max(y_hi, p.y);
+      sx += p.x;
+      sz += p.z;
+    }
+    const float cx = static_cast<float>(sx / static_cast<double>(nv));
+    const float cz = static_cast<float>(sz / static_cast<double>(nv));
+    const float y_top = (head_collar_y < 1e8f) ? std::min(y_hi, head_collar_y + 0.025f * hs) : y_hi;
+    const float y_span = std::max(0.25f, y_top - y_lo);
+
+    part.vertex_uv.resize(nv * 2u, 0.0f);
+    std::vector<float> raw_tu(nv, 0.5f);
+    for (size_t i = 0u; i < nv; ++i) {
+      const Vec3 p = read_pos(part, i);
+      const Vec3 n = read_nrm(part, i);
+      const float v_n = clamp01((p.y - y_lo) / y_span);
+      const float th = std::atan2(p.x - cx, p.z - cz);
+      const float t_u = clamp01(0.5f + th / (2.0f * kPiMd));
+      raw_tu[i] = t_u;
+      part.vertex_uv[i * 2u + 0u] = std::clamp(kTileTorso.u0 + t_u * kTileTorso.uW, kTileTorso.u_a, kTileTorso.u_b);
+      part.vertex_uv[i * 2u + 1u] = kTileTorso.v0 + v_n * kTileTorso.vH;
+
+      // Subtle posterior spinal erector-spinae midline furrow & scapular border AO (strictly below neck collar!)
+      if (v_n > 0.20f && v_n < 0.86f && n.z < -0.25f) {
+        const float back_w = smoothstep01(-0.25f, -0.72f, n.z);
+        const float dx_m = std::fabs(p.x - cx) / hs;
+        const float spine_ao = std::exp(-std::pow(dx_m / 0.022f, 2.0f)) * smoothstep01(0.22f, 0.36f, v_n) *
+                               (1.0f - smoothstep01(0.74f, 0.86f, v_n)) * back_w;
+        const float scap_ao = std::exp(-std::pow((dx_m - 0.088f) / 0.028f, 2.0f)) *
+                              std::exp(-std::pow((v_n - 0.62f) / 0.065f, 2.0f)) * back_w;
+        if (spine_ao > 0.01f || scap_ao > 0.01f) {
+          const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
+          write_ao(part, i, clamp01(ao0 - spine_ao * 0.048f - scap_ao * 0.032f), 96L, 252L);
+        }
+      }
+    }
+    const std::vector<uint8_t> all_active(part.indices.size() / 3u, 1u);
+    unwrap_periodic_tile_seams(part, kTileTorso, raw_tu, all_active);
+  }
+
+  // 2. Limbs (`Skin_IntegumentLimbs` -> Tile 1 Legs + Tile 2 Arms)
+  for (auto& part : skel.parts) {
+    if (part.name != "Skin_IntegumentLimbs") continue;
+    const size_t nv = part.positions.size() / 3u;
+    if (nv < 20u || part.indices.size() < 3u) continue;
+    if (part.normals.size() != nv * 3u) recompute_area_normals(part);
+    if (part.vertex_ao.size() != nv) part.vertex_ao.assign(nv, 234u);
+    const bool has_j = (part.vertex_joint_id.size() == nv);
+    const bool has_jb = (part.vertex_joint_id_b.size() == nv);
+    const std::vector<uint8_t> locked = collect_open_boundary_lock(part);
+
+    // 4 anatomical limb slots: 0=ArmL, 1=ArmR, 2=LegL, 3=LegR
+    struct LimbStats {
+      Vec3 sum_up{}, sum_lo{}, sum_mid{};
+      size_t n_up = 0u, n_lo = 0u, n_mid = 0u;
+      Vec3 c_mid{}, axis_up{0.0f, 1.0f, 0.0f}, axis_lo{0.0f, -1.0f, 0.0f};
+      float len_up = 0.25f, len_lo = 0.25f;
+    };
+    std::array<LimbStats, 4> ls{};
+    std::vector<uint8_t> v_slot(nv, 2u);
+    for (size_t i = 0u; i < nv; ++i) {
+      const Vec3 p = read_pos(part, i);
+      uint8_t slot = (p.x >= 0.0f) ? 2u : 3u;
+      bool is_up_seg = true, is_blend = false, classified = false;
+      if (has_j) {
+        const uint8_t ja = part.vertex_joint_id[i];
+        const uint8_t jb = has_jb ? part.vertex_joint_id_b[i] : ja;
+        const bool a_ul = (ja == static_cast<uint8_t>(J::UpperArmL) || ja == static_cast<uint8_t>(J::ShoulderL));
+        const bool a_fl = (ja == static_cast<uint8_t>(J::ForearmL) || ja == static_cast<uint8_t>(J::HandL));
+        const bool a_ur = (ja == static_cast<uint8_t>(J::UpperArmR) || ja == static_cast<uint8_t>(J::ShoulderR));
+        const bool a_fr = (ja == static_cast<uint8_t>(J::ForearmR) || ja == static_cast<uint8_t>(J::HandR));
+        const bool l_tl = (ja == static_cast<uint8_t>(J::ThighL));
+        const bool l_sl = (ja == static_cast<uint8_t>(J::LowerLegL) || ja == static_cast<uint8_t>(J::FootL));
+        const bool l_tr = (ja == static_cast<uint8_t>(J::ThighR));
+        const bool l_sr = (ja == static_cast<uint8_t>(J::LowerLegR) || ja == static_cast<uint8_t>(J::FootR));
+        if (a_ul || a_fl) {
+          slot = 0u; is_up_seg = a_ul; classified = true;
+          is_blend = (ja == static_cast<uint8_t>(J::UpperArmL) && jb == static_cast<uint8_t>(J::ForearmL)) ||
+                     (ja == static_cast<uint8_t>(J::ForearmL) && jb == static_cast<uint8_t>(J::UpperArmL));
+        } else if (a_ur || a_fr) {
+          slot = 1u; is_up_seg = a_ur; classified = true;
+          is_blend = (ja == static_cast<uint8_t>(J::UpperArmR) && jb == static_cast<uint8_t>(J::ForearmR)) ||
+                     (ja == static_cast<uint8_t>(J::ForearmR) && jb == static_cast<uint8_t>(J::UpperArmR));
+        } else if (l_tl || l_sl) {
+          slot = 2u; is_up_seg = l_tl; classified = true;
+          is_blend = (ja == static_cast<uint8_t>(J::ThighL) && jb == static_cast<uint8_t>(J::LowerLegL)) ||
+                     (ja == static_cast<uint8_t>(J::LowerLegL) && jb == static_cast<uint8_t>(J::ThighL));
+        } else if (l_tr || l_sr) {
+          slot = 3u; is_up_seg = l_tr; classified = true;
+          is_blend = (ja == static_cast<uint8_t>(J::ThighR) && jb == static_cast<uint8_t>(J::LowerLegR)) ||
+                     (ja == static_cast<uint8_t>(J::LowerLegR) && jb == static_cast<uint8_t>(J::ThighR));
+        }
+      }
+      if (!classified) {
+        const bool arm_fb = (std::fabs(p.x) > 0.145f * hs && p.y > skel.landmarks.symphysis_center[1]);
+        slot = arm_fb ? ((p.x >= 0.0f) ? 0u : 1u) : ((p.x >= 0.0f) ? 2u : 3u);
+        is_up_seg = (p.y > (arm_fb ? 0.14f * hs : -0.44f * hs));
+      }
+      v_slot[i] = slot;
+      auto& st = ls[slot];
+      if (is_up_seg) { st.sum_up = st.sum_up + p; ++st.n_up; }
+      else           { st.sum_lo = st.sum_lo + p; ++st.n_lo; }
+      if (is_blend)  { st.sum_mid = st.sum_mid + p; ++st.n_mid; }
+    }
+    for (size_t s = 0u; s < 4u; ++s) {
+      auto& st = ls[s];
+      const Vec3 cu = (st.n_up > 0u) ? (st.sum_up * (1.0f / static_cast<float>(st.n_up))) : Vec3{0.0f, 0.0f, 0.0f};
+      const Vec3 cl = (st.n_lo > 0u) ? (st.sum_lo * (1.0f / static_cast<float>(st.n_lo))) : Vec3{0.0f, -0.3f, 0.0f};
+      st.c_mid = (st.n_mid >= 6u) ? (st.sum_mid * (1.0f / static_cast<float>(st.n_mid))) : ((cu + cl) * 0.5f);
+      st.axis_up = vnorm(cu - st.c_mid, {0.0f, 1.0f, 0.0f});
+      st.axis_lo = vnorm(cl - st.c_mid, {0.0f, -1.0f, 0.0f});
+    }
+    std::array<float, 4> max_up{0.15f, 0.15f, 0.25f, 0.25f};
+    std::array<float, 4> max_lo{0.15f, 0.15f, 0.25f, 0.25f};
+    for (size_t i = 0u; i < nv; ++i) {
+      const uint8_t s = v_slot[i];
+      const Vec3 d = read_pos(part, i) - ls[s].c_mid;
+      max_up[s] = std::max(max_up[s], vdot(d, ls[s].axis_up));
+      max_lo[s] = std::max(max_lo[s], vdot(d, ls[s].axis_lo));
+    }
+    for (size_t s = 0u; s < 4u; ++s) {
+      ls[s].len_up = std::max(0.12f, max_up[s]);
+      ls[s].len_lo = std::max(0.12f, max_lo[s]);
+    }
+
+    part.vertex_uv.resize(nv * 2u, 0.0f);
+    std::vector<float> raw_tu(nv, 0.5f);
+    bool any_disp = false;
+    for (size_t i = 0u; i < nv; ++i) {
+      const uint8_t s = v_slot[i];
+      const bool is_arm = (s <= 1u);
+      const bool is_left = (s == 0u || s == 2u);
+      const auto& st = ls[s];
+      const Vec3 p = read_pos(part, i);
+      const Vec3 n = read_nrm(part, i);
+      const Vec3 d = p - st.c_mid;
+      const float tu_p = vdot(d, st.axis_up) / st.len_up;
+      const float tl_p = vdot(d, st.axis_lo) / st.len_lo;
+      const bool on_up = (tu_p >= tl_p);
+      const float v_n = on_up ? (0.50f + 0.50f * clamp01(tu_p)) : (0.50f - 0.50f * clamp01(tl_p));
+      const Vec3 seg_ax = on_up ? st.axis_up : (st.axis_lo * -1.0f);
+      const Vec3 p_axis = st.c_mid + (on_up ? (st.axis_up * vdot(d, st.axis_up)) : (st.axis_lo * vdot(d, st.axis_lo)));
+      const Vec3 r_vec = p - p_axis;
+      const Vec3 ref_fwd = is_arm ? Vec3{0.0f, 0.0f, -1.0f} : Vec3{0.0f, 0.0f, 1.0f};
+      const Vec3 e_fwd = vnorm(ref_fwd - seg_ax * vdot(ref_fwd, seg_ax), {0.0f, 0.0f, is_arm ? -1.0f : 1.0f});
+      const Vec3 lat_raw = {is_left ? 1.0f : -1.0f, 0.0f, 0.0f};
+      const Vec3 e_lat = vnorm(lat_raw - seg_ax * vdot(lat_raw, seg_ax), lat_raw);
+      const float th = std::atan2(vdot(r_vec, e_lat), vdot(r_vec, e_fwd));
+      const float t_u = clamp01(0.5f + th / (2.0f * kPiMd));
+      raw_tu[i] = t_u;
+      const PeriodicTile& tile = is_arm ? kTileArms : kTileLegs;
+      part.vertex_uv[i * 2u + 0u] = std::clamp(tile.u0 + t_u * tile.uW, tile.u_a, tile.u_b);
+      part.vertex_uv[i * 2u + 1u] = tile.v0 + v_n * tile.vH;
+
+      // Subtle 3D articular micro-relief & contour AO strictly on unlocked interior vertices
+      if (!locked[i] && std::fabs(v_n - 0.50f) < 0.14f) {
+        const float cth = std::cos(th);
+        const float sth = std::sin(th);
+        float disp_m = 0.0f;
+        float ao_drop = 0.0f;
+        if (!is_arm) {
+          // Legs: posterior popliteal flexion crease + peri-patellar dimple AO & supra-patellar tension fold
+          const float post_w = smoothstep01(0.25f, 0.80f, -cth);
+          const float ant_w = smoothstep01(0.25f, 0.80f, cth);
+          const float pop_env = std::exp(-std::pow((v_n - 0.50f) / 0.042f, 2.0f)) * post_w;
+          const float pop_wave = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 115.0f)), 3.2f) * pop_env;
+          const float pat_ring = std::exp(-std::pow((std::fabs(sth) - 0.58f) / 0.24f, 2.0f)) *
+                                 std::exp(-std::pow((v_n - 0.49f) / 0.055f, 2.0f)) * ant_w;
+          const float sup_pat = std::sin((v_n - 0.545f) * 95.0f) * std::exp(-std::pow((v_n - 0.545f) / 0.036f, 2.0f)) * ant_w;
+          disp_m = -pop_wave * (0.00024f + 0.00014f * age_01) * hs + sup_pat * (0.00010f + 0.00008f * age_01) * hs;
+          ao_drop = pop_env * 0.058f + pop_wave * 0.045f + pat_ring * 0.042f;
+        } else {
+          // Arms: posterior olecranon micro-folds + anterior antecubital flexion crease
+          const float ext_w = smoothstep01(0.25f, 0.80f, cth);
+          const float flx_w = smoothstep01(0.25f, 0.80f, -cth);
+          const float olec_env = std::exp(-std::pow((v_n - 0.50f) / 0.050f, 2.0f)) * ext_w;
+          const float ante_env = std::exp(-std::pow((v_n - 0.50f) / 0.038f, 2.0f)) * flx_w;
+          const float olec_w = std::sin((v_n - 0.50f) * 120.0f) * olec_env;
+          const float ante_c = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 135.0f)), 3.6f) * ante_env;
+          disp_m = olec_w * (0.00015f + 0.00010f * age_01) * hs - ante_c * (0.00018f + 0.00009f * age_01) * hs;
+          ao_drop = olec_env * 0.036f + ante_env * 0.052f + ante_c * 0.040f;
+        }
+        if (std::fabs(disp_m) > 1e-6f && std::isfinite(disp_m)) {
+          part.positions[i * 3u]      += n.x * disp_m;
+          part.positions[i * 3u + 1u] += n.y * disp_m;
+          part.positions[i * 3u + 2u] += n.z * disp_m;
+          any_disp = true;
+        }
+        if (ao_drop > 0.003f) {
+          const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
+          write_ao(part, i, clamp01(ao0 - ao_drop), 96L, 252L);
+        }
+      }
+    }
+    if (any_disp) recompute_interior_normals(part, locked);
+
+    const size_t nt = part.indices.size() / 3u;
+    std::vector<uint8_t> arm_tris(nt, 0u), leg_tris(nt, 0u);
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t a = part.indices[t * 3u], b = part.indices[t * 3u + 1u], c = part.indices[t * 3u + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      const int n_arm = (v_slot[a] <= 1u ? 1 : 0) + (v_slot[b] <= 1u ? 1 : 0) + (v_slot[c] <= 1u ? 1 : 0);
+      if (n_arm == 3) arm_tris[t] = 1u;
+      else if (n_arm == 0) leg_tris[t] = 1u;
+    }
+    unwrap_periodic_tile_seams(part, kTileArms, raw_tu, arm_tris);
+    unwrap_periodic_tile_seams(part, kTileLegs, raw_tu, leg_tris);
+  }
+
+  // 3. Hands & Feet (`Skin_Hands` -> Tile 3A, `Skin_Feet` -> Tile 3B; 100% protects `NailKeratinPlate` UVs!)
+  for (auto& part : skel.parts) {
+    const bool is_hands = (part.name == "Skin_Hands");
+    const bool is_feet  = (part.name == "Skin_Feet");
+    if (!is_hands && !is_feet) continue;
+    const size_t nv = part.positions.size() / 3u;
+    if (nv < 20u || part.indices.size() < 3u) continue;
+    if (part.normals.size() != nv * 3u) recompute_area_normals(part);
+    if (part.vertex_ao.size() != nv) part.vertex_ao.assign(nv, 234u);
+    if (part.vertex_uv.size() != nv * 2u) part.vertex_uv.assign(nv * 2u, 0.0f);
+    const bool has_vm = (part.vertex_material.size() == nv);
+    const bool has_j  = (part.vertex_joint_id.size() == nv);
+    std::vector<uint8_t> open_rim;
+    std::vector<uint8_t> locked = collect_open_boundary_lock(part, &open_rim);
+
+    auto is_nail_v = [&](size_t i) noexcept -> bool {
+      if (!has_vm) return false;
+      const uint8_t m = part.vertex_material[i];
+      return m == static_cast<uint8_t>(M::NailKeratinPlate) || m == static_cast<uint8_t>(M::KeratinNail);
+    };
+    // Lock nail vertices & their 1-ring skin cuticle borders from 3D displacement
+    for (size_t i = 0u; i < nv; ++i) {
+      if (is_nail_v(i)) locked[i] = 1u;
+    }
+    for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+      const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+      if (a < nv && b < nv && c < nv && (is_nail_v(a) || is_nail_v(b) || is_nail_v(c))) {
+        locked[a] = locked[b] = locked[c] = 1u;
+      }
+    }
+
+    // Extract pose-invariant Left (0) / Right (1) anatomical frames anchored directly to NailKeratinPlate normals!
+    struct ExtFrame {
+      Vec3 sum_all{}, sum_nail{}, sum_nail_n{}, sum_cuff{};
+      size_t n_all = 0u, n_nail = 0u, n_cuff = 0u;
+      Vec3 center{}, origin{}, axis_dist{}, axis_dors{}, axis_lat{};
+      float span_dist = 0.16f, min_up = 0.0f, span_up = 0.08f, min_fwd = 0.0f;
+    };
+    std::array<ExtFrame, 2> ef{};
+    std::vector<uint8_t> side_id(nv, 0u);
+    for (size_t i = 0u; i < nv; ++i) {
+      const Vec3 p = read_pos(part, i);
+      uint8_t sd = (p.x >= 0.0f) ? 0u : 1u;
+      if (has_j) {
+        const uint8_t j = part.vertex_joint_id[i];
+        if (is_hands) {
+          if (j == static_cast<uint8_t>(J::HandL) || j == static_cast<uint8_t>(J::ForearmL)) sd = 0u;
+          else if (j == static_cast<uint8_t>(J::HandR) || j == static_cast<uint8_t>(J::ForearmR)) sd = 1u;
+        } else {
+          if (j == static_cast<uint8_t>(J::FootL) || j == static_cast<uint8_t>(J::LowerLegL)) sd = 0u;
+          else if (j == static_cast<uint8_t>(J::FootR) || j == static_cast<uint8_t>(J::LowerLegR)) sd = 1u;
+        }
+      }
+      side_id[i] = sd;
+      auto& f = ef[sd];
+      f.sum_all = f.sum_all + p; ++f.n_all;
+      if (is_nail_v(i)) {
+        f.sum_nail = f.sum_nail + p;
+        f.sum_nail_n = f.sum_nail_n + read_nrm(part, i);
+        ++f.n_nail;
+      } else if (i < open_rim.size() && open_rim[i]) {
+        f.sum_cuff = f.sum_cuff + p; ++f.n_cuff;
+      }
+    }
+    for (uint8_t sd = 0u; sd < 2u; ++sd) {
+      auto& f = ef[sd];
+      if (f.n_all == 0u) continue;
+      f.center = f.sum_all * (1.0f / static_cast<float>(f.n_all));
+      const Vec3 c_nail = (f.n_nail > 0u) ? (f.sum_nail * (1.0f / static_cast<float>(f.n_nail))) : (f.center + (is_hands ? Vec3{0.0f, -0.09f, 0.0f} : Vec3{0.0f, -0.02f, 0.09f}));
+      f.origin = (f.n_cuff >= 4u) ? (f.sum_cuff * (1.0f / static_cast<float>(f.n_cuff))) : (f.center + Vec3{0.0f, 0.08f * hs, 0.0f});
+      const Vec3 fb_dors = is_hands ? Vec3{sd == 0u ? 1.0f : -1.0f, 0.0f, 0.0f} : Vec3{0.0f, 1.0f, 0.0f};
+      f.axis_dors = (f.n_nail >= 4u) ? vnorm(f.sum_nail_n, fb_dors) : fb_dors;
+      if (is_hands) {
+        f.axis_dist = vnorm(c_nail - f.origin, {0.0f, -1.0f, 0.0f});
+        f.axis_dors = vnorm(f.axis_dors - f.axis_dist * vdot(f.axis_dors, f.axis_dist), fb_dors);
+        f.axis_lat  = vnorm(vcross(f.axis_dist, f.axis_dors), {0.0f, 0.0f, 1.0f});
+      } else {
+        Vec3 fwd = c_nail - f.origin;
+        fwd = fwd - f.axis_dors * vdot(fwd, f.axis_dors);
+        f.axis_dist = vnorm(fwd, {0.0f, 0.0f, 1.0f});
+        f.axis_lat  = vnorm(vcross(f.axis_dors, f.axis_dist), {sd == 0u ? 1.0f : -1.0f, 0.0f, 0.0f});
+        if (vdot(f.axis_lat, Vec3{sd == 0u ? 1.0f : -1.0f, 0.0f, 0.0f}) < 0.0f) f.axis_lat = f.axis_lat * -1.0f;
+      }
+      float mn_d = 1e9f, mx_d = -1e9f, mn_u = 1e9f, mx_u = -1e9f;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (side_id[i] != sd) continue;
+        const Vec3 rel = read_pos(part, i) - f.origin;
+        const float pd = vdot(rel, f.axis_dist);
+        const float pu = vdot(rel, f.axis_dors);
+        mn_d = std::min(mn_d, pd); mx_d = std::max(mx_d, pd);
+        mn_u = std::min(mn_u, pu); mx_u = std::max(mx_u, pu);
+      }
+      f.min_fwd = mn_d;
+      f.span_dist = std::max(0.08f, mx_d - mn_d);
+      f.min_up = mn_u;
+      f.span_up = std::max(0.04f, mx_u - mn_u);
+    }
+
+    // Compute per-vertex skin UV coordinates & subtle 3D anatomical knuckle/tendon micro-relief
+    const PeriodicTile& tile = is_hands ? kTileHands : kTileFeet;
+    std::vector<float> skin_u(nv, tile.u0 + 0.5f * tile.uW);
+    std::vector<float> skin_v(nv, tile.v0 + 0.5f * tile.vH);
+    std::vector<float> raw_tu(nv, 0.5f);
+    bool any_disp = false;
+    for (size_t i = 0u; i < nv; ++i) {
+      const auto& f = ef[side_id[i]];
+      const Vec3 p = read_pos(part, i);
+      const Vec3 n = read_nrm(part, i);
+      const Vec3 rel = p - f.origin;
+      const float s_d = clamp01((vdot(rel, f.axis_dist) - f.min_fwd) / f.span_dist);
+      const float s_u = clamp01((vdot(rel, f.axis_dors) - f.min_up) / f.span_up);
+      const float v_n = is_hands ? (1.0f - s_d) : clamp01(0.74f * (1.0f - s_d) + 0.34f * s_u);
+      const Vec3 rc = p - f.center;
+      const float dors_c = vdot(n, f.axis_dors) + 0.16f * (vdot(rc, f.axis_dors) / 0.030f);
+      const float lat_c  = vdot(n, f.axis_lat)  + 0.16f * (vdot(rc, f.axis_lat) / 0.040f);
+      const float th = std::atan2(lat_c, dors_c);
+      const float t_u = clamp01(0.5f + th / (2.0f * kPiMd));
+      raw_tu[i] = t_u;
+      skin_u[i] = std::clamp(tile.u0 + t_u * tile.uW, tile.u_a, tile.u_b);
+      skin_v[i] = tile.v0 + v_n * tile.vH;
+
+      if (!locked[i]) {
+        const float cth = std::cos(th);
+        const float dors_w = smoothstep01(0.10f, 0.65f, cth);
+        float disp_m = 0.0f;
+        float ao_drop = 0.0f;
+        if (is_hands) {
+          // Delicate dorsal PIP, DIP & MCP transverse knuckle creases + subtle palmar crease AO
+          const float pip_e = std::exp(-std::pow((v_n - 0.295f) / 0.040f, 2.0f)) * dors_w;
+          const float dip_e = std::exp(-std::pow((v_n - 0.135f) / 0.030f, 2.0f)) * dors_w;
+          const float mcp_e = std::exp(-std::pow((v_n - 0.485f) / 0.046f, 2.0f)) * dors_w;
+          const float kn_w = std::sin((v_n - 0.295f) * 145.0f) * pip_e +
+                             std::sin((v_n - 0.135f) * 165.0f) * dip_e * 0.80f +
+                             std::sin((v_n - 0.485f) * 115.0f) * mcp_e * 0.70f;
+          disp_m = kn_w * (0.00012f + 0.00008f * age_01) * hs;
+          const float palm_cr = std::exp(-std::pow((v_n - 0.54f) / 0.035f, 2.0f)) * smoothstep01(0.15f, 0.70f, -cth);
+          ao_drop = (pip_e * 0.034f + dip_e * 0.026f + mcp_e * 0.028f + palm_cr * 0.046f);
+        } else {
+          // Subtle Achilles paratenon hollow & anterior-ankle retinacular crease AO
+          const float ach_h = smoothstep01(0.66f, 0.88f, v_n) * smoothstep01(0.35f, 0.80f, std::fabs(std::sin(th))) *
+                              (1.0f - smoothstep01(0.05f, 0.50f, cth));
+          const float ank_c = std::exp(-std::pow((v_n - 0.80f) / 0.042f, 2.0f)) * dors_w;
+          ao_drop = ach_h * 0.044f + ank_c * 0.036f;
+        }
+        if (std::fabs(disp_m) > 1e-6f && std::isfinite(disp_m)) {
+          part.positions[i * 3u]      += n.x * disp_m;
+          part.positions[i * 3u + 1u] += n.y * disp_m;
+          part.positions[i * 3u + 2u] += n.z * disp_m;
+          any_disp = true;
+        }
+        if (ao_drop > 0.003f) {
+          const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
+          write_ao(part, i, clamp01(ao0 - ao_drop), 110L, 252L);
+        }
+      }
+    }
+    if (any_disp) recompute_interior_normals(part, locked);
+
+    // Separate shared Skin<->Nail border vertices cleanly before writing skin UVs so nail UVs stay 100% intact!
+    const size_t nt = part.indices.size() / 3u;
+    std::vector<uint8_t> skin_tris(nt, 0u);
+    std::unordered_map<uint32_t, uint32_t> nail_to_skin_dup;
+    std::unordered_map<uint32_t, uint32_t> skin_to_nail_dup;
+    for (size_t t = 0u; t < nt; ++t) {
+      uint32_t* tri = &part.indices[t * 3u];
+      if (tri[0] >= nv || tri[1] >= nv || tri[2] >= nv) continue;
+      const uint8_t tri_mat = has_vm ? part.vertex_material[tri[0]] : static_cast<uint8_t>(part.material);
+      const bool tri_is_nail = (tri_mat == static_cast<uint8_t>(M::NailKeratinPlate) ||
+                                tri_mat == static_cast<uint8_t>(M::KeratinNail));
+      if (tri_is_nail) {
+        // Keep any skin vertex referenced by a nail triangle at its original nail-border UV
+        for (int k = 0; k < 3; ++k) {
+          if (!is_nail_v(tri[k])) {
+            auto it = skin_to_nail_dup.find(tri[k]);
+            if (it == skin_to_nail_dup.end()) {
+              const uint32_t orig_v = tri[k];
+              const float u_orig = part.vertex_uv[orig_v * 2u];
+              const float v_orig = part.vertex_uv[orig_v * 2u + 1u];
+              const float tu_orig = raw_tu[orig_v];
+              const uint32_t nid = duplicate_vertex_with_uv(part, orig_v, u_orig, v_orig);
+              raw_tu.push_back(tu_orig);
+              skin_to_nail_dup.emplace(orig_v, nid);
+              tri[k] = nid;
+            } else {
+              tri[k] = it->second;
+            }
+          }
+        }
+      } else {
+        skin_tris[t] = 1u;
+        // Duplicate any nail vertex referenced by a skin triangle with its pure skin atlas UV
+        for (int k = 0; k < 3; ++k) {
+          if (is_nail_v(tri[k])) {
+            auto it = nail_to_skin_dup.find(tri[k]);
+            if (it == nail_to_skin_dup.end()) {
+              const uint32_t orig_v = tri[k];
+              const float tu_orig = raw_tu[orig_v];
+              const uint32_t nid = duplicate_vertex_with_uv(part, orig_v, skin_u[orig_v], skin_v[orig_v]);
+              if (has_vm && nid < part.vertex_material.size()) {
+                part.vertex_material[nid] = static_cast<uint8_t>(M::HumanSkin);
+              }
+              raw_tu.push_back(tu_orig);
+              nail_to_skin_dup.emplace(orig_v, nid);
+              tri[k] = nid;
+            } else {
+              tri[k] = it->second;
+            }
+          }
+        }
+      }
+    }
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!is_nail_v(i)) {
+        part.vertex_uv[i * 2u + 0u] = skin_u[i];
+        part.vertex_uv[i * 2u + 1u] = skin_v[i];
+      }
+    }
+    unwrap_periodic_tile_seams(part, tile, raw_tu, skin_tris);
+  }
+}
+
 }  // namespace
 
 MicroDisplacementReport apply_head_micro_displacement(
@@ -203,6 +917,7 @@ MicroDisplacementReport apply_head_micro_displacement(
     const MicroDisplacementOptions& opt) {
   MicroDisplacementReport rep{};
   if (maps.face_res <= 8 || maps.face_micro_rgba.empty() || maps.face_chromo_rgba.empty()) return rep;
+  float head_collar_y = 1e9f;
 
   for (auto& p : skel.parts) {
     if (p.name != "Skin_HeadFace") continue;
@@ -549,10 +1264,13 @@ MicroDisplacementReport apply_head_micro_displacement(
       }
     }
 
+    if (neck_y_lo < 1e8f) head_collar_y = std::min(head_collar_y, neck_y_lo);
+    refine_auricle_pinna_micro_shading(p);
     rep.verts_after = nv;
     rep.tris_after = p.indices.size() / 3u;
     rep.executed = true;
   }
+  apply_body_and_limb_skin_atlas_and_relief(skel, head_collar_y, opt.age_years);
   return rep;
 }
 

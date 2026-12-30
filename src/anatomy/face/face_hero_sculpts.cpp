@@ -9,6 +9,96 @@
 
 namespace bs::anatomy::face_detail {
 
+namespace {
+
+/// Pure C2 diffeomorphic spherical-globe eyelid contact seat and monotonic lower-waterline
+/// shelf tilt (morph=1, rig=1). Pulls detached periocular eyelid skin cleanly back onto the
+/// Gullstrand eyeball sphere (R_globe) while preserving front 2D fissure X/Y silhouettes,
+/// smooth lateral canthal posterior wrap, upper-over-lower lateral overlap, and zero drift
+/// on SmoothCheek / SmoothForeheadTemple realism zones.
+void apply_periocular_globe_seat_c2(
+    const FaceHeadState& st,
+    V3& p,
+    float sx,
+    float ant_mask,
+    float w_lid_up,
+    float w_lid_lo,
+    float center_pull_up_mm,
+    float center_pull_lo_mm,
+    float lat_pull_mm,
+    float med_pull_mm,
+    float shelf_tilt_mm) noexcept {
+  const float h_scale = st.h_scale;
+  const float st_scale = h_scale * 1.095f;
+  const float r_globe = 0.01245f * st_scale;
+  const V3 eye_lm = (sx >= 0.0f) ? st.eye_l : st.eye_r;
+  const V3 ec = eye_lm + V3{sx * 0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
+
+  const float dx_e = (p.x - ec.x) * sx;
+  const float dy_e = p.y - ec.y;
+  const float dz_e = p.z - ec.z;
+  if (std::fabs(dx_e) > 0.0215f * st_scale || std::fabs(dy_e) > 0.0180f * st_scale ||
+      dz_e < 0.0015f * st_scale || ant_mask <= 0.02f) {
+    return;
+  }
+
+  const float wx_orb = 1.0f - smoothstep01(0.0130f * st_scale, 0.0205f * st_scale, std::fabs(dx_e));
+  const float wy_orb = 1.0f - smoothstep01(0.0095f * st_scale, 0.0170f * st_scale, std::fabs(dy_e));
+  const float wz_orb = smoothstep01(0.0020f * st_scale, 0.0075f * st_scale, dz_e) * ant_mask;
+  const float orb_env = wx_orb * wy_orb * wz_orb;
+  if (orb_env <= 1e-4f) return;
+
+  const float up_y = smoothstep01(-0.0025f * st_scale, 0.0025f * st_scale, dy_e);
+  const float lo_y = 1.0f - up_y;
+  const float lat_w = smoothstep01(0.0025f * st_scale, 0.0115f * st_scale, dx_e) *
+                      (1.0f - smoothstep01(0.0135f * st_scale, 0.0205f * st_scale, dx_e));
+  const float med_w = smoothstep01(-0.0035f * st_scale, -0.0115f * st_scale, dx_e) *
+                      (1.0f - smoothstep01(0.0135f * st_scale, 0.0195f * st_scale, -dx_e));
+
+  const float mm = 0.001f * h_scale;
+  const float base_pull_mm = center_pull_up_mm * up_y + center_pull_lo_mm * lo_y;
+  const float dz_pull = -(base_pull_mm + lat_pull_mm * lat_w + med_pull_mm * med_w) * mm * orb_env;
+
+  const float fiss_y = 1.0f - smoothstep01(0.0050f * st_scale, 0.0105f * st_scale, std::fabs(dy_e));
+  const float ant_depth_t = smoothstep01(0.0115f * st_scale, 0.0170f * st_scale, dz_e);
+  const float dz_thin = -0.00040f * h_scale * ant_depth_t * fiss_y * orb_env;
+
+  // Authentic tight lateral canthal overlap (upper lid sweeping smoothly slightly over lower lid)
+  const float lat_ov = smoothstep01(0.0055f * st_scale, 0.0105f * st_scale, dx_e) *
+                       (1.0f - smoothstep01(0.0125f * st_scale, 0.0175f * st_scale, dx_e)) * fiss_y * wz_orb;
+  const float dz_ov = (0.00028f * w_lid_up - 0.00016f * w_lid_lo) * lat_ov * h_scale;
+
+  p.z += dz_pull + dz_thin + dz_ov;
+
+  // Monotonic lower waterline shelf upward-forward tilt: restores natural up-and-forward facing
+  // wet margo palpebralis (n.z > +0.25) so the 2 mm lower lid margin catches key light cleanly.
+  const float dz_new = p.z - ec.z;
+  const float rho2 = std::min(dx_e * dx_e + dy_e * dy_e, (0.94f * r_globe) * (0.94f * r_globe));
+  const float z_sph_lo = std::sqrt(std::max(1e-6f, r_globe * r_globe - rho2));
+  const float t_back = 1.0f - smoothstep01(-0.0004f * st_scale, 0.0022f * st_scale, dz_new - z_sph_lo);
+  const float in_lo_shelf_y = smoothstep01(-0.0095f * st_scale, -0.0058f * st_scale, dy_e) *
+                              (1.0f - smoothstep01(-0.0022f * st_scale, 0.0006f * st_scale, dy_e));
+  const float in_lo_shelf_z = smoothstep01(-0.0038f * st_scale, -0.0014f * st_scale, dz_new - z_sph_lo);
+  const float in_lo_shelf_x = 1.0f - smoothstep01(0.0090f * st_scale, 0.0135f * st_scale, std::fabs(dx_e));
+  const float lo_only = smoothstep01(0.08f, 0.22f, w_lid_lo) * (1.0f - smoothstep01(0.05f, 0.20f, w_lid_up));
+  p.y += (shelf_tilt_mm * mm) * t_back * in_lo_shelf_y * in_lo_shelf_z * in_lo_shelf_x * lo_only * ant_mask;
+
+  // Non-penetration floor on anterior cutaneous eyelid skin (keeps anterior skin >= +1.35 mm outside R_globe)
+  const float w_lid_max = std::max(w_lid_up, w_lid_lo);
+  if (w_lid_max > 0.62f) {
+    const V3 p_rel = p - ec;
+    const float r_now = len3(p_rel);
+    const float r_min_ant = r_globe + (0.00135f * st_scale) * smoothstep01(0.62f, 0.85f, w_lid_max);
+    if (r_now < r_min_ant) {
+      const float ant_guard = smoothstep01(0.62f, 0.85f, w_lid_max) *
+                              smoothstep01(0.0040f * st_scale, 0.0070f * st_scale, p_rel.z) * orb_env;
+      p.z += (r_min_ant - r_now) * ant_guard;
+    }
+  }
+}
+
+}  // namespace
+
 void apply_hannah_1to1_vertex_sculpt(
     const FaceHeadState& st,
     V3& p,
@@ -60,7 +150,6 @@ void apply_hannah_1to1_vertex_sculpt(
     p.y += (-0.0011f * w_lid_up + 0.0009f * lo_shelf_w) * med_pull * h_scale;
     p.x -= sx * 0.00125f * lat_pull * (0.50f + 0.50f * lid_mask) * h_scale;
     p.y += 0.00095f * lat_pull * lid_mask * h_scale;
-    p.z += 0.00045f * lat_pull * lid_mask * h_scale;
     // Graceful high rainbow upper-lid arch peaking slightly medial of pupil (+1.65 mm -> REF +4.8 mm!)
     const float up_open = std::exp(-std::pow((ax - (eye_x - 0.0012f * h_scale)) / (0.0076f * h_scale), 2.0f)) *
                           ant_mask * w_lid_up;
@@ -74,14 +163,17 @@ void apply_hannah_1to1_vertex_sculpt(
     const float eye_span_w = std::sin(ex_arc * kPi) * smoothstep01(eye_x - 0.0155f * h_scale, eye_x - 0.0085f * h_scale, ax) *
                              (1.0f - smoothstep01(eye_x + 0.0100f * h_scale, eye_x + 0.0165f * h_scale, ax)) * ant_mask;
     if (eye_span_w > 0.01f) {
-      // Crisp arched supratarsal fold crease (`+8.2 mm` peak @ x=-1.5 mm) + luminous 3 mm pretarsal ribbon below it!
+      // Crisp arched supratarsal fold crease (`+8.2 mm` peak @ x=-1.5 mm) + refined non-floating pretarsal & orbicularis cushions
       const float crease_y = eye_y + (0.0056f + 0.0026f * std::sin(std::pow(ex_arc, 0.88f) * kPi)) * h_scale;
       const float sup_crease = std::exp(-std::pow((p.y - crease_y) / (0.00135f * h_scale), 2.0f)) * eye_span_w;
       const float pretarsal  = std::exp(-std::pow((p.y - (crease_y - 0.0023f * h_scale)) / (0.00165f * h_scale), 2.0f)) * eye_span_w;
       const float preseptal  = std::exp(-std::pow((p.y - (crease_y + 0.0025f * h_scale)) / (0.00240f * h_scale), 2.0f)) * eye_span_w;
       const float lo_orb_roll = std::exp(-std::pow((p.y - (eye_y - 0.0073f * h_scale)) / (0.0024f * h_scale), 2.0f)) * eye_span_w;
-      p.z += (-0.00270f * sup_crease + 0.00145f * pretarsal + 0.00125f * preseptal + 0.00120f * lo_orb_roll) * h_scale;
+      p.z += (-0.00245f * sup_crease + 0.00055f * pretarsal + 0.00110f * preseptal + 0.00085f * lo_orb_roll) * h_scale;
     }
+    // Spherical globe-wrap contact seat: eliminates +5.7 mm mask float & lateral canthus detachment while
+    // restoring a 2.0 mm tarsal shelf whose posterior wet edge seals flush onto the sclera.
+    apply_periocular_globe_seat_c2(st, p, sx, ant_mask, w_lid_up, w_lid_lo, 2.45f, 1.65f, 1.95f, 1.35f, 0.95f);
   }
 
   // 3. Soft Natural Closed-Lip Stomion Seal, Subtle Philtrum Columns & Plush Vermilion Cushion (ZERO beak/curl!)
@@ -262,6 +354,7 @@ void apply_kira_1to1_vertex_sculpt(
       const float k_hood   = std::exp(-std::pow((p.y - (k_cr_y + 0.0028f * h_scale)) / (0.0026f * h_scale), 2.0f)) * k_span;
       p.z += (-0.00375f * k_crease + 0.00185f * k_hood) * h_scale;
     }
+    apply_periocular_globe_seat_c2(st, p, sx, ant_mask, 0.0f, w_lid_lo, 0.65f, 0.85f, 1.25f, 0.80f, 0.75f);
   }
 
   // 8. EXACT 1:1 HAIRLESS 2K RIGHT & LEFT EAR SEAT + SMOOTH PERIAURICULAR C2
@@ -381,9 +474,9 @@ void apply_lukas_1to1_vertex_sculpt(
   const float lid_mask = clamp01(w_lid_up + w_lid_lo);
   {
     const float up_ctr = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0118f * h_scale), 2.0f));
-    // Phase L10/v246 Calm Natural Nordic Male Gaze (50% overlay lock: +1.1 mm upper-lid open arch, zero squint!)
+    // Phase L10/v246 Calm Natural Nordic Male Gaze + snug lower-lid eyeball seat (kills double-eyelid sag)
     p.y += 0.00065f * (0.25f + 0.75f * up_ctr) * w_lid_up * ant_mask * h_scale;
-    p.y -= 0.00015f * (0.28f + 0.72f * up_ctr) * w_lid_lo * ant_mask * h_scale;
+    p.y += 0.00245f * (0.40f + 0.60f * up_ctr) * w_lid_lo * ant_mask * h_scale;
 
     const float med_c = std::exp(-std::pow((ax - (eye_x - 0.0110f * h_scale)) / (0.0074f * h_scale), 2.0f)) *
                         std::exp(-std::pow((dy0 + 0.0010f * h_scale) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -394,7 +487,7 @@ void apply_lukas_1to1_vertex_sculpt(
     const float lat_c = std::exp(-std::pow((ax - (eye_x + 0.0138f * h_scale)) / (0.0076f * h_scale), 2.0f)) *
                         std::exp(-std::pow((dy0 + 0.0008f * h_scale) / (0.0078f * h_scale), 2.0f)) * ant_mask;
     p.x += sx * 0.0006f * lat_c * (0.45f + 0.55f * lid_mask) * h_scale;
-    p.y -= (0.00040f * (0.45f + 0.55f * lid_mask) + 0.00035f * w_lid_lo) * lat_c * h_scale;
+    p.y += (-0.00040f * (0.45f + 0.55f * w_lid_up) + 0.00045f * w_lid_lo) * lat_c * h_scale;
   }
 
   {
@@ -490,6 +583,7 @@ void apply_lukas_1to1_vertex_sculpt(
     const float crease_y_world = eye_y - (0.0074f + 0.0016f * std::sin(ex_arc * kPi)) * h_scale;
     const float sup_crease = std::exp(-std::pow((p.y - crease_y_world) / (0.0014f * h_scale), 2.0f)) * eye_span_w;
     p.z -= 0.00085f * sup_crease * h_scale;
+    apply_periocular_globe_seat_c2(st, p, sx, ant_mask, w_lid_up, w_lid_lo, 0.60f, 0.80f, 1.40f, 0.65f, 0.70f);
   }
 
   {
@@ -783,6 +877,7 @@ void apply_sabina_1to1_vertex_sculpt(
   z += 0.0014f * malar_w * hs;
 
   p = V3{x, y, z};
+  apply_periocular_globe_seat_c2(st, p, sx, ant_mask, w_lid_up, w_lid_lo, 0.60f, 0.25f, 0.85f, 0.65f, 0.55f);
 }
 
 }  // namespace bs::anatomy::face_detail

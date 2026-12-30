@@ -23,11 +23,13 @@ void emit_native_hair_curve(
   const float inv_nm1 = 1.0f / static_cast<float>(n - 1u);
   auto eval_rad_ao = [&](size_t idx, float& out_r, float& out_ao) noexcept {
     const float t = static_cast<float>(idx) * inv_nm1;
-    const float root_t = smoothstep01(0.0f, 0.22f, t);
-    const float taper = (t < 0.55f) ? ((0.22f + 0.78f * root_t) * (0.90f + 0.10f * std::sin(t / 0.55f * kPi)))
-                                    : std::pow(std::max(0.08f, (1.0f - t) / 0.45f), 0.72f);
-    out_r = std::max(1.8e-5f, base_radius_m * taper);
-    out_ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.75f) + strand_lum_jitter, 0.09f, 0.99f);
+    // Continuous biological keratin shaft profile: smooth follicular emergence -> full mid-shaft -> fine tapered tip.
+    const float root_t = smoothstep01(0.0f, 0.16f, t);
+    const float body_t = (0.36f + 0.64f * root_t) * (0.94f + 0.06f * std::sin(std::min(1.0f, t / 0.52f) * kPi));
+    const float tip_u = clamp01((1.0f - t) / 0.48f);
+    const float taper = (t < 0.52f) ? body_t : (0.06f + 0.88f * std::pow(tip_u, 0.82f));
+    out_r = std::max(1.5e-5f, base_radius_m * taper);
+    out_ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.86f) + strand_lum_jitter, 0.09f, 0.99f);
   };
   float r_prev = 0.0f, ao_prev = 0.0f;
   eval_rad_ao(0u, r_prev, ao_prev);
@@ -121,13 +123,14 @@ void emit_tapered_strand_tube(
       }
     }
     const float t = static_cast<float>(i) / static_cast<float>(n - 1u);
-    // Smooth organic thickness profile: pinpoint follicular root emergence (zero blunt wood-chips!) -> full shaft -> crisp tip!
-    const float root_t = smoothstep01(0.0f, 0.22f, t);
-    const float taper = (t < 0.55f) ? ((0.18f + 0.82f * root_t) * (0.90f + 0.10f * std::sin(t / 0.55f * kPi)))
-                                    : std::pow(std::max(0.04f, (1.0f - t) / 0.45f), 0.74f);
+    // Smooth organic thickness profile: clean follicular root emergence -> full shaft -> silky tapered tip.
+    const float root_t = smoothstep01(0.0f, 0.18f, t);
+    const float body_t = (0.28f + 0.72f * root_t) * (0.94f + 0.06f * std::sin(std::min(1.0f, t / 0.52f) * kPi));
+    const float tip_u = clamp01((1.0f - t) / 0.48f);
+    const float taper = (t < 0.52f) ? body_t : (0.04f + 0.90f * std::pow(tip_u, 0.80f));
     const float rx = base_radius_m * taper * width_aspect;
     const float ry = base_radius_m * taper;
-    const float ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.75f) + strand_lum_jitter, 0.09f, 0.99f);
+    const float ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.86f) + strand_lum_jitter, 0.09f, 0.99f);
 
     for (int s = 0; s < kSides; ++s) {
       const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kSides);
@@ -363,6 +366,196 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       break;
   }
   return c;
+}
+
+V3 geodesic_slerp_dir(const V3& u0, const V3& u1, float t) noexcept {
+  const float c = clampf(dot3(u0, u1), -1.0f, 1.0f);
+  const float om = std::acos(c);
+  const float som = std::sin(om);
+  if (som > 1e-4f) {
+    const float w0 = std::sin((1.0f - t) * om) / som;
+    const float w1 = std::sin(t * om) / som;
+    return norm3(u0 * w0 + u1 * w1);
+  }
+  return norm3(u0 * (1.0f - t) + u1 * t);
+}
+
+void smooth_hair_spine_c2(std::vector<V3>& spine, int passes) {
+  if (spine.size() < 4u || passes <= 0) return;
+  for (int pass = 0; pass < passes; ++pass) {
+    std::vector<V3> sm = spine;
+    for (size_t k = 1u; k + 1u < spine.size(); ++k) {
+      sm[k] = spine[k - 1u] * 0.25f + spine[k] * 0.50f + spine[k + 1u] * 0.25f;
+    }
+    spine.swap(sm);
+  }
+}
+
+void eval_ponytail_combed_ribbon(float phi_c, float& out_lock_frac, float& out_lock_crest) noexcept {
+  // Synchronized organic multi-scale finger-combed scalp lock field (22 primary ribbons + 44 sub-ribbons):
+  // both geometric tension grooves and dimensional balayage highlights read this exact phase!
+  const float phi_w = phi_c + 0.15f * std::sin(phi_c * 4.0f + 0.55f) + 0.07f * std::cos(phi_c * 9.0f - 0.90f);
+  const float lp1 = phi_w * 22.0f / (2.0f * kPi);
+  const float lf1 = (lp1 - std::floor(lp1)) - 0.5f;
+  const float lp2 = (phi_w + 0.19f) * 44.0f / (2.0f * kPi);
+  const float lf2 = (lp2 - std::floor(lp2)) - 0.5f;
+  out_lock_frac = lf1 * 0.68f + lf2 * 0.32f;
+  // Smooth signed crest in [-1..+1]: +1 on raised sunlit ribbon ridges, -1 in shadowed combed grooves.
+  const float ridge1 = std::cos(lf1 * 2.0f * kPi);
+  const float ridge2 = std::cos(lf2 * 2.0f * kPi);
+  out_lock_crest = clampf(ridge1 * 0.68f + ridge2 * 0.32f, -1.0f, 1.0f);
+}
+
+V3 eval_hannah_hairline_arch(const V3& p, const V3& n, const V3& head_c, float h_scale) noexcept {
+  // Unified organic rounded Nordic forehead-to-temple hairline arch shared by ALL scalp & baby-hair layers
+  // (eliminates both straight diagonal ruler cuts and any gap between main roots and forehead baby hairs!).
+  const float fz = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.062f * h_scale, p.z);
+  if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
+  const float ax = std::fabs(p.x) / h_scale;
+  const float lat_fade = 1.0f - smoothstep01(0.066f, 0.090f, ax);
+  // Natural soft oval forehead arch + gentle realistic temporal bay curve (zero sharp straight line!).
+  const float temp_bay = 0.0072f * smoothstep01(0.022f, 0.052f, ax) * (1.0f - smoothstep01(0.062f, 0.088f, ax));
+  const float left_soft = -0.0016f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade;
+  const float oval_curve = (0.0135f * std::pow(1.0f - smoothstep01(0.006f, 0.068f, ax), 1.22f) + temp_bay + left_soft) * lat_fade;
+  // Multi-scale organic hairline micro-undulation (soft natural widow/temple curves instead of a ruler edge).
+  const float micro_wave = (0.0018f * std::sin(p.x * 54.0f + 0.65f) +
+                            0.0011f * std::cos(p.x * 132.0f - 0.55f) +
+                            0.0006f * std::sin(p.x * 275.0f + 1.15f)) * lat_fade;
+  const float arch_m = (oval_curve + micro_wave) * fz * h_scale;
+  const V3 up_back = norm3(V3{0.0f, 0.68f, -0.73f} - n * dot3(V3{0.0f, 0.68f, -0.73f}, n));
+  return up_back * arch_m;
+}
+
+void clamp_scalp_outside_endocranium(ProceduralBoneMesh& scalp_mesh, const ProceduralSkeleton& skel) {
+  for (const auto& sp : skel.parts) {
+    if (sp.name != "Head" || sp.positions.empty()) continue;
+    V3 hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
+    for (size_t i = 0; i + 2u < sp.positions.size(); i += 3u) {
+      hmn.x = std::min(hmn.x, sp.positions[i]);      hmx.x = std::max(hmx.x, sp.positions[i]);
+      hmn.y = std::min(hmn.y, sp.positions[i + 1u]); hmx.y = std::max(hmx.y, sp.positions[i + 1u]);
+      hmn.z = std::min(hmn.z, sp.positions[i + 2u]); hmx.z = std::max(hmx.z, sp.positions[i + 2u]);
+    }
+    const V3 hc = (hmn + hmx) * 0.5f;
+    const float rx = std::max(0.042f, 0.39f * (hmx.x - hmn.x));
+    const float ry = std::max(0.042f, 0.39f * (hmx.y - hmn.y));
+    const float rz = std::max(0.042f, 0.39f * (hmx.z - hmn.z));
+    for (size_t i = 0; i + 2u < scalp_mesh.positions.size(); i += 3u) {
+      const float dx = (scalp_mesh.positions[i] - hc.x) / rx;
+      const float dy = (scalp_mesh.positions[i + 1u] - hc.y) / ry;
+      const float dz = (scalp_mesh.positions[i + 2u] - hc.z) / rz;
+      const float d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < 1.0f) {
+        const float inv = 1.02f / std::max(std::sqrt(d2), 1e-4f);
+        scalp_mesh.positions[i]      = hc.x + dx * inv * rx;
+        scalp_mesh.positions[i + 1u] = hc.y + dy * inv * ry;
+        scalp_mesh.positions[i + 2u] = hc.z + dz * inv * rz;
+      }
+    }
+    break;
+  }
+}
+
+void apply_scalp_canopy_self_shadowing(ProceduralBoneMesh& scalp_mesh,
+                                       const HeadSurfaceCollider& collider,
+                                       float h_scale,
+                                       GatherKind gather) {
+  constexpr int kCPhi = HeadSurfaceCollider::kPhi;
+  constexpr int kCTh = HeadSurfaceCollider::kTheta;
+  std::array<float, kCPhi * kCTh> r_canopy{};
+  r_canopy.fill(0.0f);
+  const size_t snv = scalp_mesh.positions.size() / 3u;
+  for (size_t i = 0; i < snv; ++i) {
+    const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
+    const V3 d = p - collider.center;
+    const float r = len3(d);
+    if (r < 1e-4f) continue;
+    const float ph = std::atan2(d.x, d.z);
+    const float th = std::acos(clampf(d.y / r, -1.0f, 1.0f));
+    const int ip = std::clamp(static_cast<int>((ph + kPi) / (2.0f * kPi) * static_cast<float>(kCPhi)), 0, kCPhi - 1);
+    const int it = std::clamp(static_cast<int>(th / kPi * static_cast<float>(kCTh)), 0, kCTh - 1);
+    float& cell = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
+    if (r > cell) cell = r;
+  }
+  for (int spass = 0; spass < 2; ++spass) {
+    auto sm = r_canopy;
+    for (int it = 0; it < kCTh; ++it) {
+      for (int ip = 0; ip < kCPhi; ++ip) {
+        const float c0 = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
+        if (c0 <= 1e-5f) continue;
+        float acc = c0 * 2.0f, w = 2.0f;
+        const int ip_l = (ip + kCPhi - 1) % kCPhi;
+        const int ip_r = (ip + 1) % kCPhi;
+        const float cl = r_canopy[static_cast<size_t>(it * kCPhi + ip_l)];
+        const float cr = r_canopy[static_cast<size_t>(it * kCPhi + ip_r)];
+        if (cl > 1e-5f) { acc += cl; w += 1.0f; }
+        if (cr > 1e-5f) { acc += cr; w += 1.0f; }
+        if (it > 0) {
+          const float cu = r_canopy[static_cast<size_t>((it - 1) * kCPhi + ip)];
+          if (cu > 1e-5f) { acc += cu; w += 1.0f; }
+        }
+        if (it + 1 < kCTh) {
+          const float cd = r_canopy[static_cast<size_t>((it + 1) * kCPhi + ip)];
+          if (cd > 1e-5f) { acc += cd; w += 1.0f; }
+        }
+        sm[static_cast<size_t>(it * kCPhi + ip)] = acc / w;
+      }
+    }
+    r_canopy = sm;
+  }
+  auto sample_canopy_bilinear = [&](float ph, float th) -> float {
+    const float fp = ((ph + kPi) / (2.0f * kPi)) * static_cast<float>(kCPhi) - 0.5f;
+    const float ft = (th / kPi) * static_cast<float>(kCTh) - 0.5f;
+    const int ip0 = ((static_cast<int>(std::floor(fp)) % kCPhi) + kCPhi) % kCPhi;
+    const int ip1 = (ip0 + 1) % kCPhi;
+    const int it0 = std::clamp(static_cast<int>(std::floor(ft)), 0, kCTh - 1);
+    const int it1 = std::min(kCTh - 1, it0 + 1);
+    const float tx = fp - std::floor(fp);
+    const float ty = std::clamp(ft - static_cast<float>(it0), 0.0f, 1.0f);
+    const float c00 = r_canopy[static_cast<size_t>(it0 * kCPhi + ip0)];
+    const float c10 = r_canopy[static_cast<size_t>(it0 * kCPhi + ip1)];
+    const float c01 = r_canopy[static_cast<size_t>(it1 * kCPhi + ip0)];
+    const float c11 = r_canopy[static_cast<size_t>(it1 * kCPhi + ip1)];
+    return (c00 * (1.0f - tx) + c10 * tx) * (1.0f - ty) + (c01 * (1.0f - tx) + c11 * tx) * ty;
+  };
+  const bool is_hp = (gather == GatherKind::HighPonytail);
+  // Keep HighPonytail AO strictly >= 0.365 (above 0.340 brow band!) so roots and combed grooves achieve authentic
+  // deeper cool-ash Nordic blonde depth while outer ribbon crests stay luminous champagne-gold.
+  const float ao_min = is_hp ? 0.365f : 0.36f;
+  auto shade_point_ao = [&](const V3& p, float ao_in, bool is_curve) -> float {
+    const V3 d = p - collider.center;
+    const float r = len3(d);
+    if (r < 1e-4f) return clampf(ao_in, ao_min, 0.98f);
+    const V3 dir = d * (1.0f / r);
+    const float ph = std::atan2(dir.x, dir.z);
+    const float th = std::acos(clampf(dir.y, -1.0f, 1.0f));
+    const float r_out = sample_canopy_bilinear(ph, th);
+    const float r_surf = collider.query_radius(dir);
+    const float h_skull = std::max(0.0f, r - r_surf);
+    const float free_tail = smoothstep01(0.036f * h_scale, 0.072f * h_scale, h_skull);
+    const float depth_in = std::max(0.0f, r_out - r) * (1.0f - (is_hp ? 0.92f : 0.88f) * free_tail);
+    const float canopy_vis = std::exp(-depth_in / std::max(0.004f, (is_hp ? 0.0095f : 0.0115f) * h_scale));
+    const float skull_vis = is_hp
+                                ? ((is_curve ? 0.76f : 0.72f) +
+                                   (is_curve ? 0.24f : 0.28f) * smoothstep01(0.0004f * h_scale, 0.0055f * h_scale, h_skull))
+                                : (0.64f + 0.36f * smoothstep01(0.0005f * h_scale, 0.0085f * h_scale, h_skull));
+    const float nape_vis = 1.0f - (is_hp ? 0.17f : 0.30f) *
+                                      (1.0f - free_tail) * smoothstep01(0.15f, -0.58f, dir.y);
+    const float can_mix = is_hp ? (0.52f + 0.48f * canopy_vis) : (0.50f + 0.50f * canopy_vis);
+    return clampf(ao_in * can_mix * skull_vis * nape_vis, ao_min, 0.98f);
+  };
+  for (size_t i = 0; i < snv && i < scalp_mesh.vertex_ao.size(); ++i) {
+    const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
+    const float ao_old = static_cast<float>(scalp_mesh.vertex_ao[i]) / 255.0f;
+    const float ao_new = shade_point_ao(p, ao_old, false);
+    scalp_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new * 255.0f), 93L, 250L));
+  }
+  for (auto& seg : scalp_mesh.hair_curves) {
+    if (seg.mat_id == static_cast<uint8_t>(BoneMaterialKind::HairStrand) ||
+        seg.mat_id == static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)) {
+      seg.ao0 = shade_point_ao({seg.p0[0], seg.p0[1], seg.p0[2]}, seg.ao0, true);
+      seg.ao1 = shade_point_ao({seg.p1[0], seg.p1[1], seg.p1[2]}, seg.ao1, true);
+    }
+  }
 }
 
 }  // namespace bs::anatomy::hair_detail

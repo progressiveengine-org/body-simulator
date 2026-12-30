@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace bs::anatomy {
@@ -80,6 +81,145 @@ struct SoftTissueEvalResult {
   float ao_drop = 0.0f;
 };
 
+struct LegCenterlineProfile {
+  static constexpr size_t kBins = 16u;
+  float y0 = 0.10f;
+  float y1 = 0.78f;
+  float dy = (0.78f - 0.10f) / static_cast<float>(kBins);
+  std::array<float, kBins> cx{};
+  std::array<float, kBins> cz{};
+  std::array<float, kBins> rx{};
+  std::array<float, kBins> rz{};
+  bool valid = false;
+};
+
+LegCenterlineProfile build_leg_centerline_profile(
+    const ProceduralSkeleton& skel,
+    float hs) noexcept {
+  LegCenterlineProfile lp{};
+  const float inv_hs = 1.0f / std::max(0.5f, hs);
+
+  const ProceduralBoneMesh* src = nullptr;
+  for (const auto& pt : skel.parts) {
+    if (pt.name == "Skin_IntegumentLimbs" && !pt.positions.empty()) {
+      src = &pt;
+      break;
+    }
+  }
+  if (!src) {
+    for (const auto& pt : skel.parts) {
+      if (pt.name == "Adipose_LimbsGluteal" && !pt.positions.empty()) {
+        src = &pt;
+        break;
+      }
+    }
+  }
+  if (!src) return lp;
+
+  std::array<float, LegCenterlineProfile::kBins> minx{};
+  std::array<float, LegCenterlineProfile::kBins> maxx{};
+  std::array<float, LegCenterlineProfile::kBins> minz{};
+  std::array<float, LegCenterlineProfile::kBins> maxz{};
+  std::array<uint32_t, LegCenterlineProfile::kBins> cnt{};
+  minx.fill(1e9f);
+  maxx.fill(-1e9f);
+  minz.fill(1e9f);
+  maxz.fill(-1e9f);
+  cnt.fill(0u);
+
+  const size_t nv = src->positions.size() / 3u;
+  for (size_t i = 0u; i < nv; ++i) {
+    const float px = src->positions[i * 3u];
+    const float py = src->positions[i * 3u + 1u];
+    const float pz = src->positions[i * 3u + 2u];
+    if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) continue;
+    const float yn = py * inv_hs;
+    if (yn < lp.y0 || yn >= lp.y1) continue;
+    const float axn = std::fabs(px) * inv_hs;
+    if (axn <= 0.002f || axn >= 0.240f) continue;
+    const float zn = pz * inv_hs;
+    const int bi = std::clamp(
+        static_cast<int>((yn - lp.y0) / lp.dy),
+        0,
+        static_cast<int>(LegCenterlineProfile::kBins) - 1);
+    const size_t b = static_cast<size_t>(bi);
+    minx[b] = std::min(minx[b], axn);
+    maxx[b] = std::max(maxx[b], axn);
+    minz[b] = std::min(minz[b], zn);
+    maxz[b] = std::max(maxz[b], zn);
+    ++cnt[b];
+  }
+
+  size_t valid_bins = 0u;
+  for (size_t b = 0u; b < LegCenterlineProfile::kBins; ++b) {
+    if (cnt[b] >= 4u) {
+      lp.cx[b] = 0.5f * (minx[b] + maxx[b]);
+      lp.cz[b] = 0.5f * (minz[b] + maxz[b]);
+      lp.rx[b] = std::clamp(0.5f * (maxx[b] - minx[b]), 0.025f, 0.120f);
+      lp.rz[b] = std::clamp(0.5f * (maxz[b] - minz[b]), 0.028f, 0.120f);
+      ++valid_bins;
+    } else {
+      lp.cx[b] = 0.085f;
+      lp.cz[b] = -0.015f;
+      lp.rx[b] = 0.050f;
+      lp.rz[b] = 0.055f;
+    }
+  }
+  if (valid_bins < 4u) return lp;
+
+  // Fill any sparse bin from nearest populated bin
+  for (size_t b = 0u; b < LegCenterlineProfile::kBins; ++b) {
+    if (cnt[b] >= 4u) continue;
+    size_t best_nb = b;
+    size_t best_dist = LegCenterlineProfile::kBins + 1u;
+    for (size_t j = 0u; j < LegCenterlineProfile::kBins; ++j) {
+      if (cnt[j] < 4u) continue;
+      const size_t d = (j > b) ? (j - b) : (b - j);
+      if (d < best_dist) {
+        best_dist = d;
+        best_nb = j;
+      }
+    }
+    lp.cx[b] = lp.cx[best_nb];
+    lp.cz[b] = lp.cz[best_nb];
+    lp.rx[b] = lp.rx[best_nb];
+    lp.rz[b] = lp.rz[best_nb];
+  }
+
+  // One gentle 3-tap axial smooth pass for C1-smooth local leg coordinates
+  auto smooth3 = [](std::array<float, LegCenterlineProfile::kBins>& a) noexcept {
+    const auto prev = a;
+    for (size_t b = 1u; b + 1u < LegCenterlineProfile::kBins; ++b) {
+      a[b] = 0.25f * prev[b - 1u] + 0.50f * prev[b] + 0.25f * prev[b + 1u];
+    }
+  };
+  smooth3(lp.cx);
+  smooth3(lp.cz);
+  smooth3(lp.rx);
+  smooth3(lp.rz);
+  lp.valid = true;
+  return lp;
+}
+
+inline void sample_leg_frame(
+    const LegCenterlineProfile& lp,
+    float yn,
+    float& out_cx,
+    float& out_cz,
+    float& out_rx,
+    float& out_rz) noexcept {
+  const float max_f = static_cast<float>(LegCenterlineProfile::kBins) - 1.0001f;
+  const float f = std::clamp((yn - lp.y0) / lp.dy - 0.5f, 0.0f, max_f);
+  const size_t i0 = static_cast<size_t>(f);
+  const size_t i1 = std::min(i0 + 1u, LegCenterlineProfile::kBins - 1u);
+  const float t = f - static_cast<float>(i0);
+  const float om = 1.0f - t;
+  out_cx = lp.cx[i0] * om + lp.cx[i1] * t;
+  out_cz = lp.cz[i0] * om + lp.cz[i1] * t;
+  out_rx = lp.rx[i0] * om + lp.rx[i1] * t;
+  out_rz = lp.rz[i0] * om + lp.rz[i1] * t;
+}
+
 struct BiomechContext {
   float hs = 1.0f;
   bool is_female = true;
@@ -92,6 +232,7 @@ struct BiomechContext {
   float supine_w = 0.0f;  // 1 when gravity points along -Z (lying on back)
   float prone_w = 0.0f;   // 1 when gravity points along +Z (lying face down)
   float stand_w = 1.0f;   // 1 when upright standing
+  LegCenterlineProfile leg_profile{};
 };
 
 /// Evaluates the EXACT same continuous C2 displacement field for both `Skin_*` and `Adipose_*`
@@ -231,23 +372,194 @@ SoftTissueEvalResult eval_living_field(
     }
 
     // 2D. Quadriceps (Rectus Femoris / Vastus Lateralis) & Gastrocnemius Calf Contraction under Leg Flexion
-    if (!is_head && yn > 0.16f && yn < 0.80f && axn > 0.025f && axn < 0.215f) {
+    if (!is_head && yn > 0.14f && yn < 0.80f && axn > 0.012f && axn < 0.225f) {
+      const float ankle_cuff_safe = smoothstep01(0.125f, 0.165f, yn);
       const float hip_f = clamp01(std::fabs((sx > 0.0f) ? st.left_hip_flex_deg : st.right_hip_flex_deg) / 95.0f);
       const float knee_f = clamp01(((sx > 0.0f) ? st.left_knee_flex_deg : st.right_knee_flex_deg) / 110.0f);
       const float ank_p = clamp01(((sx > 0.0f) ? st.left_ankle_plantar_deg : st.right_ankle_plantar_deg) / 45.0f);
       const float quad_act = std::max(hip_f * 0.75f, knee_f * 0.65f);
-      if (quad_act > 0.03f && yn > 0.48f && zn > -0.01f) {
-        const float w_quad = std::exp(-std::pow((yn - 0.655f) / 0.088f, 2.0f)) *
-                             std::exp(-std::pow((axn - 0.105f) / 0.052f, 2.0f)) *
-                             smoothstep01(-0.010f, 0.035f, zn) * body_safe;
-        d_mus = d_mus + n_out * (0.0044f * quad_act * tone_gain * hs * w_quad);
-      }
       const float calf_act = std::max(ank_p, knee_f * 0.55f);
-      if (calf_act > 0.03f && yn > 0.20f && yn < 0.45f && zn < 0.01f) {
-        const float w_calf = std::exp(-std::pow((yn - 0.345f) / 0.058f, 2.0f)) *
-                             std::exp(-std::pow((axn - 0.088f) / 0.044f, 2.0f)) *
-                             smoothstep01(0.010f, -0.035f, zn) * body_safe;
-        d_mus = d_mus + n_out * (0.0038f * calf_act * tone_gain * hs * w_calf);
+      if (quad_act > 0.03f || calf_act > 0.03f) {
+        const float leg_safe = ankle_cuff_safe * neck_body_safe;
+        if (ctx.leg_profile.valid) {
+          float lcx = 0.085f;
+          float lcz = -0.015f;
+          float lrx = 0.050f;
+          float lrz = 0.055f;
+          sample_leg_frame(ctx.leg_profile, yn, lcx, lcz, lrx, lrz);
+          const float u_lat = (axn - lcx) / std::max(0.025f, lrx);
+          const float u_ant = (zn - lcz) / std::max(0.028f, lrz);
+          const float on_l = 1.0f - smoothstep01(1.30f, 1.60f, std::hypot(u_lat, u_ant));
+          if (quad_act > 0.03f && yn > 0.48f && u_ant > 0.0f) {
+            const float w_quad = std::exp(-std::pow((yn - 0.650f) / 0.086f, 2.0f)) *
+                                 std::exp(-std::pow((u_lat - 0.06f) / 0.68f, 2.0f)) *
+                                 smoothstep01(0.05f, 0.55f, u_ant) * on_l * leg_safe;
+            d_mus = d_mus + n_out * (0.0042f * quad_act * tone_gain * hs * w_quad);
+          }
+          if (calf_act > 0.03f && yn > 0.19f && yn < 0.44f && u_ant < 0.0f) {
+            const float w_calf = std::exp(-std::pow((yn - 0.340f) / 0.056f, 2.0f)) *
+                                 std::exp(-std::pow(u_lat / 0.72f, 2.0f)) *
+                                 smoothstep01(-0.08f, -0.58f, u_ant) * on_l * leg_safe;
+            d_mus = d_mus + n_out * (0.0036f * calf_act * tone_gain * hs * w_calf);
+          }
+        } else {
+          if (quad_act > 0.03f && yn > 0.48f && zn > -0.01f) {
+            const float w_quad = std::exp(-std::pow((yn - 0.655f) / 0.088f, 2.0f)) *
+                                 std::exp(-std::pow((axn - 0.105f) / 0.052f, 2.0f)) *
+                                 smoothstep01(-0.010f, 0.035f, zn) * leg_safe;
+            d_mus = d_mus + n_out * (0.0044f * quad_act * tone_gain * hs * w_quad);
+          }
+          if (calf_act > 0.03f && yn > 0.20f && yn < 0.45f && zn < 0.01f) {
+            const float w_calf = std::exp(-std::pow((yn - 0.345f) / 0.058f, 2.0f)) *
+                                 std::exp(-std::pow((axn - 0.088f) / 0.044f, 2.0f)) *
+                                 smoothstep01(0.010f, -0.035f, zn) * leg_safe;
+            d_mus = d_mus + n_out * (0.0038f * calf_act * tone_gain * hs * w_calf);
+          }
+        }
+      }
+    }
+
+    // 2E. Physiological Lower-Body Surface Micro-Anatomy (C2-smooth, 0.0000 mm on ankle cuff ring!)
+    // Evaluates identically across Skin_* and Adipose_* in live local leg coordinates `(u_lat, u_ant, yn)`:
+    //   - Anterior rectus femoris & anteromedial teardrop vastus medialis obliquus (VMO) sweep
+    //   - Refined patella cap, suprapatellar transition, bilateral parapatellar hollows & patellar ligament
+    //   - Clean posterior popliteal fossa diamond hollow & flanking hamstring tendon borders
+    //   - Asymmetric lateral (higher) vs medial (lower/fuller) gastrocnemius heads & midline raphe
+    //   - Slender Achilles tendon cord, retromalleolar Kager hollows & anterior tibial crest
+    //   - Natural gluteal fullness & clean subgluteal crease (attenuated cleanly in supine / vertical split!)
+    if (!is_head && ctx.leg_profile.valid && yn > 0.125f && yn < 0.96f) {
+      const float ankle_micro_safe = smoothstep01(0.125f, 0.165f, yn);
+      const float arm_excl = 1.0f - smoothstep01(0.165f, 0.195f, axn) * smoothstep01(0.70f, 0.80f, yn);
+      const float micro_env = ankle_micro_safe * neck_body_safe * arm_excl;
+      if (micro_env > 1e-4f) {
+        const float vis = (0.50f + 0.55f * ctx.tone) * (1.0f - 0.52f * smoothstep01(0.24f, 0.42f, ctx.fat_frac));
+        float dn_micro = 0.0f;
+
+        if (yn < 0.83f) {
+          float lcx = 0.085f;
+          float lcz = -0.015f;
+          float lrx = 0.050f;
+          float lrz = 0.055f;
+          sample_leg_frame(ctx.leg_profile, yn, lcx, lcz, lrx, lrz);
+          const float u_lat = (axn - lcx) / std::max(0.025f, lrx);
+          const float u_ant = (zn - lcz) / std::max(0.028f, lrz);
+          const float r_leg = std::hypot(u_lat, u_ant);
+          const float on_leg = (1.0f - smoothstep01(1.30f, 1.60f, r_leg)) *
+                               (1.0f - smoothstep01(0.76f, 0.83f, yn)) * micro_env;
+          if (on_leg > 1e-4f) {
+            // (a) Anterior thigh: gentle rectus femoris sweep & teardrop vastus medialis (VMO)
+            if (yn > 0.48f && yn < 0.78f && u_ant > 0.0f) {
+              const float ant_w = smoothstep01(0.18f, 0.65f, u_ant);
+              const float rf = std::exp(-std::pow((yn - 0.640f) / 0.072f, 2.0f)) *
+                               std::exp(-std::pow((u_lat - 0.04f) / 0.42f, 2.0f)) * ant_w;
+              const float vl_g = std::exp(-std::pow((yn - 0.620f) / 0.070f, 2.0f)) *
+                                 std::exp(-std::pow((u_lat - 0.62f) / 0.24f, 2.0f)) *
+                                 smoothstep01(0.05f, 0.55f, u_ant);
+              const float vmo_safe = smoothstep01(-0.88f, -0.58f, u_lat);
+              const float vmo = std::exp(-std::pow((yn - 0.548f) / 0.036f, 2.0f)) *
+                                std::exp(-std::pow((u_lat + 0.42f) / 0.34f, 2.0f)) * ant_w * vmo_safe;
+              dn_micro += (0.00095f * rf - 0.00045f * vl_g + 0.00110f * vmo) * on_leg * vis * hs;
+            }
+
+            // (b) Knee: refined patella cap, suprapatellar recess, parapatellar hollows & patellar ligament
+            if (yn > 0.39f && yn < 0.56f && u_ant > 0.15f) {
+              const float ant_kn = smoothstep01(0.32f, 0.78f, u_ant);
+              const float patella = std::exp(-std::pow((yn - 0.478f) / 0.017f, 2.0f)) *
+                                    std::exp(-std::pow((u_lat - 0.02f) / 0.35f, 2.0f)) * ant_kn;
+              const float supra_r = std::exp(-std::pow((yn - 0.508f) / 0.013f, 2.0f)) *
+                                    std::exp(-std::pow((u_lat - 0.02f) / 0.42f, 2.0f)) * ant_kn;
+              const float para_w = smoothstep01(0.20f, 0.65f, u_ant);
+              const float para_m = std::exp(-std::pow((yn - 0.448f) / 0.015f, 2.0f)) *
+                                   std::exp(-std::pow((u_lat + 0.44f) / 0.26f, 2.0f)) * para_w;
+              const float para_l = std::exp(-std::pow((yn - 0.446f) / 0.015f, 2.0f)) *
+                                   std::exp(-std::pow((u_lat - 0.48f) / 0.26f, 2.0f)) * para_w;
+              const float pat_lig = std::exp(-std::pow((yn - 0.440f) / 0.022f, 2.0f)) *
+                                    std::exp(-std::pow(u_lat / 0.19f, 2.0f)) * ant_kn;
+              dn_micro += (0.00135f * patella - 0.00062f * supra_r -
+                           0.00095f * (para_m + para_l) + 0.00085f * pat_lig) * on_leg * vis * hs;
+              const float kn_ao = (5.5f * supra_r + 9.0f * (para_m + para_l)) * on_leg * vis;
+              if (kn_ao > 0.4f) out.ao_drop = std::max(out.ao_drop, kn_ao);
+            }
+
+            // (c) Posterior knee: clean popliteal fossa diamond hollow & flanking hamstring tendon borders
+            if (yn > 0.41f && yn < 0.60f && u_ant < -0.18f) {
+              const float post_kn = smoothstep01(-0.32f, -0.78f, u_ant);
+              const float poplit = std::exp(-std::pow((yn - 0.468f) / 0.022f, 2.0f)) *
+                                   std::exp(-std::pow((u_lat - 0.02f) / 0.34f, 2.0f)) * post_kn;
+              const float ham_env = smoothstep01(0.455f, 0.485f, yn) * (1.0f - smoothstep01(0.545f, 0.590f, yn));
+              const float ham_w = smoothstep01(-0.22f, -0.68f, u_ant) * ham_env;
+              const float ham_m = std::exp(-std::pow((u_lat + 0.52f) / 0.20f, 2.0f)) * ham_w;
+              const float ham_l = std::exp(-std::pow((u_lat - 0.55f) / 0.20f, 2.0f)) * ham_w;
+              dn_micro += (-0.00155f * poplit + 0.00072f * (ham_m + ham_l)) * on_leg * vis * hs;
+              const float pop_ao = 12.5f * poplit * on_leg * vis;
+              if (pop_ao > 0.4f) out.ao_drop = std::max(out.ao_drop, pop_ao);
+            }
+
+            // (d) Asymmetric gastrocnemius heads (medial lower/fuller, lateral higher) + midline raphe
+            if (yn > 0.22f && yn < 0.44f && u_ant < -0.14f) {
+              const float post_cf = smoothstep01(-0.18f, -0.65f, u_ant);
+              const float gast_m = std::exp(-std::pow((yn - 0.324f) / 0.044f, 2.0f)) *
+                                   std::exp(-std::pow((u_lat + 0.42f) / 0.34f, 2.0f)) * post_cf;
+              const float gast_l = std::exp(-std::pow((yn - 0.354f) / 0.042f, 2.0f)) *
+                                   std::exp(-std::pow((u_lat - 0.44f) / 0.34f, 2.0f)) * post_cf;
+              const float raphe = std::exp(-std::pow((yn - 0.348f) / 0.036f, 2.0f)) *
+                                  std::exp(-std::pow((u_lat - 0.02f) / 0.17f, 2.0f)) *
+                                  smoothstep01(-0.42f, -0.82f, u_ant);
+              dn_micro += (0.00120f * gast_m + 0.00100f * gast_l - 0.00075f * raphe) * on_leg * vis * hs;
+              const float rph_ao = 6.5f * raphe * on_leg * vis;
+              if (rph_ao > 0.4f) out.ao_drop = std::max(out.ao_drop, rph_ao);
+            }
+
+            // (e) Slender Achilles tendon cord, retromalleolar Kager hollows & anterior tibial crest
+            if (yn < 0.43f) {
+              if (yn < 0.28f && u_ant < -0.08f) {
+                const float ach_y = smoothstep01(0.125f, 0.155f, yn) * (1.0f - smoothstep01(0.225f, 0.275f, yn));
+                const float ach_c = std::exp(-std::pow(u_lat / 0.20f, 2.0f)) * ach_y *
+                                    smoothstep01(-0.48f, -0.85f, u_ant);
+                const float kag_w = ach_y * smoothstep01(-0.10f, -0.58f, u_ant) *
+                                    (1.0f - smoothstep01(-0.88f, -0.98f, u_ant));
+                const float kag_m = std::exp(-std::pow((u_lat + 0.48f) / 0.25f, 2.0f)) * kag_w;
+                const float kag_l = std::exp(-std::pow((u_lat - 0.48f) / 0.25f, 2.0f)) * kag_w;
+                dn_micro += (0.00115f * ach_c - 0.00120f * (kag_m + kag_l)) * on_leg * vis * hs;
+                const float kag_ao = 10.5f * (kag_m + kag_l) * on_leg * vis;
+                if (kag_ao > 0.4f) out.ao_drop = std::max(out.ao_drop, kag_ao);
+              }
+              if (yn > 0.145f && u_ant > 0.12f) {
+                const float shin_y = smoothstep01(0.145f, 0.185f, yn) * (1.0f - smoothstep01(0.385f, 0.425f, yn));
+                const float tib_c = std::exp(-std::pow((u_lat + 0.10f) / 0.18f, 2.0f)) * shin_y *
+                                    smoothstep01(0.55f, 0.88f, u_ant);
+                const float tib_a = std::exp(-std::pow((yn - 0.305f) / 0.068f, 2.0f)) *
+                                    std::exp(-std::pow((u_lat - 0.42f) / 0.30f, 2.0f)) *
+                                    smoothstep01(0.15f, 0.65f, u_ant);
+                dn_micro += (0.00090f * tib_c + 0.00058f * tib_a) * on_leg * vis * hs;
+              }
+            }
+          }
+        }
+
+        // (f) Natural gluteal fullness & clean curved subgluteal crease (attenuates cleanly in supine/vertical split!)
+        if (yn > 0.72f && yn < 0.96f && zn < -0.020f && n_out.z < -0.18f) {
+          const float leg_hip_f = clamp01(std::fabs((sx > 0.0f) ? st.left_hip_flex_deg : st.right_hip_flex_deg) / 95.0f);
+          const float stand_glute_w = smoothstep01(0.15f, 0.70f, -ctx.gdir.y) *
+                                      (1.0f - smoothstep01(0.30f, 0.65f, leg_hip_f));
+          if (stand_glute_w > 1e-4f) {
+            const float cleft_safe = smoothstep01(0.024f, 0.056f, axn);
+            const float lat_safe = 1.0f - smoothstep01(0.145f, 0.182f, axn);
+            const float post_gl = smoothstep01(-0.025f, -0.072f, zn) * smoothstep01(-0.20f, -0.65f, n_out.z);
+            const float y_sg = 0.778f + 0.018f * smoothstep01(0.055f, 0.140f, axn);
+            const float sg_cr = std::exp(-std::pow((yn - y_sg) / 0.0105f, 2.0f)) * cleft_safe * lat_safe * post_gl;
+            const float sg_lip = std::exp(-std::pow((yn - (y_sg + 0.022f)) / 0.022f, 2.0f)) * cleft_safe * lat_safe * post_gl;
+            const float gl_dome = std::exp(-std::pow((yn - 0.865f) / 0.050f, 2.0f)) *
+                                  std::exp(-std::pow((axn - 0.095f) / 0.055f, 2.0f)) * cleft_safe * post_gl;
+            dn_micro += (-0.00140f * sg_cr + 0.00075f * sg_lip + 0.00080f * gl_dome) * stand_glute_w * micro_env * hs;
+            const float sg_ao = 13.0f * sg_cr * stand_glute_w * micro_env;
+            if (sg_ao > 0.4f) out.ao_drop = std::max(out.ao_drop, sg_ao);
+          }
+        }
+
+        if (std::fabs(dn_micro) > 1e-6f) {
+          d_mus = d_mus + n_out * dn_micro;
+        }
       }
     }
 
@@ -264,7 +576,12 @@ SoftTissueEvalResult eval_living_field(
       const float y_ing = 0.805f + 0.095f * clamp01((axn - 0.030f) / 0.120f);
       const float d_ing = (yn - y_ing) * hs;
       if (std::fabs(d_ing) < 0.028f) {
-        const float prof = mexican_hat_indent(d_ing, 0.0085f);
+        float prof = mexican_hat_indent(d_ing, 0.0085f);
+        // Under inverted vertical-split poses (`gdir.y > 0.25`), suppress outward rim pillowing
+        // near the swimsuit leg opening to prevent hip garment poke-through.
+        if (ctx.gdir.y > 0.25f) {
+          prof = std::min(prof, 0.0f);
+        }
         const float dn = prof * (0.0022f * hip_f * ctx.compliance * hs) * body_safe;
         out.disp = out.disp + n_out * dn;
         if (prof < -0.35f) out.ao_drop = std::max(out.ao_drop, -prof * hip_f * 16.0f);
@@ -372,6 +689,7 @@ SoftTissueBiomechanicsReport apply_living_soft_tissue_biomechanics(
   ctx.stand_w = clamp01(-ctx.gdir.y);
   ctx.supine_w = clamp01(-ctx.gdir.z);
   ctx.prone_w = clamp01(ctx.gdir.z);
+  ctx.leg_profile = build_leg_centerline_profile(skel, ctx.hs);
 
   for (auto& pt : skel.parts) {
     const bool is_skin_body = (pt.name == "Skin_IntegumentTorso" || pt.name == "Skin_IntegumentLimbs");

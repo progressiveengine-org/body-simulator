@@ -233,11 +233,13 @@ void HairBuildState::build_eyelashes_layer() {
       const float ex_ref = std::fabs(is_left ? live_eye_l.x : live_eye_r.x);
       const float ey_ref = is_left ? live_eye_l.y : live_eye_r.y;
       const float ez_ref = is_left ? live_eye_l.z : live_eye_r.z;
-      const float x0 = ex_ref - 0.0144f * hs;
-      const float x1 = ex_ref + 0.0148f * hs;
+      const float x0 = ex_ref - 0.0132f * hs;
+      const float x1 = ex_ref + 0.0136f * hs;
+      const float bin_w = (x1 - x0) / static_cast<float>(kLashBins);
       for (int b = 0; b < kLashBins; ++b) {
-        const float bx0 = x0 + (x1 - x0) * static_cast<float>(b) / static_cast<float>(kLashBins);
-        const float bx1 = x0 + (x1 - x0) * static_cast<float>(b + 1) / static_cast<float>(kLashBins);
+        // Overlapping search window prevents sparse eyelid vertex columns from falling back to cheek/crease vertices
+        const float bx0 = x0 + bin_w * static_cast<float>(b) - 0.45f * bin_w;
+        const float bx1 = x0 + bin_w * static_cast<float>(b + 1) + 0.45f * bin_w;
         int32_t best_vi = -1;
         float best_score = 1e9f;
         for (size_t i = 0; i < nv; ++i) {
@@ -246,20 +248,25 @@ void HairBuildState::build_eyelashes_layer() {
           const uint8_t w_up = atlas->facs_weights[i * 8u + 1u];
           const uint8_t w_lo = atlas->facs_weights[i * 8u + 2u];
           if (is_upper) {
-            if (atlas->follicles[i * 4u + 2u] < 58u || w_up < w_lo) continue;
-            const float dy_fiss = std::fabs(f_pos[i].y - (ey_ref + 0.0020f * hs));
-            const float sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.18f;
+            // Strictly select anterior cutaneous upper lash margin (f_nrm.z >= 0.25, f_nrm.y <= 0.02):
+            // excludes deep inner tarsal shelf AND supratarsal crease fold!
+            if (atlas->follicles[i * 4u + 2u] < 65u || w_up < 130u || w_up <= w_lo) continue;
+            if (f_nrm[i].z < 0.25f || f_nrm[i].y > 0.02f) continue;
+            if (f_pos[i].y < ey_ref - 0.0025f * hs || f_pos[i].y > ey_ref + 0.0068f * hs) continue;
+            const float dy_fiss = std::fabs(f_pos[i].y - (ey_ref + 0.0032f * hs));
+            const float sc = dy_fiss * 0.65f - (f_pos[i].z - ez_ref) * 0.55f - f_nrm[i].z * 0.0020f * hs;
             if (sc < best_score) {
               best_score = sc;
               best_vi = static_cast<int32_t>(i);
             }
           } else {
-            // Phase H5/K25 Exact Anterior Lower Eyelid Margin Lock (ceiling `+0.4 mm` above `ey_ref` allows AU6-raised
-            // Duchenne-smiling lower lids like Kira's to seat lashes directly on the real rim instead of 1.5 mm below!)
-            if (w_lo < 48u || w_lo <= w_up) continue;
-            if (f_pos[i].y > ey_ref + 0.0004f * hs || f_pos[i].y < ey_ref - 0.0115f * hs) continue;
+            // Strictly select anterior cutaneous lower lash lip (just forward of the wet waterline shelf):
+            // requires w_lo >= 140, forward-facing normal (n.z >= 0.35), never drops onto lower cheek!
+            if (w_lo < 140u || w_lo <= w_up) continue;
+            if (f_nrm[i].z < 0.35f || f_nrm[i].y < -0.28f) continue;
+            if (f_pos[i].y > ey_ref + 0.0010f * hs || f_pos[i].y < ey_ref - 0.0110f * hs) continue;
             if (f_pos[i].z < ez_ref + 0.0040f * hs) continue;
-            const float sc = (ey_ref - f_pos[i].y) - (f_pos[i].z - (ez_ref + 0.0108f * hs)) * 0.12f;
+            const float sc = (ey_ref - f_pos[i].y) - (f_pos[i].z - ez_ref) * 0.35f - f_nrm[i].z * 0.0015f * hs;
             if (sc < best_score) {
               best_score = sc;
               best_vi = static_cast<int32_t>(i);
@@ -268,18 +275,21 @@ void HairBuildState::build_eyelashes_layer() {
         }
         if (best_vi >= 0) out_pool.push_back(static_cast<uint32_t>(best_vi));
       }
-      if (!is_upper && out_pool.size() < 4u) {
+      if (out_pool.size() < 4u) {
         out_pool.clear();
         for (int b = 0; b < kLashBins; ++b) {
-          const float bx0 = x0 + (x1 - x0) * static_cast<float>(b) / static_cast<float>(kLashBins);
-          const float bx1 = x0 + (x1 - x0) * static_cast<float>(b + 1) / static_cast<float>(kLashBins);
+          const float bx0 = x0 + bin_w * static_cast<float>(b);
+          const float bx1 = x0 + bin_w * static_cast<float>(b + 1);
           int32_t best_vi = -1;
           float best_score = 1e9f;
           for (size_t i = 0; i < nv; ++i) {
             if (atlas->follicles[i * 4u + 2u] < 58u) continue;
             const float fx = f_pos[i].x * sx;
             if (fx < bx0 || fx > bx1) continue;
-            if (atlas->facs_weights[i * 8u + 2u] <= atlas->facs_weights[i * 8u + 1u]) continue;
+            if (is_upper ? (atlas->facs_weights[i * 8u + 1u] < atlas->facs_weights[i * 8u + 2u])
+                         : (atlas->facs_weights[i * 8u + 2u] <= atlas->facs_weights[i * 8u + 1u])) {
+              continue;
+            }
             const float sc = std::fabs(ey_ref - f_pos[i].y);
             if (sc < best_score) { best_score = sc; best_vi = static_cast<int32_t>(i); }
           }
@@ -303,6 +313,18 @@ void HairBuildState::build_eyelashes_layer() {
       // (eliminates discrete vertex-to-vertex Y jumps that caused knotted upper lash clusters on Lukas!)
       std::vector<V3> sm_pts(pool.size());
       for (size_t k = 0; k < pool.size(); ++k) sm_pts[k] = f_pos[pool[k]];
+      // 3-point median Y/Z despike prevents any single stray vertex from pulling follicles off the anterior lid lip
+      if (sm_pts.size() >= 3u) {
+        auto med3 = [](float a, float b, float c) noexcept -> float {
+          return std::max(std::min(a, b), std::min(std::max(a, b), c));
+        };
+        std::vector<V3> desp = sm_pts;
+        for (size_t k = 1u; k + 1u < sm_pts.size(); ++k) {
+          desp[k].y = med3(sm_pts[k - 1u].y, sm_pts[k].y, sm_pts[k + 1u].y);
+          desp[k].z = med3(sm_pts[k - 1u].z, sm_pts[k].z, sm_pts[k + 1u].z);
+        }
+        sm_pts.swap(desp);
+      }
       for (int sp = 0; sp < 2; ++sp) {
         std::vector<V3> tmp = sm_pts;
         for (size_t k = 1u; k + 1u < sm_pts.size(); ++k) {
@@ -326,10 +348,11 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
-        // Phase H14/H35/K25 Seat lower-lash roots flush along the true anterior lower lid rim (zero hovering gap on Kira!)
-        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale
-                                     : ((is_kira_lashes || is_hannah_lashes ? 0.00014f : 0.00032f) * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00088f : 0.00090f)) * h_scale};
+        // Flush anterior cutaneous follicle root seating: embeds roots 0.08 mm inside the anterior lid edge
+        // just forward of the wet waterline shelf (zero hovering air gap, zero sclera clipping!)
+        const float row_y = is_upper ? (((static_cast<float>(li % 3u) - 1.0f) * 0.00014f - 0.00012f) * h_scale)
+                                     : ((-0.00032f - static_cast<float>(li % 2u) * 0.00012f) * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? -0.00008f : -0.00005f) * h_scale};
         const float lat_01 = u_pos;
         const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.38f : (is_hannah_lashes ? 0.34f : 0.28f)) * smoothstep01(0.56f, 0.94f, lat_01)) : 1.0f;
         // Phase H18/v254 Delicate Natural Hannah Lashes (`6.4 mm`, gentle forward curl -> uncovers pretarsal lid & crease!)
@@ -351,6 +374,7 @@ void HairBuildState::build_eyelashes_layer() {
         const float splay = is_upper
                                 ? (sx * (-0.14f + 0.72f * lat_01 + rand_signed(seed + 2u) * 0.11f))
                                 : (sx * (-0.04f + 0.76f * lat_01 + rand_signed(seed + 2u) * 0.13f));
+        const float lat_z_taper = 1.0f - 0.22f * smoothstep01(0.55f, 1.0f, lat_01);
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
@@ -358,7 +382,7 @@ void HairBuildState::build_eyelashes_layer() {
               (splay * u + clump_tip * u * u) * l_len,
               is_upper ? (curl_y * ((is_male ? 0.08f : 0.02f) * u + 0.72f * u * u) * l_len)
                        : (curl_y * (0.28f * u + 0.48f * u * u) * l_len),
-              (is_upper ? (1.24f * u - 0.26f * u * u) : (1.16f * u - 0.24f * u * u)) * l_len,
+              (is_upper ? (1.22f * u - 0.28f * u * u) : (1.10f * u - 0.24f * u * u)) * lat_z_taper * l_len,
           };
           spine.push_back(r0 + step);
         }

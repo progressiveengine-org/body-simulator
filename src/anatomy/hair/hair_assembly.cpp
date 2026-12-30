@@ -179,34 +179,44 @@ bool HairBuildState::prepare() {
   return true;
 }
 
-/// Smooth bilateral auricle ear-tuck deflection zone so scalp strands sweep cleanly over/around pinna
-/// without EVER teleporting a ribbon segment straight through the ear concha or external acoustic meatus!
+/// Smooth C-infinity bilateral elliptical pinna ear-tuck deflection zone so scalp strands glide
+/// cleanly OVER the curved upper-posterior helix rim or flush BEHIND the posterior rim without EVER
+/// jumping across the ear concha or carving a rectangular bald wedge behind the upper ear!
 V3 HairBuildState::deflect_around_auricles(V3 q) const {
   const float ax = std::fabs(q.x);
-  // Tight physical pinna clearance anchored to true ear cartilage (`|x|>77.2 mm`, zero phantom dome above helix!)
-  if (ax <= ear_x_root - 0.015f * h_scale) return q;
-  const float y_lo = ear_min_y - 0.0045f * h_scale;
-  const float y_hi = ear_max_y + 0.0080f * h_scale;
-  const float z_lo = ear_z_post - 0.0080f * h_scale;
-  const float z_hi = ear_z_ant + 0.0040f * h_scale;
-  if (q.y <= y_lo || q.y >= y_hi || q.z <= z_lo || q.z >= z_hi) return q;
-  const float wx = smoothstep01(ear_x_root - 0.015f * h_scale, ear_x_root - 0.002f * h_scale, ax);
-  const float wy = smoothstep01(y_lo, y_lo + 0.0045f * h_scale, q.y) *
-                   (1.0f - smoothstep01(y_hi - 0.0040f * h_scale, y_hi, q.y));
-  const float wz = smoothstep01(z_lo, z_lo + 0.0055f * h_scale, q.z) *
-                   (1.0f - smoothstep01(z_hi - 0.0035f * h_scale, z_hi, q.z));
-  const float w = clamp01(wx * wy * wz);
+  // Activate strictly in the lateral pinna envelope (keep medial retro-auricular scalp follicles flush!).
+  if (ax <= ear_x_root - 0.0085f * h_scale) return q;
+  const float y_c = 0.5f * (ear_min_y + ear_max_y);
+  const float z_c = 0.5f * (ear_z_post + ear_z_ant);
+  const float ry = std::max(0.018f * h_scale, 0.5f * (ear_max_y - ear_min_y) + 0.0035f * h_scale);
+  const float rz = std::max(0.014f * h_scale, 0.5f * (ear_z_ant - ear_z_post) + 0.0030f * h_scale);
+  const float dy = (q.y - y_c) / ry;
+  const float dz = (q.z - z_c) / rz;
+  const float rho2 = dy * dy + dz * dz;
+  constexpr float kRPad = 1.18f;
+  if (rho2 >= kRPad * kRPad) return q;
+  const float wx = smoothstep01(ear_x_root - 0.0085f * h_scale, ear_x_root + 0.0005f * h_scale, ax);
+  const float wr = 1.0f - smoothstep01(0.95f, kRPad, std::sqrt(rho2));
+  const float w = clamp01(wx * wr);
   if (w < 1e-4f) return q;
-  const float ear_z_mid = 0.5f * (ear_z_post + ear_z_ant) + 0.003f * h_scale;
-  if (q.y > ear_max_y - 0.0120f * h_scale) {
-    const float y_target = std::max(q.y, ear_max_y + 0.0055f * h_scale);
-    q.y = q.y + (y_target - q.y) * w;
-  } else if (q.z >= ear_z_mid) {
-    const float z_ant_clear = ear_z_ant + 0.0020f * h_scale;
-    q.z = q.z + (z_ant_clear - q.z) * (0.90f * w);
-  } else {
-    const float z_tuck = ear_z_post - 0.0080f * h_scale;
-    q.z = q.z + (z_tuck - q.z) * (0.98f * w);
+
+  // Single branch-free ray-ellipse projection from an off-center pole inside the lower-anterior concha
+  // (`dy0 = -0.28, dz0 = +0.14`): upper/mid strands glide smoothly UP-AND-OVER the curved upper helix,
+  // rear strands hug flush right behind the curved posterior rim (ZERO Z-jumps & ZERO bald ear triangle!).
+  constexpr float kRTgt = 1.04f;
+  if (rho2 < kRTgt * kRTgt) {
+    const float vy = dy + 0.28f;
+    const float vz = dz - 0.14f;
+    const float vl = std::sqrt(vy * vy + vz * vz);
+    const float uy = (vl > 1e-4f) ? (vy / vl) : 0.88f;
+    const float uz = (vl > 1e-4f) ? (vz / vl) : -0.47f;
+    const float b = dy * uy + dz * uz;
+    const float c = rho2 - kRTgt * kRTgt;
+    const float s = -b + std::sqrt(std::max(0.0f, b * b - c));
+    const float ty = y_c + (dy + s * uy) * ry;
+    const float tz = z_c + (dz + s * uz) * rz;
+    q.y = q.y + (ty - q.y) * w;
+    q.z = q.z + (tz - q.z) * w;
   }
   return q;
 }

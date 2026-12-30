@@ -189,6 +189,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     float rough = 0.40f;
     float lip_mask_s = 0.0f;
     float neck_fade_s = 1.0f;
+    float wl_skin_s = 0.0f;
     const Onb ob = Onb::from_normal(hit.n_shade);
 
     if (has_face_map) {
@@ -265,6 +266,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
           mottle_hb * 0.16f * (1.0f - lip_mask), 0.10f, 1.55f);
 
       const float adu = std::fabs(hit.u_uv - 0.50f);
+      // Geometric lower eyelid waterline shelf detector (strictly upward-facing wet margo palpebralis on Skin_HeadFace!)
+      const float wl_uv = smoothstep01(0.026f, 0.036f, adu) * (1.0f - smoothstep01(0.078f, 0.088f, adu)) *
+                          smoothstep01(0.556f, 0.562f, hit.v_uv) * (1.0f - smoothstep01(0.576f, 0.583f, hit.v_uv));
+      wl_skin_s = wl_uv * smoothstep01(0.46f, 0.82f, hit.n_shade.y) * smoothstep01(-0.35f, 0.12f, hit.n_shade.z);
       const float ear_pale = smoothstep01(0.205f, 0.242f, adu) * smoothstep01(0.38f, 0.45f, hit.v_uv) *
                              (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
       const float uv_exp = clamp01(smoothstep01(0.18f, 0.32f, hit.v_uv) *
@@ -343,9 +348,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Phase H51 Soft Natural Blonde Hairline Bed (`{0.92, 0.86, 0.78}` kills dark painted wig-border crescent on forehead!)
       const V3 scalp_tint = lerp3(V3{0.14f, 0.11f, 0.09f}, V3{0.92f, 0.86f, 0.78f}, blonde_01);
       foll_target = lerp3(foll_target, skin_col * scalp_tint, scalp_z);
-      const float foll_w_eff = foll_ao * (1.0f - ear_pale) *
+      const float foll_w_eff = foll_ao * (1.0f - ear_pale) * (1.0f - 0.85f * wl_skin_s) *
                                (0.84f - 0.38f * blonde_01 * (1.0f - lip_mask) + 0.10f * scalp_z * (1.0f - blonde_01)) * neck_fade;
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_w_eff, 0.0f, 0.90f));
+      if (wl_skin_s > 0.01f) {
+        const V3 wl_muc = clamp_v3(skin_col * V3{1.14f, 0.87f, 0.86f} + V3{0.082f, 0.040f, 0.038f}, 0.04f, 0.92f);
+        skin_col = lerp3(skin_col, wl_muc, wl_skin_s * 0.78f);
+      }
       // Phase K15/K21/K25 Deep Crown Scalp Root Shadowing + Narrow Parting Seal (`v > 0.782` inside `adu < 0.055`)
       const float redhead_s = smoothstep01(0.45f, 0.78f, opt.hair.hair_params[0]);
       const float part_seal = smoothstep01(0.782f, 0.835f, hit.v_uv) * (1.0f - smoothstep01(0.036f, 0.062f, adu));
@@ -407,7 +416,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                     std::exp(-std::pow((hit.v_uv - 0.515f) / 0.072f, 2.0f)) * (1.0f - lip_mask);
       const float lip_relief_boost = 1.0f + 0.48f * lip_mask * (1.0f - ger_el);
       const float fair_relief_base = 0.132f + 0.032f * blonde_01;
-      const float bump_amp = (fair_relief_base * nose_soft * lip_relief_boost * cheek_eye_boost + 0.46f * ger_el) * (0.35f + 0.65f * neck_fade);
+      const float bump_amp = (fair_relief_base * nose_soft * lip_relief_boost * cheek_eye_boost + 0.46f * ger_el) *
+                             (0.35f + 0.65f * neck_fade) * (1.0f - 0.78f * wl_skin_s);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       // Phase H7 Burley Anisotropic Skin & Lip Tangent Frame (vertical lip pillows stretch wet specular horizontally!)
       sp.tangent = norm3(t_uv - sp.bump_n * dot3(t_uv, sp.bump_n));
@@ -437,6 +447,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float cc_min_r = 0.240f + (0.205f - 0.240f) * peak_glint + 0.065f * tan_velvet;
         sp.clearcoat_rough = std::clamp(0.285f - 0.055f * oil_zone - 0.042f * peak_glint - 0.022f * crista_peak +
                                             0.06f * (1.0f - cav_occ) + toksvig_dr + 0.065f * tan_velvet, cc_min_r, 0.39f);
+      }
+      if (wl_skin_s > 0.01f) {
+        rough = rough + (0.13f - rough) * wl_skin_s;
+        sp.spec_weight = sp.spec_weight + (0.52f - sp.spec_weight) * wl_skin_s;
+        sp.clearcoat_weight = std::max(sp.clearcoat_weight, 0.88f * wl_skin_s);
+        sp.clearcoat_rough = sp.clearcoat_rough + (0.032f - sp.clearcoat_rough) * wl_skin_s;
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar
       if (neck_fade < 0.995f) {
@@ -528,7 +544,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                     std::exp(-std::pow((hit.v_uv - 0.448f) / 0.0135f, 2.0f)) *
                     smoothstep01(-0.18f, -0.58f, hit.n_shade.y);
     }
-    const float ao_floor = (0.86f + (0.24f - 0.86f) * ear_s_mask) * (1.0f - 0.92f * nostril_cav);
+    const float ao_floor = std::max((0.86f + (0.24f - 0.86f) * ear_s_mask) * (1.0f - 0.92f * nostril_cav),
+                                    0.95f * wl_skin_s);
     sp.albedo = clamp_v3(skin_col * (ao_floor + (1.0f - ao_floor) * hit.ao) * (1.0f - 0.78f * nostril_cav), 0.004f, 0.95f);
     if (has_face_map) {
       const float adu_s = std::fabs(hit.u_uv - 0.50f);
@@ -560,7 +577,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const V3 skin_mfp = {0.00238f * mel_scale, 0.00106f * mel_scale, 0.00058f * mel_scale};
     const V3 lip_mfp  = {0.00320f * std::max(0.75f, mel_scale), 0.00095f * std::max(0.75f, mel_scale), 0.00085f};
     const V3 base_mfp = lerp3(skin_mfp, lip_mfp, clamp01(lip_mask_s));
-    sp.sss_mfp_m = lerp3(base_mfp, V3{0.00028f, 0.00028f, 0.00028f}, clamp01(std::max(eyelid_s, nostril_cav)));
+    const V3 lid_mfp = lerp3(V3{0.00028f, 0.00028f, 0.00028f}, V3{0.00078f, 0.00038f, 0.00026f}, wl_skin_s);
+    sp.sss_mfp_m = lerp3(base_mfp, lid_mfp, clamp01(std::max(eyelid_s, nostril_cav)));
     sp.roughness = rough;
     sp.ior = 1.40f;
     // Regional dermal vellus peach-fuzz microfiber grazing sheen (backlit cheeks, jawline & ears; suppressed on wet lips/nose)
@@ -579,23 +597,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 2A. Luminous Liquid Tear Meniscus (`EyeTearMeniscus`):
-  // Wet concave tear-film fillet shaded as luminous pearly-rose `WetMucosa` (`clearcoat 1.0, rough 0.011`):
-  // crisp liquid ribbon with subtle longitudinal micro-undulation along the lower eyelid margin.
+  // 2A. Transparent Optical Liquid Tear Meniscus (`EyeTearMeniscus`, water IOR 1.333 DielectricEye!):
+  // True concave water fillet transmitting the moist pink waterline & sclera cleanly while catching a sharp
+  // mirror-bright liquid specular ribbon along the lower lid-to-sclera seam.
   if (m == M::EyeTearMeniscus) {
-    sp.cls = BsdfClass::WetMucosa;
-    sp.albedo = {0.96f, 0.87f, 0.84f};
-    sp.ior = 1.38f;
-    sp.roughness = 0.050f;
-    sp.spec_weight = 0.84f;
-    sp.clearcoat_weight = 1.0f;
-    sp.clearcoat_rough = 0.011f;
-    sp.sheen_weight = 0.06f;
-    sp.sheen_tint = {0.95f, 0.92f, 0.90f};
-    sp.sss_mfp_m = {0.0008f, 0.00045f, 0.00035f};
-    const float rip = std::sin(hit.pos.x * 760.0f) * 0.022f + std::cos(hit.pos.x * 1650.0f) * 0.011f +
-                      std::sin(hit.pos.x * 310.0f + hit.pos.y * 240.0f) * 0.014f;
-    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.16f, 0.0f});
+    sp.cls = BsdfClass::DielectricEye;
+    sp.albedo = {0.994f, 0.997f, 1.000f};
+    sp.ior = 1.333f;
+    sp.roughness = 0.013f;
+    sp.transmission = 1.0f;
+    const float rip = std::sin(hit.pos.x * 760.0f) * 0.016f + std::cos(hit.pos.x * 1650.0f) * 0.008f;
+    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.14f, 0.0f});
     return sp;
   }
 
@@ -745,23 +757,25 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const bool is_clinic_scl = (opt.env_preset == PtEnvPreset::ClinicHannah);
       const float dv_s = hit.v_uv - 0.5f;
       const float du_s = std::fabs(hit.u_uv - 0.5f);
-      const float up_scl_sh = 1.0f - (is_clinic_scl ? 0.22f : 0.34f) * smoothstep01(0.06f, 0.30f, dv_s);
-      const float corner_warm = smoothstep01(0.35f, 0.49f, du_s);
-      const float lid_sh = (0.78f + 0.22f * std::clamp(st[3], 0.42f, 1.0f)) * up_scl_sh;
-      const V3 scl_mul = is_clinic_scl ? V3{1.62f, 1.70f, 1.76f} : V3{1.12f, 1.15f, 1.16f};
-      const V3 scl_c = V3{st[0] * scl_mul.x, st[1] * scl_mul.y, st[2] * scl_mul.z} * lid_sh;
-      // Warm peripheral scleral SSS / subconjunctival capillary depth falloff (kills sterile porcelain-white eyeballs!)
-      const float periph_scl = clamp01(corner_warm * 0.85f + (1.0f - clamp01(hit.ao)) * 0.45f);
-      const V3 scl_scl_warm = lerp3(scl_c, scl_c * V3{1.02f, 0.84f, 0.82f}, corner_warm * 0.44f);
-      sp.albedo = clamp_v3(lerp3(scl_scl_warm, scl_c * V3{1.06f, 0.86f, 0.78f}, periph_scl * 0.26f),
-                           0.18f, is_clinic_scl ? 0.94f : 0.72f);
+      const float up_scl_band = smoothstep01(0.06f, 0.30f, dv_s);
+      const float up_scl_sh = 1.0f - (is_clinic_scl ? 0.30f : 0.38f) * up_scl_band;
+      const float corner_warm = smoothstep01(0.30f, 0.49f, du_s);
+      const float lid_sh = (0.76f + 0.24f * std::clamp(st[3], 0.42f, 1.0f)) * up_scl_sh;
+      const V3 scl_mul = is_clinic_scl ? V3{1.60f, 1.67f, 1.72f} : V3{1.12f, 1.15f, 1.16f};
+      const V3 scl_base = V3{st[0] * scl_mul.x, st[1] * scl_mul.y, st[2] * scl_mul.z} * lid_sh;
+      const V3 scl_c = lerp3(scl_base, scl_base * V3{1.00f, 0.90f, 0.86f}, up_scl_band * 0.45f);
+      // Warm peripheral scleral SSS & subconjunctival capillary falloff blending sclera organically under lids
+      const float periph_scl = clamp01(corner_warm * 0.88f + (1.0f - clamp01(hit.ao)) * 0.50f);
+      const V3 scl_scl_warm = lerp3(scl_c, scl_c * V3{1.03f, 0.85f, 0.82f}, corner_warm * 0.48f);
+      sp.albedo = clamp_v3(lerp3(scl_scl_warm, scl_c * V3{1.06f, 0.86f, 0.78f}, periph_scl * 0.28f),
+                           0.16f, is_clinic_scl ? 0.92f : 0.72f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.84f, 0.85f, 0.86f}, {0.78f, 0.64f, 0.62f}, vasc * 0.45f) * (0.72f + 0.28f * hit.ao);
     }
-    sp.roughness = 0.12f;
-    sp.clearcoat_weight = 0.88f;
-    sp.clearcoat_rough = 0.038f;
+    sp.roughness = 0.11f;
+    sp.clearcoat_weight = 0.94f;
+    sp.clearcoat_rough = 0.026f;
     sp.sss_mfp_m = {0.0024f, 0.0012f, 0.0009f};
     sp.ior = 1.376f;
     return sp;
@@ -883,15 +897,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.cls = (m == M::LipMucosa) ? BsdfClass::WetMucosa : BsdfClass::SkinSss;
     // Phase H24/H35 Luminous Rosy-Ivory Lower Waterline Shelf (`ao > 0.92`, bright `{0.96,0.74,0.70}`!) vs Wet Pink Caruncle!
     const float is_wl_shelf = smoothstep01(0.91f, 0.95f, hit.ao);
-    const V3 lip_muc_col = lerp3(V3{0.82f, 0.44f, 0.42f}, V3{0.96f, 0.74f, 0.70f}, is_wl_shelf);
+    const V3 lip_muc_col = lerp3(V3{0.84f, 0.48f, 0.45f}, V3{0.94f, 0.72f, 0.69f}, is_wl_shelf);
     const float oral_ao = 0.24f + 0.76f * clamp01(hit.ao);
     sp.albedo = (m == M::TongueDorsumMucosa) ? (V3{0.58f, 0.24f, 0.26f} * oral_ao)
               : ((m == M::LipMucosa) ? (lip_muc_col * (0.88f + 0.12f * hit.ao)) : (V3{0.62f, 0.28f, 0.30f} * oral_ao));
     sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
-    sp.roughness = (m == M::LipMucosa) ? 0.14f : 0.20f;
-    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.92f : 0.72f;
-    sp.clearcoat_rough = (m == M::LipMucosa) ? (0.032f + 0.014f * (1.0f - is_wl_shelf)) : 0.05f;
-    sp.spec_weight = (m == M::LipMucosa) ? 0.46f : 0.25f;
+    sp.roughness = (m == M::LipMucosa) ? (0.11f + 0.02f * is_wl_shelf) : 0.20f;
+    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.96f : 0.72f;
+    sp.clearcoat_rough = (m == M::LipMucosa) ? (0.024f + 0.006f * is_wl_shelf) : 0.05f;
+    sp.spec_weight = (m == M::LipMucosa) ? 0.50f : 0.25f;
     sp.ior = 1.38f;
     return sp;
   }
@@ -1210,15 +1224,15 @@ bool sample_bsdf_scatter(
     const V3 refl_dir = norm3(reflect3(-wo, n));
     // Phase H33/K20 Crisp Liquid Silver-White Tear Meniscus Specular Ribbon along lower eyelid margin!
     const float tear_vis = is_tear_film ? smoothstep01(-0.18f, 0.20f, refl_dir.y) * smoothstep01(-0.04f, 0.28f, refl_dir.z) : 1.0f;
-    const float F = std::min(F_raw, is_tear_film ? 0.44f : 0.65f) * rim_fade * tear_vis;
+    const float F = std::min(F_raw, is_tear_film ? 0.52f : 0.65f) * rim_fade * tear_vis;
     const float sin2_t = eta * eta * std::max(0.0f, 1.0f - ndv * ndv);
     const bool tir = (sin2_t > 1.0f) && !is_tear_film && !is_cornea;
     const float p_refl = tir ? 1.0f
-                             : ((F > 0.002f && hit.front_face) ? std::clamp(std::max(F, is_tear_film ? 0.14f : 0.26f), 0.02f, 0.88f) : 0.0f);
+                             : ((F > 0.002f && hit.front_face) ? std::clamp(std::max(F, is_tear_film ? 0.16f : 0.26f), 0.02f, 0.88f) : 0.0f);
     if (tir || (p_refl > 0.0f && rng.next_f() < p_refl)) {
       out_wi = refl_dir;
-      // Clean physical Fresnel weighting (`1.18x` cornea / `1.38x` liquid tear fillet) -> crisp living ocular moisture!
-      const float catch_boost = is_cornea ? 1.18f : 1.38f;
+      // Clean physical Fresnel weighting (`1.18x` cornea / `1.55x` water tear meniscus) -> crisp living ocular moisture!
+      const float catch_boost = is_cornea ? 1.18f : 1.55f;
       const float w_r = tir ? 1.0f : std::min(1.42f, (F * catch_boost) / std::max(1e-4f, p_refl));
       out_weight = {w_r, w_r, w_r};
     } else {
