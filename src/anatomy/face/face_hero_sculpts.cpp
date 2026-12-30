@@ -232,7 +232,7 @@ void apply_kira_1to1_vertex_sculpt(
   const float k_up_arch = std::exp(-std::pow((ax - eye_x) / (0.0125f * h_scale), 2.0f)) *
                           std::exp(-std::pow((p.y - (eye_y + 0.0042f * h_scale)) / (0.0048f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00175f * k_oo * h_scale;
-  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) + 0.00085f * k_lo_arc * w_lid_lo - 0.00035f * k_up_arch * w_lid_up) * h_scale;
+  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) + 0.00085f * k_lo_arc * w_lid_lo - 0.00035f * k_up_arch * (1.0f - w_lid_lo)) * h_scale;
   const float k_crinkle = std::exp(-std::pow((ax - 0.049f * h_scale) / (0.0072f * h_scale), 2.0f)) *
                           std::exp(-std::pow((p.y - (eye_y - 0.0015f * h_scale)) / (0.0042f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00080f * k_crinkle * h_scale;
