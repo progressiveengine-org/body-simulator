@@ -175,9 +175,17 @@ int main() {
            "Eyes_GullstrandGlobes must preserve exact 1:1 morph=1 topology across sex & age");
 
     // Verify AU26 jaw drop physically lowers the chin/lower jaw vertices cleanly!
+    // Use nose-tip-relative anterior threshold (`z > z_nose_max - 36 mm`) so forward cranial plumb-line
+    // registration (`T_frame`) never confuses the anterior neck collar with the chin!
+    float z_nose_max = -1e9f;
+    for (size_t i = 0; i < fh->positions.size() / 3u; ++i) {
+      if (std::fabs(fh->positions[i * 3u]) < 0.015f) {
+        z_nose_max = std::max(z_nose_max, fh->positions[i * 3u + 2u]);
+      }
+    }
     float ymin_calm = 1e9f, ymin_open = 1e9f;
     for (size_t i = 0; i < fh->positions.size() / 3u; ++i) {
-      if (std::fabs(fh->positions[i * 3u]) < 0.015f && fh->positions[i * 3u + 2u] > 0.05f) {
+      if (std::fabs(fh->positions[i * 3u]) < 0.015f && fh->positions[i * 3u + 2u] > z_nose_max - 0.036f) {
         ymin_calm = std::min(ymin_calm, fh->positions[i * 3u + 1u]);
         ymin_open = std::min(ymin_open, fo->positions[i * 3u + 1u]);
       }
