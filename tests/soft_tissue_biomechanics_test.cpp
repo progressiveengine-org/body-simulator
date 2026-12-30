@@ -90,7 +90,7 @@ int main() {
     const auto* t_base = find_part(sk_stand, "Skin_IntegumentTorso");
     expect(t_base != nullptr, "Skin_IntegumentTorso must exist");
     if (t_base != nullptr) {
-      const auto breast_idx = collect_region_indices(*t_base, 0.04f, 0.14f, 1.15f, 1.30f, 0.04f, 0.25f);
+      const auto breast_idx = collect_region_indices(*t_base, 0.055f, 0.125f, 1.18f, 1.28f, 0.06f, 0.25f);
       expect(!breast_idx.empty(), "Mammary ROI must contain skin vertices");
       const float base_bz = mean_indexed_coord(*t_base, breast_idx, 2);
       const float base_bx = mean_indexed_coord(*t_base, breast_idx, 0);

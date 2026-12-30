@@ -144,9 +144,9 @@ SoftTissueEvalResult eval_living_field(
         const float stand_dy = (-0.0022f * ctx.compliance * lo_pole - 0.0008f * ctx.compliance * up_pole) * ctx.stand_w * hs;
         const float stand_dz = (0.0014f * ctx.compliance * lo_pole - 0.0007f * ctx.compliance * up_pole) * ctx.stand_w * hs;
 
-        const float sup_dx = sx * (0.0115f * ctx.compliance) * ctx.supine_w * hs;
-        const float sup_dy = (0.0060f * ctx.compliance) * ctx.supine_w * hs;
-        const float sup_dz = (-0.0125f * ctx.compliance) * ctx.supine_w * hs;
+        const float sup_dx = sx * (0.0165f * ctx.compliance) * ctx.supine_w * hs;
+        const float sup_dy = (0.0075f * ctx.compliance) * ctx.supine_w * hs;
+        const float sup_dz = (-0.0185f * ctx.compliance) * ctx.supine_w * hs;
 
         const float prone_dz = (0.0070f * ctx.compliance) * ctx.prone_w * hs;
         const float tilt_dx = ctx.dg.x * coop_amp * 0.65f;
