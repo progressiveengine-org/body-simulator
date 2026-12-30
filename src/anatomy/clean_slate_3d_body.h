@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "anatomy/clean_slate_3d_body_frame.h"
 
@@ -594,11 +595,11 @@ inline void accum_wendland_tier(
 
 }  // namespace clean_slate_3d_detail
 
-inline bool has_clean_3d_body_target(const std::string& preset_id) noexcept {
+inline bool has_clean_3d_body_target(std::string_view preset_id) noexcept {
   return preset_id == "hannah_moeller";
 }
 
-inline CleanSlate3DBodyField make_clean_3d_body_field(const std::string& preset_id) noexcept {
+inline CleanSlate3DBodyField make_clean_3d_body_field(std::string_view preset_id) noexcept {
   CleanSlate3DBodyField f{};
   if (preset_id == "hannah_moeller") {
     f.enabled = true;

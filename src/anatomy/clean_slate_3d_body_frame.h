@@ -109,7 +109,7 @@ inline bool is_lower_limb_bone_name(std::string_view n) noexcept {
 
 }  // namespace clean_slate_frame_detail
 
-inline bool has_clean_3d_body_frame(const std::string& preset_id) noexcept {
+inline bool has_clean_3d_body_frame(std::string_view preset_id) noexcept {
   return preset_id == "hannah_moeller";
 }
 
