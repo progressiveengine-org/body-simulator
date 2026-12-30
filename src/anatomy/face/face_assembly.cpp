@@ -504,7 +504,7 @@ void FaceHeadState::build_gullstrand_eyes_layer() {
   // Scale eyeballs synchronously with `kHeadPropScale = 1.095f` cranium sockets so iris & globe diameter match 1:1!
   if (opt.include_gullstrand_eyes) {
     CharacterGenotypePreset eye_cp{};
-    const bool is_hannah_eye = (!opt.preserve_morph_topology && opt.use_preset_identity &&
+    const bool is_hannah_eye = (opt.use_preset_identity &&
                                 parse_character_genotype_preset(genotype.preset_id, eye_cp) &&
                                 eye_cp == CharacterGenotypePreset::HannahMoeller);
     ProceduralBoneMesh eyes_mesh = build_gullstrand_eyes_mesh(
