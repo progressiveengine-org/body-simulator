@@ -467,8 +467,8 @@ MicroDisplacementReport apply_head_micro_displacement(
           if (best_m != nullptr) {
             const float d = std::sqrt(best_d2);
             const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
-            // Phase H70/v245 Flush Exterior Collar Seat (+0.22 mm; zero crossing curve through torso shell!)
-            const float tuck_n = 0.00022f * wp;
+            // Phase H71/v246 Exact Tangent-Flush 0.000 mm Collar Seat (eliminates Lukas anterior neck hairline & Hannah rim shadow!)
+            const float tuck_n = 0.00000f;
             p.positions[i * 3u]      += best_m->delta.x * wp + best_m->tn.x * tuck_n;
             p.positions[i * 3u + 1u] += best_m->delta.y * wp + best_m->tn.y * tuck_n;
             p.positions[i * 3u + 2u] += best_m->delta.z * wp + best_m->tn.z * tuck_n;
@@ -487,13 +487,12 @@ MicroDisplacementReport apply_head_micro_displacement(
             }
           }
         }
-        // Phase H70/v245 Neighborhood-Max Hidden Upper-Neck Recess (`26 mm` XZ max + `>11 mm` above rim):
-        // Never recesses visible `Skin_IntegumentTorso` triangles straddling a steeply slanted collar rim ->
-        // 100% eliminates the 3 tiny black vertical neck slivers on Hannah side profiles (`hero08`/`09`)!
+        // Phase H71/v246 Wide Neighborhood-Max Hidden Upper-Neck Recess (`32 mm` XZ max + `>15 mm` above rim):
+        // Never recesses visible `Skin_IntegumentTorso` triangles straddling a steeply slanted posterior nape rim!
         for (size_t j = 0u; j < tnv; ++j) {
           const V3d tp = rtp(static_cast<uint32_t>(j));
           if (tp.y < neck_y_lo - 0.005f) continue;
-          constexpr float kRadXz2 = 0.026f * 0.026f;
+          constexpr float kRadXz2 = 0.032f * 0.032f;
           float ref_y = -1e9f;
           for (const auto& m : matches) {
             const float mx = m.orig.x + m.delta.x;
@@ -504,8 +503,8 @@ MicroDisplacementReport apply_head_micro_displacement(
               ref_y = std::max(ref_y, m.orig.y + m.delta.y);
             }
           }
-          if (ref_y > -1e8f && tp.y > ref_y + 0.011f) {
-            const float above_w = smooth01(0.011f, 0.024f, tp.y - ref_y);
+          if (ref_y > -1e8f && tp.y > ref_y + 0.015f) {
+            const float above_w = smooth01(0.015f, 0.028f, tp.y - ref_y);
             const V3d tn = rtn(static_cast<uint32_t>(j));
             live_torso->positions[j * 3u]      -= tn.x * (0.0055f * above_w);
             live_torso->positions[j * 3u + 1u] -= tn.y * (0.0055f * above_w);

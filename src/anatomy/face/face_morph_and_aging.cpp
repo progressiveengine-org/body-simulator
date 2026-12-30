@@ -558,8 +558,9 @@ void FaceHeadState::apply_identity_and_facs_morph() {
   }
   for (size_t i = 0; i < nv; ++i) raw_nrm[i] = norm3(raw_nrm[i]);
 
+  std::vector<float> orig_x(nv);
   std::vector<float> orig_y(nv);
-  for (size_t i = 0; i < nv; ++i) orig_y[i] = pts[i].y;
+  for (size_t i = 0; i < nv; ++i) { orig_x[i] = pts[i].x; orig_y[i] = pts[i].y; }
 
   for (size_t i = 0; i < nv; ++i) {
     V3 p = pts[i];
@@ -1286,31 +1287,35 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     pts[i] = p;
   }
 
-  // Phase L9/S5 Post-FACS Watertight Closed-Lip Stomion Contact Seal (`v245` Lukas & Sabine fix!):
-  // Runs AFTER all hero sculpts & AU12 smile corner lifts, measuring the exact live upper/lower lip meeting curve
-  // per horizontal bin so closed resting/smiling lips NEVER reopen a dark horizontal slit or corner dots!
+  // Phase L9/S5 Post-FACS Watertight Closed-Lip Stomion Contact Seal (`v246` exact curved BFAC0001 stomion lock!):
+  // Measures distance to the true curved pre-morph stomion (`-4.95 mm` below `mouth_ctr.y` at midline) so closed
+  // resting/smiling lips on Lukas & Sabine seal 0.00 mm airtight with ZERO dark horizontal slit!
   if ((is_lukas_1to1 || is_sabine_1to1) && facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f) {
+    auto eval_stom_y0 = [&](float oax) -> float {
+      const float t_s = clamp01(oax / (0.0195f * h_scale));
+      const float t_l = clamp01((oax - 0.014f * h_scale) / (0.012f * h_scale));
+      return mouth_ctr.y + (-0.00495f + 0.00110f * std::sin(t_s * kPi) - 0.00145f * t_l * t_l) * h_scale;
+    };
     constexpr int kBins = 9;  // |x| bins from 0..36 mm (4 mm each)
     float y_sum[kBins]{};
     float w_sum[kBins]{};
     for (size_t i = 0; i < nv; ++i) {
       const float wl = static_cast<float>(atlas->facs_weights[i * 8u + 4u]) / 255.0f;
       const float wc = static_cast<float>(atlas->facs_weights[i * 8u + 5u]) / 255.0f;
-      const float w_m = std::max(wl, wc * 0.80f);
-      if (w_m < 0.35f) continue;
+      const float w_m = std::max(wl, wc * 0.85f);
+      if (w_m < 0.30f) continue;
       const float ax = std::fabs(pts[i].x);
       if (ax >= 0.036f * h_scale || pts[i].z < head_c.z + 0.025f * h_scale) continue;
       const int bi = std::clamp(static_cast<int>(ax / (0.004f * h_scale)), 0, kBins - 1);
-      // Weight vertices closest to pre-morph stomion heaviest so bin average locks directly onto the lip seam!
-      const float y0 = orig_y[i];
-      const float ws = w_m * std::exp(-std::pow((y0 - mouth_ctr.y) / (0.0032f * h_scale), 2.0f));
+      const float dy_s0 = orig_y[i] - eval_stom_y0(std::fabs(orig_x[i]));
+      const float ws = w_m * std::exp(-std::pow(dy_s0 / (0.0034f * h_scale), 2.0f));
       if (ws > 1e-4f) {
         y_sum[bi] += pts[i].y * ws;
         w_sum[bi] += ws;
       }
     }
     float y_bin[kBins]{};
-    float last_y = mouth_ctr.y + (is_lukas_1to1 ? 0.0082f : 0.0062f) * h_scale;
+    float last_y = mouth_ctr.y + (is_lukas_1to1 ? 0.0032f : 0.0012f) * h_scale;
     for (int b = 0; b < kBins; ++b) {
       if (w_sum[b] > 1e-3f) { y_bin[b] = y_sum[b] / w_sum[b]; last_y = y_bin[b]; }
       else { y_bin[b] = last_y; }
@@ -1327,13 +1332,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const int b1 = std::min(kBins - 1, b0 + 1);
       const float t_b = fb - std::floor(fb);
       const float y_seam = y_bin[b0] * (1.0f - t_b) + y_bin[b1] * t_b;
-      const float y0 = orig_y[i];
-      const float near_inner = std::exp(-std::pow((y0 - mouth_ctr.y) / (0.0040f * h_scale), 2.0f));
+      const float dy_s0 = orig_y[i] - eval_stom_y0(std::fabs(orig_x[i]));
+      const float near_inner = std::exp(-std::pow(dy_s0 / (0.0044f * h_scale), 2.0f));
       const float lat_fade = 1.0f - smoothstep01(0.028f * h_scale, 0.038f * h_scale, ax);
       const float seal_w = near_inner * lat_fade * w_m;
       if (seal_w > 1e-3f) {
-        pts[i].y += (y_seam - pts[i].y) * (0.96f * seal_w);
-        pts[i].z += 0.0028f * seal_w * h_scale;
+        pts[i].y += (y_seam - pts[i].y) * (0.98f * seal_w);
+        pts[i].z += 0.0032f * seal_w * h_scale;
       }
     }
   }

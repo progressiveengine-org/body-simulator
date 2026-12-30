@@ -486,7 +486,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       for (size_t i = 0; i < nv; ++i) {
         if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
         const V3& p = f_pos[i];
-        const float y_lo_t = is_sabine_braid ? (ear_min_y + 0.012f * h_scale) : (ear_max_y - 0.004f * h_scale);
+        const float y_lo_t = is_sabine_braid ? (ear_min_y + 0.012f * h_scale) : (ear_max_y + 0.003f * h_scale);
         const float y_hi_t = ear_max_y + (is_sabine_braid ? 0.052f : 0.036f) * h_scale;
         const float z_lo_t = ear_z_ant - (is_sabine_braid ? 0.008f : 0.002f) * h_scale;
         const float z_hi_t = ear_z_ant + (is_sabine_braid ? 0.046f : 0.030f) * h_scale;
@@ -508,10 +508,10 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
                                           : (is_sabine_braid ? (0.034f + 0.038f * rand01(wseed + 3u))
                                                              : (0.032f + 0.042f * rand01(wseed + 3u)))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
-        // Pre-auricular ear-tuck wisps: Hannah sweeps cleanly back; Sabine drapes soft ginger face-framing wisps!
-        const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.10f, -0.02f + 0.22f * rand01(wseed + 7u), -0.96f})
+        // Pre-auricular ear-tuck wisps: Hannah sweeps cleanly back; Sabine drapes soft ginger wisps smoothly along temple/jaw!
+        const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.10f, 0.08f + 0.22f * rand01(wseed + 7u), -0.96f})
                                          : (is_sabine_braid
-                                                ? norm3(V3{-s * 0.06f, -0.84f, -0.50f + 0.22f * rand_signed(wseed + 7u)})
+                                                ? norm3(V3{-s * 0.14f, -0.88f, -0.28f + 0.24f * rand_signed(wseed + 7u)})
                                                 : norm3(V3{s * 0.08f, -0.92f, -0.25f}));
         const V3 tang = norm3(raw_dir - rn * dot3(raw_dir, rn));
         const V3 lat = norm3(cross3(tang, rn));
@@ -519,10 +519,14 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         constexpr int kWS = 10;
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
-          const float bow_amp = (tidy_ponytail ? 0.0012f : (is_sabine_braid ? 0.0020f : 0.0018f)) * u * h_scale;
-          const float lift_amp = (tidy_ponytail ? 0.0008f : (is_sabine_braid ? 0.0011f : 0.0012f)) * std::sin(u * kPi) * h_scale;
+          const float bow_amp = (tidy_ponytail ? 0.0012f : (is_sabine_braid ? 0.0018f : 0.0018f)) * u * h_scale;
+          const float lift_amp = (tidy_ponytail ? 0.0008f : (is_sabine_braid ? 0.0010f : 0.0012f)) * std::sin(u * kPi) * h_scale;
           V3 q = root_w + tang * (wlen * u) + lat * (std::sin(u * 1.6f * kPi + wph) * bow_amp) + rn * lift_amp;
           q = deflect_around_auricles(q);
+          if (is_sabine_braid) {
+            const float max_wx = std::min(f_pos[vi].x * s + 0.0038f * h_scale, ear_x_root + 0.0045f * h_scale);
+            if (q.x * s > max_wx) q.x = s * max_wx;
+          }
           const float clr_k = tidy_ponytail ? (0.00040f + 0.00055f * u)
                                             : (is_sabine_braid ? (0.00065f + 0.00110f * u) : (0.0008f + 0.0012f * u));
           q = collider.push_outside(q, clr_k * h_scale);
@@ -688,7 +692,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
           const V3& p = f_pos[i];
           if (p.x * s >= 0.036f * h_scale &&
-              p.y >= ear_min_y + 0.018f * h_scale && p.y <= head_c.y + 0.095f * h_scale &&
+              p.y >= ear_max_y + 0.002f * h_scale && p.y <= head_c.y + 0.095f * h_scale &&
               p.z >= ear_z_ant - 0.020f * h_scale && p.z <= head_c.z + 0.068f * h_scale &&
               atlas->follicles[i * 4u] >= 18u && atlas->follicles[i * 4u] <= 215u) {
             temple_veil_v.push_back(static_cast<uint32_t>(i));

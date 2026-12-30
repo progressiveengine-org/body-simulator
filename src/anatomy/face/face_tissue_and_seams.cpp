@@ -204,9 +204,8 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H68/v244 Flush Exterior Collar Rim (+0.18 mm outside torso): eliminates acute grazing-angle
-          // mesh-intersection micro-slivers on Hannah side profiles while keeping NeckCollarSeam ~0.18 mm!
-          const V3 seated = best_tp + best_tn * (0.00018f * h_scale);
+          // Phase H71/v246 Exact Tangent-Flush 0.000 mm Collar Seat (zero overhanging step shadow on anterior & side neck!)
+          const V3 seated = best_tp;
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }

@@ -425,7 +425,7 @@ void HairBuildState::build_scalp_layer() {
             const float diag_part = diag_conv + lock_wave +
                                     ((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
                                         smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
-                                        0.0085f * h_scale * std::sin(t * kPi * 0.92f);
+                                        (cfg.gather == GatherKind::SideBraid ? 0.0022f : 0.0085f) * h_scale * std::sin(t * kPi * 0.92f);
             const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f + rand_signed(seed + 19u) * 0.0048f) *
                                 h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;

@@ -761,9 +761,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto s = sabine_pigment::sample_macro_chromophores(u, v);
         mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
       }
-      float pheo_bal = 0.50f + (p.is_sabine_1to1 ? (0.16f * mac_env * non_lip) : (p.is_kira_1to1 ? (-0.18f * mac_env * non_lip) : 0.0f));
+      float pheo_bal = 0.50f + (p.is_sabine_1to1 ? (0.20f * mac_env * non_lip) : (p.is_kira_1to1 ? (-0.22f * mac_env * non_lip) : 0.0f));
       const float fh_smooth = 1.0f - 0.58f * forehead_m * (1.0f - age_01);
-      const float hero_mel_off = p.is_lukas_1to1 ? -0.016f : (p.is_kira_1to1 ? -0.008f : (p.is_sabine_1to1 ? -0.092f : 0.015f));
+      const float hero_mel_off = p.is_lukas_1to1 ? -0.016f : (p.is_kira_1to1 ? -0.020f : (p.is_sabine_1to1 ? -0.092f : 0.015f));
       const float hero_mel_mul = p.is_lukas_1to1 ? 1.05f : (p.is_kira_1to1 ? 1.12f : (p.is_sabine_1to1 ? 1.05f : 1.15f));
       float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.06f : 0.17f) +
                   (n_med - 0.5f) * (has_hero_mac ? 0.032f : 0.11f) * fh_smooth +
@@ -771,7 +771,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                   (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + hero_mel_off * mac_env) * hero_mel_mul * non_lip)
                                 : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) +
                   (p.is_lukas_1to1 ? (lip.vermilion_01 * 0.028f) : 0.0f) -
-                  (p.is_kira_1to1 ? (clamp01(nose_bridge_m + nose_tip_m * 0.85f) * 0.038f * non_lip) : 0.0f) -
+                  (p.is_kira_1to1 ? ((clamp01(nose_bridge_m + nose_tip_m * 0.85f) * 0.054f + forehead_m * 0.022f) * non_lip) : 0.0f) -
                   lip.white_roll_01 * (0.062f + 0.055f * mel_shield);
 
       // Phase H4/H11/K1/v230 Living Asymmetric Natural MC1R/IRF4 Ephelides Freckles (140-segment calibrated!):
