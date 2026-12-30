@@ -879,7 +879,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                  (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
                   periorb_m * 0.055f * (1.0f - 0.78f * lid_crease) + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
                   chin_m * 0.065f + cap_val * 0.12f) * vasc_vis +
-                 lip.vermilion_01 * ((p.is_hannah_1to1 ? 0.22f : 0.27f) * (1.0f - (p.is_hannah_1to1 ? 0.10f : 0.0f) * smoothstep01(0.349f, 0.362f, v))) +
+                 lip.vermilion_01 * ((p.is_hannah_1to1 ? 0.24f : 0.27f) * (1.0f - (p.is_hannah_1to1 ? 0.08f : 0.0f) * smoothstep01(0.349f, 0.362f, v))) +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
       // Lukas signature right-cheek mole papule deperfusion (triggers strictly on sp_eu >= 0.095, zero effect on freckles)
       const float mole_pap = p.is_lukas_1to1 ? (smoothstep01(0.095f, 0.175f, static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f)) * non_lip) : 0.0f;
@@ -1105,12 +1105,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                            smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.080f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
       // Phase H34/v230 Natural Brow Follicle Bed on Hannah (0.22f closes +8.4 L* brow lightness gap!)
-      const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.22f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
+      const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.26f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
       px_foll_ao += br_bed * br_stroke * std::max(0.09f, br_mel_w - 0.14f * p.hair_graying_01);
 
-      // Phase K21 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed synced 1:1 to raised arched Kira hairline!
+      // Phase K21/H67 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed synced 1:1 to lowered Hannah hairline!
       const float fem_arch_v = (!p.is_male)
-                                   ? ((p.is_hannah_1to1 ? 0.004f : (p.is_kira_1to1 ? 0.044f : 0.014f)) +
+                                   ? ((p.is_hannah_1to1 ? -0.026f : (p.is_kira_1to1 ? 0.044f : 0.014f)) +
                                       (p.is_kira_1to1 ? 0.0f : (0.007f * smoothstep01(0.022f, 0.068f, adu) *
                                                                 (1.0f - smoothstep01(0.092f, 0.145f, adu)))))
                                    : 0.0f;

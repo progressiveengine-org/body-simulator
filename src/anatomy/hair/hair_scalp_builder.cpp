@@ -90,7 +90,7 @@ void HairBuildState::build_scalp_layer() {
           // the hairline & temples — 100% eliminates the jagged dark stepped polygon wig edge in `v212`!
           const float front_z0 = (cfg.gather == GatherKind::HighPonytail) ? 0.022f : 0.016f;
           const float front_recess = smoothstep01(head_c.z + front_z0 * h_scale, head_c.z + 0.058f * h_scale, f_pos[vi].z);
-          const float temp_recess = smoothstep01(ear_z_ant - 0.018f * h_scale, ear_z_ant + 0.016f * h_scale, f_pos[vi].z) *
+          const float temp_recess = smoothstep01(ear_z_ant + 0.002f * h_scale, ear_z_ant + 0.026f * h_scale, f_pos[vi].z) *
                                     (1.0f - smoothstep01(head_c.y + 0.052f * h_scale, head_c.y + 0.090f * h_scale, f_pos[vi].y));
           float rec_tuck = 0.0f;
           if (!opt.preserve_morph_topology && cfg.recession_m > 0.001f) {
@@ -182,9 +182,9 @@ void HairBuildState::build_scalp_layer() {
         const float wc = static_cast<float>(atlas->follicles[c * 4u]) / 255.0f;
         const float w_avg = (wa + wb + wc) / 3.0f;
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
-        const bool is_pt_temple = (cfg.gather == GatherKind::HighPonytail && std::fabs(ctr.x) > 0.042f * h_scale &&
-                                   ctr.y >= ear_max_y - 0.012f * h_scale && ctr.y <= head_c.y + 0.070f * h_scale &&
-                                   ctr.z >= ear_z_ant - 0.026f * h_scale && ctr.z <= head_c.z + 0.052f * h_scale);
+        const bool is_pt_temple = (cfg.gather == GatherKind::HighPonytail && std::fabs(ctr.x) > 0.040f * h_scale &&
+                                   ctr.y >= ear_max_y - 0.006f * h_scale && ctr.y <= head_c.y + 0.070f * h_scale &&
+                                   ctr.z >= ear_z_post - 0.010f * h_scale && ctr.z <= head_c.z + 0.052f * h_scale);
         if (w_avg < (is_pt_temple ? 0.14f : 0.44f)) continue;
         if (cfg.gather == GatherKind::HighPonytail && ctr.z < ear_z_ant + 0.008f * h_scale && ctr.y < ear_min_y + 0.016f * h_scale) continue;
         float rec_w = 1.0f;
@@ -226,7 +226,7 @@ void HairBuildState::build_scalp_layer() {
     }
 
     // Phase H54 Reference High-Occiput Ponytail Anchor Projected Outside Live Skull Collider
-    const V3 tie_dir_h = norm3(V3{0.004f, 0.058f, -0.092f});
+    const V3 tie_dir_h = norm3(V3{0.004f, 0.028f, -0.096f});
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
                           ? (head_c + tie_dir_h * (collider.query_radius(tie_dir_h) + 0.0105f * h_scale))
                           : ((cfg.gather == GatherKind::HighMessyBun)
@@ -323,7 +323,7 @@ void HairBuildState::build_scalp_layer() {
             const float off0 = std::max(0.0f, r0_len - r_skull0);
             const float off1 = std::max(0.0f, r1_len - r_skull1);
             const float front_z_w = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.068f * h_scale, root_p.z);
-            const float root_calm = 1.0f - 0.56f * front_z_w;
+            const float root_calm = 1.0f - 0.78f * front_z_w;
             const V3 sv_raw = cross3(to_tie, V3{0.0f, 1.0f, 0.0f});
             const V3 side_v = (len3(sv_raw) > 1e-4f) ? norm3(sv_raw) : V3{1.0f, 0.0f, 0.0f};
             const float r_off = root_p.x + 0.011f * h_scale;
@@ -356,11 +356,14 @@ void HairBuildState::build_scalp_layer() {
                                       std::sin(t * kPi * 0.85f);
               const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0028f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0022f) * std::sin(t * kPi);
               const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * weave_amp + rand_signed(seed + 19u) * 0.0009f) * std::sin(t * kPi);
+              const float side_lat = smoothstep01(0.36f, 0.72f, std::fabs(dt.x));
+              const float sleek_w = (1.0f - 0.78f * side_lat) * (1.0f - 0.55f * temple_lat);
+              const float loft_t = smoothstep01(0.05f + 0.10f * front_z_w, 0.34f + 0.14f * front_z_w, t);
               const float lock_loft = is_flyaway
                                           ? (0.0010f + 0.0014f * rand01(seed + 31u)) * std::sin(t * kPi)
-                                          : ((0.0034f + 0.0038f * top_apex + 0.0008f * front_z_w + lock_crest * 0.0022f + (is_cross_strand ? 0.0008f : 0.0f)) * std::sin(t * kPi * 0.94f) * (1.0f - 0.68f * temple_lat) * smoothstep01(0.05f, 0.34f, t));
+                                          : ((0.0018f + 0.0018f * top_apex + 0.0003f * front_z_w + lock_crest * 0.0014f + (is_cross_strand ? 0.0006f : 0.0f)) * std::sin(t * kPi * 0.94f) * sleek_w * loft_t);
               const float radial_off = off_blend +
-                                       ((0.0008f + lift * 0.48f * smoothstep01(0.04f, 0.28f, t) * (1.0f - 0.55f * temple_lat) + lock_loft) * env_t + (is_flyaway ? 0.0009f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
+                                       ((0.0005f + lift * 0.24f * smoothstep01(0.08f + 0.08f * front_z_w, 0.34f + 0.12f * front_z_w, t) * sleek_w + lock_loft) * env_t + (is_flyaway ? 0.0009f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
               V3 q = head_c + dt * (r_surf + std::max(0.0f, radial_off));
               const float sway_w = (temple_lat * 0.008f + front_z_w * 0.010f) * std::sin(t * kPi * 0.85f) * h_scale;
               q = q + side_v * (((diag_conv + lock_wave + clump_pull + cross_drift) * env_t) + weave * h_scale)
@@ -722,16 +725,14 @@ void HairBuildState::build_scalp_layer() {
           // Phase H32/K19 Exact 1:1 Female Forehead Hairline Arch:
           // Hannah (`0.0250f`): drops frontal hairline -7.5 mm directly onto cyan REF contour (`-78 mm` above eyes);
           // Kira (`0.0175f` centered on off-center part `x=-18 mm`, ZERO temple recession): graceful rounded oval forehead!
-          const float lat_fade = 1.0f - smoothstep01(0.058f, 0.082f, ax);
-          const float temp_recess_c = is_kira_hl ? 0.0f : (0.0040f * smoothstep01(0.022f, 0.050f, ax) * (1.0f - smoothstep01(0.058f, 0.082f, ax)));
-          const float left_soft = is_kira_hl ? 0.0f : (-0.0022f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade);
-          // Graceful soft female oval forehead arch (gentle 15 mm lift snapped onto curved skull -> ZERO floating forehead wires!)
+          const float lat_fade = 1.0f - smoothstep01(0.068f, 0.092f, ax);
+          const float temp_recess_c = is_kira_hl ? 0.0f : (0.0003f * smoothstep01(0.022f, 0.052f, ax) * (1.0f - smoothstep01(0.062f, 0.086f, ax)));
+          const float left_soft = is_kira_hl ? 0.0f : (-0.0018f * smoothstep01(-0.012f, -0.056f, p.x / h_scale) * lat_fade);
           const float dx_khl = (p.x / h_scale) / 0.048f;
           const float oval_curve = (is_kira_hl
                                         ? (0.0095f * std::exp(-dx_khl * dx_khl * 1.25f))
-                                        : (0.0185f * std::pow(1.0f - smoothstep01(0.008f, 0.062f, ax), 1.15f) + temp_recess_c + left_soft)) * lat_fade;
-          // Phase H60 Smooth Oval Forehead Trim: dissolves discrete atlas-triangle V-teeth along Hannah's hairline!
-          const float hl_floor_y = head_c.y + (0.080f - 0.016f * smoothstep01(0.016f, 0.062f, ax)) * h_scale;
+                                        : (0.0040f * std::pow(1.0f - smoothstep01(0.008f, 0.068f, ax), 1.15f) + temp_recess_c + left_soft)) * lat_fade;
+          const float hl_floor_y = head_c.y + (0.067f - 0.032f * smoothstep01(0.008f, 0.072f, ax)) * h_scale;
           const float vtooth_trim = (!is_kira_hl && p.y < hl_floor_y) ? ((hl_floor_y - p.y) / h_scale * 1.12f * lat_fade) : 0.0f;
           const float arch_m = (oval_curve + vtooth_trim +
                                 (0.0012f * std::sin(p.x * 78.0f + 0.7f) +
@@ -754,7 +755,7 @@ void HairBuildState::build_scalp_layer() {
           // Phase H49 Organic Staggered Anterior Hairline Setback (`+-6.5 mm` dissolves ruler-straight profile forehead edge!)
           const float front_set_u = is_ponytail_sleek_under
                                         ? (smoothstep01(head_c.z + 0.020f * h_scale, head_c.z + 0.064f * h_scale, smp.pos.z) *
-                                           (-0.0008f + 0.0032f * rand01(seed + 17u)) * h_scale)
+                                           (-0.0032f + 0.0082f * rand01(seed + 17u)) * h_scale)
                                         : 0.0f;
           const V3 up_back_u = norm3(V3{0.0f, 0.42f, -0.90f} - smp.nrm * dot3(V3{0.0f, 0.42f, -0.90f}, smp.nrm));
           V3 rp = (cfg.gather != GatherKind::None || is_kira_waves)
@@ -815,7 +816,7 @@ void HairBuildState::build_scalp_layer() {
           const float front_edge = (1.0f - smoothstep01(0.46f, 0.82f, smp.weight_01)) *
                                    smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.056f * h_scale, smp.pos.z);
           const V3 back_dir = norm3(V3{0.0f, 0.22f, -0.97f} - smp.nrm * dot3(V3{0.0f, 0.22f, -0.97f}, smp.nrm));
-          const float setback_m = front_edge * (is_ponytail_sleek ? (0.0014f + 0.0010f * rand01(gseed + 29u))
+          const float setback_m = front_edge * (is_ponytail_sleek ? (-0.0022f + 0.0074f * rand01(gseed + 29u))
                                                                   : (0.0018f + 0.0042f * rand01(gseed + 29u))) * h_scale;
           const float sink_m = (cfg.gather != GatherKind::None)
                                    ? ((0.00012f + 0.00018f * front_edge) * h_scale)
@@ -950,17 +951,17 @@ void HairBuildState::build_scalp_layer() {
         // Skip on pulled-back `HighPonytail` (a pulled-back ponytail has NO center part; previously Layer B2 bypassed
         // `female_hairline_arch` and created the sharp downward V-spike widow's peak on Hannah's center forehead!)
         if (!parting_samp.empty() && cfg.gather != GatherKind::HighPonytail && !is_lukas_sweep) {
-          const size_t n_part = static_cast<size_t>(std::max(180.0f, (is_kira_waves ? 1800.0f : 540.0f) * dens_sc));
+          const bool seal_part = (is_kira_waves || cfg.gather == GatherKind::SideBraid);
+          const size_t n_part = static_cast<size_t>(std::max(180.0f, (is_kira_waves ? 1800.0f : (seal_part ? 1400.0f : 540.0f)) * dens_sc));
           for (size_t pi = 0; pi < n_part; ++pi) {
             const uint32_t pseed = 0x9A87u + static_cast<uint32_t>(pi * 2654435761u);
             const auto smp = parting_samp.sample(pseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            // Phase K19/K23 Tight Interwoven Off-Center Parting Seal (`0.26f` pull -> kills wide flat pale scalp wedge!)
-            const float pull_frac = is_kira_waves ? 0.26f : 0.42f;
+            const float pull_frac = seal_part ? 0.22f : 0.42f;
             const float pull_x = cfg.part_x * h_scale + (smp.pos.x - cfg.part_x * h_scale) * pull_frac +
-                                 rand_signed(pseed + 9u) * (is_kira_waves ? 0.0044f : 0.0028f) * h_scale;
+                                 rand_signed(pseed + 9u) * (seal_part ? 0.0044f : 0.0028f) * h_scale;
             V3 rp{pull_x, smp.pos.y, smp.pos.z};
             if (is_kira_waves) rp = rp + female_hairline_arch(smp.pos, smp.nrm);
-            rp = collider.push_outside(rp, (is_kira_waves ? 0.00055f : -0.00045f) * h_scale);
+            rp = collider.push_outside(rp, (seal_part ? 0.00060f : -0.00045f) * h_scale);
             build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.38f + 0.22f * rand01(pseed + 3u), spine);
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
@@ -1257,6 +1258,7 @@ void HairBuildState::build_scalp_layer() {
                 spine.swap(sm);
               }
               const uint8_t r_mat = pick_strand_mat(rseed, r0, false);
+              if ((ri & 1u) == 0u) { emit_tapered_strand_tube(scalp_mesh, spine, 0.00040f * shaft_scale * h_scale, 1.35f, r_mat, 4u, 4u, 1.0f, 0.48f, 0.86f, 0.0f, false); }
               for (int rf = 0; rf < 3; ++rf) {
                 const uint32_t fs = rseed ^ static_cast<uint32_t>((rf + 1) * 374761393u);
                 std::vector<V3> rsp = spine;

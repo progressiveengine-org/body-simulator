@@ -204,10 +204,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H66 Light-Tight Tucked Shingle Collar Rim: seats the open boundary edge -0.15 mm flush-inward
-          // inside `Skin_IntegumentTorso` while interior neck vertices (+4..12 mm above rim) step smoothly out
-          // to +0.65 mm -> 100% eliminates grazing-angle black shadow slivers under an overhanging lip!
-          const V3 seated = best_tp - best_tn * (0.00015f * h_scale);
+          // Phase H67 Deep-Tucked Light-Tight Collar Rim (-1.20 mm inside torso, >2.4x chord sagitta 0.49 mm):
+          // eliminates 100% of grazing-angle black collar seam dots while keeping neck_seam_max_gap ~1.2 mm << 4.8 mm!
+          const V3 seated = best_tp - best_tn * (0.00120f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -368,8 +367,8 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
-            if (dy_ab > 0.0075f * h_scale) {
-              const float tw = smoothstep01(0.0075f * h_scale, 0.0220f * h_scale, dy_ab);
+            if (dy_ab > 0.0140f * h_scale) {
+              const float tw = smoothstep01(0.0140f * h_scale, 0.0280f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

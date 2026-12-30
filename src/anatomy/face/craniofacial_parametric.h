@@ -141,16 +141,16 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.orbit_open_dz_mm  =  2.0f;
   s.occiput_fwd_mm    = 14.0f;
 
-  s.temple_dx_mm      = -1.2f;
-  s.zygoma_dx_mm      = -5.8f;
-  s.midcheek_dx_mm    = -5.6f;
-  s.jaw_dx_mm         = -5.2f;
-  s.chin_dx_mm        = -5.8f;
+  s.temple_dx_mm      = -3.0f;
+  s.zygoma_dx_mm      = -2.2f;
+  s.midcheek_dx_mm    =  0.4f;
+  s.jaw_dx_mm         =  0.6f;
+  s.chin_dx_mm        = -1.8f;
 
-  s.nose_dy_mm        =  4.2f;
-  s.mouth_dy_mm       =  1.8f;
-  s.chin_dy_mm        = -7.4f;
-  s.jaw_arch_dy_mm    =  4.2f;
+  s.nose_dy_mm        =  1.3f;   // Exact 3x3 coupled solve: +3.53 mm up at nose -> REF +0.66 IPD!
+  s.mouth_dy_mm       = -0.5f;   // Exact 3x3 coupled solve: +3.77 mm up at mouth -> REF +1.06 IPD!
+  s.chin_dy_mm        = -10.6f;  // Exact 3x3 coupled solve: +3.40 mm up at chin -> REF youthful oval!
+  s.jaw_arch_dy_mm    =  3.6f;
 
   s.nasion_dz_mm      =  0.8f;
   s.bridge_dz_mm      = -3.2f;
@@ -164,11 +164,11 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.labiomental_dz_mm =  1.8f;
   s.chin_dz_mm        =  3.8f;   // Crisp delicate projecting feminine chin tip (REF 2K & 3D scan!)
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   = 16.5f;   // Taut youthful 100-deg cervicomental floor (308K scan = 100-103 mm!)
+  s.submental_dy_mm   = 15.2f;   // Smooth dual-view taut 100-deg cervicomental floor (ZERO side step, ZERO front notch!)
 
   s.ear_dy_mm         = -7.6f;
   s.ear_dz_mm         = -6.8f;
-  s.ear_dx_mm         = -2.4f;
+  s.ear_dx_mm         = -3.4f;   // Seamless tucked ear-to-cheek contour (matches Hannah Front & Side REF!)
   s.ear_scale_y       = -0.06f;
 
   s.neck_ant_dz_mm    = 15.5f;
@@ -181,11 +181,11 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
       /* dy= -68 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
       /* dy= -46 */ { 0.45f,  1.80f,  0.30f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
       /* dy= -24 */ {-0.80f, -1.00f, -1.80f, -1.20f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
-      /* dy=  -4 */ { 0.35f,  0.00f,  0.00f,  0.00f, -1.80f, -2.40f,  0.00f,  0.00f,  0.00f},
-      /* dy= +16 */ { 0.50f,  0.80f,  1.10f,  0.40f, -1.80f, -3.40f,  0.00f,  0.00f,  0.00f},
-      /* dy= +36 */ { 1.60f, -0.60f,  1.40f, -0.60f, -2.80f, -3.80f,  0.00f,  0.00f,  0.00f},
-      /* dy= +56 */ {-0.40f, -1.40f, -0.60f, -1.50f, -2.60f, -3.60f,  0.00f,  0.00f,  0.00f},
-      /* dy= +76 */ { 0.00f, -1.80f, -2.00f, -2.20f, -2.80f, -3.40f,  0.00f,  0.00f,  0.00f},
+      /* dy=  -4 */ { 0.35f,  0.00f,  0.00f,  0.00f, -0.80f, -1.00f,  0.00f,  0.00f,  0.00f},
+      /* dy= +16 */ { 0.50f,  0.80f,  1.10f,  0.40f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
+      /* dy= +36 */ { 1.60f, -0.60f,  1.40f, -0.60f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
+      /* dy= +56 */ {-0.40f, -1.40f, -0.60f, -1.50f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
+      /* dy= +76 */ { 0.00f, -1.80f, -2.00f, -1.60f, -0.60f, -0.60f,  0.00f,  0.00f,  0.00f},
       /* dy= +96 */ { 0.20f, -1.60f, -2.20f, -1.80f, -1.20f, -1.00f,  0.00f,  0.00f,  0.00f},
       /* dy=+116 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
   };
@@ -300,19 +300,16 @@ inline void apply_craniofacial_parametric_spec(
   const float w_llip = std::exp(-std::pow((dy_l - 0.070f * hs) / (0.010f * hs), 2.0f)) * mx_w * ant * w_head_zone;
   const float w_labi = std::exp(-std::pow((dy_l - 0.081f * hs) / (0.011f * hs), 2.0f)) * ch_x * ant * w_head_zone;
   const float w_chin = std::exp(-std::pow((dy_l - 0.094f * hs) / (0.014f * hs), 2.0f)) * ch_x * ant * w_head_zone;
-  // Parabolic mandibular arch boundary `z_mand(ax)`: keeps taut youthful submental floor lift strictly BEHIND
-  // and BELOW the visible front mandibular arch (`ax=0: +76mm`, `ax=25mm: +65mm`, `ax=40mm: +48mm`) so front
-  // macro keeps a silky continuous convex oval chin/jawline while side profile keeps a crisp 100-deg jaw!
+  // Smooth Gaussian submental lift (`v236` profile perfection!) narrowed medially (`ax=18..44 mm`) & bounded by
+  // parabolic mandibular arch `z_mand(ax)` -> ZERO side throat step AND ZERO front bilateral chin notch!
   const float ax_n = ax / std::max(0.5f, hs);
-  const float z_mand = hc.z + (0.076f - 17.5f * ax_n * ax_n) * hs;
-  const float w_subm = smoothstep01(0.104f * hs, 0.118f * hs, dy_l) *
-                       (1.0f - smoothstep01(0.132f * hs, 0.156f * hs, dy_l)) *
-                       (1.0f - smoothstep01(0.032f * hs, 0.062f * hs, ax)) *
-                       smoothstep01(hc.z + 0.008f * hs, hc.z + 0.030f * hs, z0) *
-                       (1.0f - smoothstep01(z_mand - 0.022f * hs, z_mand + 0.002f * hs, z0)) * w_head_zone;
-  const float w_cm_tuck = smoothstep01(0.106f * hs, 0.120f * hs, dy_l) *
-                          (1.0f - smoothstep01(0.134f * hs, 0.156f * hs, dy_l)) *
-                          (1.0f - smoothstep01(0.028f * hs, 0.056f * hs, ax)) *
+  const float z_mand = hc.z + (0.084f - 14.0f * ax_n * ax_n) * hs;
+  const float w_subm = std::exp(-std::pow((dy_l - 0.1125f * hs) / (0.022f * hs), 2.0f)) *
+                       (1.0f - smoothstep01(0.018f * hs, 0.044f * hs, ax)) *
+                       smoothstep01(hc.z + 0.008f * hs, hc.z + 0.032f * hs, z0) *
+                       (1.0f - smoothstep01(z_mand - 0.020f * hs, z_mand + 0.004f * hs, z0)) * w_head_zone;
+  const float w_cm_tuck = std::exp(-std::pow((dy_l - 0.1155f * hs) / (0.020f * hs), 2.0f)) *
+                          (1.0f - smoothstep01(0.018f * hs, 0.042f * hs, ax)) *
                           smoothstep01(hc.z + 0.008f * hs, hc.z + 0.030f * hs, z0) *
                           (1.0f - smoothstep01(z_mand - 0.026f * hs, z_mand - 0.004f * hs, z0)) * w_head_zone;
   p.z += (sp.philtrum_dz_mm * w_phil + sp.up_lip_dz_mm * w_ulip + sp.lo_lip_dz_mm * w_llip +

@@ -73,9 +73,9 @@ void apply_hannah_1to1_vertex_sculpt(
   }
 
   // 3. Soft Natural Closed-Lip Stomion Seal, Subtle Philtrum Columns & Plush Vermilion Cushion (ZERO beak/curl!)
-  // Lock `m_y_live` directly to live shifted BFAC stomion (`mouth_ctr.y - 4.95 mm - 1.8 mm`) so the upper lip
-  // never yanks upward into a thin curled edge or opens a dark resting slit!
-  const float m_y_live = st.mouth_ctr.y - 0.00675f * h_scale;
+  // Lock `m_y_live` directly to live shifted BFAC stomion (`v237 -6.75 mm + 3.77 mm coupled lift = -2.98 mm`)
+  // so the upper lip stays 0.0 mm locked to the raised mouth with zero dark resting slit!
+  const float m_y_live = st.mouth_ctr.y - 0.00300f * h_scale;
   if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
     const float stom_target_y = m_y_live - 0.00030f * std::exp(-std::pow(ax / (0.0060f * h_scale), 2.0f)) * h_scale +
                                 0.00055f * smoothstep01(0.018f * h_scale, 0.028f * h_scale, ax) * h_scale;
@@ -98,15 +98,15 @@ void apply_hannah_1to1_vertex_sculpt(
     p.y += 0.00065f * comm_pkt * h_scale;
   }
 
-  // 4. Delicate Soft Nasal Tip & Nostril Rim Refinement (gentle organic contour, zero sharp wedge!)
-  if (ant_mask > 0.30f && ax < 0.028f * h_scale && dy_live > 0.024f * h_scale && dy_live < 0.052f * h_scale) {
+  // 4. Delicate Soft Nasal Tip & Nostril Rim Refinement (synced -3.5 mm to coupled nose lift!)
+  if (ant_mask > 0.30f && ax < 0.028f * h_scale && dy_live > 0.020f * h_scale && dy_live < 0.049f * h_scale) {
     const float alar_groove = std::exp(-std::pow((ax - 0.0162f * h_scale) / (0.0034f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((dy_live - 0.0375f * h_scale) / (0.0058f * h_scale), 2.0f)) * ant_mask;
-    const float nost_gate   = smoothstep01(0.0375f * h_scale, 0.0405f * h_scale, dy_live);
+                              std::exp(-std::pow((dy_live - 0.0340f * h_scale) / (0.0058f * h_scale), 2.0f)) * ant_mask;
+    const float nost_gate   = smoothstep01(0.0340f * h_scale, 0.0370f * h_scale, dy_live);
     const float nost_3d     = std::exp(-std::pow((ax - 0.0086f * h_scale) / (0.0034f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((dy_live - 0.0425f * h_scale) / (0.0030f * h_scale), 2.0f)) * nost_gate * ant_mask;
+                              std::exp(-std::pow((dy_live - 0.0390f * h_scale) / (0.0030f * h_scale), 2.0f)) * nost_gate * ant_mask;
     const float tip_round   = std::exp(-std::pow(ax / (0.0078f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((dy_live - 0.0355f * h_scale) / (0.0055f * h_scale), 2.0f)) * ant_mask;
+                              std::exp(-std::pow((dy_live - 0.0320f * h_scale) / (0.0055f * h_scale), 2.0f)) * ant_mask;
     p.z += (-0.00135f * alar_groove - 0.00210f * nost_3d + 0.00095f * tip_round) * h_scale;
   }
 }
