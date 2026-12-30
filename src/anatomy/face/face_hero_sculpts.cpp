@@ -46,29 +46,41 @@ void apply_hannah_1to1_vertex_sculpt(
     p.z += (-0.00105f * nl_groove + 0.00095f * nl_pad) * h_scale;
   }
 
-  // 2. Crisp Almond Eyelid Corner & Open Pretarsal Upper-Lid Crease (ZERO deep cave trench!)
+  // 2. Crisp Almond Eyelid Fissure, High Arch, Positive Canthal Tilt & Supratarsal Crease (v254 2mm-grid 1:1!)
   const float lid_mask = clamp01(w_lid_up + w_lid_lo);
-  if (ant_mask > 0.20f && ax < 0.055f * h_scale && std::fabs(dy_live) < 0.028f * h_scale) {
-    const float med_pull = std::exp(-std::pow((ax - (eye_x - 0.0110f * h_scale)) / (0.0074f * h_scale), 2.0f)) *
-                           std::exp(-std::pow((p.y - (eye_y - 0.0016f * h_scale)) / (0.0085f * h_scale), 2.0f)) * ant_mask;
-    const float lat_pull = std::exp(-std::pow((ax - (eye_x + 0.0132f * h_scale)) / (0.0078f * h_scale), 2.0f)) *
-                           std::exp(-std::pow((p.y - (eye_y - 0.0010f * h_scale)) / (0.0085f * h_scale), 2.0f)) * ant_mask;
+  if (ant_mask > 0.20f && ax < 0.056f * h_scale && std::fabs(dy_live) < 0.028f * h_scale) {
+    // Tight medial teardrop caruncle convergence (narrow 4.4 mm sigma keeps central upper eyelid arch open!)
+    const float med_pull = std::exp(-std::pow((ax - (eye_x - 0.0122f * h_scale)) / (0.0044f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (eye_y - 0.0018f * h_scale)) / (0.0072f * h_scale), 2.0f)) * ant_mask;
+    // Snug, slightly upturned lateral almond canthus (-1.25 mm narrower X, +0.95 mm positive canthal lift!)
+    const float lat_pull = std::exp(-std::pow((ax - (eye_x + 0.0130f * h_scale)) / (0.0054f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (eye_y - 0.0008f * h_scale)) / (0.0076f * h_scale), 2.0f)) * ant_mask;
     const float lo_shelf_w = std::max(w_lid_lo, smoothstep01(0.12f, 0.55f, w_lid_lo) * 0.88f);
-    p.x -= sx * 0.0028f * med_pull * (0.55f + 0.45f * lid_mask) * h_scale;
-    p.y += (-0.0022f * w_lid_up + 0.0012f * lo_shelf_w) * med_pull * h_scale;
-    p.x += sx * 0.0010f * lat_pull * (0.50f + 0.50f * lid_mask) * h_scale;
-    const float up_open = std::exp(-std::pow((ax - (eye_x + 0.0005f * h_scale)) / (0.0105f * h_scale), 2.0f)) *
+    p.x -= sx * 0.0006f * med_pull * (0.55f + 0.45f * lid_mask) * h_scale;
+    p.y += (-0.0011f * w_lid_up + 0.0009f * lo_shelf_w) * med_pull * h_scale;
+    p.x -= sx * 0.00125f * lat_pull * (0.50f + 0.50f * lid_mask) * h_scale;
+    p.y += 0.00095f * lat_pull * lid_mask * h_scale;
+    p.z += 0.00045f * lat_pull * lid_mask * h_scale;
+    // Graceful high rainbow upper-lid arch peaking slightly medial of pupil (+1.65 mm -> REF +4.8 mm!)
+    const float up_open = std::exp(-std::pow((ax - (eye_x - 0.0012f * h_scale)) / (0.0076f * h_scale), 2.0f)) *
                           ant_mask * w_lid_up;
-    p.y += 0.00085f * up_open * h_scale;
-    const float ex_arc = clamp01((ax - (eye_x - 0.014f * h_scale)) / (0.028f * h_scale));
-    const float eye_span_w = std::sin(ex_arc * kPi) * smoothstep01(eye_x - 0.016f * h_scale, eye_x - 0.009f * h_scale, ax) *
-                             (1.0f - smoothstep01(eye_x + 0.011f * h_scale, eye_x + 0.018f * h_scale, ax)) * ant_mask;
+    p.y += 0.00165f * up_open * h_scale;
+    // Smooth almond lower-lid hammock kissing lower iris rim (+0.85 mm central, +0.35 mm lateral lift -> REF -5.2 mm!)
+    const float lo_arch = std::exp(-std::pow((ax - (eye_x + 0.0010f * h_scale)) / (0.0108f * h_scale), 2.0f)) *
+                          ant_mask * lo_shelf_w;
+    const float lo_lat_lift = smoothstep01(eye_x + 0.0025f * h_scale, eye_x + 0.0125f * h_scale, ax) * lo_arch;
+    p.y += (0.00085f * lo_arch + 0.00035f * lo_lat_lift) * h_scale;
+    const float ex_arc = clamp01((ax - (eye_x - 0.0135f * h_scale)) / (0.0265f * h_scale));
+    const float eye_span_w = std::sin(ex_arc * kPi) * smoothstep01(eye_x - 0.0155f * h_scale, eye_x - 0.0085f * h_scale, ax) *
+                             (1.0f - smoothstep01(eye_x + 0.0100f * h_scale, eye_x + 0.0165f * h_scale, ax)) * ant_mask;
     if (eye_span_w > 0.01f) {
-      const float crease_y = eye_y + (0.0072f + 0.0024f * std::sin(ex_arc * kPi)) * h_scale;
-      const float sup_crease = std::exp(-std::pow((p.y - crease_y) / (0.0016f * h_scale), 2.0f)) * eye_span_w;
-      const float pretarsal  = std::exp(-std::pow((p.y - (crease_y - 0.0026f * h_scale)) / (0.0020f * h_scale), 2.0f)) * eye_span_w;
-      const float lo_orb_roll = std::exp(-std::pow((p.y - (eye_y - 0.0076f * h_scale)) / (0.0028f * h_scale), 2.0f)) * eye_span_w;
-      p.z += (-0.00195f * sup_crease + 0.00135f * pretarsal + 0.00105f * lo_orb_roll) * h_scale;
+      // Crisp arched supratarsal fold crease (`+8.2 mm` peak @ x=-1.5 mm) + luminous 3 mm pretarsal ribbon below it!
+      const float crease_y = eye_y + (0.0056f + 0.0026f * std::sin(std::pow(ex_arc, 0.88f) * kPi)) * h_scale;
+      const float sup_crease = std::exp(-std::pow((p.y - crease_y) / (0.00135f * h_scale), 2.0f)) * eye_span_w;
+      const float pretarsal  = std::exp(-std::pow((p.y - (crease_y - 0.0023f * h_scale)) / (0.00165f * h_scale), 2.0f)) * eye_span_w;
+      const float preseptal  = std::exp(-std::pow((p.y - (crease_y + 0.0025f * h_scale)) / (0.00240f * h_scale), 2.0f)) * eye_span_w;
+      const float lo_orb_roll = std::exp(-std::pow((p.y - (eye_y - 0.0073f * h_scale)) / (0.0024f * h_scale), 2.0f)) * eye_span_w;
+      p.z += (-0.00270f * sup_crease + 0.00145f * pretarsal + 0.00125f * preseptal + 0.00120f * lo_orb_roll) * h_scale;
     }
   }
 

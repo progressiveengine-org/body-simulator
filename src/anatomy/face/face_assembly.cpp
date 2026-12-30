@@ -503,7 +503,12 @@ void FaceHeadState::build_gullstrand_eyes_layer() {
   // Build bilateral clean-room Gullstrand physical eyeballs + caruncles + wet tear menisci + Pass 2T cornea/occlusion
   // Scale eyeballs synchronously with `kHeadPropScale = 1.095f` cranium sockets so iris & globe diameter match 1:1!
   if (opt.include_gullstrand_eyes) {
-    ProceduralBoneMesh eyes_mesh = build_gullstrand_eyes_mesh(res.live_landmarks, facs, h_scale * 1.095f);
+    CharacterGenotypePreset eye_cp{};
+    const bool is_hannah_eye = (!opt.preserve_morph_topology && opt.use_preset_identity &&
+                                parse_character_genotype_preset(genotype.preset_id, eye_cp) &&
+                                eye_cp == CharacterGenotypePreset::HannahMoeller);
+    ProceduralBoneMesh eyes_mesh = build_gullstrand_eyes_mesh(
+        res.live_landmarks, facs, h_scale * 1.095f, is_hannah_eye ? 1.115f : 1.0f);
     res.total_vertices_added += eyes_mesh.positions.size() / 3u;
     res.total_triangles_added += eyes_mesh.indices.size() / 3u;
     ++res.layers_built;

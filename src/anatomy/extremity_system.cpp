@@ -350,78 +350,207 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     }
   }
 
-  // Optional gentle anatomical resting finger curl (natural ergonomic standing posture vs rigid board hand!)
+  // Graceful feminine hand & phalangeal slenderness + smooth distal finger taper (`morph=1` & wrist-cuff invariant!):
+  // Replaces chunky cylindrical BodyParts3D finger shafts with slender artistic female digits tapering cleanly toward tips.
+  if (!opt.preserve_morph_topology && !is_male && age_f < 52.0f) {
+    const float fem_grace = 1.0f - smoothstep01(34.0f, 52.0f, age_f);
+    for (uint8_t pid = 0u; pid <= 1u; ++pid) {
+      // Measure palm center & wrist-to-knuckle span (leave wrist cuff `uy < 0.30` 100% untouched!)
+      V3 pm_min{1e9f, 1e9f, 1e9f}, pm_max{-1e9f, -1e9f, -1e9f};
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas->part_id[i] == pid && atlas->digit_id[i] == 0u) {
+          pm_min.x = std::min(pm_min.x, pts[i].x); pm_max.x = std::max(pm_max.x, pts[i].x);
+          pm_min.y = std::min(pm_min.y, pts[i].y); pm_max.y = std::max(pm_max.y, pts[i].y);
+          pm_min.z = std::min(pm_min.z, pts[i].z); pm_max.z = std::max(pm_max.z, pts[i].z);
+        }
+      }
+      const V3 pm_ctr = (pm_min + pm_max) * 0.5f;
+      const float pm_sy = std::max(0.03f, pm_max.y - pm_min.y);
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas->part_id[i] != pid || atlas->digit_id[i] != 0u) continue;
+        const float uy = clamp01((pm_max.y - pts[i].y) / pm_sy);
+        const float pw = smoothstep01(0.28f, 0.78f, uy) * fem_grace;
+        pts[i].x = pm_ctr.x + (pts[i].x - pm_ctr.x) * (1.0f - 0.11f * pw);
+        pts[i].z = pm_ctr.z + (pts[i].z - pm_ctr.z) * (1.0f - 0.08f * pw);
+      }
+      // Slender tapered phalanges per digit (1..5): slim radial girth 0.92 -> 0.80 toward fingertip + graceful +5% length!
+      for (uint8_t d = 1u; d <= 5u; ++d) {
+        float y_hi = -1e9f, y_lo = 1e9f;
+        for (size_t i = 0u; i < nv; ++i) {
+          if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] >= 1u) {
+            y_hi = std::max(y_hi, pts[i].y);
+            y_lo = std::min(y_lo, pts[i].y);
+          }
+        }
+        const float d_len = y_hi - y_lo;
+        if (d_len < 0.015f * h_scale) continue;
+        constexpr int kFBins = 12;
+        std::array<float, kFBins> bx{}, bz{};
+        std::array<int, kFBins> bc{};
+        for (size_t i = 0u; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] == 0u) continue;
+          const int b = std::clamp(static_cast<int>(clamp01((y_hi - pts[i].y) / d_len) * static_cast<float>(kFBins - 1)), 0, kFBins - 1);
+          bx[static_cast<size_t>(b)] += pts[i].x;
+          bz[static_cast<size_t>(b)] += pts[i].z;
+          ++bc[static_cast<size_t>(b)];
+        }
+        for (int b = 0; b < kFBins; ++b) {
+          if (bc[static_cast<size_t>(b)] > 0) {
+            bx[static_cast<size_t>(b)] /= static_cast<float>(bc[static_cast<size_t>(b)]);
+            bz[static_cast<size_t>(b)] /= static_cast<float>(bc[static_cast<size_t>(b)]);
+          }
+        }
+        for (size_t i = 0u; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] == 0u) continue;
+          const float u = clamp01((y_hi - pts[i].y) / d_len);
+          const float fb = u * static_cast<float>(kFBins - 1);
+          const int b0 = std::clamp(static_cast<int>(std::floor(fb)), 0, kFBins - 2);
+          const int b1 = b0 + 1;
+          const float tf = clamp01(fb - static_cast<float>(b0));
+          if (bc[static_cast<size_t>(b0)] == 0 || bc[static_cast<size_t>(b1)] == 0) continue;
+          const float cx = bx[static_cast<size_t>(b0)] * (1.0f - tf) + bx[static_cast<size_t>(b1)] * tf;
+          const float cz = bz[static_cast<size_t>(b0)] * (1.0f - tf) + bz[static_cast<size_t>(b1)] * tf;
+          const float slim = 1.0f - (0.08f + 0.12f * smoothstep01(0.08f, 0.92f, u)) * fem_grace;
+          pts[i].x = cx + (pts[i].x - cx) * slim;
+          pts[i].z = cz + (pts[i].z - cz) * slim;
+          if (d >= 2u) {
+            pts[i].y -= d_len * (0.055f * smoothstep01(0.05f, 0.95f, u) * fem_grace);
+          }
+        }
+      }
+    }
+  }
+
+  // Optional gentle anatomical resting finger curl (natural ergonomic 3-joint MCP+PIP+DIP cascade vs rigid claw!)
   // Phase G8: geriatric 90y hands naturally assume a relaxed 10-16 deg semi-flexed resting finger cascade + mild DIP clinodactyly!
   const float base_curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
   float curl = opt.preserve_morph_topology ? base_curl : std::max(base_curl, 0.42f * ger_e);
   if (!opt.preserve_morph_topology && has_clean_3d_body_frame(genome.preset_id)) {
-    // Natural graceful relaxed resting finger cascade matching the 3D full-body scan hands 1:1.
-    curl = std::max(curl, 0.62f);
+    // Natural graceful relaxed resting finger cascade matching the 3D full-body scan & 2K swimsuit hands 1:1.
+    curl = std::max(curl, 0.56f);
   }
   if (curl > 0.01f) {
-    // Compute MCP/PIP flexion pivots per hand & digit directly from live vertex bands
+    // Compute MCP/PIP/DIP flexion pivots per hand & digit directly from live vertex bands
     for (uint8_t pid = 0u; pid <= 1u; ++pid) {
       const float sx = (pid == 0u) ? 1.0f : -1.0f;  // +1 Left, -1 Right
-      // Right-hand rule on downward fingers d=(0,-L,0):
-      //   cross((0, 0, -sx), (0, -L, 0)) = (-sx * L, 0, 0) -> curls INWARD toward palm/thigh!
-      //   cross((+1, 0,  0), (0, -L, 0)) = (0, 0, -L)      -> +rad pulls anterior digits (-Z), -rad pulls posterior (+Z)!
       const V3 curl_axis = norm3({0.0f, 0.0f, -sx});
       const V3 adduct_axis{1.0f, 0.0f, 0.0f};
       const float adduct_scale = opt.preserve_morph_topology ? 0.55f : 1.0f;
-      // Gentle anatomical thumb adduction & mild inward drape (digit 1 rests cleanly beside index finger!)
+      // Gentle anatomical thumb adduction & natural soft inward opposition beside index finger (ZERO sideways claw!)
       {
         V3 t1_sum{};
-        size_t t1_cnt = 0u;
+        size_t t1_cnt = 0u, t2_cnt = 0u;
         for (size_t i = 0; i < nv; ++i) {
-          if (atlas->part_id[i] == pid && atlas->digit_id[i] == 1u && atlas->phal_id[i] == 1u) {
-            t1_sum = t1_sum + pts[i];
-            ++t1_cnt;
+          if (atlas->part_id[i] == pid && atlas->digit_id[i] == 1u) {
+            if (atlas->phal_id[i] == 1u) { t1_sum = t1_sum + pts[i]; ++t1_cnt; }
+            else if (atlas->phal_id[i] == 2u) { ++t2_cnt; }
           }
         }
         if (t1_cnt > 0u) {
           const V3 t_piv = t1_sum * (1.0f / static_cast<float>(t1_cnt));
-          const float th_add = 25.0f * kDeg2Rad * adduct_scale;
-          const float th_opp = 4.5f * kDeg2Rad * std::max(curl, 0.50f);
+          const float th_add = 30.0f * kDeg2Rad * adduct_scale;
+          const float th_opp = 12.5f * kDeg2Rad * std::max(curl, 0.50f);
           for (size_t i = 0; i < nv; ++i) {
             if (atlas->part_id[i] != pid || atlas->digit_id[i] != 1u || atlas->phal_id[i] == 0u) continue;
             const float dist_p = len3(pts[i] - t_piv);
-            const float w = smoothstep01(0.002f * h_scale, 0.028f * h_scale, dist_p);
+            const float w = smoothstep01(0.002f * h_scale, 0.026f * h_scale, dist_p);
             pts[i] = rotate_around_axis(pts[i], t_piv, adduct_axis, th_add * w);
             pts[i] = rotate_around_axis(pts[i], t_piv, curl_axis, th_opp * w);
+          }
+          if (t2_cnt > 0u && !opt.preserve_morph_topology) {
+            V3 tip_piv{};
+            size_t tc = 0u;
+            for (size_t i = 0; i < nv; ++i) {
+              if (atlas->part_id[i] == pid && atlas->digit_id[i] == 1u && atlas->phal_id[i] == 2u) {
+                tip_piv = tip_piv + pts[i]; ++tc;
+              }
+            }
+            if (tc > 0u) {
+              tip_piv = tip_piv * (1.0f / static_cast<float>(tc));
+              const float th_ip = 9.0f * kDeg2Rad * curl;
+              for (size_t i = 0; i < nv; ++i) {
+                if (atlas->part_id[i] != pid || atlas->digit_id[i] != 1u || atlas->phal_id[i] < 2u) continue;
+                const float w = smoothstep01(0.001f * h_scale, 0.016f * h_scale, std::max(0.0f, tip_piv.y - pts[i].y));
+                pts[i] = rotate_around_axis(pts[i], tip_piv, curl_axis, th_ip * w);
+              }
+            }
           }
         }
       }
       // Natural resting finger adduction closing splayed BodyParts3D T-pose interdigital gaps into a graceful hand
-      constexpr float kAdductDeg[4] = {11.5f, 1.5f, -8.5f, -16.5f};  // digits 2 (index) .. 5 (pinky)
+      constexpr float kAdductDeg[4] = {15.5f, 3.0f, -11.5f, -21.0f};  // digits 2 (index) .. 5 (pinky)
       for (uint8_t d = 2u; d <= 5u; ++d) {
         V3 p1_sum{};
-        size_t p1_cnt = 0u;
-        for (size_t i = 0; i < nv; ++i) {
-          if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 1u) {
-            p1_sum = p1_sum + pts[i];
-            ++p1_cnt;
-          }
-        }
-        if (p1_cnt == 0u) continue;
-        const V3 mcp_piv = p1_sum * (1.0f / static_cast<float>(p1_cnt));
-        // Cascade curl slightly deeper from index (d=2) to little finger (d=5) — authentic anatomical cascade!
-        const float digit_gain = 0.76f + 0.14f * static_cast<float>(d - 2u);
-        const float ang_rad = curl * digit_gain * (25.0f * kDeg2Rad);
-        const float add_rad = (kAdductDeg[d - 2u] * kDeg2Rad) * adduct_scale;
-        const float clino_sign = ((d + pid) % 2u == 0u) ? 1.0f : -0.75f;
-        const float clino_rad = opt.preserve_morph_topology ? 0.0f : (3.4f * kDeg2Rad * ger_e * clino_sign);
+        size_t p1_cnt = 0u, p2_cnt = 0u, p3_cnt = 0u;
+        float p1_ymax = -1e9f;
         for (size_t i = 0; i < nv; ++i) {
           if (atlas->part_id[i] != pid || atlas->digit_id[i] != d) continue;
           const uint8_t ph = atlas->phal_id[i];
-          if (ph == 0u) continue;
+          if (ph == 1u) { p1_sum = p1_sum + pts[i]; ++p1_cnt; p1_ymax = std::max(p1_ymax, pts[i].y); }
+          else if (ph == 2u) { ++p2_cnt; }
+          else if (ph == 3u) { ++p3_cnt; }
+        }
+        if (p1_cnt == 0u) continue;
+        V3 mcp_piv = p1_sum * (1.0f / static_cast<float>(p1_cnt));
+        mcp_piv.y = p1_ymax - 0.004f * h_scale;
+        // Authentic 3-joint ergonomic resting cascade (MCP + PIP + DIP) deepening gently from index to pinky!
+        const float digit_gain = 0.72f + 0.16f * static_cast<float>(d - 2u);
+        const float mcp_rad = curl * digit_gain * (12.5f * kDeg2Rad);
+        const float pip_rad = curl * digit_gain * (18.5f * kDeg2Rad);
+        const float dip_rad = curl * digit_gain * (9.5f * kDeg2Rad);
+        const float add_rad = (kAdductDeg[d - 2u] * kDeg2Rad) * adduct_scale;
+        const float clino_sign = ((d + pid) % 2u == 0u) ? 1.0f : -0.75f;
+        const float clino_rad = opt.preserve_morph_topology ? 0.0f : (3.4f * kDeg2Rad * ger_e * clino_sign);
+        // Step 1: Smooth MCP adduction + gentle MCP flexion
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] == 0u) continue;
           const float dy = std::max(0.0f, mcp_piv.y - pts[i].y);
-          const float w = smoothstep01(0.002f * h_scale, 0.052f * h_scale, dy) * (0.42f + 0.24f * static_cast<float>(ph));
-          const float w_add = smoothstep01(0.002f * h_scale, 0.024f * h_scale, dy);
-          pts[i] = rotate_around_axis(pts[i], mcp_piv, adduct_axis, add_rad * w_add);
-          pts[i] = rotate_around_axis(pts[i], mcp_piv, curl_axis, ang_rad * clamp01(w));
-          if (ph >= 2u && std::fabs(clino_rad) > 1e-4f) {
-            const float cw = (ph == 3u) ? 1.0f : 0.35f;
+          const float w_mcp = smoothstep01(0.001f * h_scale, 0.018f * h_scale, dy);
+          pts[i] = rotate_around_axis(pts[i], mcp_piv, adduct_axis, add_rad * w_mcp);
+          pts[i] = rotate_around_axis(pts[i], mcp_piv, curl_axis, mcp_rad * w_mcp);
+          if (atlas->phal_id[i] >= 2u && std::fabs(clino_rad) > 1e-4f) {
+            const float cw = (atlas->phal_id[i] == 3u) ? 1.0f : 0.35f;
             pts[i] = rotate_around_axis(pts[i], mcp_piv, adduct_axis, clino_rad * cw);
+          }
+        }
+        // Step 2: Authentic PIP joint flexion (proximal-to-middle phalanx hinge)
+        if (p2_cnt > 0u) {
+          V3 pip_piv{};
+          size_t c2 = 0u;
+          float y2max = -1e9f;
+          for (size_t i = 0; i < nv; ++i) {
+            if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 2u) {
+              pip_piv = pip_piv + pts[i]; ++c2; y2max = std::max(y2max, pts[i].y);
+            }
+          }
+          if (c2 > 0u) {
+            pip_piv = pip_piv * (1.0f / static_cast<float>(c2));
+            pip_piv.y = y2max - 0.002f * h_scale;
+            for (size_t i = 0; i < nv; ++i) {
+              if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] < 2u) continue;
+              const float w_pip = smoothstep01(0.001f * h_scale, 0.014f * h_scale, std::max(0.0f, pip_piv.y - pts[i].y));
+              pts[i] = rotate_around_axis(pts[i], pip_piv, curl_axis, pip_rad * w_pip);
+            }
+          }
+        }
+        // Step 3: Soft DIP joint flexion (middle-to-distal fingertip hinge)
+        if (p3_cnt > 0u) {
+          V3 dip_piv{};
+          size_t c3 = 0u;
+          float y3max = -1e9f;
+          for (size_t i = 0; i < nv; ++i) {
+            if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 3u) {
+              dip_piv = dip_piv + pts[i]; ++c3; y3max = std::max(y3max, pts[i].y);
+            }
+          }
+          if (c3 > 0u) {
+            dip_piv = dip_piv * (1.0f / static_cast<float>(c3));
+            dip_piv.y = y3max - 0.0015f * h_scale;
+            for (size_t i = 0; i < nv; ++i) {
+              if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] < 3u) continue;
+              const float w_dip = smoothstep01(0.001f * h_scale, 0.010f * h_scale, std::max(0.0f, dip_piv.y - pts[i].y));
+              pts[i] = rotate_around_axis(pts[i], dip_piv, curl_axis, dip_rad * w_dip);
+            }
           }
         }
       }

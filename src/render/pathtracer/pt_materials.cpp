@@ -830,9 +830,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
-        // Phase H20/H31 Natural Phenotype-Calibrated Eyelashes: crisp jet-espresso on brunettes (Kira!) and
-        // cool dark ash-charcoal on fair blondes (Hannah `eyebrow_original_crop_2k` — eliminates warm ginger lash haze!)
-        const V3 dark_lash = lerp3(V3{0.012f, 0.010f, 0.009f}, V3{0.022f, 0.019f, 0.017f}, ash_blonde);
+        // Phase H20/H31/v254 Natural Phenotype-Calibrated Eyelashes: crisp velvety dark ash-charcoal (zero orange washout!)
+        const V3 dark_lash = lerp3(V3{0.011f, 0.009f, 0.009f}, V3{0.015f, 0.013f, 0.012f}, ash_blonde);
         jittered = lerp3(jittered, dark_lash, is_lash);
       }
       sp.albedo = clamp_v3(jittered, 0.008f, 0.90f);
@@ -846,10 +845,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.roughness = (m == M::HairVellusPeachFuzz)
                        ? 0.58f
                        : std::clamp(opt.hair.hair_params[2] + tip_weath + 0.04f * h_dark_k + 0.05f * strand_var, 0.16f, 0.46f);
+    const float is_lash_spec = 1.0f - smoothstep01(0.158f, 0.178f, hit.ao);
     const float is_brow_spec = smoothstep01(0.176f, 0.188f, hit.ao) * (1.0f - smoothstep01(0.295f, 0.340f, hit.ao));
     sp.spec_weight = (m == M::HairVellusPeachFuzz)
                          ? 0.04f
-                         : (0.40f * (1.0f - 0.52f * h_dark_k) * (1.0f - 0.55f * is_brow_spec));
+                         : (0.40f * (1.0f - 0.52f * h_dark_k) * (1.0f - 0.55f * is_brow_spec) * (1.0f - 0.68f * is_lash_spec));
     return sp;
   }
 
@@ -861,14 +861,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   // 7. Biological Keratin Nails, Vermilion Lip Mucosa, Tongue & Teeth
   if (m == M::NailKeratinPlate || m == M::KeratinNail) {
     sp.cls = BsdfClass::WetMucosa;
-    const float tip_w = smoothstep01(0.82f, 0.96f, hit.v_uv);
-    const float lun_w = (1.0f - smoothstep01(0.08f, 0.22f, hit.v_uv)) *
-                        (1.0f - smoothstep01(0.25f, 0.50f, std::fabs(hit.u_uv - 0.5f)));
-    // Subtle natural translucent unpolished fingernail/toenail bed matching surrounding dermis (ZERO chalky white nails!)
-    sp.albedo = lerp3({0.68f, 0.44f, 0.37f}, {0.72f, 0.54f, 0.46f}, std::max(tip_w * 0.26f, lun_w * 0.22f)) *
-                (0.86f + 0.14f * hit.ao);
-    sp.roughness = 0.32f;
-    sp.clearcoat_weight = 0.16f;
+    const float tip_w = smoothstep01(0.80f, 0.96f, hit.v_uv);
+    const float lun_w = (1.0f - smoothstep01(0.06f, 0.22f, hit.v_uv)) *
+                        (1.0f - smoothstep01(0.24f, 0.48f, std::fabs(hit.u_uv - 0.5f)));
+    const float cut_w = 1.0f - smoothstep01(0.00f, 0.10f, hit.v_uv);
+    // Physically linear melanin-coupled translucent keratin nail bed matching surrounding dermis (ZERO chalk-white nails!)
+    const float mel_n = (opt.skin.flags[3] >= 0.5f) ? std::clamp(opt.skin.pigment[0], 0.014f, 0.46f) : 0.056f;
+    const float m_att = std::clamp(std::exp(-2.2f * (mel_n - 0.045f)), 0.34f, 1.08f);
+    const V3 bed_col = V3{0.43f, 0.255f, 0.205f} * m_att;
+    const V3 edge_col = V3{0.54f, 0.385f, 0.315f} * (0.45f + 0.55f * m_att);
+    sp.albedo = lerp3(bed_col, edge_col, std::max(tip_w * 0.34f, lun_w * 0.22f)) *
+                (0.86f + 0.14f * hit.ao) * (1.0f - 0.16f * cut_w);
+    sp.roughness = 0.28f;
+    sp.clearcoat_weight = 0.22f;
     sp.clearcoat_rough = 0.14f;
     return sp;
   }

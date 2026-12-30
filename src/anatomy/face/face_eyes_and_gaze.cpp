@@ -14,7 +14,8 @@ namespace bs::anatomy::face_detail {
 ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const FaceAtlasLandmarks& lm,
     const FacialExpressionFacs& facs,
-    float st_scale) {
+    float st_scale,
+    float limbus_scale) {
   ProceduralBoneMesh mesh{};
   mesh.fma_id = "FMA54448";
   mesh.name = "Eyes_GullstrandGlobes";
@@ -78,8 +79,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
     //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
     //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
-    // Phase H45 Exact 1:1 REF Iris Diameter (`v214` 4x Eye Overlay: trims excess +6.5% iris radius while keeping sclera flush!)
-    const float theta_limbus = 0.408f;  // ~23.4 deg -> exact 11.4 mm apparent limbus after 1.12x corneal refraction!
+    // Phase H45/v254 Exact 1:1 REF Iris Diameter (`limbus_scale = 1.115f` on Hannah -> 11.6 mm matching 2mm grid!)
+    const float theta_limbus = 0.408f * clampf(limbus_scale, 0.85f, 1.20f);
     constexpr float kEyeLimbusUvR = 0.34f;
     const float iris_recess = 0.00045f * st_scale;
     const uint32_t apex_idx = push_v(

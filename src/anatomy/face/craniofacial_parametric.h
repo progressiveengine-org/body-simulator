@@ -135,9 +135,9 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   // Simultaneously solved on 308K 3D Head Scan + Front 2K + Left/Right Profile 2K + Left Ear 2K
   // directly from clean BFAC0001 baseline (0.0000 mm collar drift, 0 ear crush, 0 nape hump).
   CraniofacialParametricSpec s{};
-  s.crown_dy_mm       =  1.4f;   // Natural tall European skull vault matching Side 2K & Front 2K REF
-  s.fh_upper_dz_mm    =  8.0f;   // Upright luminous upper forehead matching Side 2K/8K profile
-  s.brow_dz_mm        =  3.6f;   // Smooth feminine glabella/brow alignment matching Side 2K REF
+  s.crown_dy_mm       = -1.6f;   // Sleek European skull vault locked 1:1 to both 3D models at 84 deg!
+  s.fh_upper_dz_mm    =  7.6f;   // Upright luminous upper forehead locked 1:1 to both 3D models!
+  s.brow_dz_mm        =  3.2f;   // Smooth feminine glabella/brow alignment matching 3D head scan!
   s.orbit_open_dz_mm  =  1.8f;
   s.occiput_fwd_mm    = 27.5f;   // Clean compact occiput aligned smoothly over slender upright cervical column
 
@@ -159,12 +159,12 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.alar_dx_mm        = -0.5f;
 
   s.philtrum_dz_mm    = -2.4f;   // Delicate concave philtrum sweep below nose matching Best-Skin Side 2K
-  s.up_lip_dz_mm      = -1.8f;   // Soft delicate youthful upper lip matching Side 2K profile
-  s.lo_lip_dz_mm      =  0.5f;   // Balanced delicate lower-lip profile aligned with upper lip
-  s.labiomental_dz_mm =  0.8f;   // Gentle natural labiomental curve above sculpted chin
-  s.chin_dz_mm        =  8.2f;   // Crisp sculpted projecting feminine chin tip matching Side 2K/8K overlay!
+  s.up_lip_dz_mm      = -1.6f;   // Soft delicate youthful upper lip matching 3D models & Side 2K
+  s.lo_lip_dz_mm      =  0.8f;   // Balanced delicate lower-lip profile aligned with upper lip
+  s.labiomental_dz_mm =  1.1f;   // Gentle natural labiomental curve above sculpted chin
+  s.chin_dz_mm        =  6.4f;   // Sculpted feminine chin tip locked to both 3D models (zero knob!)
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   = 17.0f;   // Taut rising youthful submental floor matching Side 2K/8K profile!
+  s.submental_dy_mm   = 13.6f;   // Continuous straight taut submental floor (zero chin notch!)
 
   s.ear_dy_mm         =  1.5f;   // Exact eye-corner to subnasale ear band matching Side 2K overlay
   s.ear_dz_mm         = -5.2f;
@@ -306,7 +306,7 @@ inline void apply_craniofacial_parametric_spec(
   const float w_subm = std::exp(-std::pow((dy_l - 0.1125f * hs) / (0.023f * hs), 2.0f)) *
                        (1.0f - smoothstep01(0.022f * hs, 0.052f * hs, ax)) *
                        smoothstep01(hc.z + 0.008f * hs, hc.z + 0.032f * hs, z0) *
-                       (1.0f - smoothstep01(z_mand - 0.022f * hs, z_mand - 0.002f * hs, z0)) * w_head_zone;
+                       (1.0f - smoothstep01(z_mand - 0.010f * hs, z_mand + 0.016f * hs, z0)) * w_head_zone;
   const float w_cm_tuck = std::exp(-std::pow((dy_l - 0.1155f * hs) / (0.020f * hs), 2.0f)) *
                           (1.0f - smoothstep01(0.018f * hs, 0.042f * hs, ax)) *
                           smoothstep01(hc.z + 0.008f * hs, hc.z + 0.030f * hs, z0) *

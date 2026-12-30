@@ -293,8 +293,9 @@ void HairBuildState::build_eyelashes_layer() {
     collect_margin(false, false, lo_r);
 
     CharacterGenotypePreset lash_cp{};
-    const bool is_kira_lashes = (parse_character_genotype_preset(genotype.preset_id, lash_cp) &&
-                                 lash_cp == CharacterGenotypePreset::KiraNeumann);
+    const bool has_lash_cp = parse_character_genotype_preset(genotype.preset_id, lash_cp);
+    const bool is_kira_lashes = (has_lash_cp && lash_cp == CharacterGenotypePreset::KiraNeumann);
+    const bool is_hannah_lashes = (has_lash_cp && lash_cp == CharacterGenotypePreset::HannahMoeller);
     auto emit_lid_row = [&](const std::vector<uint32_t>& pool, bool is_upper, bool is_left) {
       if (pool.size() < 2u) return;
       const float sx = is_left ? 1.0f : -1.0f;
@@ -311,8 +312,8 @@ void HairBuildState::build_eyelashes_layer() {
       }
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 132.0f : (is_kira_lashes ? 204.0f : 174.0f))
-                                                          : (is_male ? 36.0f : (is_kira_lashes ? 66.0f : 52.0f)))) * dens_sc));
+                                              : (is_upper ? (is_male ? 132.0f : (is_kira_lashes ? 204.0f : (is_hannah_lashes ? 124.0f : 174.0f)))
+                                                          : (is_male ? 36.0f : (is_kira_lashes ? 66.0f : (is_hannah_lashes ? 46.0f : 52.0f))))) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
@@ -327,18 +328,18 @@ void HairBuildState::build_eyelashes_layer() {
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
         // Phase H14/H35/K25 Seat lower-lash roots flush along the true anterior lower lid rim (zero hovering gap on Kira!)
         const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale
-                                     : ((is_kira_lashes ? 0.00012f : 0.00032f) * h_scale);
+                                     : ((is_kira_lashes || is_hannah_lashes ? 0.00014f : 0.00032f) * h_scale);
         const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00088f : 0.00090f)) * h_scale};
         const float lat_01 = u_pos;
-        const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.38f : 0.28f) * smoothstep01(0.58f, 0.94f, lat_01)) : 1.0f;
-        // Phase H18 Delicate Short Medial-Corner Eyelash Feathering (`periocular_8k_vs_v193` Panel 1!):
+        const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.38f : (is_hannah_lashes ? 0.34f : 0.28f)) * smoothstep01(0.56f, 0.94f, lat_01)) : 1.0f;
+        // Phase H18/v254 Delicate Natural Hannah Lashes (`6.4 mm`, gentle forward curl -> uncovers pretarsal lid & crease!)
         const float len_env = (0.24f + 0.76f * std::sin(std::pow(lat_01, 0.80f) * kPi * 0.93f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.74f : 1.10f;
-        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0098f : 0.0098f))
-                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0054f))) *
+        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0098f : (is_hannah_lashes ? 0.0064f : 0.0098f)))
+                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : (is_hannah_lashes ? 0.0044f : 0.0054f)))) *
                             len_env * wisp_mul * (0.68f + 0.52f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = (is_upper ? (is_kira_lashes ? 0.86f : (is_male ? 0.54f : 0.78f)) : -0.68f) *
+        const float curl_y = (is_upper ? (is_kira_lashes ? 0.86f : (is_male ? 0.54f : (is_hannah_lashes ? 0.44f : 0.78f))) : -0.64f) *
                              ((is_kira_lashes ? 0.86f : 0.84f) + (is_kira_lashes ? 0.28f : 0.32f) * rand01(seed + 3u));
         // Phase H21/H35/K22 Organic Lipid-Clumped J-Curved V-Tufts (4-hair upper tufts + 3-hair natural lower micro-tufts!)
         const int cl_mod = is_upper ? 4 : 3;
@@ -367,9 +368,11 @@ void HairBuildState::build_eyelashes_layer() {
         // Phase H33/H45/K20 Crisp Photographic Female Upper Lash Silhouette in Both Front & Side Profiles (`56-76 um`)!
         const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000060f : 0.000080f)
                                                   : (is_kira_lashes ? (is_wispy_fill ? 0.000066f : 0.000090f)
-                                                                    : (is_wispy_fill ? 0.000056f : 0.000076f)))
+                                                                    : (is_hannah_lashes ? (is_wispy_fill ? 0.000038f : 0.000054f)
+                                                                                        : (is_wispy_fill ? 0.000056f : 0.000076f))))
                                        : (is_kira_lashes ? (is_wispy_fill ? 0.000040f : 0.000054f)
-                                                         : (is_wispy_fill ? 0.000038f : 0.000050f))) *
+                                                         : (is_hannah_lashes ? (is_wispy_fill ? 0.000034f : 0.000046f)
+                                                                             : (is_wispy_fill ? 0.000038f : 0.000050f)))) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,

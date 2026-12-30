@@ -74,6 +74,7 @@ inline std::string to_lower_slug(std::string_view sv) {
 ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const FaceAtlasLandmarks& lm,
     const FacialExpressionFacs& facs,
-    float st_scale);
+    float st_scale,
+    float limbus_scale = 1.0f);
 
 }  // namespace bs::anatomy::face_detail
