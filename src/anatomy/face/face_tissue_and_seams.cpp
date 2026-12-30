@@ -312,8 +312,8 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Phase H63/v242 Zero-Bell-Tongue Exterior Clearance (+1.45 mm posterior nape wrap -> 0 dark seam triangles!)
-            const float min_clr = ((pts[i].z < head_c.z - 0.015f * h_scale) ? 0.00145f : 0.00080f) * h_scale;
+            // Phase H63/v243 Zero-Bell-Tongue Exterior Clearance (+2.10 mm posterior nape wrap -> 0 dark seam marks!)
+            const float min_clr = ((pts[i].z < head_c.z - 0.015f * h_scale) ? 0.00210f : 0.00080f) * h_scale;
             if (s_dist < min_clr) {
               const float push_w = smoothstep01(0.0005f * h_scale, 0.012f * h_scale, d_col) *
                                    (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col)) * y_k5_w;

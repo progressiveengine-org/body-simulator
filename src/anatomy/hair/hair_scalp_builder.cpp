@@ -744,16 +744,16 @@ void HairBuildState::build_scalp_layer() {
 
         const bool is_ponytail_sleek_under = (cfg.gather == GatherKind::HighPonytail);
         const bool is_kira_waves = (style == HairStylePreset::KiraWavyEspresso);
-        const bool is_native_fine_under = (is_ponytail_sleek_under || is_kira_waves);
-        // Phase H38 Dense Seamless Pulled-Back Blonde Crown Coverage (`1680` x 6 silky root fibers -> closes top-left scalp slit!)
-        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 1680.0f : (is_kira_waves ? 1280.0f : 960.0f)) * dens_sc));
+        const bool is_native_fine_under = (is_ponytail_sleek_under || is_kira_waves || cfg.gather == GatherKind::SideBraid);
+        // Phase H38/v243 Dense Seamless Crown Coverage (`1520-1680` x 5-6 silky root fibers -> closes scalp & hairline gaps!)
+        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 1680.0f : (cfg.gather == GatherKind::SideBraid ? 1520.0f : (is_kira_waves ? 1280.0f : 960.0f))) * dens_sc));
         for (size_t ui = 0; ui < n_under; ++ui) {
           const uint32_t seed = 0x104Du + static_cast<uint32_t>(ui * 747796405u);
           const auto smp = !scalp_samp.empty()
                                ? scalp_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[ui % scalp_verts.size()]], f_nrm[scalp_verts[ui % scalp_verts.size()]], 1.0f, scalp_verts[ui % scalp_verts.size()]};
           // Phase H49 Organic Staggered Anterior Hairline Setback (`+-6.5 mm` dissolves ruler-straight profile forehead edge!)
-          const float front_set_u = is_ponytail_sleek_under
+          const float front_set_u = (is_ponytail_sleek_under || cfg.gather == GatherKind::SideBraid)
                                         ? (smoothstep01(head_c.z + 0.020f * h_scale, head_c.z + 0.064f * h_scale, smp.pos.z) *
                                            (-0.0032f + 0.0082f * rand01(seed + 17u)) * h_scale)
                                         : 0.0f;
@@ -761,7 +761,7 @@ void HairBuildState::build_scalp_layer() {
           V3 rp = (cfg.gather != GatherKind::None || is_kira_waves)
                       ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + up_back_u * front_set_u + smp.nrm * (0.00042f * h_scale))
                       : (smp.pos - smp.nrm * (0.00055f * h_scale));
-          if (cfg.gather == GatherKind::HighPonytail || is_kira_waves) rp = snap_skull(rp, 0.00045f * h_scale);
+          if (is_native_fine_under) rp = snap_skull(rp, 0.00045f * h_scale);
           build_scalp_spine(smp.ref_vi, rp, seed, false, is_ponytail_sleek_under ? 0.36f : 0.58f, spine);
           const uint8_t s_mat = pick_strand_mat(seed, rp, false);
           // Phase H12/H13/K1: Keep WebGL2 triangle coverage (`emit_curve = false` on hero fine styles!) and emit 5 lush

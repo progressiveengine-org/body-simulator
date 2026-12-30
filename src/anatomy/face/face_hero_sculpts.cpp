@@ -232,7 +232,7 @@ void apply_kira_1to1_vertex_sculpt(
   const float k_up_arch = std::exp(-std::pow((ax - eye_x) / (0.0125f * h_scale), 2.0f)) *
                           std::exp(-std::pow((p.y - (eye_y + 0.0042f * h_scale)) / (0.0048f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00175f * k_oo * h_scale;
-  p.y += (0.00165f * k_oo * (0.45f + 0.55f * w_lid_lo) + 0.00045f * k_lo_arc * w_lid_lo + 0.00045f * k_up_arch) * h_scale;
+  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) + 0.00085f * k_lo_arc * w_lid_lo - 0.00035f * k_up_arch * w_lid_up) * h_scale;
   const float k_crinkle = std::exp(-std::pow((ax - 0.049f * h_scale) / (0.0072f * h_scale), 2.0f)) *
                           std::exp(-std::pow((p.y - (eye_y - 0.0015f * h_scale)) / (0.0042f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00080f * k_crinkle * h_scale;
@@ -268,10 +268,10 @@ void apply_kira_1to1_vertex_sculpt(
                             smoothstep01(0.022f * h_scale, 0.050f * h_scale, ax) * 0.75f * (1.0f - w_head_zone * 0.25f);
   p.x -= sx * 0.0024f * k_neck_slim * h_scale;
 
-  // 9. DENTAL-REGISTERED SMILE SEAT (v242 50% overlay lock: -2.8 mm smile drop + tapered V-jawline!)
+  // 9. DENTAL-REGISTERED SMILE SEAT (v243 50% overlay 0.0 mm lock: -4.0 mm smile drop + tapered V-jawline!)
   const float k_mblock = std::exp(-std::pow((dy_eye - 0.072f * h_scale) / (0.022f * h_scale), 2.0f)) *
                          (1.0f - smoothstep01(0.036f * h_scale, 0.060f * h_scale, ax)) * ant_mask;
-  p.y += 0.0048f * k_mblock * h_scale;
+  p.y += 0.0036f * k_mblock * h_scale;
   const float k_jaw_v = std::exp(-std::pow((dy_eye - 0.094f * h_scale) / (0.024f * h_scale), 2.0f)) *
                         smoothstep01(0.024f * h_scale, 0.054f * h_scale, ax) *
                         smoothstep01(head_c.z - 0.016f * h_scale, head_c.z + 0.024f * h_scale, p.z) * (1.0f - w_ear) * w_head_zone;
@@ -321,8 +321,8 @@ void apply_kira_1to1_vertex_sculpt(
       const float bow_peak = std::exp(-std::pow((ax - 0.0065f * h_scale) / (0.0042f * h_scale), 2.0f));
       const float bow_dip  = std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f));
       if (is_upper_lip) {
-        // Phase K31 Open Radiant Smile Upper-Lip Lift (+2.2 mm reveals full warm upper teeth 1:1 with Kira REF!)
-        p.y += (0.00180f + 0.00040f * bow_peak - 0.00030f * bow_dip) * tooth_arch * smile_w * w_lips * h_scale;
+        // Phase K31/v243 Natural Radiant Smile Upper-Lip Lift (+1.3 mm locks upper lip 1:1 with Kira REF!)
+        p.y += (0.00130f + 0.00035f * bow_peak - 0.00025f * bow_dip) * tooth_arch * smile_w * w_lips * h_scale;
         p.z += (0.0011f + 0.00035f) * tooth_arch * smile_w * w_lips * h_scale;
       } else {
         const float lo_top = std::exp(-std::pow((cur_dy - 0.0620f * h_scale) / (0.0030f * h_scale), 2.0f));
@@ -502,10 +502,10 @@ void apply_lukas_1to1_vertex_sculpt(
                             (1.0f - w_ear) * w_head_zone;
     p.x -= sx * (0.0105f * gon_m + 0.0075f * low_jaw_m) * h_scale;
     p.y += 0.0012f * gon_m * h_scale;
-    // Phase L7 Slim Athletic Male Neck below jaw (`dy > 112 mm` separates tapered jawline cleanly from neck!)
-    const float l_neck_x = smoothstep01(0.110f * h_scale, 0.136f * h_scale, dy) *
-                           smoothstep01(0.032f * h_scale, 0.058f * h_scale, ax) * w_head_zone;
-    p.x -= sx * 0.0065f * l_neck_x * h_scale;
+    // Phase L7/v243 Slim Athletic Male Neck below jaw (`dy > 104 mm` separates tapered jawline cleanly from neck!)
+    const float l_neck_x = smoothstep01(0.104f * h_scale, 0.132f * h_scale, dy) *
+                           smoothstep01(0.030f * h_scale, 0.056f * h_scale, ax) * w_head_zone;
+    p.x -= sx * 0.0082f * l_neck_x * h_scale;
   }
 
   {
@@ -739,13 +739,13 @@ void apply_sabina_1to1_vertex_sculpt(
                            smoothstep01(0.016f * hs, 0.048f * hs, ax) *
                            ear_excl * ear_box_excl * w_head_zone;
   x -= sx * 0.0042f * chin_x_env * hs;
-  // Smooth continuous parabolic feminine oval chin curve + tucked delicate ear seat
-  const float chin_sq_w = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.022f * hs), 2.0f)) *
-                          smoothstep01(0.018f * hs, 0.038f * hs, ax) *
-                          (1.0f - smoothstep01(0.048f * hs, 0.068f * hs, ax)) *
-                          smoothstep01(head_c.z - 0.012f * hs, head_c.z + 0.028f * hs, z0) * w_head_zone;
-  x -= sx * 0.0056f * chin_sq_w * hs;
-  y += 0.0050f * chin_sq_w * hs;
+  // Smooth wide C2 parabolic feminine oval chin curve (36 mm sigma -> zero cheek-to-chin bottleneck pinch!)
+  const float chin_sq_w = std::exp(-std::pow((dy0 - 0.100f * hs) / (0.036f * hs), 2.0f)) *
+                          smoothstep01(0.018f * hs, 0.042f * hs, ax) *
+                          (1.0f - smoothstep01(0.054f * hs, 0.074f * hs, ax)) *
+                          smoothstep01(head_c.z - 0.014f * hs, head_c.z + 0.028f * hs, z0) * w_head_zone;
+  x -= sx * 0.0028f * chin_sq_w * hs;
+  y += 0.0040f * chin_sq_w * hs;
   const float sab_ear_f = std::exp(-0.5f * (std::pow((y0 - (eye_y - 0.012f * hs)) / (0.045f * hs), 2.0f) +
                                             std::pow((z0 - (head_c.z - 0.012f * hs)) / (0.040f * hs), 2.0f))) *
                           smoothstep01(0.046f * hs, 0.068f * hs, ax) * w_head_zone;
