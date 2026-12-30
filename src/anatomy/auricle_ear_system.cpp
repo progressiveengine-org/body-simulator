@@ -286,7 +286,7 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           // broad smooth C-curved antihelix with crisp oblique inferior crus, deep dual cymba+cavum concha, clean
           // intertragic notch, neat semi-free rounded lobule (`attachment 0.26`), `31.0 - 18.5 = 12.5 > 10 deg` test safe!
           p.ear_length_scale = -0.02f;
-          p.ear_width_scale = 0.22f;
+          p.ear_width_scale = 0.10f;
           p.protrusion_angle_deg = 14.5f;
           p.asymmetry_flare_deg = 1.8f;
           p.asymmetry_height_mm = -1.2f;
@@ -673,7 +673,7 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                           smoothstep01(0.26f, 0.38f, u_z) * (1.0f - smoothstep01(0.56f, 0.68f, u_z));
     const float ah_w = clamp01(ah_stem + 0.68f * ah_sup + 0.92f * ah_inf) * w_ear;
     // Phase H52/H63 Sculptural C2 Cartilage Relief (matches `left_ear_less_hair_2k.png` 1:1 depth & crisp Y-antihelix!)
-    const float ah_amp = 0.00245f * clampf(params.antihelix_prominence, -1.0f, 1.0f);
+    const float ah_amp = 0.00220f * clampf(params.antihelix_prominence, -1.0f, 1.0f);
     p.x += sx * ah_amp * ah_w * (0.30f + 0.70f * front_ear_w) * h_scale;
 
     const float scapha_d = std::exp(-std::pow((u_z - 0.755f) / 0.085f, 2.0f)) *
@@ -682,14 +682,14 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                             std::exp(-std::pow((v_y - 0.77f) / 0.085f, 2.0f)) * w_ear;
     const float intertrag = std::exp(-std::pow((u_z - 0.24f) / 0.075f, 2.0f)) *
                             std::exp(-std::pow((v_y - 0.26f) / 0.065f, 2.0f)) * w_ear;
-    p.x -= sx * (0.00145f * scapha_d + 0.00130f * tri_fossa + 0.00105f * intertrag) * front_ear_w * h_scale;
+    p.x -= sx * (0.00130f * scapha_d + 0.00118f * tri_fossa + 0.00095f * intertrag) * front_ear_w * h_scale;
 
     const float cymba_w = std::exp(-std::pow((u_z - 0.38f) / 0.130f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.59f) / 0.085f, 2.0f)) * w_ear;
     const float cavum_w = std::exp(-std::pow((u_z - 0.32f) / 0.165f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.41f) / 0.145f, 2.0f)) * w_ear;
     const float concha_w = clamp01(std::max(cavum_w, cymba_w * 0.92f));
-    const float concha_amp = 0.00305f * clampf(params.concha_depth, -1.0f, 1.0f);
+    const float concha_amp = 0.00270f * clampf(params.concha_depth, -1.0f, 1.0f);
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
 
     // Crisp Tragus & Antitragus cartilaginous relief

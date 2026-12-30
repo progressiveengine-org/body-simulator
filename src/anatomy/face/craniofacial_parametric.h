@@ -101,10 +101,10 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.malar_dz_mm       =  1.6f;
   s.submental_dy_mm   =  4.5f;
 
-  s.ear_dy_mm         = -8.2f;
-  s.ear_dz_mm         = -8.8f;
+  s.ear_dy_mm         = -7.6f;
+  s.ear_dz_mm         = -5.2f;
   s.ear_dx_mm         = -2.4f;
-  s.ear_scale_y       = -0.08f;
+  s.ear_scale_y       = -0.06f;
 
   s.neck_ant_dz_mm    = 14.5f;
   s.neck_lat_dx_mm    =  4.5f;
@@ -159,7 +159,7 @@ inline void apply_craniofacial_parametric_spec(
     const float nape_x = 1.0f - smoothstep01(0.036f * hs, 0.062f * hs, ax);
     const float occ_y_env = 1.0f - smoothstep01((0.032f - 0.016f * nape_x) * hs,
                                                 (0.100f - 0.036f * nape_x) * hs, dy);
-    p.z += sp.occiput_fwd_mm * mm * t_post * occ_y_env * ear_prot * w_head_zone;
+    p.z += sp.occiput_fwd_mm * mm * t_post * occ_y_env * (1.0f - 0.85f * w_ear_field) * w_head_zone;
   }
 
   // 2. Unified smooth front face oval widths (carries ear root seamlessly -> 0 under-ear shelf!)
