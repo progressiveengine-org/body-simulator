@@ -428,24 +428,26 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     const float lz = -2.08f + static_cast<float>(lv) * 0.245f;
     add_box(out, 0.15f, yC - 0.040f, lz, 0.82f, yC - 0.012f, lz + 0.014f, kClinicStainless, 0.60f, 0.84f);
   }
-  // Recessed clinic rear-center fill fixture (keeps Hannah's shadow-side right cheek sculpted in true 3:1 left-window chiaroscuro!)
+  // Recessed clinic rear-center fill fixture + subtle rear-upper-left rim strip for clean crown & shoulder separation
   add_quad(out, {-0.10f, yC - 0.015f, -0.80f}, {0.85f, yC - 0.015f, -0.80f},
            {0.85f, yC - 0.015f, 0.10f}, {-0.10f, yC - 0.015f, 0.10f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
+  add_quad(out, {-0.66f, yC - 0.015f, -1.52f}, {0.26f, yC - 0.015f, -1.52f},
+           {0.26f, yC - 0.015f, -0.78f}, {-0.66f, yC - 0.015f, -0.78f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
 
   // 2. Warm cream clinic back wall (`z = zB`), right wall (`x = xR`), and behind-camera bounce wall (`z = zF`)
-  // Physically realistic dark corridor behind camera (`ao = 0.28`) & attenuated right wall (`ao = 0.56`) prevent
-  // white-box bounce fill from washing out Hannah's sculptural 1.65:1 left-window facial shadow modeling!
+  // Physically realistic dark corridor behind camera (`ao = 0.24`) & warm right bounce fill (`ao = 0.50`) preserve
+  // sculptural directional upper-left modeling with soft warm right-cheek fill matching 2K photographic lighting!
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
            kClinicWallPlaster, 4.0f, 3.0f, 0.98f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.44f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.50f);
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
            kClinicWallPlaster, 4.0f, 3.0f, 0.24f);
-  // Subtle clean white clinic exam desk / bounce floor card ahead-below (`z = +0.55..+1.55, y = floor+0.78`)
-  // lifts shadowed anterior neck/submental area naturally (`v215` Neck_Front dL=-15.5 -> ~0!) outside portrait frustum!
+  // Controlled clinic exam desk bounce card ahead-below (`ao = 0.80` lifts submental shadow gently without flattening
+  // cheekbone, clavicle, or tear-trough vertical relief!)
   add_quad(out, {-0.75f, floor_y + 0.78f, 0.65f}, {0.65f, floor_y + 0.78f, 0.65f},
            {0.65f, floor_y + 0.78f, 1.65f}, {-0.75f, floor_y + 0.78f, 1.65f},
-           kClinicWhiteCabinet, 1.0f, 1.0f, 0.96f);
+           kClinicWhiteCabinet, 1.0f, 1.0f, 0.80f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
   // 3. LEFT WALL (`x = xL = -0.96 m`): Twin Tall Multi-Pane Putty-Framed Hospital Daylight Windows + Backlit Shadow Piers!
@@ -1129,18 +1131,20 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWindowLight: {
-      // Phase H4 Living European Overcast Sky + Soft Cloud & Courtyard Foliage Gradient inside clinic window
-      // (produces organic cloudy sky reflection inside Hannah's corneal catchlight instead of a flat white box!)
-      const float sky_grad = smoothstep01(0.45f, 2.40f, hit.pos.y);
+      // Phase H4 + Photographic Directional Upper-Left Softbox Gradient inside clinic window
+      // (shapes upper-front pane into a softbox key while calming flat low-sill wrap, energy-conserved!)
+      const float sky_grad = smoothstep01(-0.10f, 1.55f, hit.pos.y);
       const float cloud_n = env_fbm3({0.0f, hit.pos.y * 1.45f + 2.1f, hit.pos.z * 1.25f - 0.8f});
       const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.8f, hit.pos.z * 2.4f});
-      const float out_leaf = smoothstep01(0.30f, 0.68f, tree_n) * (1.0f - smoothstep01(1.18f, 2.05f, hit.pos.y));
-      const float ext_bldg = (1.0f - smoothstep01(0.15f, 1.05f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      // Phase H20 Crisp Sunlit Overcast Morning Sky & Courtyard Trees through clinic windows (`Ref 2/3 Window_Left` + 10 o'clock corneal catchlight!)
+      const float out_leaf = smoothstep01(0.30f, 0.68f, tree_n) * (1.0f - smoothstep01(0.55f, 1.35f, hit.pos.y));
+      const float ext_bldg = (1.0f - smoothstep01(-0.15f, 0.65f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
+      // Directional upper-front sky focus (~34 deg azimuth, ~30 deg elevation) vs softer lower sill
+      const float upper_key = smoothstep01(0.55f, 1.38f, hit.pos.y) * smoothstep01(-0.15f, 1.20f, hit.pos.z);
+      const float dir_mod = 0.84f + 0.38f * upper_key;
       V3 win_tint = lerp3({0.82f, 0.78f, 0.70f}, {1.00f, 0.96f, 0.88f}, clamp01(sky_grad * 0.78f + cloud_n * 0.40f));
       win_tint = lerp3(win_tint, {0.54f, 0.58f, 0.44f}, out_leaf * 0.42f);
       win_tint = lerp3(win_tint, {0.62f, 0.56f, 0.46f}, ext_bldg * 0.50f);
-      const float ext_dim = 1.0f - 0.30f * out_leaf - 0.32f * ext_bldg;
+      const float ext_dim = (1.0f - 0.30f * out_leaf - 0.32f * ext_bldg) * dir_mod;
       sp.albedo = win_tint;
       sp.emissive = {0.86f * win_tint.x * ext_dim, 0.82f * win_tint.y * ext_dim, 0.74f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
@@ -1148,7 +1152,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kClinicCeilingLight:
       sp.albedo = {0.96f, 0.97f, 0.95f};
-      sp.emissive = {0.125f, 0.120f, 0.110f};
+      sp.emissive = {0.205f, 0.200f, 0.190f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

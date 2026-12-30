@@ -24,7 +24,55 @@ struct PixelAov {
   float depth = 0.0f;
   float hit_mask = 0.0f;      // 1.0 = foreground anatomy/clothing, 0.0 = sky/background
   float protect_spec = 0.0f;  // 1.0 = cornea/iris (zero denoiser catchlight/stroma smear; sclera denoises cleanly!)
+  float detail_edge = 0.0f;   // 0..1 = eyelash tips, fine hairline strands, lip micro-pillows & 90y fine crepe wrinkles
 };
+
+/// Photographic directional studio softbox rig for flat studio HDRI domes (`ClinicDaylight` & `OvercastDaylight`
+/// with `env_preset == None`): shifts ~28% of flat dome energy into an upper-left studio softbox key (~37 deg az,
+/// ~32 deg el), warm right bounce fill & overhead/back-left rim while keeping mean face irradiance within +/-1%!
+inline bool is_photographic_studio_hdri(const PtRenderOptions& opt) noexcept {
+  return opt.env_preset == PtEnvPreset::None &&
+         (opt.hdri == PtHdriPreset::ClinicDaylight || opt.hdri == PtHdriPreset::OvercastDaylight);
+}
+
+inline V3 rotate_studio_yaw(const V3& d, float deg) noexcept {
+  const float r = deg * (kPi / 180.0f), c = std::cos(r), s = std::sin(r);
+  return {d.x * c + d.z * s, d.y, -d.x * s + d.z * c};
+}
+
+inline V3 eval_studio_photo_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
+  const V3 d = norm3(rotate_studio_yaw(dir_world, -(opt.light_yaw_deg - 28.0f)));
+  const bool is_cl = (opt.hdri == PtHdriPreset::ClinicDaylight);
+  const float dome_l = (is_cl ? ((d.y >= 0.0f) ? 0.43f : 0.25f) : ((d.y >= 0.0f) ? 0.325f : 0.18f)) *
+                       (0.84f + 0.16f * clamp01(d.y * 0.5f + 0.5f));
+  const float side_m = 1.0f - (is_cl ? 0.30f : 0.28f) * std::max(0.0f, d.x) + 0.08f * std::max(0.0f, -d.x);
+  const V3 key_t = is_cl ? V3{0.96f, 1.00f, 1.05f} : V3{1.03f, 1.00f, 0.96f};
+  const V3 rim_t = is_cl ? V3{0.98f, 1.00f, 1.04f} : V3{1.02f, 1.00f, 0.98f};
+  const V3 dome_t = lerp3(key_t, V3{1.06f, 1.00f, 0.92f}, clamp01(d.x * 0.85f));
+  const float kd = std::max(0.0f, dot3(d, norm3({-0.515f, 0.525f, 0.678f})));
+  const float rd = std::max(0.0f, dot3(d, norm3({-0.520f, 0.510f, -0.685f})));
+  const float fd = std::max(0.0f, dot3(d, norm3({0.820f, 0.050f, 0.570f})));
+  return dome_t * (dome_l * side_m) +
+         key_t * ((is_cl ? 3.40f : 1.90f) * std::pow(kd, 10.0f) + (is_cl ? 0.22f : 0.13f) * std::pow(kd, 3.0f)) +
+         rim_t * ((is_cl ? 1.40f : 0.88f) * std::pow(rd, 12.0f)) +
+         V3{1.06f, 1.00f, 0.91f} * ((is_cl ? 0.18f : 0.12f) * std::pow(fd, 4.0f));
+}
+
+inline HdriKeySample sample_studio_photo_key(const PtRenderOptions& opt, Rng& rng) noexcept {
+  const bool is_cl = (opt.hdri == PtHdriPreset::ClinicDaylight);
+  const bool pk = (rng.next_f() < 0.76f);
+  const V3 key_w = norm3(rotate_studio_yaw(pk ? norm3({-0.515f, 0.525f, 0.678f}) : norm3({-0.520f, 0.510f, -0.685f}),
+                                           opt.light_yaw_deg - 28.0f));
+  const float cos_max = std::cos(pk ? 0.29f : 0.34f);
+  const float cos_th = 1.0f - rng.next_f() * (1.0f - cos_max);
+  const float sin_th = std::sqrt(std::max(0.0f, 1.0f - cos_th * cos_th));
+  const float phi = kTwoPi * rng.next_f();
+  const V3 dir = norm3(Onb::from_normal(key_w).to_world({sin_th * std::cos(phi), sin_th * std::sin(phi), cos_th}));
+  const float rad_s = pk ? (is_cl ? 14.2f : 6.25f) : (is_cl ? 3.60f : 1.95f);
+  const V3 tint = pk ? (is_cl ? V3{0.96f, 1.00f, 1.05f} : V3{1.03f, 1.00f, 0.96f})
+                     : (is_cl ? V3{0.98f, 1.00f, 1.04f} : V3{1.02f, 1.00f, 0.98f});
+  return {dir, tint * rad_s, (pk ? 0.76f : 0.24f) / std::max(1e-5f, kTwoPi * (1.0f - cos_max)), 1e20f};
+}
 
 /// Filmic AgX (Troy Sobotka) + Kodak Portra 400 35mm photographic grade matching `shaders_post_sssss.cpp`!
 /// NOTE: Troy Sobotka's AgX 6th-order sigmoid ALREADY outputs display-referred sRGB `[0..1]` (18% linear grey
@@ -138,6 +186,7 @@ void trace_single_path(
     float& out_depth,
     float& out_hit_mask,
     float& out_protect_spec,
+    float& out_detail_edge,
     uint64_t& ray_counter) noexcept {
   Ray ray = cam_ray;
   V3 throughput{1.0f, 1.0f, 1.0f};
@@ -158,6 +207,7 @@ void trace_single_path(
   out_depth = 100.0f;
   out_hit_mask = 0.0f;
   out_protect_spec = 0.0f;
+  out_detail_edge = 0.0f;
 
   for (int bounce = 0; bounce < max_bounces; ++bounce) {
     HitInfo hit{};
@@ -170,7 +220,8 @@ void trace_single_path(
     }
 
     if (!hit.hit) {
-      const V3 env = eval_hdri_env(ray.dir, opt);
+      const bool use_studio_env = is_photographic_studio_hdri(opt) && (bounce > 0 || prev_was_eye_spec);
+      const V3 env = use_studio_env ? eval_studio_photo_env(ray.dir, opt) : eval_hdri_env(ray.dir, opt);
       // Avoid double-counting directional key highlight after a diffuse NEE bounce;
       // corneal specular reflection preserves true bright outdoor upper-sky HDR catchlights (~26x on Lukas Ref 1!)
       // Outdoor corneal reflection: keep ambient reflected sky dim (`0.78x`) so pupils stay deep jet-black & irises
@@ -224,13 +275,22 @@ void trace_single_path(
       const M hm = static_cast<M>(hit.mat_id);
       const bool is_eye_sharp = (sp.cls == BsdfClass::DielectricEye || hm == M::IrisBlue);
       out_albedo = is_eye_sharp ? V3{1.0f, 1.0f, 1.0f} : sp.albedo;
-      // Phase H46 Smooth-Normal A-Trous Guide on SkinSss: prevents high-frequency 8K pore bump normals from
-      // shutting off the A-Trous denoiser (`exp(-0.06*68)=0.017`) while preserving 100% of 8K pores via `albedo` & `direct_spec`!
-      out_normal = (sp.cls == BsdfClass::SkinSss) ? norm3(lerp3(hit.n_shade, sp.bump_n, 0.22f)) : sp.bump_n;
+      // Phase H46 + Detail-Preserving Guide: keep smooth young cheek pores noise-free while preserving fine
+      // 90y crepe wrinkles, lip vermilion micro-pillows, eyelash tips & hairline baby strands cleanly!
+      const float bump_dev = (sp.cls == BsdfClass::SkinSss) ? len3(sp.bump_n - hit.n_shade) : 0.0f;
+      const float skin_n_w = (opt.age_years > 55.0f) ? 0.42f : (0.22f + 0.22f * smoothstep01(0.12f, 0.28f, bump_dev));
+      out_normal = (sp.cls == BsdfClass::SkinSss) ? norm3(lerp3(hit.n_shade, sp.bump_n, skin_n_w)) : sp.bump_n;
       out_depth = hit.t;
       const bool is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
       out_hit_mask = (hit.mat_id == 254u || is_env) ? 0.5f : 1.0f;
       out_protect_spec = is_eye_sharp ? 1.0f : 0.0f;
+      if (sp.cls == BsdfClass::HairStrand) {
+        const bool is_lash_or_baby = (hit.ao < 0.20f || hit.ao > 0.58f);
+        out_detail_edge = is_lash_or_baby ? 1.0f : 0.55f;
+      } else if (sp.cls == BsdfClass::SkinSss) {
+        const float rel_k = smoothstep01((opt.age_years > 55.0f) ? 0.07f : 0.13f, 0.26f, bump_dev);
+        out_detail_edge = clamp01(rel_k * 0.80f + ((opt.age_years > 55.0f) ? 0.25f : 0.0f));
+      }
     } else if (bounce == 1 && prev_was_specular && sp.cls != BsdfClass::DielectricEye &&
                out_hit_mask > 0.8f && out_protect_spec < 0.5f) {
       const bool hit_is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
@@ -281,7 +341,9 @@ void trace_single_path(
     // AND ~25% faster 2K face macro path tracing!
     const bool use_rw_sss = opt.enable_random_walk_sss && (bounce == 0);
     {
-      const HdriKeySample ks = sample_hdri_key(opt, hit.pos, rng);
+      const HdriKeySample ks = is_photographic_studio_hdri(opt)
+                                   ? sample_studio_photo_key(opt, rng)
+                                   : sample_hdri_key(opt, hit.pos, rng);
       const float ndl = dot3(hit.n_geom, ks.dir);
       if (ndl > 0.0f || sp.cls == BsdfClass::HairStrand) {
         // For backlit HairStrand TT transmission (`ndl <= 0`), offset past the ~1 mm strand along `ks.dir`
@@ -351,7 +413,9 @@ void trace_single_path(
         if (dot3(exit_n, exit_hit.n_geom) < 0.08f) exit_n = exit_hit.n_shade;
 
         // Direct backlit NEE right at the SSS exit point (makes backlit ears, nostrils & fingers glow ruby-red!)
-        const HdriKeySample ks = sample_hdri_key(opt, exit_hit.pos, rng);
+        const HdriKeySample ks = is_photographic_studio_hdri(opt)
+                                     ? sample_studio_photo_key(opt, rng)
+                                     : sample_hdri_key(opt, exit_hit.pos, rng);
         const float exit_ndl = dot3(exit_n, ks.dir);
         if (exit_ndl > 0.0f && dot3(exit_hit.n_geom, ks.dir) > -0.04f) {
           const Ray s_ray = Ray::make(exit_hit.pos + exit_hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, ks.max_t);
@@ -505,10 +569,12 @@ void run_atrous_wavelet_denoiser(
           }
           const V3 c_val = illum_a[ci];
           const float c_lum = luminance3(c_val);
-          const float z_tol = 0.026f * cp.depth + 0.0030f;
+          const float z_scale = 1.0f - 0.44f * cp.detail_edge;
+          const float z_tol = (0.026f * cp.depth + 0.0030f) * z_scale;
+          const float c_anchor = (pass >= 2) ? (0.25f + 0.24f * cp.detail_edge) : 0.25f;
 
-          V3 acc = c_val * 0.25f;
-          float wsum = 0.25f;
+          V3 acc = c_val * c_anchor;
+          float wsum = c_anchor;
 
           for (int dy = -1; dy <= 1; ++dy) {
             const int ny = y + dy * st;
@@ -522,9 +588,12 @@ void run_atrous_wavelet_denoiser(
               const PixelAov& np = aov[ni];
               if (std::fabs(np.hit_mask - cp.hit_mask) > 0.35f || np.protect_spec > 0.25f) continue;
 
-              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * (spp >= 56 ? 32.0f : 36.0f));
+              const float edge_k = std::max(cp.detail_edge, np.detail_edge);
+              const float n_sig = (spp >= 56 ? 42.0f : 38.0f) + 22.0f * edge_k;
+              const float a_sig = 16.5f + 10.5f * edge_k;
+              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * n_sig);
               const float wz = std::exp(-std::fabs(cp.depth - np.depth) / z_tol);
-              const float wa = std::exp(-len3(cp.albedo - np.albedo) * 14.0f);
+              const float wa = std::exp(-len3(cp.albedo - np.albedo) * a_sig);
               const float wl = std::exp(-std::fabs(c_lum - luminance3(illum_a[ni])) / lum_sigma);
               const float w = ky * kKernel[dx + 1] * wn * wz * wa * wl;
               acc = acc + illum_a[ni] * w;
@@ -582,9 +651,10 @@ void run_atrous_wavelet_denoiser(
             const V3& sq = aov[qi].direct_spec;
             nsum = nsum + sq;
             const float nd = clamp01(dot3(nc, aov[qi].normal));
-            const float wn = std::exp(-(1.0f - nd) * 14.0f);
-            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 22.0f);
-            const float wq = ((dx == 0 || dy == 0) ? 0.55f : 0.30f) * wn * wd;
+            const float wn = std::exp(-(1.0f - nd) * 22.0f);
+            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 28.0f);
+            const float wa_s = std::exp(-len3(aov[i].albedo - aov[qi].albedo) * 12.0f);
+            const float wq = ((dx == 0 || dy == 0) ? 0.55f : 0.30f) * wn * wd * wa_s;
             bsum = bsum + sq * wq;
             wsum += wq;
           }
@@ -595,9 +665,10 @@ void run_atrous_wavelet_denoiser(
             if (dx == 0 && dy == 0) continue;
             const size_t qi = static_cast<size_t>((y + dy) * width + (x + dx));
             const float nd = clamp01(dot3(nc, aov[qi].normal));
-            const float wn = std::exp(-(1.0f - nd) * 16.0f);
-            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 26.0f);
-            const float wq = 0.20f * wn * wd;
+            const float wn = std::exp(-(1.0f - nd) * 26.0f);
+            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 32.0f);
+            const float wa_s = std::exp(-len3(aov[i].albedo - aov[qi].albedo) * 14.0f);
+            const float wq = 0.20f * wn * wd * wa_s;
             bsum = bsum + aov[qi].direct_spec * wq;
             wsum += wq;
           }
@@ -607,7 +678,8 @@ void run_atrous_wavelet_denoiser(
         const float cap = n_luma * 1.42f + 0.020f;
         if (s_luma > cap) sp_c = sp_c * (cap / std::max(1e-5f, s_luma));
         const V3 sp_bil = bsum * (1.0f / std::max(1e-4f, wsum));
-        sp_c = lerp3(sp_c, sp_bil, (s_luma > n_luma * 1.25f + 0.015f) ? 0.85f : 0.72f);
+        const float sp_mix = (s_luma > n_luma * 1.25f + 0.015f) ? 0.85f : (0.58f - 0.18f * aov[i].detail_edge);
+        sp_c = lerp3(sp_c, sp_bil, sp_mix);
       }
       V3 out_px = diff_out + sp_c;
       // Phase H12 Isolated 1-Pixel Cornea/Limbus Firefly Despeckler (`protect_spec > 0.25`):
@@ -808,7 +880,7 @@ bool render_pathtraced_frame(
           Rng rng(px_seed, static_cast<uint64_t>(x + y * W + 1));
 
           V3 sum_rad{}, sum_spec{}, sum_alb{}, sum_nrm{};
-          float sum_dep = 0.0f, sum_mask = 0.0f, sum_prot = 0.0f;
+          float sum_dep = 0.0f, sum_mask = 0.0f, sum_prot = 0.0f, sum_det = 0.0f;
           // Phase H3 Online Welford Adaptive Variance Sampling (`spp >= 64`): flat converged clinic walls/backgrounds
           // stop cleanly once relative standard error < 0.85%, freeing 2K compute budget while keeping full SPP on face/eyes/hair!
           float w_mean = 0.0f, w_m2 = 0.0f;
@@ -876,9 +948,9 @@ bool render_pathtraced_frame(
             }
 
             V3 p_rad{}, p_spec{}, p_alb{}, p_nrm{};
-            float p_dep = 0.0f, p_mask = 0.0f, p_prot = 0.0f;
+            float p_dep = 0.0f, p_mask = 0.0f, p_prot = 0.0f, p_det = 0.0f;
             trace_single_path(scene, Ray::make(ro, rd), opt, rng,
-                              p_rad, p_spec, p_alb, p_nrm, p_dep, p_mask, p_prot, local_rays);
+                              p_rad, p_spec, p_alb, p_nrm, p_dep, p_mask, p_prot, p_det, local_rays);
             sum_rad = sum_rad + p_rad;
             sum_spec = sum_spec + p_spec;
             sum_alb = sum_alb + p_alb;
@@ -886,6 +958,7 @@ bool render_pathtraced_frame(
             sum_dep += p_dep;
             sum_mask += p_mask;
             sum_prot += p_prot;
+            sum_det += p_det;
             ++main_s;
             const float lum_s = luminance3(p_rad + p_spec);
             const float d1 = lum_s - w_mean;
@@ -922,9 +995,9 @@ bool render_pathtraced_frame(
                 rd = norm3(focus_pt - ro);
               }
               V3 p_rad{}, p_spec{}, p_alb{}, p_nrm{};
-              float p_dep = 0.0f, p_mask = 0.0f, p_prot = 0.0f;
+              float p_dep = 0.0f, p_mask = 0.0f, p_prot = 0.0f, p_det = 0.0f;
               trace_single_path(scene, Ray::make(ro, rd), opt, rng,
-                                p_rad, p_spec, p_alb, p_nrm, p_dep, p_mask, p_prot, local_rays);
+                                p_rad, p_spec, p_alb, p_nrm, p_dep, p_mask, p_prot, p_det, local_rays);
               sum_rad = sum_rad + p_rad;
               sum_spec = sum_spec + p_spec;
               sum_alb = sum_alb + p_alb;
@@ -932,6 +1005,7 @@ bool render_pathtraced_frame(
               sum_dep += p_dep;
               sum_mask += p_mask;
               sum_prot += p_prot;
+              sum_det += p_det;
             }
             total_s += extra_s;
           }
@@ -945,6 +1019,7 @@ bool render_pathtraced_frame(
           aov[idx].depth = sum_dep * inv_total_s;
           aov[idx].hit_mask = sum_mask * inv_total_s;
           aov[idx].protect_spec = sum_prot * inv_total_s;
+          aov[idx].detail_edge = clamp01(sum_det * inv_total_s);
         }
       }
     }
@@ -1022,11 +1097,13 @@ bool render_pathtraced_frame(
       const size_t idx = static_cast<size_t>(y * W + x);
       const float r2 = nx * nx + ny * ny;
       V3 c = aov[idx].radiance;
-      // Phase H4 Delicate Optical Lens MTF / OLPF Micro-Filter (`W >= 512`, 0.90 center + 0.025*4 cardinal):
-      // Eliminates harsh 1-pixel digital CG step edges on lashes & 65-um hair strands while keeping 8K pores crisp!
+      // Phase H4 Delicate Optical Lens MTF / OLPF Micro-Filter (`W >= 512`):
+      // lighter tap on high-detail lash tips, baby strands, lip pillows & 90y fine crepe to prevent smear!
       if (W >= 512 && H >= 512 && x > 0 && x + 1 < W && y > 0 && y + 1 < H) {
-        c = c * 0.90f + (aov[idx - 1u].radiance + aov[idx + 1u].radiance +
-                         aov[idx - static_cast<size_t>(W)].radiance + aov[idx + static_cast<size_t>(W)].radiance) * 0.025f;
+        const bool crisp_px = (aov[idx].detail_edge > 0.35f || aov[idx].protect_spec > 0.25f);
+        const float tap = crisp_px ? 0.015f : 0.025f;
+        c = c * (1.0f - 4.0f * tap) + (aov[idx - 1u].radiance + aov[idx + 1u].radiance +
+                         aov[idx - static_cast<size_t>(W)].radiance + aov[idx + static_cast<size_t>(W)].radiance) * tap;
       }
       if (lens_r > 0.004f && W >= 256 && r2 > 0.36f) {
         const float ca_px = (r2 - 0.36f) * 0.44f;

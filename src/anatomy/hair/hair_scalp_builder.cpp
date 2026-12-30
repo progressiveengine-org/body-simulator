@@ -5,6 +5,7 @@
  * projection and the canopy self-shadowing occlusion pass.
  */
 #include "anatomy/hair/hair_build_state.h"
+#include "anatomy/hair/hannah_hairline_wisps.h"
 
 namespace bs::anatomy::hair_detail {
 
@@ -17,6 +18,10 @@ void apply_scalp_canopy_self_shadowing(ProceduralBoneMesh& scalp_mesh,
                                        const HeadSurfaceCollider& collider,
                                        float h_scale,
                                        GatherKind gather);
+void build_geriatric_silver_nape_bun_and_wisps(HairBuildState& st,
+                                               ProceduralBoneMesh& scalp_mesh,
+                                               const V3& tie_pt,
+                                               float ger_bun_w);
 
 void HairBuildState::build_scalp_layer() {
   // ============================================================================================
@@ -30,6 +35,11 @@ void HairBuildState::build_scalp_layer() {
     scalp_mesh.hounsfield_units = 65.0f;
 
     const ScalpStyleConfig cfg = make_scalp_style_config(style);
+    // Smooth geriatric ponytail softening (68..84y) -> 0.0f for age_years < 55 & morph=1!
+    const float ger_bun_w =
+        (!opt.preserve_morph_topology && age_f >= 55.0f && cfg.gather == GatherKind::HighPonytail)
+            ? smoothstep01(68.0f, 84.0f, age_f)
+            : 0.0f;
     const bool is_lukas_sweep = (style == HairStylePreset::LukasSideSweep);
     const float eff_part_x = is_lukas_sweep ? (0.024f * h_scale) : (cfg.part_x * h_scale);
     const float eff_sweep_side = is_lukas_sweep ? 1.22f : cfg.sweep_side;
@@ -125,6 +135,9 @@ void HairBuildState::build_scalp_layer() {
                          smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.036f * h_scale, f_pos[vi].z);
             }
           }
+          if (is_hannah_young_ponytail(*this, cfg)) {
+            rec_tuck = std::max(rec_tuck, 1.0f - hannah_oval_hairline_weight(*this, cfg, f_pos[vi]));
+          }
           // Bury solid follicular cap cleanly beneath skin around entire supra-auricular & retro-auricular border (0 sawtooth!)
           const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail) ? ((1.0f - smoothstep01(ear_max_y + 0.004f * h_scale, ear_max_y + 0.032f * h_scale, f_pos[vi].y)) * smoothstep01(ear_z_post - 0.040f * h_scale, ear_z_post - 0.008f * h_scale, f_pos[vi].z)) : 0.0f;
           const float edge_recess = clamp01(std::max(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck), post_ear_tuck));
@@ -132,8 +145,10 @@ void HairBuildState::build_scalp_layer() {
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
           const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.98f * edge_recess);
           const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail || style == HairStylePreset::KiraWavyEspresso) ? -0.00058f : 0.0f;
+          // At 75..95y, recess the solid under-cap beneath skin so sparse silver strands reveal scalp subtly!
+          const float ger_scalp_recess = (!opt.preserve_morph_topology && age_f >= 55.0f) ? (0.00145f * ger_thin) : 0.0f;
           const float lift = (!opt.preserve_morph_topology)
-                                 ? (-0.0024f + (0.00285f + loft + ponytail_fill) * deep_crown) * h_scale
+                                 ? (-0.0024f + (0.00285f + loft + ponytail_fill - ger_scalp_recess) * deep_crown) * h_scale
                                  : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
           const V3 vp = f_pos[vi] + f_nrm[vi] * lift;
           const V3 flow = norm3(V3{0.0f, -0.35f, -0.92f} - f_nrm[vi] * dot3(V3{0.0f, -0.35f, -0.92f}, f_nrm[vi]));
@@ -229,6 +244,8 @@ void HairBuildState::build_scalp_layer() {
           rec_w = 1.0f - z_gate * (1.0f - smoothstep01(rec_y - 0.010f * h_scale, rec_y + 0.012f * h_scale, ctr.y));
           if (rec_w < 0.04f) continue;
         }
+        rec_w *= hannah_oval_hairline_weight(*this, cfg, ctr);
+        if (rec_w < 0.04f) continue;
         const float part_band = std::exp(-std::pow((ctr.x - eff_part_x) / (0.032f * h_scale), 2.0f)) *
                                 smoothstep01(head_c.y + 0.036f * h_scale, head_c.y + 0.088f * h_scale, ctr.y);
         const float front_band = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.065f * h_scale, ctr.z);
@@ -241,22 +258,29 @@ void HairBuildState::build_scalp_layer() {
         const float lukas_wide_boost = (is_lukas_sweep && ctr.x < eff_part_x) ? (1.0f + 0.45f * smoothstep01(eff_part_x, eff_part_x - 0.045f * h_scale, ctr.x)) : 1.0f;
         scalp_samp.add_tri(a, b, c, f_pos, (1.0f + kira_part_boost * part_band + front_boost * front_band + nape_peri_boost) * rec_w * lukas_wide_boost);
         if (w_avg >= (is_lukas_sweep ? 0.50f : 0.48f) && w_avg <= 0.86f && ctr.z > head_c.z + 0.018f * h_scale) {
-          const float hl_gate = is_lukas_sweep ? lukas_front_hairline_recess(ctr) : 1.0f;
+          const float hl_gate = is_lukas_sweep ? lukas_front_hairline_recess(ctr) : hannah_oval_hairline_weight(*this, cfg, ctr);
           if (hl_gate > 0.35f) hairline_samp.add_tri(a, b, c, f_pos, hl_gate);
         }
         if (std::fabs(ctr.x - eff_part_x) < 0.024f * h_scale && ctr.y > head_c.y + 0.036f * h_scale) parting_samp.add_tri(a, b, c, f_pos, 1.0f + 0.85f * front_band);
       }
     }
 
-    // High-occiput ponytail anchor seated snugly outside live skull collider (flush hair-tie collar!).
-    const V3 tie_dir_h = norm3(V3{0.004f, 0.058f, -0.086f});
-    const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
-                          ? (head_c + tie_dir_h * (collider.query_radius(tie_dir_h) + 0.0078f * h_scale))
-                          : ((cfg.gather == GatherKind::HighMessyBun)
-                                 ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
-                                 : ((cfg.gather == GatherKind::SideBraid)
-                                        ? (head_c + V3{-0.058f * h_scale, -0.066f * h_scale, -0.042f * h_scale})
-                                        : (head_c + V3{0.0f, -0.042f * h_scale, -0.106f * h_scale})));
+    // High-occiput ponytail anchor seated snugly outside live skull collider (smoothly lowers to soft
+    // nape/occiput bun anchor across 68..84y when `ger_bun_w > 0`; strictly bit-exact for age < 55!).
+    const V3 tie_dir_h = (ger_bun_w > 1e-4f)
+                             ? norm3(V3{0.004f - 0.001f * ger_bun_w,
+                                        0.058f * (1.0f - ger_bun_w) - 0.036f * ger_bun_w,
+                                        -0.086f * (1.0f - ger_bun_w) - 0.096f * ger_bun_w})
+                             : norm3(V3{0.004f, 0.058f, -0.086f});
+    const float tie_clr_h = (ger_bun_w > 1e-4f) ? (0.0078f * (1.0f - ger_bun_w) + 0.0052f * ger_bun_w) : 0.0078f;
+    V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
+                    ? (head_c + tie_dir_h * (collider.query_radius(tie_dir_h) + tie_clr_h * h_scale))
+                    : ((cfg.gather == GatherKind::HighMessyBun)
+                           ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
+                           : ((cfg.gather == GatherKind::SideBraid)
+                                  ? (head_c + V3{-0.058f * h_scale, -0.066f * h_scale, -0.042f * h_scale})
+                                  : (head_c + V3{0.0f, -0.042f * h_scale, -0.106f * h_scale})));
+    adjust_hannah_ponytail_tie_pt(*this, cfg, tie_pt);
 
     // Snap a hairline root radially onto the curved skull surface so it NEVER floats off the forehead!
     auto snap_skull = [&](const V3& p, float clr_m) -> V3 {
@@ -347,9 +371,12 @@ void HairBuildState::build_scalp_layer() {
             eval_ponytail_combed_ribbon(phi_c, lock_frac, lock_crest);
             const bool is_cross_strand = ((seed % 10u) == 0u);
             const float cross_drift = is_cross_strand ? (rand_signed(seed + 23u) * 0.0042f * h_scale) : 0.0f;
-            // Cohesive combed scalp ribbons converging into the elastic tie with crisp tension grooves.
-            const float clump_pull = (!is_flyaway && !is_cross_strand) ? (-lock_frac * 0.0052f * h_scale) : 0.0f;
-            const float weave_amp = is_flyaway ? 0.0012f : 0.0007f;
+            // Cohesive combed scalp ribbons converging into the elastic tie with crisp tension grooves
+            // (softens into airy, loosely brushed silver strands as `ger_bun_w -> 1.0`).
+            const float clump_pull = (!is_flyaway && !is_cross_strand)
+                                         ? (-lock_frac * 0.0052f * (1.0f - 0.72f * ger_bun_w) * h_scale)
+                                         : 0.0f;
+            const float weave_amp = (is_flyaway ? 0.0012f : 0.0007f) + 0.0013f * ger_bun_w;
             for (int k = 1; k <= n_seg; ++k) {
               const float t = static_cast<float>(k) / static_cast<float>(n_seg);
               const V3 dt = geodesic_slerp_dir(u0, u1, t);
@@ -737,7 +764,13 @@ void HairBuildState::build_scalp_layer() {
         // Dense Crown Under-Volume + 460x11 Ultra-Fine Sub-Clumped Strands + Organic Rounded Female Hairline Arch!
         auto female_hairline_arch = [&](const V3& p, const V3& n) -> V3 {
           if (cfg.gather == GatherKind::HighPonytail) {
-            return eval_hannah_hairline_arch(p, n, head_c, h_scale);
+            V3 arch = eval_hannah_hairline_arch(p, n, head_c, h_scale);
+            if (ger_bun_w > 1e-4f) {
+              const float fz_g = smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.058f * h_scale, p.z);
+              const V3 up_b = norm3(V3{0.0f, 0.68f, -0.73f} - n * dot3(V3{0.0f, 0.68f, -0.73f}, n));
+              arch = arch + up_b * (0.0045f * ger_bun_w * fz_g * h_scale);
+            }
+            return arch;
           }
           const bool is_kira_hl = (style == HairStylePreset::KiraWavyEspresso);
           const bool is_sab_hl = (cfg.gather == GatherKind::SideBraid);
@@ -1393,9 +1426,41 @@ void HairBuildState::build_scalp_layer() {
       }
     }
 
-    // 1B. Sculpted ponytail / buns / side braid plus 1C face-framing temple wisps.
-    build_scalp_gather_style(scalp_mesh, cfg, tie_pt);
-    build_scalp_temple_wisps(scalp_mesh, cfg);
+    // 1B. Sculpted ponytail / buns / side braid plus 1C face-framing temple wisps
+    //     (at 68..95y, softens tight youth ponytail into loose silver nape bun + wispy baby hairs).
+    if (ger_bun_w >= 0.01f) {
+      build_geriatric_silver_nape_bun_and_wisps(*this, scalp_mesh, tie_pt, ger_bun_w);
+      // Feathery translucent frontal & temple silver baby hairs dissolving into wrinkled forehead.
+      std::vector<uint32_t> fh_v;
+      for (size_t i = 0u; i < nv; ++i) {
+        const uint8_t fw = atlas->follicles[i * 4u];
+        if (fw >= 56u && fw <= 200u && f_pos[i].z > head_c.z + 0.014f * h_scale &&
+            f_pos[i].y > live_eye_l.y + 0.022f * h_scale) fh_v.push_back(static_cast<uint32_t>(i));
+      }
+      const size_t n_fh = fh_v.empty() ? 0u : static_cast<size_t>(std::max(60.0f, 320.0f * dens_sc));
+      std::vector<V3> fh_sp;
+      for (size_t fi = 0u; fi < n_fh; ++fi) {
+        const uint32_t fs = 0x90F1u + static_cast<uint32_t>(fi * 2654435761u);
+        const V3 r0 = snap_skull(f_pos[fh_v[(fi * 747796405u) % fh_v.size()]], 0.00022f * h_scale);
+        const V3 dir_b = norm3(V3{(r0.x >= 0.0f ? 1.0f : -1.0f) * (0.48f + 0.30f * rand01(fs + 1u)),
+                                  0.14f + 0.18f * rand01(fs + 2u), -0.82f});
+        const float blen = (0.012f + 0.016f * rand01(fs + 3u)) * h_scale, ph = rand01(fs + 4u) * 2.0f * kPi;
+        fh_sp.clear(); fh_sp.push_back(r0); V3 cur = r0;
+        for (int k = 1; k <= 5; ++k) {
+          const float u = static_cast<float>(k) * 0.2f;
+          const V3 sn = norm3(cur - head_c), tang = norm3(dir_b - sn * dot3(dir_b, sn));
+          cur = snap_skull(cur + tang * (blen * 0.20f) + V3{std::sin(u * 1.6f * kPi + ph) * 0.0009f * h_scale, 0.0f, 0.0f},
+                           (0.00026f + 0.00085f * std::sin(u * kPi)) * h_scale);
+          fh_sp.push_back(cur);
+        }
+        emit_native_hair_curve(scalp_mesh, fh_sp, (0.000018f + 0.000013f * rand01(fs + 5u)) * shaft_scale * h_scale,
+                               pick_strand_mat(fs, r0, false), 4u, 4u, 1.0f, 0.54f, 0.88f, rand_signed(fs + 6u) * 0.10f);
+        ++res.scalp_strands;
+      }
+    } else {
+      build_scalp_gather_style(scalp_mesh, cfg, tie_pt);
+      build_scalp_temple_wisps(scalp_mesh, cfg);
+    }
 
     // Architectural guarantees: non-penetration outside endocranial core & volumetric canopy self-shadowing.
     clamp_scalp_outside_endocranium(scalp_mesh, skel);

@@ -844,6 +844,93 @@ inline void accum_wendland_tier(
   }
 }
 
+/// Evaluates the C2-smooth bilaterally symmetric living sagittal S-curve & athletic-proportion
+/// refinement for Hannah Moeller (#07) directly in canonical `st_scale`-normalized coordinates:
+///   - Living lumbar lordosis hollow, thoracic counter-curve & softly rounded pelvic/gluteal depth
+///   - Sleeker hourglass waist/low-lumbar taper & graceful narrower outer shoulders (0 flipped tris)
+///   - Fuller athletic softly curved upper thighs (anterior quad, posterior hamstring, lateral/medial)
+///   - Sculpted ~25 mm posterior gastrocnemius calf curve tapering cleanly to ankles
+/// Strictly 0.0000 mm at neck collar (`yn >= 1.445`), ankle cuffs (`yn <= 0.155`), wrists/hands,
+/// and exact 0.0000 mm L/R bilateral symmetry (pure function of `ax, yn, zn, a4`).
+inline void accum_hannah_living_scurve(
+    float ax,
+    float yn,
+    float zn,
+    float a4,
+    float& sx_out,
+    float& sy_out,
+    float& sz_out) noexcept {
+  (void)sy_out;
+  constexpr std::array<float, 16u> kYm = {
+      0.16f, 0.24f, 0.34f, 0.47f, 0.60f, 0.70f, 0.78f, 0.84f,
+      0.90f, 0.98f, 1.06f, 1.15f, 1.24f, 1.30f, 1.38f, 1.45f};
+  constexpr std::array<float, 16u> kZm = {
+      +0.009f, -0.004f, -0.010f, +0.011f, +0.024f, +0.030f, +0.022f, -0.005f,
+      -0.020f, +0.006f, +0.038f, +0.040f, +0.022f, -0.004f, -0.039f, -0.055f};
+  float zmid = kZm.back();
+  if (yn <= kYm.front()) {
+    zmid = kZm.front();
+  } else if (yn < kYm.back()) {
+    size_t idx = 0u;
+    while (idx + 2u < kYm.size() && yn > kYm[idx + 1u]) ++idx;
+    const float t = (yn - kYm[idx]) / std::max(1e-5f, kYm[idx + 1u] - kYm[idx]);
+    zmid = kZm[idx] * (1.0f - t) + kZm[idx + 1u] * t;
+  }
+  const float zrel = zn - zmid;
+
+  const float w_ant = smoothstep01(0.004f, 0.048f, zrel);
+  const float w_post = smoothstep01(-0.004f, -0.048f, zrel);
+  const float w_neck_safe = 1.0f - smoothstep01(1.405f, 1.445f, yn);
+  const float w_ankle_safe = smoothstep01(0.155f, 0.215f, yn);
+  const float w_trunk_only = 1.0f - smoothstep01(0.010f, 0.055f, a4);
+  const float w_body = w_neck_safe * w_ankle_safe * w_trunk_only;
+
+  auto gauss = [](float v, float mu, float sig) noexcept -> float {
+    const float u = (v - mu) / sig;
+    return std::exp(-u * u);
+  };
+
+  if (w_body > 1e-6f) {
+    // 1. Living sagittal S-curve: lumbar lordosis hollow + upper-back counter-curve + rounded glutes
+    const float w_lumb = gauss(yn, 1.062f, 0.058f) * w_post * (1.0f - smoothstep01(0.100f, 0.148f, ax));
+    const float w_uback = gauss(yn, 1.288f, 0.054f) * w_post * (1.0f - smoothstep01(0.112f, 0.155f, ax));
+    const float w_gl_cheek = 0.68f + 0.32f * smoothstep01(0.014f, 0.055f, ax);
+    const float w_gl_apex = gauss(yn, 0.858f, 0.058f) * w_post * w_gl_cheek;
+    const float w_gl_low = gauss(yn, 0.792f, 0.046f) * w_post * w_gl_cheek;
+    const float w_ant_waist = gauss(yn, 1.060f, 0.056f) * w_ant * (1.0f - smoothstep01(0.088f, 0.135f, ax));
+    sz_out += (0.0058f * w_lumb - 0.0046f * w_uback - 0.0070f * w_gl_apex -
+               0.0066f * w_gl_low - 0.0028f * w_ant_waist) * w_body;
+
+    // 2. Sleeker narrower hourglass waist, low-lumbar iliac transition & underbust ribcage
+    const float w_waist_x = gauss(yn, 1.045f, 0.072f) * smoothstep01(0.055f, 0.112f, ax);
+    const float w_ilium_x = gauss(yn, 0.962f, 0.050f) * smoothstep01(0.080f, 0.135f, ax);
+    const float w_under_x = gauss(yn, 1.155f, 0.050f) * smoothstep01(0.075f, 0.125f, ax);
+    sx_out += (-0.0094f * w_waist_x - 0.0076f * w_ilium_x - 0.0050f * w_under_x) * w_body;
+
+    // 3. Fuller athletic softly curved upper thighs (anterior quad, posterior hamstring, outer/inner)
+    const float w_th_ant = gauss(yn, 0.665f, 0.078f) * w_ant;
+    const float w_th_post = gauss(yn, 0.678f, 0.074f) * w_post;
+    const float w_th_lat = gauss(yn, 0.692f, 0.064f) * smoothstep01(0.095f, 0.148f, ax);
+    const float w_th_med = gauss(yn, 0.655f, 0.058f) *
+                           smoothstep01(0.015f, 0.036f, ax) * (1.0f - smoothstep01(0.058f, 0.095f, ax)) *
+                           smoothstep01(0.510f, 0.580f, yn) * (1.0f - smoothstep01(0.715f, 0.765f, yn));
+    sz_out += (0.0052f * w_th_ant - 0.0056f * w_th_post) * w_body;
+    sx_out += (0.0062f * w_th_lat - 0.0024f * w_th_med) * w_body;
+
+    // 4. Sculpted ~25 mm posterior gastrocnemius calf curve & gentle lateral contour
+    const float w_calf_env = 1.0f - smoothstep01(0.415f, 0.468f, yn);
+    const float w_calf_post = gauss(yn, 0.340f, 0.060f) * w_post * w_calf_env;
+    const float w_calf_lat = gauss(yn, 0.335f, 0.050f) * smoothstep01(0.082f, 0.125f, ax) * w_calf_env;
+    sz_out += (-0.0108f * w_calf_post) * w_body;
+    sx_out += (0.0022f * w_calf_lat) * w_body;
+  }
+
+  // 5. Sleeker narrower outer feminine shoulders (strictly outside anterior axilla fold -> 0 flipped tris)
+  const float w_sh_x = gauss(yn, 1.360f, 0.052f) * smoothstep01(0.150f, 0.205f, ax) *
+                       smoothstep01(1.240f, 1.310f, yn) * w_neck_safe;
+  sx_out += -0.0085f * w_sh_x;
+}
+
 }  // namespace clean_slate_3d_detail
 
 inline bool has_clean_3d_body_target(std::string_view preset_id) noexcept {
@@ -918,6 +1005,8 @@ inline std::array<float, 3> eval_clean_slate_3d_body_disp(
     sy += lby * w_lb;
     sz += lbz * w_lb;
   }
+
+  clean_slate_3d_detail::accum_hannah_living_scurve(ax, yn, zn, a4, sx, sy, sz);
 
   const float gain = sc * cuff_w;
   return {sgn * sx * gain, sy * gain, sz * gain};

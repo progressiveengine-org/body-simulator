@@ -6,6 +6,7 @@
 #include "render/pathtracer/pt_environments.h"
 #include "render/pathtracer/pt_math_bvh.h"
 #include "render/osteology_studio_pbr.h"
+#include "render/hannah_young_skin_polish.h"
 
 namespace bs::render::pt_detail {
 
@@ -177,7 +178,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                            : clamp01((opt.age_years - 28.0f) / 54.0f) * 0.72f;
     const float is_male = (skin_act > 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
     const float flush_s = (skin_act > 0.5f) ? clamp01(opt.skin.flags[2]) : 0.0f;
-    const float ger_el = smoothstep01(0.50f, 1.0f, age_el);
+    const float ger_age = smoothstep01(55.0f, 90.0f, opt.age_years);
+    const float ger_el = std::max(smoothstep01(0.50f, 1.0f, age_el), ger_age);
 
     const bool has_face_map = (opt.skin_maps != nullptr && opt.skin_maps->face_res > 8 &&
                                (hit.u_uv + hit.v_uv) > 0.002f);
@@ -190,6 +192,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     float lip_mask_s = 0.0f;
     float neck_fade_s = 1.0f;
     float wl_skin_s = 0.0f;
+    float ger_uv_exp = 0.0f;
+    bool is_body_tile = false;
     const Onb ob = Onb::from_normal(hit.n_shade);
 
     if (has_face_map) {
@@ -266,17 +270,44 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
           mottle_hb * 0.16f * (1.0f - lip_mask), 0.10f, 1.55f);
 
       const float adu = std::fabs(hit.u_uv - 0.50f);
-      // Geometric lower eyelid waterline shelf detector (strictly upward-facing wet margo palpebralis on Skin_HeadFace!)
-      const float wl_uv = smoothstep01(0.026f, 0.036f, adu) * (1.0f - smoothstep01(0.078f, 0.088f, adu)) *
-                          smoothstep01(0.556f, 0.562f, hit.v_uv) * (1.0f - smoothstep01(0.576f, 0.583f, hit.v_uv));
+      // Geometric lower eyelid waterline shelf detector (pure C-infinity Gaussian, zero boxcar walls!)
+      const float wl_uv = std::exp(-std::pow((adu - 0.056f) / 0.022f, 2.0f)) *
+                          std::exp(-std::pow((hit.v_uv - 0.568f) / 0.0085f, 2.0f));
       wl_skin_s = wl_uv * smoothstep01(0.46f, 0.82f, hit.n_shade.y) * smoothstep01(-0.35f, 0.12f, hit.n_shade.z);
       const float ear_pale = smoothstep01(0.205f, 0.242f, adu) * smoothstep01(0.38f, 0.45f, hit.v_uv) *
                              (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
-      const float uv_exp = clamp01(smoothstep01(0.18f, 0.32f, hit.v_uv) *
-                                   (1.0f - smoothstep01(0.17f, 0.23f, adu)) * (1.0f - ear_pale));
-      const V3 ger_ref = lerp3({0.86f, 0.81f, 0.75f}, {0.71f, 0.59f, 0.41f}, clamp01(uv_exp * 0.82f + (mottle_mel + 0.5f) * 0.18f));
+      float uv_exp = clamp01(smoothstep01(0.18f, 0.32f, hit.v_uv) *
+                             (1.0f - smoothstep01(0.17f, 0.23f, adu)) * (1.0f - ear_pale));
+      is_body_tile = (hit.v_uv >= 0.666f && hit.v_uv <= 0.820f && (hit.u_uv <= 0.220f || hit.u_uv >= 0.780f));
+      if (ger_el > 0.005f && is_body_tile) {
+        if (hit.u_uv <= 0.220f && hit.v_uv <= 0.743f) {
+          const float tv = clamp01((hit.v_uv - 0.672f) / 0.064f);
+          const float tu = ((hit.u_uv - 0.024f) / 0.176f - 0.5f) * kTwoPi;
+          const float vn_cut = 0.835f - 0.075f * (1.0f - smoothstep01(0.10f, 0.42f, std::fabs(std::sin(tu)))) *
+                               smoothstep01(-0.10f, 0.50f, std::cos(tu));
+          uv_exp = smoothstep01(vn_cut - 0.035f, vn_cut + 0.050f, tv) *
+                   clamp01(smoothstep01(-0.10f, 0.50f, std::cos(tu)) * 0.95f +
+                           smoothstep01(0.30f, 0.80f, std::fabs(std::sin(tu))) * 0.65f + 0.25f) * 0.90f;
+        } else if (hit.u_uv <= 0.220f) {
+          uv_exp = (1.0f - smoothstep01(0.08f, 0.36f, clamp01((hit.v_uv - 0.750f) / 0.064f))) * 0.24f;
+        } else if (hit.v_uv <= 0.743f) {
+          const float tv = clamp01((hit.v_uv - 0.672f) / 0.064f);
+          const float tu = ((hit.u_uv - 0.800f) / 0.176f - 0.5f) * kTwoPi;
+          uv_exp = (1.0f - smoothstep01(0.18f, 0.56f, tv)) *
+                   clamp01(0.45f + 0.55f * clamp01(std::cos(tu) * 0.60f + std::sin(tu) * 0.65f + 0.25f)) * 0.88f;
+        } else if (hit.u_uv <= 0.889f) {
+          const float tu = ((hit.u_uv - 0.793f) / 0.084f - 0.5f) * kTwoPi;
+          uv_exp = 0.16f + 0.80f * smoothstep01(-0.10f, 0.50f, std::cos(tu));
+        } else {
+          const float tu = ((hit.u_uv - 0.901f) / 0.082f - 0.5f) * kTwoPi;
+          uv_exp = 0.10f + 0.28f * smoothstep01(-0.10f, 0.50f, std::cos(tu));
+        }
+      }
+      ger_uv_exp = uv_exp;
+      const V3 ger_ref = lerp3({0.91f, 0.86f, 0.83f}, {0.69f, 0.54f, 0.33f},
+                               clamp01(uv_exp * 0.88f + (mottle_mel + 0.5f) * 0.12f));
       // Phase H45/H47 Exact 16-Zone Warm Rosy-Peach Nordic Dermal Reflectance (`v215` RGB audit: `dR=-0.6, dG=+9, dB=+10` -> drops G/B by ~9% cleanly to REF!)
-      const V3 dermis_ref = lerp3({0.999f, 0.562f, 0.556f}, ger_ref, ger_el * 0.86f);
+      const V3 dermis_ref = lerp3({0.999f, 0.562f, 0.556f}, ger_ref, ger_el * 0.90f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * local_mel + V3{-0.55f, -1.45f, -2.65f} * local_pheo);
       const float hb_ger = hb_eff * (1.0f - 0.24f * ger_el * (1.0f - smoothstep01(0.10f, 0.35f, local_eryth)));
       const V3 hb_att = exp_v3(V3{-0.062f, -0.49f, -0.49f} * hb_ger);
@@ -293,9 +324,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float neck_fade = smoothstep01(collar_v, collar_v + 0.095f, hit.v_uv);
       neck_fade_s = neck_fade;
       const float z_lo = (1.0f - smoothstep01(0.32f, 0.42f, hit.v_uv)) * neck_fade * (1.0f - lip_mask);
-      const float z_tt = std::exp(-std::pow((adu - 0.042f) / 0.017f, 2.0f)) *
-                         std::exp(-std::pow((hit.v_uv - 0.528f) / 0.013f, 2.0f)) * (1.0f - lip_mask);
-      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.008f, 0.990f, 0.956f}, z_up * 0.64f * fair_vis);
+      const float z_tt = std::exp(-std::pow((adu - 0.044f) / 0.021f, 2.0f)) *
+                         std::exp(-std::pow((hit.v_uv - 0.528f) / 0.015f, 2.0f)) * (1.0f - lip_mask);
+      const float z_up_w = (ger_el > 0.005f && is_body_tile) ? 0.0f : (z_up * 0.64f * fair_vis);
+      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.008f, 0.990f, 0.956f}, z_up_w);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.948f, 0.942f}, z_mid * (0.76f - 0.28f * ger_el) * fair_vis);
       // Phase H40/H45 Living Warm Coral-Peach Pinna Helix/Lobule Vascularity (keeps deep concha naturally shadowed!)
       const float ear_outer_rim = smoothstep01(0.44f, 0.86f, hit.ao);
@@ -323,6 +355,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       skin_col = skin_col * lerp3(V3{1.0f, 1.0f, 1.0f},
                                   V3{0.94f + 0.06f * pore_c, 0.89f + 0.11f * pore_c, 0.87f + 0.13f * pore_c},
                                   pore_w);
+      if (ger_el > 0.005f) {
+        if (is_body_tile) {
+          skin_col = lerp3(skin_col, skin_col * V3{0.64f, 0.80f, 0.96f}, clamp01(ven_extra * 0.68f * ger_el * fair_vis));
+          skin_col = skin_col * (0.91f + 0.14f * smoothstep01(-0.32f, 0.32f, mottle_mac) * ger_el) * (0.76f + 0.24f * pore_c);
+        } else {
+          const float orb_h = std::exp(-std::pow((adu - 0.056f) / 0.032f, 2.0f)) *
+                              std::exp(-std::pow((hit.v_uv - 0.560f) / 0.028f, 2.0f)) * (1.0f - lip_mask);
+          skin_col = skin_col * (1.0f - orb_h * 0.24f * ger_el) *
+                     lerp3(V3{1.0f, 1.0f, 1.0f},
+                           V3{0.70f + 0.30f * pore_c, 0.66f + 0.34f * pore_c, 0.60f + 0.40f * pore_c},
+                           ger_el * pore_w);
+        }
+      }
 
       // Hair-color-calibrated follicular root tint: dark lashes & nostril cavities stay crisp deep brown-black,
       // closed lip stomion line uses warm rose-brown mucosa shadow (NEVER pitch-black mascara!), and eyebrow beds
@@ -365,7 +410,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
       if (neck_fade < 0.995f) {
-        const V3 body_dermis = lerp3({0.999f, 0.562f, 0.556f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
+        const V3 ger_neck_ref = lerp3({0.91f, 0.86f, 0.83f}, {0.69f, 0.54f, 0.33f},
+                                      (1.0f - smoothstep01(0.10f, 0.18f, adu)) * 0.85f);
+        const V3 body_dermis = lerp3({0.999f, 0.562f, 0.556f}, ger_neck_ref, ger_el * 0.90f);
         const V3 body_mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f, 0.008f, 0.52f) +
                                        V3{-0.55f, -1.45f, -2.65f} * pheo);
         const V3 body_hb_att = exp_v3(V3{-0.062f, -0.49f, -0.49f} *
@@ -448,6 +495,21 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         sp.clearcoat_rough = std::clamp(0.285f - 0.055f * oil_zone - 0.042f * peak_glint - 0.022f * crista_peak +
                                             0.06f * (1.0f - cav_occ) + toksvig_dr + 0.065f * tan_velvet, cc_min_r, 0.39f);
       }
+      if (ger_el < 0.15f) {
+        const float dewy_toks = std::clamp((gx * gx + gy * gy) * 0.042f, 0.0f, 0.065f);
+        young_skin_polish::apply_dewy_young_specular_polish(
+            adu, hit.v_uv, hit.n_shade.y, lip_mask, cav_occ, oil_zone, ger_el, neck_fade, tan_velvet, dewy_toks,
+            is_body_tile, rough, sp.spec_weight, sp.clearcoat_weight, sp.clearcoat_rough);
+      }
+      if (ger_el > 0.005f) {
+        const float ger_r_tgt = is_body_tile
+                                    ? std::clamp(0.51f + 0.06f * (1.0f - cav_occ) + 0.02f * mottle_mac, 0.48f, 0.58f)
+                                    : std::clamp(0.50f + 0.08f * (1.0f - cav_occ) - 0.02f * uv_exp - 0.02f * lip_mask, 0.48f, 0.58f);
+        rough = rough + (ger_r_tgt - rough) * ger_el;
+        sp.spec_weight *= (1.0f - 0.38f * ger_el);
+        sp.clearcoat_weight *= (1.0f - 0.74f * ger_el);
+        sp.clearcoat_rough = sp.clearcoat_rough + (0.44f - sp.clearcoat_rough) * (0.65f * ger_el);
+      }
       if (wl_skin_s > 0.01f) {
         rough = rough + (0.24f - rough) * wl_skin_s;
         sp.spec_weight = sp.spec_weight + (0.36f - sp.spec_weight) * wl_skin_s;
@@ -514,6 +576,22 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       sp.spec_weight = 0.30f;
       sp.clearcoat_weight = clamp01(body_oil * 0.12f);
       sp.clearcoat_rough = std::clamp(0.285f - 0.05f * body_oil, 0.22f, 0.34f);
+      if (ger_el > 0.005f) {
+        // Fallback unmapped 90y skin: pale alabaster trunk vs weathered distal limbs/V-neck + visible veins & matte roughness
+        const float ax_p = std::fabs(hit.pos.x);
+        const float pos_uv = clamp01(smoothstep01(0.18f, 0.27f, ax_p) * smoothstep01(0.56f, 1.06f, hit.pos.y) *
+                                     (1.0f - smoothstep01(1.10f, 1.22f, hit.pos.y)) * 0.90f +
+                                     smoothstep01(1.37f, 1.47f, hit.pos.y) * smoothstep01(0.01f, 0.08f, hit.pos.z) * 0.85f);
+        ger_uv_exp = pos_uv;
+        const V3 g_tint = lerp3(V3{1.06f, 1.08f, 1.14f}, V3{0.86f, 0.72f, 0.50f}, pos_uv);
+        skin_col = skin_col * lerp3(V3{1.0f, 1.0f, 1.0f}, g_tint, ger_el * 0.82f);
+        const float g_vein = std::pow(clamp01(vein_n), 5.0f) * fair_vis * ger_el;
+        skin_col = lerp3(skin_col, skin_col * V3{0.66f, 0.82f, 0.96f}, g_vein * 0.44f);
+        const float g_r = std::clamp(0.53f + 0.04f * mottle_mac, 0.48f, 0.58f);
+        rough = rough + (g_r - rough) * ger_el;
+        sp.spec_weight *= (1.0f - 0.36f * ger_el);
+        sp.clearcoat_weight *= (1.0f - 0.72f * ger_el);
+      }
     }
 
     if (jaund > 0.01f) skin_col = lerp3(skin_col, skin_col * V3{1.05f, 0.94f, 0.42f}, jaund * 0.65f);
@@ -544,7 +622,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                     std::exp(-std::pow((hit.v_uv - 0.448f) / 0.0135f, 2.0f)) *
                     smoothstep01(-0.18f, -0.58f, hit.n_shade.y);
     }
-    const float ao_floor = std::max((0.86f + (0.24f - 0.86f) * ear_s_mask) * (1.0f - 0.92f * nostril_cav),
+    const float ao_base = 0.86f - 0.30f * ger_el;
+    const float ao_floor = std::max((ao_base + (0.24f - ao_base) * ear_s_mask) * (1.0f - 0.92f * nostril_cav),
                                     0.95f * wl_skin_s);
     sp.albedo = clamp_v3(skin_col * (ao_floor + (1.0f - ao_floor) * hit.ao) * (1.0f - 0.78f * nostril_cav), 0.004f, 0.95f);
     if (has_face_map) {
@@ -574,7 +653,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                               0.54f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.85f);
     }
     const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
-    const V3 skin_mfp = {0.00238f * mel_scale, 0.00106f * mel_scale, 0.00058f * mel_scale};
+    V3 skin_mfp = {0.00238f * mel_scale, 0.00106f * mel_scale, 0.00058f * mel_scale};
+    if (ger_el > 0.005f) {
+      const V3 ger_sss_mul = lerp3(V3{0.72f, 0.86f, 1.04f}, V3{0.66f, 0.72f, 0.78f}, clamp01(ger_uv_exp));
+      skin_mfp = skin_mfp * lerp3(V3{1.0f, 1.0f, 1.0f}, ger_sss_mul, ger_el);
+    }
     const V3 lip_mfp  = {0.00320f * std::max(0.75f, mel_scale), 0.00095f * std::max(0.75f, mel_scale), 0.00085f};
     const V3 base_mfp = lerp3(skin_mfp, lip_mfp, clamp01(lip_mask_s));
     const V3 lid_mfp = lerp3(V3{0.00028f, 0.00028f, 0.00028f}, V3{0.00078f, 0.00038f, 0.00026f}, wl_skin_s);

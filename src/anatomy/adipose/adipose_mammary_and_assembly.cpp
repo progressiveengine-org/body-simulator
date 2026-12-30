@@ -17,6 +17,7 @@
 #include "anatomy/adipose/adipose_common.h"
 
 #include "anatomy/envelope_atlas.h"
+#include "anatomy/geriatric_ptosis_physics.h"
 #include "anatomy/skeleton_rig.h"
 
 namespace bs::anatomy {
@@ -51,6 +52,21 @@ void build_mammary_glandular_tree(AttachContext& ctx, const EnvelopeContext& env
   float& mam_y_ctr = ctx.mam_y_ctr;
   const bool used_standing_benv2 = ctx.used_standing_benv2;
   const std::vector<V3>& pts_sat_intact = env.pts_sat_intact;
+
+  // Age-continuous (25 -> 90y) Regnault Grade-IV pendulous teardrop base sculpt on torso SAT & fascia.
+  // Strictly 0.000 mm no-op for age <= 25y; active across ALL presets including clean-slate 3D targets!
+  GeriatricStandingSculptReport ger_rep{};
+  if (ctx.genome != nullptr && !is_male && ctx.age_y > 25.0f &&
+      ctx.acc_tor != nullptr && !ctx.acc_tor->mesh.positions.empty()) {
+    ProceduralBoneMesh* fas_ptr =
+        (ctx.acc_fas != nullptr && !ctx.acc_fas->mesh.positions.empty()) ? &ctx.acc_fas->mesh : nullptr;
+    ger_rep = apply_geriatric_grade4_standing_sculpt(ctx.acc_tor->mesh, fas_ptr, *ctx.genome, h_sc);
+    if (ger_rep.applied) {
+      mam_x_off = ger_rep.live_apex_x_m;
+      mam_y_ctr = ger_rep.live_apex_y_m;
+    }
+  }
+
   auto eval_45_55_offset = [&](float u_norm, float cph, float sph) -> float {
       return gravity_draped_breast_offset(u_norm, cph, sph, is_male, mam_proj);
     };
@@ -79,6 +95,9 @@ void build_mammary_glandular_tree(AttachContext& ctx, const EnvelopeContext& env
         const float cph = (u_n > 1e-4f) ? (nx / u_n) : 0.0f;
         const float sph = (u_n > 1e-4f) ? (ny / u_n) : 0.0f;
         const float analytic_z = eval_base_sat_z(px, py) + sat.anterior_chest_mm * 0.00085f + eval_45_55_offset(u_n, cph, sph);
+        if (ger_rep.applied && ctx.acc_tor != nullptr && !ctx.acc_tor->mesh.positions.empty()) {
+          return sample_mesh_anterior_z(ctx.acc_tor->mesh, px, py, 0.018f * h_sc, analytic_z);
+        }
         if (!pts_sat_intact.empty()) {
           // Tight conservative live standing outer breast Z -> mathematically guarantees ZERO lateral lobe poke-through!
           const float live_sat_z = sample_pts_anterior_z(pts_sat_intact, px, py, 0.014f * h_sc, analytic_z, !is_cut_side);
@@ -90,11 +109,12 @@ void build_mammary_glandular_tree(AttachContext& ctx, const EnvelopeContext& env
       // 3B. PACKED Compound Tubuloalveolar Glandular Tree (16 Lobes × 4 overlapping acinar berries = 64 clusters/breast!)
       //     + Branching Lactiferous Ducts w/ Dilated Ampullae + Sculpted Subareolar Hub + 12 Webbed Cooper Ligaments!
       if (opt.include_mammary_internal_lobes) {
-        const float y_gland_ctr = used_standing_benv2
+        const bool anchor_live = used_standing_benv2 || ger_rep.applied;
+        const float y_gland_ctr = anchor_live
                                       ? mam_y_ctr
                                       : (mam_y_ctr - (!is_male ? (0.011f * h_sc + ptosis_m * 0.34f) : 0.0f));
-        const float apex_x = cx + ((!is_male && !used_standing_benv2) ? s * 0.004f * h_sc : 0.0f);
-        const float apex_y = y_gland_ctr - ((!is_male && !used_standing_benv2) ? (0.004f * h_sc) : 0.0f);
+        const float apex_x = cx + ((!is_male && !anchor_live) ? s * 0.004f * h_sc : 0.0f);
+        const float apex_y = y_gland_ctr - ((!is_male && !anchor_live) ? (0.004f * h_sc) : 0.0f);
         // Safe clearance inside intact breast (`-12.5 mm` female, `-12.5 mm` male); lush `-4.6 mm` in open cutaway!
         const float cover_margin = is_male ? 0.0125f : (is_cut_side ? 0.0046f : 0.0125f);
         const float apex_z_max = eval_dome_world_z(apex_x, apex_y) - cover_margin;
@@ -167,7 +187,10 @@ void build_mammary_glandular_tree(AttachContext& ctx, const EnvelopeContext& env
         for (int c_idx = 0; c_idx < kCooper; ++c_idx) {
           const float ph = 2.0f * kPi * static_cast<float>(c_idx) / static_cast<float>(kCooper) + 0.26f;
           const float px0 = cx + s * std::cos(ph) * mam_rx * 0.56f;
-          const float py0 = y_gland_ctr + std::sin(ph) * mam_ry * 0.54f;
+          const float sup_stretch = (ger_rep.applied && !is_male && std::sin(ph) > 0.0f)
+                                        ? (0.052f * ger_rep.ptosis_factor_01 * std::sin(ph) * h_sc)
+                                        : 0.0f;
+          const float py0 = y_gland_ctr + std::sin(ph) * mam_ry * 0.54f + sup_stretch;
           const float px1 = cx + s * std::cos(ph) * mam_rx * 0.28f;
           const float py1 = y_gland_ctr + std::sin(ph) * mam_ry * 0.28f;
           const float z0 = std::min(eval_base_sat_z(px0, py0) + 0.0005f,
@@ -657,6 +680,11 @@ void assemble_adipose_layer_meshes(AttachContext& ctx, const EnvelopeContext& en
     res.perineal_structures_built = build_adult_perineal_genital_layer(
         acc_per, pts_sat_intact, pr_clean_saved, sym_c, pelv_c, is_male, age_y, h_sc, genome.phenotype, j_pe);
   }
+  if (!is_male && age_y > 25.0f && !acc_tor.mesh.positions.empty()) {
+    ProceduralBoneMesh* fas_ptr = !acc_fas.mesh.positions.empty() ? &acc_fas.mesh : nullptr;
+    ProceduralBoneMesh* per_ptr = (do_per && !acc_per.mesh.positions.empty()) ? &acc_per.mesh : nullptr;
+    (void)apply_geriatric_perineal_involution(acc_tor.mesh, fas_ptr, per_ptr, genome, h_sc);
+  }
   std::array<TissueMeshAccum*, 7> layers{&acc_fas, &acc_fac, &acc_tor, &acc_mam, &acc_str, &acc_lmb, &acc_per};
 #else
   std::array<TissueMeshAccum*, 6> layers{&acc_fas, &acc_fac, &acc_tor, &acc_mam, &acc_str, &acc_lmb};
@@ -955,4 +983,348 @@ void refine_hannah_upper_body_sat(
 }
 
 }  // namespace adipose_detail
+
+// ---------------------------------------------------------------------------------------------
+// 8. Age-Continuous (25 -> 90y) Regnault Grade-IV Pendulous Teardrop Standing Sculpt
+//    (`geriatric_ptosis_physics.h`). Strictly 0.000 mm no-op for `age_years <= 25.0`; active
+//    across ALL female presets including `hannah_moeller` with exact `morph=1, rig=1` topology.
+// ---------------------------------------------------------------------------------------------
+namespace {
+
+using adipose_detail::V3;
+using adipose_detail::clamp01;
+using adipose_detail::cross3;
+using adipose_detail::norm3;
+using adipose_detail::smoothstep01;
+
+inline float sq_f(float v) noexcept { return v * v; }
+inline bool finite3(const V3& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+inline V3 get_p(const ProceduralBoneMesh& m, size_t i) noexcept {
+  return {m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
+}
+inline void set_p(ProceduralBoneMesh& m, size_t i, const V3& p) noexcept {
+  m.positions[i * 3u] = p.x; m.positions[i * 3u + 1u] = p.y; m.positions[i * 3u + 2u] = p.z;
+}
+inline V3 get_n(const ProceduralBoneMesh& m, size_t i) noexcept {
+  if (m.normals.size() != m.positions.size()) return {0.0f, 0.0f, 1.0f};
+  return norm3({m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]});
+}
+inline void sub_ao(ProceduralBoneMesh& m, size_t i, float drop, int lo) noexcept {
+  if (i >= m.vertex_ao.size() || drop <= 0.5f) return;
+  m.vertex_ao[i] = static_cast<uint8_t>(std::clamp(static_cast<int>(m.vertex_ao[i]) - static_cast<int>(std::lround(drop)), lo, 255));
+}
+
+void recompute_mesh_normals_inplace(ProceduralBoneMesh& m) {
+  const size_t nv = m.positions.size() / 3u;
+  if (nv < 3u || m.indices.size() < 3u) return;
+  std::vector<V3> acc(nv, {0.0f, 0.0f, 0.0f});
+  for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
+    const uint32_t ia = m.indices[t], ib = m.indices[t + 1u], ic = m.indices[t + 2u];
+    if (ia >= nv || ib >= nv || ic >= nv) continue;
+    const V3 fn = cross3(get_p(m, ib) - get_p(m, ia), get_p(m, ic) - get_p(m, ia));
+    acc[ia] = acc[ia] + fn; acc[ib] = acc[ib] + fn; acc[ic] = acc[ic] + fn;
+  }
+  m.normals.resize(nv * 3u);
+  for (size_t i = 0u; i < nv; ++i) {
+    const V3 u = norm3(acc[i]);
+    m.normals[i * 3u] = u.x; m.normals[i * 3u + 1u] = u.y; m.normals[i * 3u + 2u] = u.z;
+  }
+}
+
+void build_mesh_adj_seam(
+    const ProceduralBoneMesh& m, std::vector<std::vector<uint32_t>>& adj, std::vector<float>& seam_safe) {
+  const size_t nv = m.positions.size() / 3u;
+  adj.assign(nv, std::vector<uint32_t>{});
+  seam_safe.assign(nv, 1.0f);
+  if (nv < 3u || m.indices.size() < 3u) return;
+  auto ek = [](uint32_t a, uint32_t b) noexcept -> uint64_t {
+    return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
+  };
+  std::unordered_map<uint64_t, int> ecnt;
+  ecnt.reserve(m.indices.size());
+  for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
+    const uint32_t a = m.indices[t], b = m.indices[t + 1u], c = m.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    adj[a].push_back(b); adj[a].push_back(c); adj[b].push_back(a); adj[b].push_back(c); adj[c].push_back(a); adj[c].push_back(b);
+    ++ecnt[ek(a, b)]; ++ecnt[ek(b, c)]; ++ecnt[ek(c, a)];
+  }
+  for (auto& nb : adj) { std::sort(nb.begin(), nb.end()); nb.erase(std::unique(nb.begin(), nb.end()), nb.end()); }
+  std::vector<uint8_t> ring(nv, 255u);
+  for (const auto& kv : ecnt) {
+    if (kv.second == 1) { ring[static_cast<uint32_t>(kv.first >> 32u)] = 0u; ring[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 0u; }
+  }
+  for (uint8_t r = 0u; r < 3u; ++r) {
+    std::vector<uint8_t> nxt = ring;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (ring[i] != 255u) continue;
+      for (uint32_t nb : adj[i]) if (ring[nb] == r) { nxt[i] = static_cast<uint8_t>(r + 1u); break; }
+    }
+    ring.swap(nxt);
+  }
+  constexpr std::array<float, 4u> kRW{0.0f, 0.25f, 0.65f, 0.92f};
+  for (size_t i = 0u; i < nv; ++i) seam_safe[i] = (ring[i] < 4u) ? kRW[ring[i]] : 1.0f;
+}
+
+void fair_masked_taubin(
+    ProceduralBoneMesh& m, const std::vector<std::vector<uint32_t>>& adj,
+    const std::vector<float>& fw, const std::vector<float>& ss, int passes, float lam, float mu) {
+  const size_t nv = m.positions.size() / 3u;
+  if (nv < 4u || adj.size() != nv || fw.size() != nv || ss.size() != nv) return;
+  std::vector<V3> cur(nv);
+  for (size_t i = 0u; i < nv; ++i) cur[i] = get_p(m, i);
+  std::vector<V3> nxt = cur;
+  for (int p = 0; p < passes; ++p) {
+    for (float k : {lam, mu}) {
+      for (size_t i = 0u; i < nv; ++i) {
+        const float w = fw[i] * ss[i];
+        if (w < 0.01f || adj[i].empty()) { nxt[i] = cur[i]; continue; }
+        V3 avg{};
+        for (uint32_t nb : adj[i]) avg = avg + cur[nb];
+        avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+        const V3 c = cur[i] + (avg - cur[i]) * (k * w);
+        nxt[i] = finite3(c) ? c : cur[i];
+      }
+      cur.swap(nxt);
+    }
+  }
+  for (size_t i = 0u; i < nv; ++i) set_p(m, i, cur[i]);
+}
+
+}  // namespace
+
+GeriatricStandingSculptReport apply_geriatric_grade4_standing_sculpt(
+    ProceduralBoneMesh& torso_sat,
+    ProceduralBoneMesh* deep_fascia,
+    const BodyGenome& genome,
+    float h_scale) {
+  GeriatricStandingSculptReport rep{};
+  const float ptosis_01 = eval_geriatric_ptosis_factor(genome);
+  rep.ptosis_factor_01 = ptosis_01;
+  if (ptosis_01 <= 1e-4f || genome.sex == BiologicalSex::Male) return rep;
+
+  const size_t nv = torso_sat.positions.size() / 3u;
+  if (nv < 64u || torso_sat.indices.size() < 96u) return rep;
+  const float hs = std::clamp(h_scale, 0.72f, 1.32f), inv_hs = 1.0f / hs;
+  const float pt_sen = smoothstep01(0.22f, 1.00f, ptosis_01);
+  const float cup_sc = std::clamp(static_cast<float>(genome.phenotype.breast_volume_scale), 0.55f, 1.85f);
+
+  std::vector<std::vector<uint32_t>> adj;
+  std::vector<float> seam_safe;
+  build_mesh_adj_seam(torso_sat, adj, seam_safe);
+
+  // Measure live standing anterior ribcage wall z_wall(yn, axn)
+  constexpr size_t kB = 24u;
+  constexpr float kY0 = 0.94f, kY1 = 1.42f;
+  std::array<float, kB> zm{}, zl{};
+  std::array<int, kB> cm{}, cl{};
+  for (size_t i = 0u; i < nv; ++i) {
+    const V3 p = get_p(torso_sat, i);
+    const float yn = p.y * inv_hs, zn = p.z * inv_hs, ax = std::fabs(p.x) * inv_hs;
+    if (!finite3(p) || yn < kY0 || yn > kY1 || zn < 0.005f || get_n(torso_sat, i).z < 0.12f) continue;
+    const size_t b = static_cast<size_t>(std::clamp(
+        static_cast<int>(std::lround((yn - kY0) / (kY1 - kY0) * static_cast<float>(kB - 1u))), 0, static_cast<int>(kB - 1u)));
+    if (ax < 0.028f) { zm[b] += zn; ++cm[b]; }
+    else if (ax > 0.132f && ax < 0.168f) { zl[b] += zn; ++cl[b]; }
+  }
+  size_t ok_m = 0u;
+  for (size_t b = 0u; b < kB; ++b) {
+    if (cm[b] > 0) { zm[b] /= static_cast<float>(cm[b]); ++ok_m; } else zm[b] = 0.082f;
+    zl[b] = (cl[b] > 0) ? (zl[b] / static_cast<float>(cl[b])) : (zm[b] - 0.036f);
+  }
+  if (ok_m < 3u) return rep;
+  auto fill_sm = [](std::array<float, kB>& a, const std::array<int, kB>& c) {
+    for (size_t b = 0u; b < kB; ++b) {
+      if (c[b] > 0) continue;
+      size_t best = b, bd = kB + 1u;
+      for (size_t j = 0u; j < kB; ++j) {
+        if (c[j] <= 0) continue;
+        const size_t d = (j > b) ? (j - b) : (b - j);
+        if (d < bd) { bd = d; best = j; }
+      }
+      if (bd <= kB) a[b] = a[best];
+    }
+    for (int s = 0; s < 3; ++s) {
+      const auto pr = a;
+      for (size_t b = 1u; b + 1u < kB; ++b) a[b] = 0.25f * pr[b - 1u] + 0.50f * pr[b] + 0.25f * pr[b + 1u];
+    }
+  };
+  fill_sm(zm, cm); fill_sm(zl, cl);
+  for (size_t b = 0u; b < kB; ++b) zl[b] = std::min(zl[b], zm[b] - 0.015f);
+  auto eval_wall = [&](float yn, float axn) noexcept -> float {
+    const float f = std::clamp((yn - kY0) / (kY1 - kY0) * static_cast<float>(kB - 1u), 0.0f, static_cast<float>(kB - 1u) - 1e-4f);
+    const size_t i0 = static_cast<size_t>(std::floor(f)), i1 = std::min(i0 + 1u, kB - 1u);
+    const float t = f - static_cast<float>(i0), u = clamp01((axn - 0.015f) / (0.150f - 0.015f));
+    return (zm[i0] * (1.0f - t) + zm[i1] * t) * (1.0f - u * u) + (zl[i0] * (1.0f - t) + zl[i1] * t) * (u * u);
+  };
+
+  // Detect live standing breast apex, prominence & IMF per side (target-driven across Hannah & canonical!)
+  std::array<float, 2u> cur_ax{0.086f, 0.086f}, cur_y{1.235f, 1.235f}, cur_imf{1.162f, 1.162f}, cur_pr{0.042f, 0.042f};
+  for (int si = 0; si < 2; ++si) {
+    const float sgn = (si == 0) ? 1.0f : -1.0f;
+    float best_p = -1e9f;
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p = get_p(torso_sat, i);
+      const float yn = p.y * inv_hs;
+      if (p.x * sgn < 0.036f * hs || p.x * sgn > 0.148f * hs || yn < 1.08f || yn > 1.34f) continue;
+      best_p = std::max(best_p, p.z * inv_hs - eval_wall(yn, std::fabs(p.x) * inv_hs));
+    }
+    if (best_p <= 0.008f) continue;
+    cur_pr[static_cast<size_t>(si)] = best_p;
+    double sx = 0.0, sy = 0.0; int cnt = 0;
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p = get_p(torso_sat, i);
+      const float yn = p.y * inv_hs;
+      if (p.x * sgn < 0.036f * hs || p.x * sgn > 0.148f * hs || yn < 1.08f || yn > 1.34f) continue;
+      if (p.z * inv_hs - eval_wall(yn, std::fabs(p.x) * inv_hs) >= best_p - 0.006f) {
+        sx += std::fabs(p.x) * inv_hs; sy += yn; ++cnt;
+      }
+    }
+    if (cnt > 0) {
+      cur_ax[static_cast<size_t>(si)] = std::clamp(static_cast<float>(sx / cnt), 0.068f, 0.112f);
+      cur_y[static_cast<size_t>(si)] = std::clamp(static_cast<float>(sy / cnt), 1.135f, 1.265f);
+    }
+    float min_p = 1e9f, imf_y = cur_y[static_cast<size_t>(si)] - 0.068f;
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p = get_p(torso_sat, i);
+      const float ax = std::fabs(p.x) * inv_hs, yn = p.y * inv_hs;
+      if (p.x * sgn < 0.0f || std::fabs(ax - cur_ax[static_cast<size_t>(si)]) > 0.025f) continue;
+      if (yn < cur_y[static_cast<size_t>(si)] - 0.105f || yn > cur_y[static_cast<size_t>(si)] - 0.030f) continue;
+      const float pr = p.z * inv_hs - eval_wall(yn, ax);
+      if (pr < min_p) { min_p = pr; imf_y = yn; }
+    }
+    cur_imf[static_cast<size_t>(si)] = std::clamp(imf_y, 1.120f, 1.182f);
+  }
+
+  std::vector<V3> orig_p(nv), orig_n(nv);
+  for (size_t i = 0u; i < nv; ++i) { orig_p[i] = get_p(torso_sat, i); orig_n[i] = get_n(torso_sat, i); }
+  std::vector<float> fair_w(nv, 0.0f);
+
+  for (size_t i = 0u; i < nv; ++i) {
+    const float ws = seam_safe[i];
+    if (ws < 1e-4f) continue;
+    const V3& p0 = orig_p[i];
+    const V3& n0 = orig_n[i];
+    const float xn = p0.x * inv_hs, yn = p0.y * inv_hs, zn = p0.z * inv_hs, axn = std::fabs(xn);
+    const float sgn = (xn >= 0.0f) ? 1.0f : -1.0f;
+    const size_t si = (sgn >= 0.0f) ? 0u : 1u;
+    const float nk = 1.0f - smoothstep01(1.425f, 1.455f, yn);
+    if (nk < 1e-4f || yn < 0.99f || zn < 0.0f) continue;
+
+    const float zw0 = eval_wall(yn, axn), prom0 = zn - zw0;
+    V3 pn = p0;
+    float ao_d = 0.0f;
+
+    // A. Empty/flat upper chest (yn in [1.245 .. 1.410])
+    if (yn > 1.245f && yn < 1.415f && axn < 0.165f && zn > zw0 + 0.0045f) {
+      const float wu = smoothstep01(1.245f, 1.305f, yn) * (1.0f - smoothstep01(1.375f, 1.415f, yn)) *
+                       (1.0f - smoothstep01(0.125f, 0.162f, axn)) * smoothstep01(0.05f, 0.45f, n0.z) * nk * ws;
+      pn.z -= (zn - (zw0 + 0.0045f)) * (0.78f * pt_sen * wu) * hs;
+    }
+
+    // B. Grade-IV pendulous teardrop remap (narrow stretched stalk -> heavy bulb -> 40-52 mm IMF overhang)
+    const float bx0 = cur_ax[si], by0 = cur_y[si], bimf = cur_imf[si];
+    const float bx_t = 0.086f + 0.006f * ptosis_01;
+    const float asym = (sgn > 0.0f) ? 1.045f : 0.955f;
+    const float drop_need = std::max(0.0f, by0 - (1.235f - 0.132f * ptosis_01 * asym));
+    if (yn >= bimf - 0.012f && yn <= 1.355f && axn > 0.024f && axn < 0.166f && drop_need > 0.001f) {
+      const float w_lat = smoothstep01(0.026f, 0.052f, axn) * (1.0f - smoothstep01(0.134f, 0.164f, axn));
+      const float w_top = 1.0f - smoothstep01(1.260f, 1.348f, yn);
+      const float w_abv = smoothstep01(bimf - 0.005f, bimf + 0.022f, yn);
+      const float w_pr = smoothstep01(0.0025f, 0.0155f, prom0) * smoothstep01(0.04f, 0.36f, n0.z + 0.42f * clamp01(-n0.y));
+      const float wm = w_lat * w_top * w_abv * w_pr * ws * nk;
+      const float w_imf = std::exp(-sq_f((yn - bimf) / 0.014f)) * w_lat * smoothstep01(-0.004f, 0.012f, prom0) * ws;
+      if (w_imf > 0.01f) {
+        pn.y -= (0.016f * ptosis_01 * asym) * w_imf * (1.0f - 0.85f * wm) * hs;
+        ao_d = std::max(ao_d, 42.0f * ptosis_01 * w_imf);
+      }
+      if (wm > 0.002f) {
+        const float u_st = smoothstep01(by0 + 0.005f, 1.315f, yn);
+        const float u_bu = smoothstep01(bimf + 0.008f, by0 - 0.005f, yn) * (1.0f - smoothstep01(by0 + 0.012f, 1.295f, yn));
+        const float u_un = (1.0f - smoothstep01(bimf + 0.008f, by0 - 0.012f, yn)) * w_abv;
+        const float dk = (0.48f * u_st + 1.02f * (1.0f - u_st)) * (1.0f + 0.14f * u_bu) *
+                         (0.42f + 0.58f * smoothstep01(bimf, bimf + 0.032f, yn));
+        pn.y = p0.y - drop_need * dk * wm * hs;
+        const float yn_n = pn.y * inv_hs;
+
+        const float dx_r = axn - bx0;
+        const float dx_tot = -0.24f * dx_r * u_st * ptosis_01 + (0.15f * dx_r + 0.007f) * u_bu * ptosis_01 +
+                             (bx_t - bx0) * (0.45f + 0.55f * u_bu) * ptosis_01;
+        pn.x = p0.x + sgn * dx_tot * wm * hs;
+        const float ax_n = std::fabs(pn.x) * inv_hs;
+
+        const float zw_n = eval_wall(yn_n, ax_n);
+        const float dx_d = std::exp(-0.62f * sq_f((ax_n - bx_t) / 0.052f));
+        const float vr = std::clamp(cur_pr[si] / 0.042f, 0.75f, 1.35f);
+        const float ut = smoothstep01(bimf + 0.004f, by0 - 0.014f, yn);
+        const float st_z = zw_n + (0.013f + 0.013f * (1.0f - u_st)) * dx_d * cup_sc;
+        const float bu_z = zw_n + (0.0065f + 0.0435f * std::pow(ut, 0.65f) * std::pow(cup_sc, 0.42f) * vr) * dx_d;
+        const float bl_sb = smoothstep01(by0 - 0.010f, by0 + 0.045f, yn);
+        const float z_tgt = bu_z * (1.0f - bl_sb) + st_z * bl_sb;
+        const float v_cr = std::sin((ax_n - bx_t) * 310.0f + yn_n * 18.0f) * 0.0017f * u_st * pt_sen * dx_d;
+        const float z_bl = clamp01(0.84f * ptosis_01 * wm);
+        float zf = (pn.z * inv_hs) * (1.0f - z_bl) + z_tgt * z_bl + v_cr * wm;
+        const float min_oh = zw_n + (0.0062f * smoothstep01(bimf + 0.002f, bimf + 0.022f, yn) + 0.0015f);
+        if (yn_n < bimf - 0.004f && zf < min_oh) zf = min_oh;
+        pn.z = zf * hs;
+
+        ao_d = std::max(ao_d, (38.0f * u_un + 10.0f * u_st) * ptosis_01 * wm);
+        fair_w[i] = std::max(fair_w[i], wm);
+        ++rep.torso_verts_sculpted;
+      }
+    }
+    if (finite3(pn)) { set_p(torso_sat, i, pn); sub_ao(torso_sat, i, ao_d, 48); }
+  }
+
+  fair_masked_taubin(torso_sat, adj, fair_w, seam_safe, 4, 0.26f, -0.24f);
+  for (size_t i = 0u; i < nv; ++i) {
+    if (fair_w[i] < 0.15f) continue;
+    V3 p = get_p(torso_sat, i);
+    const float zf = (eval_wall(p.y * inv_hs, std::fabs(p.x) * inv_hs) + 0.0062f) * hs;
+    if (p.y * inv_hs < 1.145f && p.z < zf) { p.z = zf; set_p(torso_sat, i, p); }
+  }
+  recompute_mesh_normals_inplace(torso_sat);
+
+  if (deep_fascia != nullptr && !deep_fascia->positions.empty()) {
+    constexpr int kX = 24, kY = 28;
+    const float x0 = -0.175f * hs, x1 = 0.175f * hs, y0 = 1.16f * hs, y1 = 1.44f * hs, clr = 0.0022f * hs;
+    std::array<float, static_cast<size_t>(kX * kY)> zmin{}; std::array<uint8_t, static_cast<size_t>(kX * kY)> hit{};
+    zmin.fill(1e9f);
+    auto gidx = [&](float x, float y) noexcept -> size_t {
+      const int ix = std::clamp(static_cast<int>((x - x0) / std::max(1e-5f, x1 - x0) * static_cast<float>(kX - 1)), 0, kX - 1);
+      const int iy = std::clamp(static_cast<int>((y - y0) / std::max(1e-5f, y1 - y0) * static_cast<float>(kY - 1)), 0, kY - 1);
+      return static_cast<size_t>(iy * kX + ix);
+    };
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p = get_p(torso_sat, i);
+      if (p.z < 0.005f * hs || p.y < y0 || p.y > y1 || p.x < x0 || p.x > x1) continue;
+      const size_t bi = gidx(p.x, p.y); zmin[bi] = std::min(zmin[bi], p.z); hit[bi] = 1u;
+    }
+    bool fmod = false;
+    for (size_t i = 0u; i < deep_fascia->positions.size() / 3u; ++i) {
+      V3 p = get_p(*deep_fascia, i);
+      if (p.z < 0.012f * hs || p.y < y0 || p.y > y1 || p.x < x0 || p.x > x1) continue;
+      const size_t bi = gidx(p.x, p.y);
+      if (hit[bi] && p.z > zmin[bi] - clr) { p.z = zmin[bi] - clr; set_p(*deep_fascia, i, p); ++rep.fascia_verts_conformed; fmod = true; }
+    }
+    if (fmod) recompute_mesh_normals_inplace(*deep_fascia);
+  }
+
+  float best_z = -1e9f, ax_l = 0.090f * hs, ay_l = 1.100f * hs, min_y = 1e9f;
+  for (size_t i = 0u; i < nv; ++i) {
+    if (fair_w[i] < 0.20f) continue;
+    const V3 p = get_p(torso_sat, i);
+    if (p.x > 0.032f * hs && p.x < 0.155f * hs) {
+      min_y = std::min(min_y, p.y);
+      if (p.z > best_z) { best_z = p.z; ax_l = p.x; ay_l = p.y; }
+    }
+  }
+  rep.applied = (rep.torso_verts_sculpted > 0u);
+  if (best_z > -1e5f) {
+    rep.live_apex_x_m = ax_l; rep.live_apex_y_m = ay_l; rep.live_apex_z_m = best_z;
+    rep.breast_hang_length_mm = std::max(0.0f, (1.255f * hs - min_y) * 1000.0f);
+    rep.imf_overhang_depth_mm = std::max(0.0f, (best_z - eval_wall(ay_l * inv_hs, ax_l * inv_hs) * hs) * 1000.0f);
+  }
+  return rep;
+}
+
 }  // namespace bs::anatomy

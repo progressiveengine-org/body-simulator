@@ -4,7 +4,9 @@
  * morph engine: 20 orthogonal identity axes, 14 physical action units, live gaze/lid
  * coupling, clinical phenotypes and the full geriatric soft-tissue aging sculpt.
  */
+#include "anatomy/face/face_geriatric_90y.h"
 #include "anatomy/face/face_state.h"
+#include "anatomy/face/hannah_3d_head_rbf.h"
 
 namespace bs::anatomy {
 
@@ -1075,178 +1077,14 @@ void FaceHeadState::apply_identity_and_facs_morph() {
         p.y -= jowl * 0.0028f * j_str * w_head_zone;
         p.z += jowl * 0.0016f * j_str * w_head_zone;
       }
-      // 3d. Stage 4.25 + Phase G6 Geriatric (64-95y) Craniofacial Skeletal Resorption & Deep Cutaneous Drapery:
-      //     temporal/buccal hollowing, Shaw & Kahn orbital/alveolar resorption, deep nasolabial overhang,
-      //     cheek accordion drapery folds, pre-jowl notch + heavy asymmetric jowls, 3D glabellar "11" + radix
-      //     + crow's-feet fan, perioral barcode pleats + lengthened philtrum + downturned commissures,
-      //     pronounced upper-lid blepharochalasis hooding & bold 3D platysmal bands + cervical rings!
-      const float ger_f = smoothstep01(64.0f, 92.0f, age_f);
-      if (ger_f > 0.02f) {
-        // Non-mirror biological aging asymmetry (Left brow/lid lower, Right jowl/nasolabial/marionette deeper!)
-        const float ger_lr_lid = (sx >= 0.0f) ? 1.16f : 0.88f;
-        const float ger_lr_jaw = (sx >= 0.0f) ? 0.90f : 1.15f;
-
-        // Sunken lateral temporal fossa above zygomatic arch (skeletonizes orbital rim & temple)
-        const float temp_h = std::exp(-std::pow((ax - 0.064f * h_scale) / (0.015f * h_scale), 2.0f)) *
-                             std::exp(-std::pow((p.y - (eye_y + 0.022f * h_scale)) / (0.019f * h_scale), 2.0f)) *
-                             smoothstep01(head_c.z - 0.005f * h_scale, head_c.z + 0.048f * h_scale, p.z);
-        p.x -= sx * 0.0050f * temp_h * ger_f * h_scale;
-        // Sharp prominent zygomatic arch & superolateral bony orbital rim above hollowed cheek
-        const float zyg_r = std::exp(-std::pow((ax - 0.056f * h_scale) / (0.013f * h_scale), 2.0f)) *
-                            std::exp(-std::pow((p.y - (eye_y - 0.016f * h_scale)) / (0.0085f * h_scale), 2.0f)) * ant_mask;
-        p.z += 0.0016f * zyg_r * ger_f * h_scale;
-        // Submalar buccal fat-pad atrophy (hollows mid-cheek beneath zygomatic arch in 80-95y)
-        const float buc_h = std::exp(-std::pow((ax - 0.050f * h_scale) / (0.017f * h_scale), 2.0f)) *
-                            std::exp(-std::pow((p.y - (mouth_ctr.y + 0.012f * h_scale)) / (0.017f * h_scale), 2.0f)) * ant_mask;
-        p.x -= sx * 0.0048f * buc_h * ger_f * h_scale;
-        p.z -= 0.0032f * buc_h * ger_f * h_scale;
-
-        // Phase G6 Deepened 3D Nasolabial Fold Overhang & Vertical-Oblique Cheek Accordion Drapery (Mendelson/Ristow)
-        if (p.y > chin_pt.y + 0.006f * h_scale && p.y < eye_y - 0.010f * h_scale && ax > 0.014f * h_scale && ax < 0.068f * h_scale) {
-          const float nl_x = (0.0195f + clamp01((nose_tip.y - p.y) / (0.044f * h_scale)) * 0.0175f) * h_scale;
-          const float dx_nl = ax - nl_x;
-          const float nl_env = smoothstep01(mouth_ctr.y - 0.016f * h_scale, mouth_ctr.y + 0.002f * h_scale, p.y) *
-                               (1.0f - smoothstep01(nose_tip.y - 0.002f * h_scale, nose_tip.y + 0.012f * h_scale, p.y)) * ant_mask;
-          const float nl_gr = std::exp(-std::pow(dx_nl / (0.0034f * h_scale), 2.0f));
-          const float nl_ov = std::exp(-std::pow((dx_nl - 0.0072f * h_scale) / (0.0072f * h_scale), 2.0f));
-          p.z += (nl_ov * 0.0024f - nl_gr * 0.0028f) * nl_env * ger_f * ger_lr_jaw * h_scale;
-          p.y -= nl_ov * 0.0022f * nl_env * ger_f * ger_lr_jaw * h_scale;
-          // Secondary & tertiary oblique-vertical cheek drapery accordion pleats behind nasolabial fold
-          const float ch_acc_env = smoothstep01(0.030f * h_scale, 0.042f * h_scale, ax) *
-                                   (1.0f - smoothstep01(0.058f * h_scale, 0.068f * h_scale, ax)) *
-                                   smoothstep01(chin_pt.y + 0.012f * h_scale, mouth_ctr.y - 0.004f * h_scale, p.y) *
-                                   (1.0f - smoothstep01(eye_y - 0.022f * h_scale, eye_y - 0.010f * h_scale, p.y)) * ant_mask;
-          const float acc_phase = ((ax - 0.034f * h_scale) + 0.24f * (nose_tip.y - p.y)) / (0.0062f * h_scale) * kPi;
-          p.z += 0.00145f * std::sin(acc_phase) * ch_acc_env * ger_f * h_scale;
-        }
-
-        // Phase G6 Deepened Marionette Sulcus + Pre-Jowl Concave Notch + Heavy Asymmetric Mandibular Jowl Pouch!
-        if (p.y < mouth_ctr.y + 0.004f * h_scale && p.y > chin_pt.y - 0.018f * h_scale && ax > 0.016f * h_scale && ax < 0.068f * h_scale) {
-          const float mar_x = (0.0265f + clamp01((mouth_ctr.y - p.y) / (0.042f * h_scale)) * 0.0068f) * h_scale;
-          const float mar_g = std::exp(-std::pow((ax - mar_x) / (0.0036f * h_scale), 2.0f)) * ant_mask;
-          p.z -= 0.0042f * mar_g * ger_f * ger_lr_jaw * h_scale;
-          // Pre-jowl mandibular concavity right anterior to the drooping jowl (`ax ~ 31 mm`)
-          const float pj_notch = std::exp(-std::pow((ax - 0.031f * h_scale) / (0.0075f * h_scale), 2.0f)) *
-                                 std::exp(-std::pow((p.y - (chin_pt.y + 0.005f * h_scale)) / (0.010f * h_scale), 2.0f)) * ant_mask;
-          p.z -= 0.0024f * pj_notch * ger_f * h_scale;
-          // Heavy overhanging jowl pouch breaking the youthful straight mandibular border (`ax ~ 44 mm`)
-          const float jowl_p = std::exp(-std::pow((ax - 0.044f * h_scale) / (0.015f * h_scale), 2.0f)) *
-                               std::exp(-std::pow((p.y - (chin_pt.y + 0.006f * h_scale)) / (0.016f * h_scale), 2.0f)) * w_head_zone;
-          p.y -= 0.0046f * jowl_p * ger_f * ger_lr_jaw * h_scale;
-          p.z += 0.0026f * jowl_p * ger_f * ger_lr_jaw * h_scale;
-          p.x += sx * 0.0020f * jowl_p * ger_f * ger_lr_jaw * h_scale;
-        }
-
-        // Stage 4.39 + Phase G6 3D Transverse Forehead Furrows, Glabellar "11" & Horizontal Nasal Radix Crease!
-        if (p.y > eye_y + 0.006f * h_scale && p.y < eye_y + 0.068f * h_scale && ax < 0.058f * h_scale) {
-          const float fh_env = smoothstep01(eye_y + 0.022f * h_scale, eye_y + 0.032f * h_scale, p.y) *
-                               (1.0f - smoothstep01(eye_y + 0.056f * h_scale, eye_y + 0.068f * h_scale, p.y)) *
-                               (1.0f - smoothstep01(0.038f * h_scale, 0.058f * h_scale, ax)) * ant_mask;
-          const float fh_wave = std::sin((p.y - (eye_y + 0.028f * h_scale)) / (0.0044f * h_scale) * kPi);
-          p.z += 0.00145f * fh_wave * fh_env * ger_f * h_scale;
-          // Twin vertical glabellar "11" frown creases between brows (`ax ~ 5.5 mm`, `y ~ eye_y + 18 mm`)
-          const float glab_g = std::exp(-std::pow((ax - 0.0055f * h_scale) / (0.0024f * h_scale), 2.0f)) *
-                               std::exp(-std::pow((p.y - (eye_y + 0.019f * h_scale)) / (0.0095f * h_scale), 2.0f)) * ant_mask;
-          p.z -= 0.0015f * glab_g * ger_f * h_scale;
-          // Transverse procerus / nasal-root radix crease across nasal bridge (`y ~ eye_y + 7 mm`)
-          const float rad_g = std::exp(-std::pow(ax / (0.011f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((p.y - (eye_y + 0.007f * h_scale)) / (0.0024f * h_scale), 2.0f)) * ant_mask;
-          p.z -= 0.0013f * rad_g * ger_f * h_scale;
-        }
-
-        // Pronounced asymmetric upper-lid blepharochalasis hooding + 3D lateral crow's-feet fan + infraorbital festoon!
-        if (p.y > eye_y + 0.003f * h_scale && p.y < eye_y + 0.026f * h_scale && ax > 0.016f * h_scale && ax < 0.060f * h_scale) {
-          const float lat_droop = std::exp(-std::pow((ax - 0.039f * h_scale) / (0.016f * h_scale), 2.0f)) *
-                                  std::exp(-std::pow((p.y - (eye_y + 0.0115f * h_scale)) / (0.0065f * h_scale), 2.0f)) * ant_mask;
-          p.y -= 0.0046f * lat_droop * ger_f * ger_lr_lid * h_scale;
-          p.z += 0.0022f * lat_droop * ger_f * ger_lr_lid * h_scale;
-        }
-        // Radiating 3D lateral canthal crow's-feet fan (`ax ~ 46..62 mm`, `y ~ eye_y ± 14 mm`)
-        if (ax > 0.042f * h_scale && ax < 0.064f * h_scale && std::fabs(p.y - eye_y) < 0.016f * h_scale) {
-          const float cf_dx = ax - 0.044f * h_scale;
-          const float cf_dy = p.y - eye_y;
-          const float cf_ang = std::atan2(cf_dy, std::max(0.003f * h_scale, cf_dx + 0.006f * h_scale));
-          const float cf_env = std::exp(-std::pow((ax - 0.051f * h_scale) / (0.0095f * h_scale), 2.0f)) *
-                               std::exp(-std::pow(cf_dy / (0.011f * h_scale), 2.0f)) * ant_mask;
-          p.z -= 0.00135f * std::pow(clamp01(0.5f + 0.5f * std::cos(cf_ang * 7.0f)), 2.5f) * cf_env * ger_f * h_scale;
-        }
-
-        // Phase G2/G6 Shaw & Kahn (2007/2011) Craniofacial Skeletal Resorption:
-        //   (1) Superomedial orbital hollowing (deepens bony eye socket & enophthalmos!)
-        const float sup_med_orb = std::exp(-std::pow((ax - 0.018f * h_scale) / (0.011f * h_scale), 2.0f)) *
-                                  std::exp(-std::pow((p.y - (eye_y + 0.013f * h_scale)) / (0.006f * h_scale), 2.0f)) *
-                                  (1.0f - clamp01(w_lid_up * 1.4f)) * ant_mask;
-        p.z -= 0.0028f * sup_med_orb * ger_f * h_scale;
-        //   (2) Maxillary & mandibular alveolar height loss (-3.0 mm lower-third vertical shortening)
-        if (p.y < nose_tip.y - 0.008f * h_scale && p.y > chin_pt.y - 0.010f * h_scale && ax < 0.058f * h_scale) {
-          const float alv_w = smoothstep01(chin_pt.y - 0.006f * h_scale, chin_pt.y + 0.022f * h_scale, p.y) *
-                              (1.0f - smoothstep01(mouth_ctr.y + 0.008f * h_scale, nose_tip.y - 0.008f * h_scale, p.y)) *
-                              (1.0f - smoothstep01(0.036f * h_scale, 0.058f * h_scale, ax)) * ant_mask;
-          p.y += 0.0028f * alv_w * ger_f * ger_lr_jaw * h_scale;
-          p.z -= 0.0024f * alv_w * ger_f * h_scale;
-        }
-        //   (3) Deepened mentolabial crease beneath lower lip & cobblestone bony chin pad
-        const float mento_w = std::exp(-std::pow(ax / (0.025f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((p.y - (mouth_ctr.y - 0.016f * h_scale)) / (0.0044f * h_scale), 2.0f)) * ant_mask;
-        p.z -= 0.0025f * mento_w * ger_f * h_scale;
-        //   (4) Infraorbital tear-trough hollow + soft herniated malar bag/festoon (`y ~ eye_y - 14..24 mm`)
-        if (p.y < eye_y - 0.008f * h_scale && p.y > eye_y - 0.030f * h_scale && ax > 0.014f * h_scale && ax < 0.054f * h_scale) {
-          const float bag_w = std::exp(-std::pow((ax - 0.031f * h_scale) / (0.014f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((p.y - (eye_y - 0.0145f * h_scale)) / (0.0052f * h_scale), 2.0f)) *
-                              (1.0f - clamp01(w_lid_lo * 1.15f)) * ant_mask;
-          const float tr_g = std::exp(-std::pow((ax - 0.027f * h_scale) / (0.015f * h_scale), 2.0f)) *
-                             std::exp(-std::pow((p.y - (eye_y - 0.0205f * h_scale)) / (0.0045f * h_scale), 2.0f)) * ant_mask;
-          p.z += (0.0021f * bag_w - 0.0019f * tr_g) * ger_f * ger_lr_lid * h_scale;
-          p.y -= 0.0014f * bag_w * ger_f * ger_lr_lid * h_scale;
-        }
-        //   (5) Phase G6 Perioral senile aging: lengthened upper philtrum, radial 3D "barcode" pleats,
-        //       thinned inward-rolled vermilion & downturned oral commissures!
-        if (p.y > mouth_ctr.y - 0.018f * h_scale && p.y < nose_tip.y - 0.004f * h_scale && ax < 0.038f * h_scale) {
-          const float up_lip_env = smoothstep01(mouth_ctr.y + 0.001f * h_scale, mouth_ctr.y + 0.006f * h_scale, p.y) *
-                                   (1.0f - smoothstep01(nose_tip.y - 0.010f * h_scale, nose_tip.y - 0.004f * h_scale, p.y)) *
-                                   (1.0f - smoothstep01(0.022f * h_scale, 0.036f * h_scale, ax)) * ant_mask;
-          // Lengthened vertical philtrum + subtle 3D vertical accordion pleats
-          p.y -= 0.0022f * up_lip_env * ger_f * h_scale;
-          p.z += 0.00065f * std::cos(p.x / (0.0024f * h_scale) * kPi) * up_lip_env * ger_f * h_scale;
-          // Downturned oral commissures (`ax ~ 22..32 mm`, `y ~ mouth_ctr.y`)
-          const float comm_w = std::exp(-std::pow((ax - 0.025f * h_scale) / (0.0065f * h_scale), 2.0f)) *
-                               std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0060f * h_scale), 2.0f)) * ant_mask;
-          p.y -= 0.0024f * comm_w * ger_f * ger_lr_jaw * h_scale;
-          p.z -= 0.0016f * comm_w * ger_f * h_scale;
-        }
-        // Senile vermilion thinning & inward retrusion
-        if (w_lips > 0.08f) {
-          p.z -= 0.0033f * w_lips * ger_f * h_scale;
-        }
-      }
     }
-    // 3d2. Stage 4.25 + Phase G6 True 3D Anterior Neck Platysmal Bands, Submental "Turkey-Neck" Wattle
-    //      & Horizontal Cervical "Necklace" Rings (65-95y):
-    const float ger_nk = smoothstep01(64.0f, 92.0f, age_f);
-    if (ger_nk > 0.02f && p.y < chin_pt.y + 0.006f * h_scale && p.y > neck_y_min + 0.005f * h_scale &&
-        p.z > head_c.z + 0.002f * h_scale && ax < 0.060f * h_scale) {
-      const float nk_v = smoothstep01(neck_y_min + 0.005f * h_scale, neck_y_min + 0.024f * h_scale, p.y) *
-                         (1.0f - smoothstep01(chin_pt.y - 0.014f * h_scale, chin_pt.y + 0.006f * h_scale, p.y));
-      const float nk_z = smoothstep01(head_c.z + 0.002f * h_scale, head_c.z + 0.030f * h_scale, p.z);
-      const float nk_asym = (sx >= 0.0f) ? 1.12f : 0.92f;
-      const float cord1 = std::exp(-std::pow((ax - 0.0112f * h_scale) / (0.0038f * h_scale), 2.0f));
-      const float cord2 = std::exp(-std::pow((ax - 0.0265f * h_scale) / (0.0044f * h_scale), 2.0f));
-      const float trench = std::exp(-std::pow(ax / (0.0058f * h_scale), 2.0f)) +
-                           0.80f * std::exp(-std::pow((ax - 0.0188f * h_scale) / (0.0036f * h_scale), 2.0f));
-      const float band_z = (0.0044f * cord1 * nk_asym + 0.0032f * cord2 - 0.0024f * trench) * nk_v * nk_z * ger_nk * h_scale;
-      // Transverse horizontal cervical "necklace" folds crossing the anterior neck
-      const float nk_ring = std::sin((p.y - neck_y_min) / (0.0082f * h_scale) * kPi) * 0.0014f * nk_v * nk_z * ger_nk * h_scale;
-      // Soft submental "turkey-neck" wattle droop under chin midline (`ax < 28 mm`, upper cervical band)
-      const float sub_w = (1.0f - smoothstep01(0.008f * h_scale, 0.030f * h_scale, ax)) *
-                          smoothstep01(chin_pt.y - 0.052f * h_scale, chin_pt.y - 0.008f * h_scale, p.y) * nk_v * nk_z;
-      p.z += band_z + nk_ring + 0.0052f * sub_w * ger_nk * h_scale;
-      p.y -= 0.0074f * sub_w * ger_nk * h_scale;
-    }
-    // 3e. Clinical adult auricular elongation (+0.22 mm/yr after 35y -> elongated pendulous earlobe in 75-95y!)
-    if (w_ear > 0.05f && age_fold > 0.08f && p.y < eye_y - 0.006f * h_scale) {
-      const float lobe_w = smoothstep01(eye_y - 0.006f * h_scale, eye_y - 0.036f * h_scale, p.y);
-      const float ger_ear = smoothstep01(68.0f, 92.0f, age_f);
-      p.y -= (0.0065f * age_fold + 0.0032f * ger_ear) * lobe_w * w_ear * h_scale;
+    // 3d..3e. Photo-calibrated 56..95y geriatric craniofacial, dermatochalasis, rhytid, jowl,
+    //         perioral barcode, senile nose droop, earlobe elongation & anterior platysmal neck
+    //         cords (`face_geriatric_90y.h`, strictly 0.000 mm for age <= 34 & 0.000 mm collar drift!).
+    if (age_f > 34.0f) {
+      apply_geriatric_90y_face_and_neck_sculpt(
+          *this, p, sx, ax, ant_mask, w_head_zone, w_lid_up, w_lid_lo, w_lips, w_ear,
+          is_hannah_1to1, age_fold);
     }
 
     // Phase F6 Exact 1:1 Anthropometric Midface/Nose & Compact Philtrum Calibration (bypassed for `is_hero_1to1`,
@@ -1344,23 +1182,26 @@ void FaceHeadState::apply_identity_and_facs_morph() {
   }
 
   // Synchronize live `nose_tip`, `mouth_ctr` & `chin_pt` landmarks with Phase F6 / H10+H15 / K3 proportions!
+  const float ger_lm_90 = smoothstep01(64.0f, 92.0f, age_f);
   if (is_hannah_1to1) {
     // Synchronized directly with Phase H64 Clean-Slate Parametric Spec (`nose_dy +4.2`, `mouth_dy +1.8`, `chin_dy -7.4`)!
-    nose_tip.y -= 0.0042f * h_scale;
+    nose_tip.y -= (0.0042f + 0.0026f * ger_lm_90) * h_scale;
     mouth_ctr.y -= 0.0018f * h_scale;
     chin_pt.y += 0.0074f * h_scale;
     res.live_landmarks.nose_tip = to_arr(nose_tip);
     res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
     res.live_landmarks.chin_pt = to_arr(chin_pt);
+    const float hannah_youth_w = 1.0f - smoothstep01(28.0f, 75.0f, age_f);
+    apply_hannah_3d_head_rbf_refinement(*this, hannah_youth_w);
   } else if (is_kira_1to1) {
-    nose_tip.y += 0.0036f * h_scale;
+    nose_tip.y += (0.0036f - 0.0026f * ger_lm_90) * h_scale;
     mouth_ctr.y += 0.0072f * h_scale;
     chin_pt.y += 0.0062f * h_scale;
     res.live_landmarks.nose_tip = to_arr(nose_tip);
     res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
     res.live_landmarks.chin_pt = to_arr(chin_pt);
   } else if (is_lukas_1to1) {
-    nose_tip.y += 0.0048f * h_scale;
+    nose_tip.y += (0.0048f - 0.0026f * ger_lm_90) * h_scale;
     mouth_ctr.y += 0.0022f * h_scale;
     mouth_ctr.z += 0.0002f * h_scale;
     chin_pt.y += 0.0166f * h_scale;
@@ -1369,7 +1210,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
     res.live_landmarks.chin_pt = to_arr(chin_pt);
   } else if (is_sabine_1to1) {
-    nose_tip.y += 0.0036f * h_scale;
+    nose_tip.y += (0.0036f - 0.0026f * ger_lm_90) * h_scale;
     mouth_ctr.y += 0.0072f * h_scale;
     chin_pt.y += 0.0062f * h_scale;
     res.live_landmarks.nose_tip = to_arr(nose_tip);
@@ -1378,12 +1219,12 @@ void FaceHeadState::apply_identity_and_facs_morph() {
   } else {
     const float bf_f = static_cast<float>(genome.metabolic.body_fat_fraction);
     const float lean_sync = clamp01((0.255f - bf_f) / 0.080f) * (1.0f - clamp01((age_f - 32.0f) / 28.0f));
-    if (lean_sync > 0.04f) {
+    if (lean_sync > 0.04f || ger_lm_90 > 0.01f) {
       const float nose_lift_m  = (genome.sex == BiologicalSex::Male) ? 0.0046f : 0.0058f;
       const float mouth_lift_m = (genome.sex == BiologicalSex::Male) ? 0.0108f : 0.0138f;
-      nose_tip.y += nose_lift_m * lean_sync * h_scale;
+      nose_tip.y += (nose_lift_m * lean_sync - 0.0026f * ger_lm_90) * h_scale;
       mouth_ctr.y += mouth_lift_m * lean_sync * h_scale;
-      if (genome.sex == BiologicalSex::Female) {
+      if (genome.sex == BiologicalSex::Female && lean_sync > 0.04f) {
         chin_pt.y += 0.0042f * lean_sync * h_scale;
         res.live_landmarks.chin_pt = to_arr(chin_pt);
       }

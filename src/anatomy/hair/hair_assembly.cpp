@@ -50,11 +50,26 @@ bool HairBuildState::prepare() {
   h_scale = clampf(static_cast<float>(genome.height_m) / 1.74f, 0.78f, 1.30f);
   is_male = (genome.sex == BiologicalSex::Male);
   age_f = clampf(static_cast<float>(genome.age_years), 18.0f, 95.0f);
-  ger_thin = smoothstep01(70.0f, 92.0f, age_f);
-  gray_frac = clamp01(std::max(gp.hair_graying_fraction_01, 0.98f * ger_thin));
-  shaft_scale = clampf(gp.hair_shaft_diameter_um / 72.0f, 0.80f, 1.32f) * (1.0f - 0.30f * ger_thin);
+  // Strictly zero change for age_years < 55 (preserves 22y Hannah, Lukas, Kira, Sabine 100%!).
+  // Across 65..90y: smooth 50% strand sparsening, 27% finer shaft radius & pearlescent silvering.
+  ger_thin = (age_f >= 55.0f) ? smoothstep01(65.0f, 90.0f, age_f) : 0.0f;
+  const float age_gray = (age_f >= 55.0f) ? (0.985f * smoothstep01(55.0f, 84.0f, age_f)) : 0.0f;
+  gray_frac = clamp01(std::max(gp.hair_graying_fraction_01, std::max(age_gray, 0.985f * ger_thin)));
+  shaft_scale = clampf(gp.hair_shaft_diameter_um / 72.0f, 0.80f, 1.32f) * (1.0f - 0.27f * ger_thin);
   dens_sc = (opt.preserve_morph_topology ? 0.55f : clampf(opt.density_scale, 0.35f, 1.50f)) *
-            (opt.preserve_morph_topology ? 1.0f : (1.0f - 0.52f * ger_thin));
+            (opt.preserve_morph_topology ? 1.0f : (1.0f - 0.50f * ger_thin));
+  if (age_f >= 55.0f) {
+    const float silver_w = smoothstep01(68.0f, 88.0f, age_f);
+    if (silver_w > 1e-4f) {
+      res.shader.hair_color[0] = res.shader.hair_color[0] * (1.0f - silver_w) + 0.70f * silver_w;
+      res.shader.hair_color[1] = res.shader.hair_color[1] * (1.0f - silver_w) + 0.71f * silver_w;
+      res.shader.hair_color[2] = res.shader.hair_color[2] * (1.0f - silver_w) + 0.74f * silver_w;
+      res.shader.hair_color[3] *= (1.0f - 0.92f * silver_w);
+      res.shader.hair_params[0] *= (1.0f - 0.92f * silver_w);
+      res.shader.hair_params[1] = std::max(res.shader.hair_params[1], gray_frac);
+      res.shader.hair_params[2] = clampf(res.shader.hair_params[2] * (1.0f - 0.14f * silver_w) + 0.04f * silver_w, 0.18f, 0.34f);
+    }
+  }
 
   // Extract live face positions, normals, head center & live sculpted bilateral auricle bounds (Stage 4.21 ear-tuck collider!)
   f_pos.assign(nv, V3{});
@@ -250,6 +265,93 @@ void HairBuildState::apply_xpbd_to_spine(std::vector<V3>& sp, uint32_t seed, flo
   res.physics_report.max_length_strain_pct = std::max(res.physics_report.max_length_strain_pct, pr.max_length_strain_pct);
   res.physics_report.max_tip_displacement_mm = std::max(res.physics_report.max_tip_displacement_mm, pr.max_tip_displacement_mm);
   for (size_t i = 0; i < sp.size(); ++i) sp[i] = {arr[i][0], arr[i][1], arr[i][2]};
+}
+
+/// Geriatric (68..95y) soft loosely-gathered silver nape/occiput bun + airy wispy ear/neck/temple
+/// and forehead silver baby hairs replacing the tight youthful high ponytail (0 change for age < 55).
+void build_geriatric_silver_nape_bun_and_wisps(
+    HairBuildState& st, ProceduralBoneMesh& scalp_mesh, const V3& tie_pt, float ger_bun_w) {
+  const float hs = st.h_scale;
+  const float bun_coil = smoothstep01(0.0f, 0.75f, ger_bun_w);
+  const float tail_drop = (1.0f - bun_coil) * 0.085f * hs;
+  const V3 bun_c = st.collider.push_outside(tie_pt + V3{0.002f * hs, -0.006f * hs, -0.015f * hs}, 0.012f * hs);
+  std::vector<V3> sp, fsp;
+
+  // A. Soft loosely-gathered silver nape/occiput chignon bun + escaping airy bun loops.
+  const size_t n_bun = static_cast<size_t>(std::max(96.0f, 240.0f * st.dens_sc));
+  for (size_t bi = 0u; bi < n_bun; ++bi) {
+    const uint32_t seed = 0x90B1u + static_cast<uint32_t>(bi * 2654435761u);
+    const bool loose = ((bi % 4u) == 0u);
+    const float th0 = rand01(seed + 1u) * 2.0f * kPi;
+    const float r_maj = (loose ? (0.018f + 0.016f * rand01(seed + 2u)) : (0.011f + 0.017f * std::sqrt(rand01(seed + 2u)))) * hs;
+    const float z_lay = rand_signed(seed + 3u) * 0.009f * hs;
+    const float arc = (1.05f + 1.35f * rand01(seed + 4u)) * kPi * (0.45f + 0.55f * bun_coil);
+    sp.clear();
+    for (int k = 0; k <= 10; ++k) {
+      const float u = static_cast<float>(k) * 0.1f, a = th0 + u * arc, rm = r_maj * (0.78f + 0.30f * std::sin(u * kPi));
+      V3 q = bun_c + V3{std::cos(a) * rm * 1.18f, std::sin(a) * rm * 0.88f - tail_drop * u * u - (loose ? 0.006f * u * hs : 0.0f),
+                        z_lay - (loose ? 0.013f : 0.008f) * hs * std::sin(u * kPi)};
+      sp.push_back(st.collider.push_outside(st.deflect_around_auricles(q), 0.0018f * hs));
+    }
+    const uint8_t mat = st.pick_strand_mat(seed, bun_c, false);
+    emit_tapered_strand_tube(scalp_mesh, sp, (loose ? 0.00018f : 0.00028f) * st.shaft_scale * hs,
+                             1.22f, mat, 4u, 3u, 0.80f, 0.50f, 0.88f, rand_signed(seed + 5u) * 0.08f, false);
+    for (int sf = 0; sf < 3; ++sf) {
+      const uint32_t ss = seed ^ (static_cast<uint32_t>(sf + 1) * 747796405u);
+      fsp = sp;
+      const float jx = rand_signed(ss + 1u) * 0.0018f * hs, jy = rand_signed(ss + 2u) * 0.0016f * hs;
+      for (size_t k = 1u; k < fsp.size(); ++k) {
+        const float uk = static_cast<float>(k) / static_cast<float>(fsp.size() - 1u);
+        fsp[k] = st.collider.push_outside(fsp[k] + V3{jx * uk, jy * uk, 0.0f}, 0.0014f * hs);
+      }
+      emit_native_hair_curve(scalp_mesh, fsp, (0.000026f + 0.000018f * rand01(ss + 3u)) * st.shaft_scale * hs,
+                             mat, 4u, 3u, 0.80f, 0.52f, 0.90f, rand_signed(ss + 4u) * 0.10f);
+    }
+    ++st.res.scalp_strands;
+  }
+
+  // B. Airy wispy silver ear-framing & retro-auricular neck tendrils.
+  for (int side = 0; side < 2; ++side) {
+    const float s = (side == 0) ? 1.0f : -1.0f;
+    std::vector<uint32_t> side_v;
+    for (size_t i = 0u; i < st.nv; ++i) {
+      if (st.atlas->facs_weights[i * 8u + 7u] > 16u || st.atlas->follicles[i * 4u] < 24u) continue;
+      const V3& p = st.f_pos[i];
+      if (p.x * s > 0.042f * hs && p.y >= st.ear_min_y - 0.004f * hs && p.y <= st.ear_max_y + 0.042f * hs &&
+          p.z >= st.ear_z_post - 0.036f * hs && p.z <= st.ear_z_ant + 0.024f * hs) side_v.push_back(static_cast<uint32_t>(i));
+    }
+    if (side_v.empty()) continue;
+    const size_t n_w = static_cast<size_t>(std::max(14.0f, 44.0f * st.dens_sc));
+    for (size_t wi = 0u; wi < n_w; ++wi) {
+      const uint32_t ws = 0x90E1u + static_cast<uint32_t>((static_cast<size_t>(side) * 256u + wi) * 2246822519u);
+      const uint32_t vi = side_v[(wi * 374761393u) % side_v.size()];
+      const V3 r0 = st.f_pos[vi] - st.f_nrm[vi] * (0.00014f * hs);
+      const float wlen = (0.032f + 0.042f * rand01(ws + 1u)) * hs, out_b = (0.0035f + 0.0065f * rand01(ws + 2u)) * hs, ph = rand01(ws + 3u) * 2.0f * kPi;
+      sp.clear();
+      for (int k = 0; k <= 10; ++k) {
+        const float u = static_cast<float>(k) * 0.1f;
+        V3 q = r0 + V3{s * (out_b * std::sin(u * kPi * 0.90f) - 0.006f * u * u * hs) + std::sin(u * 1.9f * kPi + ph) * 0.0028f * u * hs,
+                       -wlen * std::pow(u, 1.06f), (-0.012f * u + 0.0026f * std::cos(u * 1.7f * kPi + ph) * u) * hs};
+        if (u > 0.05f && u < 0.78f) q = st.deflect_around_auricles(q);
+        const float cw = smoothstep01(st.head_c.y - 0.155f * hs, st.head_c.y - 0.095f * hs, q.y);
+        if (cw > 1e-3f) q = q + (st.collider.push_outside(q, (0.0008f + 0.0020f * u) * hs) - q) * cw;
+        sp.push_back(q);
+      }
+      const uint8_t mat = st.pick_strand_mat(ws, r0, false);
+      for (int sf = 0; sf < 3; ++sf) {
+        const uint32_t ss = ws ^ (static_cast<uint32_t>(sf + 1) * 3266489917u);
+        fsp = sp;
+        const float dx_j = rand_signed(ss + 1u) * 0.0014f * hs, dz_j = rand_signed(ss + 2u) * 0.0012f * hs;
+        for (size_t k = 1u; k < fsp.size(); ++k) {
+          const float uk = static_cast<float>(k) / static_cast<float>(fsp.size() - 1u);
+          fsp[k] = st.deflect_around_auricles(fsp[k] + V3{dx_j * uk, 0.0f, dz_j * uk});
+        }
+        emit_native_hair_curve(scalp_mesh, fsp, (0.000022f + 0.000014f * rand01(ss + 3u)) * st.shaft_scale * hs,
+                               mat, 4u, 3u, 0.82f, 0.56f, 0.92f, rand_signed(ss + 4u) * 0.11f);
+      }
+      ++st.res.scalp_strands;
+    }
+  }
 }
 
 }  // namespace bs::anatomy::hair_detail

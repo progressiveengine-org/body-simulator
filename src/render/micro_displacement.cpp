@@ -465,6 +465,7 @@ void apply_body_and_limb_skin_atlas_and_relief(
   using J = bs::anatomy::RigJointId;
   using M = bs::anatomy::BoneMaterialKind;
   const float age_01 = clamp01((age_years - 20.0f) / 60.0f);
+  const float ger_90 = smoothstep01(58.0f, 92.0f, age_years);
   const float hs = std::clamp(skel.landmarks.height_scale, 0.75f, 1.35f);
 
   // 1. Torso (`Skin_IntegumentTorso` -> Tile 0)
@@ -491,6 +492,8 @@ void apply_body_and_limb_skin_atlas_and_relief(
 
     part.vertex_uv.resize(nv * 2u, 0.0f);
     std::vector<float> raw_tu(nv, 0.5f);
+    const std::vector<uint8_t> tor_locked = (ger_90 > 0.0f) ? collect_open_boundary_lock(part) : std::vector<uint8_t>{};
+    bool tor_disp = false;
     for (size_t i = 0u; i < nv; ++i) {
       const Vec3 p = read_pos(part, i);
       const Vec3 n = read_nrm(part, i);
@@ -514,7 +517,39 @@ void apply_body_and_limb_skin_atlas_and_relief(
           write_ao(part, i, clamp01(ao0 - spine_ao * 0.048f - scap_ao * 0.032f), 96L, 252L);
         }
       }
+      // 90y locked-cuff-safe torso micro-relief (0.20-0.38 mm) & deepened crepe/umbilical AO (zero for age <= 58!)
+      if (ger_90 > 0.0f && !tor_locked[i] && v_n > 0.08f && v_n < 0.89f) {
+        const float cth = std::cos(th);
+        const float sth = std::sin(th);
+        const float front_w = smoothstep01(0.15f, 0.65f, n.z);
+        const float back_w = smoothstep01(0.15f, 0.65f, -n.z);
+        const float decol_e = smoothstep01(0.56f, 0.64f, v_n) * (1.0f - smoothstep01(0.80f, 0.86f, v_n)) * front_w;
+        const float decol_w = std::sin(std::fabs(sth) * 110.0f + v_n * 85.0f) * decol_e;
+        const float abd_e = smoothstep01(0.16f, 0.24f, v_n) * (1.0f - smoothstep01(0.44f, 0.50f, v_n)) *
+                            front_w * (1.0f - smoothstep01(0.55f, 0.80f, std::fabs(sth)));
+        const float abd_w = std::sin((v_n - 0.20f) * 165.0f + 0.35f * std::sin(sth * 8.0f)) * abd_e;
+        const float umb_e = std::exp(-std::pow(sth / 0.085f, 2.0f)) *
+                            std::exp(-std::pow((v_n - 0.355f) / 0.020f, 2.0f)) * smoothstep01(0.65f, 0.95f, cth);
+        const float back_f = std::sin(v_n * 145.0f + std::fabs(sth) * 48.0f) * back_w *
+                             smoothstep01(0.10f, 0.18f, v_n) * (1.0f - smoothstep01(0.66f, 0.74f, v_n));
+        const float disp_t = std::clamp(
+            (decol_w * 0.00022f + abd_w * 0.00030f - umb_e * 0.00038f + back_f * 0.00022f) * ger_90 * hs,
+            -0.00040f, 0.00040f);
+        if (std::fabs(disp_t) > 1e-6f && std::isfinite(disp_t)) {
+          part.positions[i * 3u]      += n.x * disp_t;
+          part.positions[i * 3u + 1u] += n.y * disp_t;
+          part.positions[i * 3u + 2u] += n.z * disp_t;
+          tor_disp = true;
+        }
+        const float ao_t = (decol_e * 0.024f + std::max(0.0f, -abd_w) * 0.044f +
+                            umb_e * 0.105f + std::max(0.0f, -back_f) * 0.036f) * ger_90;
+        if (ao_t > 0.003f) {
+          const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
+          write_ao(part, i, clamp01(ao0 - ao_t), 72L, 252L);
+        }
+      }
     }
+    if (tor_disp) recompute_interior_normals(part, tor_locked);
     const std::vector<uint8_t> all_active(part.indices.size() / 3u, 1u);
     unwrap_periodic_tile_seams(part, kTileTorso, raw_tu, all_active);
   }
@@ -678,6 +713,49 @@ void apply_body_and_limb_skin_atlas_and_relief(
           write_ao(part, i, clamp01(ao0 - ao_drop), 96L, 252L);
         }
       }
+      // 90y locked-cuff-safe limb micro-relief (0.20-0.38 mm) & deepened knee/elbow/crepe AO (zero for age <= 58!)
+      if (ger_90 > 0.0f && !locked[i] && v_n > 0.06f && v_n < 0.94f) {
+        const float cth = std::cos(th);
+        const float sth = std::sin(th);
+        float disp_g = 0.0f;
+        float ao_g = 0.0f;
+        if (!is_arm) {
+          const float sup_e = smoothstep01(0.485f, 0.515f, v_n) * (1.0f - smoothstep01(0.585f, 0.625f, v_n)) *
+                              smoothstep01(0.18f, 0.75f, cth);
+          const float sup_r = std::sin(((v_n - 0.50f) + 0.022f * sth * sth) * 240.0f) * sup_e;
+          const float pop_e = std::exp(-std::pow((v_n - 0.50f) / 0.046f, 2.0f)) * smoothstep01(0.18f, 0.75f, -cth);
+          const float pop_r = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 165.0f)), 2.8f) * pop_e;
+          const float med_e = smoothstep01(0.58f, 0.66f, v_n) * (1.0f - smoothstep01(0.84f, 0.90f, v_n)) *
+                              smoothstep01(-0.10f, 0.68f, -sth);
+          const float med_r = std::sin(sth * 125.0f + cth * 65.0f + v_n * 38.0f) * med_e;
+          disp_g = std::clamp((sup_r * 0.00034f - pop_r * 0.00028f + med_r * 0.00024f) * ger_90 * hs,
+                              -0.00040f, 0.00040f);
+          ao_g = (sup_e * 0.056f + std::max(0.0f, -sup_r) * 0.048f + pop_r * 0.072f + med_e * 0.028f) * ger_90;
+        } else {
+          const float bat_e = smoothstep01(0.54f, 0.62f, v_n) * (1.0f - smoothstep01(0.82f, 0.88f, v_n)) *
+                              clamp01(smoothstep01(0.05f, 0.70f, cth) * 0.80f + smoothstep01(-0.10f, 0.68f, -sth) * 0.90f);
+          const float bat_r = std::sin(sth * 120.0f + cth * 95.0f + v_n * 32.0f) * bat_e;
+          const float ol_e = std::exp(-std::pow((v_n - 0.50f) / 0.056f, 2.0f)) * smoothstep01(0.15f, 0.75f, cth);
+          const float ol_r = std::sin((v_n - 0.50f) * 185.0f) * ol_e;
+          const float an_e = std::exp(-std::pow((v_n - 0.50f) / 0.044f, 2.0f)) * smoothstep01(0.15f, 0.75f, -cth);
+          const float an_r = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 195.0f)), 3.0f) * an_e;
+          const float fr_e = smoothstep01(0.08f, 0.14f, v_n) * (1.0f - smoothstep01(0.40f, 0.46f, v_n));
+          const float fr_r = std::sin(v_n * 190.0f + sth * 75.0f) * fr_e;
+          disp_g = std::clamp((bat_r * 0.00026f + ol_r * 0.00032f - an_r * 0.00026f + fr_r * 0.00020f) * ger_90 * hs,
+                              -0.00040f, 0.00040f);
+          ao_g = (bat_e * 0.032f + ol_e * 0.062f + an_r * 0.068f + std::max(0.0f, -fr_r) * 0.024f) * ger_90;
+        }
+        if (std::fabs(disp_g) > 1e-6f && std::isfinite(disp_g)) {
+          part.positions[i * 3u]      += n.x * disp_g;
+          part.positions[i * 3u + 1u] += n.y * disp_g;
+          part.positions[i * 3u + 2u] += n.z * disp_g;
+          any_disp = true;
+        }
+        if (ao_g > 0.003f) {
+          const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
+          write_ao(part, i, clamp01(ao0 - ao_g), 72L, 252L);
+        }
+      }
     }
     if (any_disp) recompute_interior_normals(part, locked);
 
@@ -838,6 +916,24 @@ void apply_body_and_limb_skin_atlas_and_relief(
           const float ank_c = std::exp(-std::pow((v_n - 0.80f) / 0.042f, 2.0f)) * dors_w;
           ao_drop = ach_h * 0.044f + ank_c * 0.036f;
         }
+        if (ger_90 > 0.0f) {
+          if (is_hands) {
+            const float wr_e = smoothstep01(0.74f, 0.82f, v_n) * (1.0f - smoothstep01(0.90f, 0.96f, v_n)) * dors_w;
+            const float wr_r = std::sin((v_n - 0.80f) * 225.0f) * wr_e;
+            const float kn_g = std::sin((v_n - 0.295f) * 215.0f) * std::exp(-std::pow((v_n - 0.295f) / 0.044f, 2.0f)) * dors_w +
+                               std::sin((v_n - 0.135f) * 240.0f) * std::exp(-std::pow((v_n - 0.135f) / 0.034f, 2.0f)) * dors_w * 0.85f +
+                               std::sin((v_n - 0.485f) * 175.0f) * std::exp(-std::pow((v_n - 0.485f) / 0.050f, 2.0f)) * dors_w * 0.80f;
+            disp_m += std::clamp((kn_g * 0.00024f + wr_r * 0.00024f) * ger_90 * hs, -0.00038f, 0.00038f);
+            ao_drop += (std::fabs(kn_g) * 0.058f + wr_e * 0.046f) * ger_90;
+          } else {
+            const float ank_e = std::exp(-std::pow((v_n - 0.80f) / 0.055f, 2.0f)) * dors_w;
+            const float toe_e = std::exp(-std::pow((v_n - 0.18f) / 0.045f, 2.0f)) * dors_w;
+            disp_m += std::clamp((std::sin((v_n - 0.80f) * 195.0f) * ank_e * 0.00026f +
+                                  std::sin((v_n - 0.18f) * 215.0f) * toe_e * 0.00022f) * ger_90 * hs,
+                                 -0.00038f, 0.00038f);
+            ao_drop += (ank_e * 0.054f + toe_e * 0.044f) * ger_90;
+          }
+        }
         if (std::fabs(disp_m) > 1e-6f && std::isfinite(disp_m)) {
           part.positions[i * 3u]      += n.x * disp_m;
           part.positions[i * 3u + 1u] += n.y * disp_m;
@@ -997,6 +1093,7 @@ MicroDisplacementReport apply_head_micro_displacement(
     }
 
     const float age_w = clamp01((opt.age_years - 35.0f) / 55.0f);
+    const float ger_90_h = smoothstep01(58.0f, 92.0f, opt.age_years);
     const float furrow_amp_m = std::min(opt.max_disp_mm, 0.38f + 0.44f * std::max(age_w, opt.elastosis_01)) * 0.001f;
     const float max_clamp_m = std::max(0.0001f, opt.max_disp_mm * 0.001f);
 
@@ -1045,6 +1142,10 @@ MicroDisplacementReport apply_head_micro_displacement(
         p.positions[i * 3u + 1u] += p.normals[i * 3u + 1u] * disp_m;
         p.positions[i * 3u + 2u] += p.normals[i * 3u + 2u] * disp_m;
         rep.max_disp_mm = std::max(rep.max_disp_mm, std::fabs(disp_m) * 1000.0f);
+      }
+      if (ger_90_h > 0.0f && cav_occ < 0.78f && i < p.vertex_ao.size()) {
+        const float ao0 = static_cast<float>(p.vertex_ao[i]) / 255.0f;
+        write_ao(p, i, clamp01(ao0 - (0.78f - cav_occ) * 0.22f * ger_90_h * mask), 48L, 252L);
       }
     }
 

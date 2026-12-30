@@ -37,6 +37,7 @@ add_library(bs_core STATIC
   src/core/body_registry.cpp
   src/core/demographics_facts.cpp
   src/physics/ergonomic_load_solver.cpp
+  src/physics/geriatric_90y_poses.cpp
   src/physics/spine_and_contact_solver.cpp
   src/physics/drivesim/drivesim_cockpit.cpp
   src/physics/drivesim/drivesim_pose.cpp
@@ -96,6 +97,7 @@ add_library(bs_core STATIC
   src/anatomy/adipose/adipose_fascia_attach.cpp
   src/anatomy/adipose/adipose_full_edition_layers.cpp
   src/anatomy/adipose/adipose_geometry.cpp
+  src/anatomy/adipose/adipose_geriatric_90y.cpp
   src/anatomy/adipose/adipose_mammary_and_assembly.cpp
   src/anatomy/adipose/adipose_manifold_emit.cpp
   src/anatomy/adipose/adipose_substrate_grid.cpp
@@ -103,6 +105,7 @@ add_library(bs_core STATIC
   src/anatomy/adipose/adipose_torso_sat.cpp
   src/anatomy/skin_system.cpp
   src/anatomy/skin_thin_shell_xpbd.cpp
+  src/anatomy/geriatric_ptosis_physics.cpp
   src/anatomy/soft_tissue_pose_deform.cpp
   src/anatomy/soft_tissue_biomechanics.cpp
   src/anatomy/containment_audit.cpp
@@ -115,6 +118,7 @@ add_library(bs_core STATIC
   src/anatomy/face/face_audit.cpp
   src/anatomy/face/face_eyes_and_gaze.cpp
   src/anatomy/face/face_hero_sculpts.cpp
+  src/anatomy/face/hannah_3d_head_rbf.cpp
   src/anatomy/face/face_morph_and_aging.cpp
   src/anatomy/face/face_tissue_and_seams.cpp
   src/anatomy/auricle_ear_system.cpp

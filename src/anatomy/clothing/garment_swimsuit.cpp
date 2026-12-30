@@ -196,65 +196,65 @@ inline float swim_smin(float a, float b, float k) noexcept {
   return std::min(a, b) - h * h * k * 0.25f;
 }
 
-/// Hannah Moeller `v255` white one-piece swimsuit SDF (seamless shoulder strap merge, smooth C2 racerback armhole,
-/// rounded lateral hip arch, convex cheek-hugging back glute cut & watertight gusset -- 1:1 to 2K Front/Side/Back REFs!).
+/// Hannah Moeller `v257` white one-piece swimsuit SDF (1:1 racerback Y-cut & scapular armhole curve,
+/// groin/subgluteal-locked leg cut with zero thigh crawl, smooth shoulder strap merge & watertight underside).
 float eval_hannah_swimsuit_sdf(const V3& p, const NeckAnchor& na, float z_mid, float h_scale) noexcept {
   const float yh = p.y / h_scale, axh = std::fabs(p.x) / h_scale, zh = (p.z - z_mid) / h_scale;
   const float w_front = smoothstep01(-0.028f, 0.028f, zh);
-  const float w_arm_f = smoothstep01(-0.050f, 0.050f, zh);
+  const float w_arm_f = smoothstep01(-0.045f, 0.045f, zh);
 
   const float neck_rx = clampf(na.rx / h_scale + 0.003f, 0.056f, 0.074f);
   const float neck_rz = clampf(na.rz / h_scale + 0.004f, 0.056f, 0.074f);
   const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
-  const float neck_cyl_w = smoothstep01(1.415f, 1.445f, yh);
+  const float neck_cyl_w = smoothstep01(1.420f, 1.452f, yh);
   const float d_neck_cyl = ((r_nk - 1.03f) * neck_rx) * neck_cyl_w + 0.08f * (1.0f - neck_cyl_w);
-  const float d_top = 1.490f - yh;
+  const float d_top = 1.488f - yh;
 
-  // Rounded athletic U-scoop front neckline (`yh_nadir = 1.340`, parallel straps `0.081` merging seamlessly over shoulder)
+  // Rounded athletic U-scoop front neckline (`yh_nadir = 1.326`, parallel straps `0.082` merging seamlessly over shoulder)
   float d_neck_front = 0.08f;
-  if (yh > 1.280f) {
+  if (yh > 1.270f) {
     if (yh <= 1.462f) {
-      const float ux = axh / 0.0810f, uy = std::max(0.0f, 1.462f - yh) / 0.122f;
-      d_neck_front = (std::pow(std::pow(ux, 2.30f) + std::pow(uy, 2.30f), 1.0f / 2.30f) - 1.0f) * 0.094f;
+      const float ux = axh / 0.0820f, uy = std::max(0.0f, 1.462f - yh) / 0.136f;
+      d_neck_front = (std::pow(std::pow(ux, 2.25f) + std::pow(uy, 2.25f), 1.0f / 2.25f) - 1.0f) * 0.094f;
     } else {
-      d_neck_front = axh - 0.0810f;
+      d_neck_front = axh - 0.0820f;
     }
   }
-  // High converging athletic racerback neckline sharing exact top-strap inner X (`0.081`) so zero shoulder-top step!
+  // Athletic converging racerback Y-neck (`yh_nadir = 1.356`, matching `back_body_white_swimsuit_2k.png` 1:1!)
   float d_neck_back = 0.08f;
-  if (yh > 1.345f) {
+  if (yh > 1.335f) {
     if (yh <= 1.462f) {
-      const float ux = axh / 0.0810f, uy = std::max(0.0f, 1.462f - yh) / 0.082f;
-      d_neck_back = (std::pow(std::pow(ux, 2.25f) + std::pow(uy, 2.25f), 1.0f / 2.25f) - 1.0f) * 0.078f;
+      const float ux = axh / 0.0820f, uy = std::max(0.0f, 1.462f - yh) / 0.106f;
+      d_neck_back = (std::pow(std::pow(ux, 1.60f) + std::pow(uy, 1.85f), 1.0f / 1.72f) - 1.0f) * 0.072f;
     } else {
-      d_neck_back = axh - 0.0810f;
+      d_neck_back = axh - 0.0820f;
     }
   }
   const float d_neck = d_neck_front * w_front + d_neck_back * (1.0f - w_front);
 
-  // Smooth C2 front armhole & athletic racerback Y-cut matching `x_arm_f(1.215) == x_arm_b(1.215)` (zero side tab!)
+  // Smooth C2 front armhole & 1:1 sculpted racerback Y-cut (`pinch yh = 1.302, axh = 0.037` exposing scapulae!)
   float d_arm_front = 0.08f, d_arm_back = 0.08f;
-  if (yh > 1.192f) {
-    const float t_arm = clamp01((yh - 1.215f) / (1.462f - 1.215f));
-    const float x_arm_f = 0.1050f + 0.053f * std::pow(1.0f - t_arm, 1.95f);
-    const float sb_f = smoothstep01(1.195f, 1.288f, yh);
+  if (yh > 1.185f) {
+    const float t_arm = clamp01((yh - 1.202f) / (1.462f - 1.202f));
+    const float x_arm_f = 0.1080f + 0.047f * std::pow(1.0f - t_arm, 1.95f);
+    const float sb_f = smoothstep01(1.188f, 1.280f, yh);
     d_arm_front = (x_arm_f - axh) * sb_f + 0.08f * (1.0f - sb_f);
-    const float x_arm_b = (yh >= 1.345f)
-                              ? (0.0440f + 0.062f * std::pow(clamp01((yh - 1.345f) / (1.462f - 1.345f)), 1.25f))
-                              : (0.0440f + 0.114f * std::pow(clamp01((1.345f - yh) / (1.345f - 1.215f)), 1.48f));
-    const float sb_b = smoothstep01(1.195f, 1.268f, yh);
+    const float x_arm_b = (yh >= 1.302f)
+                              ? (0.0370f + 0.0710f * std::pow(clamp01((yh - 1.302f) / (1.462f - 1.302f)), 1.42f))
+                              : (0.0370f + 0.1180f * std::pow(clamp01((1.302f - yh) / (1.302f - 1.202f)), 2.00f));
+    const float sb_b = smoothstep01(1.188f, 1.258f, yh);
     d_arm_back = (x_arm_b - axh) * sb_b + 0.08f * (1.0f - sb_b);
   }
-  const float sh_top_w = smoothstep01(1.405f, 1.462f, yh);
-  const float d_arm = (d_arm_front * w_arm_f + d_arm_back * (1.0f - w_arm_f)) * (1.0f - sh_top_w) + (0.106f - axh) * sh_top_w;
+  const float sh_top_w = smoothstep01(1.435f, 1.465f, yh);
+  const float d_arm = (d_arm_front * w_arm_f + d_arm_back * (1.0f - w_arm_f)) * (1.0f - sh_top_w) + (0.108f - axh) * sh_top_w;
 
-  // Classic athletic rounded front leg cut & full cheek-hugging back gluteal coverage matching
-  // `front_body_swimsuit_2k.png` + `back_body_white_swimsuit_2k.png` 1:1 (smooth hip arch, zero V-tanga!)
-  const float u_lf = clamp01((axh - 0.018f) / (0.160f - 0.018f));
-  const float u_lb = clamp01((axh - 0.020f) / (0.162f - 0.020f));
-  const float hip_round_f = 1.0f - 0.03f * smoothstep01(0.84f, 1.00f, u_lf);
-  const float y_leg = (0.750f + 0.166f * std::pow(u_lf, 1.28f) * hip_round_f) * w_front +
-                      (0.748f + 0.168f * std::pow(u_lb, 2.35f)) * (1.0f - w_front);
+  // Classic athletic groin-crease front cut & subgluteal-crease back cheek cut locked strictly to the
+  // live perineal saddle (`yh >= 0.794`) -- ZERO fabric crawling onto separated thighs & ZERO center pinhole!
+  const float u_lf = clamp01((axh - 0.014f) / (0.156f - 0.014f));
+  const float u_lb = clamp01((axh - 0.024f) / (0.156f - 0.024f));
+  const float hip_round_f = 1.0f - 0.028f * smoothstep01(0.84f, 1.00f, u_lf);
+  const float y_leg = (0.795f + 0.134f * std::pow(u_lf, 0.96f) * hip_round_f) * w_front +
+                      (0.794f + 0.132f * std::pow(u_lb, 2.25f)) * (1.0f - w_front);
   const float d_leg = (yh - y_leg) * 0.74f;
   const float d_upper = swim_smin(d_neck, d_arm, 0.008f);
   return std::min({d_neck_cyl, d_top, swim_smin(d_upper, d_leg, 0.012f)});
@@ -541,8 +541,9 @@ SwimClippedMesh build_and_clip_swim_sheet(
           const V3& ap = (verts[i].pos.x >= 0.0f) ? apex_l : apex_r;
           const float r_ap = std::hypot(verts[i].pos.x - ap.x, verts[i].pos.y - ap.y) / h_scale;
           if (r_ap < 0.072f && verts[i].base_n.z > 0.15f) {
+            const float dome_pad = 1.0f - smoothstep01(0.020f, 0.068f, r_ap);
             const float ring = smoothstep01(0.004f, 0.018f, r_ap) * (1.0f - smoothstep01(0.028f, 0.070f, r_ap));
-            verts[i].pos = verts[i].pos + verts[i].base_n * (0.0042f * ring * h_scale);
+            verts[i].pos = verts[i].pos + verts[i].base_n * ((0.0026f * dome_pad + 0.0026f * ring) * h_scale);
           }
         }
         for (int bp = 0; bp < sp.dome_bust_passes; ++bp) {
@@ -564,7 +565,30 @@ SwimClippedMesh build_and_clip_swim_sheet(
             avg = avg * (1.0f / static_cast<float>(cadj[i].size()));
             V3 p = verts[i].pos + (avg - verts[i].pos) * w_sm;
             const float proj = dot3(p - verts[i].base_p, verts[i].base_n);
-            if (proj < min_clr) p = p + verts[i].base_n * (min_clr - proj);
+            const float loc_clr = (r_ap < 0.022f && verts[i].base_n.z > 0.25f) ? (min_clr * 0.78f) : min_clr;
+            if (proj < loc_clr) p = p + verts[i].base_n * (loc_clr - proj);
+            nxt[i] = p;
+          }
+          for (size_t i = 0u; i < nvc; ++i) verts[i].pos = nxt[i];
+        }
+        // 6 localized apex fairing passes erase tiny 1.5 mm nipple bumps cleanly across lined opaque Lycra!
+        for (int np = 0; np < 6; ++np) {
+          std::vector<V3> nxt(nvc);
+          for (size_t i = 0u; i < nvc; ++i) {
+            const V3& ap = (verts[i].pos.x >= 0.0f) ? apex_l : apex_r;
+            const float r_ap = std::hypot(verts[i].pos.x - ap.x, verts[i].pos.y - ap.y) / h_scale;
+            if (cadj[i].empty() || r_ap >= 0.026f || verts[i].base_n.z <= 0.22f) {
+              nxt[i] = verts[i].pos;
+              continue;
+            }
+            const float w_ap = 0.58f * (1.0f - smoothstep01(0.012f, 0.026f, r_ap));
+            V3 avg{};
+            for (uint32_t nb : cadj[i]) avg = avg + verts[nb].pos;
+            avg = avg * (1.0f / static_cast<float>(cadj[i].size()));
+            V3 p = verts[i].pos + (avg - verts[i].pos) * w_ap;
+            const float proj = dot3(p - verts[i].base_p, verts[i].base_n);
+            const float apex_clr = std::max(0.0020f * h_scale, min_clr * 0.72f);
+            if (proj < apex_clr) p = p + verts[i].base_n * (apex_clr - proj);
             nxt[i] = p;
           }
           for (size_t i = 0u; i < nvc; ++i) verts[i].pos = nxt[i];
@@ -781,9 +805,9 @@ void emit_swim_bound_ribbon(
   }
 }
 
-/// Recessed internal perineal gusset liner tucked strictly underneath the thigh-root cleft
-/// (`|ang| <= 20 deg`, `-2.8 mm` inside outer shell) so front/back views show ONE continuous
-/// smooth swimsuit surface with ZERO visible patch while keeping the underside watertight.
+/// Recessed internal perineal gusset liner tucked strictly underneath the perineal saddle
+/// (`|ang| <= 19 deg`, `-2.2 mm` behind outer shell, strictly above `y = 0.791`) so front/back views
+/// show ONE continuous smooth swimsuit surface with ZERO visible patch and ZERO underside gap.
 void append_swim_gusset_bridge(
     ProceduralBoneMesh& dst, const SwimClippedMesh& m, float z_mid, float h_scale, uint8_t body_mat) {
   constexpr int kNArc = 14;
@@ -793,23 +817,23 @@ void append_swim_gusset_bridge(
   r_arc.fill(-1.0f);
   for (int ia = 0; ia < kNArc; ++ia) {
     const float u = static_cast<float>(ia) / static_cast<float>(kNArc - 1);
-    const float ang = -0.36f + 0.72f * u;  // Strictly hidden inferior perineal floor (-20 deg .. +20 deg)
+    const float ang = -0.34f + 0.68f * u;  // Strictly hidden inferior perineal floor (-19 deg .. +19 deg)
     const float d_z = std::sin(ang), d_y = -std::cos(ang);
-    float sum_r = 0.0f;
+    float min_r = 1e9f;
     int cnt_r = 0;
     for (const auto& sv : m.verts) {
       const float axh = std::fabs(sv.pos.x) / h_scale;
-      if (axh < 0.005f || axh > 0.032f) continue;
+      if (axh < 0.004f || axh > 0.032f) continue;
       const float ry = sv.pos.y - yc, rz = sv.pos.z - z_mid;
       const float rl = std::hypot(ry, rz);
-      if (rl < 0.045f * h_scale || rl > 0.155f * h_scale) continue;
+      if (rl < 0.038f * h_scale || rl > 0.140f * h_scale) continue;
       const float cs = (ry * d_y + rz * d_z) / rl;
-      if (cs > 0.965f) {
-        sum_r += rl;
+      if (cs > 0.960f) {
+        min_r = std::min(min_r, rl);
         ++cnt_r;
       }
     }
-    if (cnt_r > 0) r_arc[static_cast<size_t>(ia)] = sum_r / static_cast<float>(cnt_r);
+    if (cnt_r > 0) r_arc[static_cast<size_t>(ia)] = min_r;
   }
   for (int pass = 0; pass < 6; ++pass) {
     auto nxt = r_arc;
@@ -826,21 +850,22 @@ void append_swim_gusset_bridge(
     }
     r_arc = nxt;
   }
-  for (float r : r_arc) if (r < 0.045f * h_scale) return;
+  for (float r : r_arc) if (r < 0.035f * h_scale) return;
 
   const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
+  const float y_saddle_floor = 0.791f * h_scale;
   for (int ia = 0; ia < kNArc; ++ia) {
     const float u = static_cast<float>(ia) / static_cast<float>(kNArc - 1);
-    const float ang = -0.36f + 0.72f * u;
+    const float ang = -0.34f + 0.68f * u;
     const float d_z = std::sin(ang), d_y = -std::cos(ang);
-    const float end_tuck = -0.0036f * h_scale * std::pow(std::fabs(u * 2.0f - 1.0f), 2.0f);
-    const float half_w = 0.020f * h_scale;
-    const float r_base = r_arc[static_cast<size_t>(ia)] - 0.0028f * h_scale + end_tuck;
+    const float end_tuck = -0.0042f * h_scale * std::pow(std::fabs(u * 2.0f - 1.0f), 2.0f);
+    const float half_w = 0.019f * h_scale;
+    const float r_base = r_arc[static_cast<size_t>(ia)] - 0.0022f * h_scale + end_tuck;
     for (int ix = 0; ix < kNX; ++ix) {
       const float sx = -1.0f + 2.0f * static_cast<float>(ix) / static_cast<float>(kNX - 1);
-      const float tuck = -0.0018f * h_scale * sx * sx;
+      const float tuck = -0.0016f * h_scale * sx * sx;
       const float r_pt = r_base + tuck;
-      const V3 pos{sx * half_w, yc + d_y * r_pt, z_mid + d_z * r_pt};
+      const V3 pos{sx * half_w, std::max(y_saddle_floor, yc + d_y * r_pt), z_mid + d_z * r_pt};
       const V3 nrm = norm3({sx * 0.14f, d_y, d_z});
       dst.positions.insert(dst.positions.end(), {pos.x, pos.y, pos.z});
       dst.normals.insert(dst.normals.end(), {nrm.x, nrm.y, nrm.z});
@@ -870,11 +895,13 @@ void emit_onepiece_swimsuit_impl(
   const float z_mid = measure_torso_z_mid(sub, h_scale, 0.92f, 1.38f);
   SwimSheetParams sp{};
   if (is_hannah_cut) {
-    // Watertight seamless gusset floor (keep medial perineal vertices + bridge thigh-root cleft cleanly!)
-    sp.y_min_cand = 0.742f;
-    sp.cross_leg_y_avg = 0.748f;
-    sp.medial_excl_hard_y = 0.742f;
-    sp.medial_excl_axh = 0.0f;
+    // Lock candidate mesh strictly to the connected pelvic saddle (`yh >= 0.786`), excluding medial thigh
+    // tubes below the groin/subgluteal fold so white Lycra NEVER crawls down onto separated inner thighs!
+    sp.y_min_cand = 0.786f;
+    sp.cross_leg_y_avg = 0.792f;
+    sp.medial_excl_y = 0.818f;
+    sp.medial_excl_axh = 0.048f;
+    sp.medial_excl_hard_y = 0.792f;
   }
   SwimClippedMesh m = build_and_clip_swim_sheet(
       sub, h_scale, z_mid, sp,
@@ -885,16 +912,29 @@ void emit_onepiece_swimsuit_impl(
   for (size_t i = 0u; i < nv; ++i) {
     const float yh = m.verts[i].base_p.y / h_scale, axh = std::fabs(m.verts[i].base_p.x) / h_scale;
     const float zh = (m.verts[i].base_p.z - z_mid) / h_scale;
-    if (!m.verts[i].is_boundary && yh > 0.945f && yh < 1.235f && axh > 0.095f && std::fabs(zh) < 0.014f) {
+    if (!m.verts[i].is_boundary && yh > 0.915f && yh < 1.235f && axh > 0.095f && std::fabs(zh) < 0.014f) {
       const float seam_w = std::exp(-std::pow(zh / 0.0055f, 2.0f));
       m.verts[i].pos = m.verts[i].pos + m.verts[i].base_n * (0.00055f * seam_w * h_scale);
       m.verts[i].ao -= 0.07f * seam_w;
     }
-    if (is_hannah_cut && !m.verts[i].is_boundary && zh < -0.020f && yh > 1.00f && yh < 1.15f && axh < 0.135f) {
-      const float lw = std::exp(-std::pow((yh - 1.075f) / 0.042f, 2.0f)) * (1.0f - smoothstep01(0.085f, 0.135f, axh));
-      const float fold = std::sin(yh * 165.0f + axh * 22.0f);
-      m.verts[i].pos = m.verts[i].pos + m.verts[i].base_n * ((0.5f + 0.5f * fold) * 0.00055f * lw * h_scale);
-      m.verts[i].ao -= clamp01(-fold) * 0.035f * lw;
+    // Realistic white Lycra lower-back lumbar tension creases (4-5 delicate horizontal / shallow-chevron
+    // elastic folds across the lordotic lumbar hollow matching `back_body_white_swimsuit_2k.png` 1:1!)
+    if (is_hannah_cut && !m.verts[i].is_boundary && zh < -0.020f && yh > 0.935f && yh < 1.185f && axh < 0.145f) {
+      const float post_w = smoothstep01(-0.020f, -0.048f, zh);
+      const float lat_fade = 1.0f - smoothstep01(0.088f, 0.142f, axh);
+      const float y_cat = yh - 0.16f * axh * axh - 0.042f * axh;  // Shallow catenary bowing into spinal hollow
+      const float env_main = std::exp(-std::pow((yh - 1.055f) / 0.068f, 2.0f)) * post_w * lat_fade;
+      const float w1 = 0.5f + 0.5f * std::cos((y_cat - 1.056f) * 168.0f);
+      const float w2 = 0.5f + 0.5f * std::cos((y_cat - 1.016f) * 265.0f + 0.85f);
+      const float ridge_m = 0.64f * std::pow(w1, 1.35f) + 0.36f * std::pow(w2, 1.45f);
+      // Subtle oblique lateral tension rays radiating from hip side seams across lower lumbar hollow
+      const float env_ray = std::exp(-std::pow((yh - 0.992f) / 0.042f, 2.0f)) *
+                            smoothstep01(0.032f, 0.072f, axh) * (1.0f - smoothstep01(0.108f, 0.142f, axh)) * post_w;
+      const float w_ray = 0.5f + 0.5f * std::cos((yh * 195.0f - axh * 145.0f) + 0.45f);
+      const float ridge_r = std::pow(w_ray, 1.40f);
+      const float disp_m = (ridge_m * 0.00105f * env_main + ridge_r * 0.00072f * env_ray) * h_scale;
+      m.verts[i].pos = m.verts[i].pos + m.verts[i].base_n * disp_m;
+      m.verts[i].ao -= ((1.0f - ridge_m) * 0.105f * env_main + (1.0f - ridge_r) * 0.068f * env_ray);
     }
   }
   recompute_mesh_normals(m);
@@ -902,7 +942,7 @@ void emit_onepiece_swimsuit_impl(
   const uint8_t trim_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
   append_swim_body_shell(dst, m, body_mat);
   if (is_hannah_cut) append_swim_gusset_bridge(dst, m, z_mid, h_scale, body_mat);
-  emit_swim_bound_ribbon(dst, m, h_scale, trim_mat, is_hannah_cut ? 0.0092f : 0.0082f, is_hannah_cut ? 0.0064f : 0.0054f, 1.370f);
+  emit_swim_bound_ribbon(dst, m, h_scale, trim_mat, is_hannah_cut ? 0.0088f : 0.0082f, is_hannah_cut ? 0.0056f : 0.0054f, 1.370f);
 }
 
 void emit_swim_strap_tube(

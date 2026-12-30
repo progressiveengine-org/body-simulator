@@ -9,6 +9,8 @@
 #include <cmath>
 #include <vector>
 
+#include "anatomy/geriatric_ptosis_physics.h"
+
 namespace bs::anatomy {
 
 namespace {
@@ -106,8 +108,8 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
       found_skin = true;
     }
   }
-  if (!found_skin || (body_ymax - body_ymin) < 0.8f) return rep;
-
+  const bool upright_for_garments = found_skin && (body_ymax - body_ymin) >= 0.8f;
+  if (upright_for_garments) {
   const float H = body_ymax - body_ymin;
   const float fat_frac = static_cast<float>(std::clamp(genome.metabolic.body_fat_fraction, 0.08, 0.50));
   const float softness = std::clamp(fat_frac / 0.22f, 0.55f, 1.55f);
@@ -259,6 +261,14 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
     }
 
     if (modified) recompute_smooth_normals(p);
+  }
+  }  // end upright_for_garments
+
+  // Live world-gravity geriatric pendulous breast pendulum, seated thigh/lap soft-body contact,
+  // overhead arm-raise pectoral lift, supine lateral slide & triceps batwing drape.
+  // Strictly 0.000 mm no-op for age_years <= 25.0 (runs across ALL orientations including supine!).
+  if (genome.age_years > 25.0) {
+    (void)apply_geriatric_gravity_ptosis_pose_deform(skel, genome, opt);
   }
 
   return rep;

@@ -83,16 +83,27 @@ void apply_periocular_globe_seat_c2(
   const float lo_only = smoothstep01(0.08f, 0.22f, w_lid_lo) * (1.0f - smoothstep01(0.05f, 0.20f, w_lid_up));
   p.y += (shelf_tilt_mm * mm) * t_back * in_lo_shelf_y * in_lo_shelf_z * in_lo_shelf_x * lo_only * ant_mask;
 
-  // Non-penetration floor on anterior cutaneous eyelid skin (keeps anterior skin >= +1.35 mm outside R_globe)
+  // Non-penetration floor on anterior cutaneous eyelid skin AND lateral canthus corner
+  // (keeps anterior lid & lateral canthal skin >= +1.45 mm outside R_globe so white ScleraCornea
+  // NEVER pokes out as a vertical white triangle past the outer eye corner in front or side views!).
   const float w_lid_max = std::max(w_lid_up, w_lid_lo);
-  if (w_lid_max > 0.62f) {
-    const V3 p_rel = p - ec;
-    const float r_now = len3(p_rel);
-    const float r_min_ant = r_globe + (0.00135f * st_scale) * smoothstep01(0.62f, 0.85f, w_lid_max);
-    if (r_now < r_min_ant) {
-      const float ant_guard = smoothstep01(0.62f, 0.85f, w_lid_max) *
-                              smoothstep01(0.0040f * st_scale, 0.0070f * st_scale, p_rel.z) * orb_env;
-      p.z += (r_min_ant - r_now) * ant_guard;
+  const V3 p_rel = p - ec;
+  const float r_now = len3(p_rel);
+  const float ant_w = smoothstep01(0.62f, 0.85f, w_lid_max) *
+                      smoothstep01(0.0035f * st_scale, 0.0068f * st_scale, p_rel.z);
+  const float lat_canth_w = smoothstep01(0.0076f * st_scale, 0.0098f * st_scale, dx_e) *
+                            (1.0f - smoothstep01(0.0145f * st_scale, 0.0185f * st_scale, dx_e)) *
+                            (1.0f - smoothstep01(0.0065f * st_scale, 0.0115f * st_scale, std::fabs(dy_e))) *
+                            smoothstep01(0.0005f * st_scale, 0.0035f * st_scale, p_rel.z);
+  const float guard_w = std::max(ant_w, lat_canth_w) * ant_mask;
+  if (guard_w > 1e-4f && r_now > 1e-5f) {
+    const float r_min = r_globe + 0.00145f * st_scale;
+    if (r_now < r_min) {
+      const float push = (r_min - r_now) * guard_w;
+      const V3 dir_out = norm3({p_rel.x * (0.35f + 0.65f * lat_canth_w),
+                                p_rel.y * 0.35f,
+                                std::max(0.0025f * st_scale, p_rel.z)});
+      p = p + dir_out * push;
     }
   }
 }
@@ -115,11 +126,40 @@ void apply_hannah_1to1_vertex_sculpt(
   const float eye_x = st.eye_x;
   const FacialExpressionFacs& facs = st.facs;
 
+  // Continuous Hannah identity preservation + youth soft-tissue attenuation:
+  //   - At `age_years <= 28`: `youth_w == 1.0f` EXACTLY (`0.000 mm` change on 22y Hannah!).
+  //   - Across `28 -> 75y`: smoothly releases taut youthful soft-tissue plumping/lifting
+  //     (malar cushion, submental floor tuck, tight throat vacuum, taut eyelid arch, plush
+  //     vermilion) while preserving 100% of Hannah's skeletal identity (nose bridge length,
+  //     eye spacing, brow width, oval & jaw proportions, chin bone).
+  const float youth_w = 1.0f - smoothstep01(28.0f, 75.0f, st.age_f);
+  const float age_rel = 1.0f - youth_w;  // Exactly 0.0f for age_years <= 28!
+
   // Phase H64 Clean-Slate Orthogonal 4-View Parametric Craniofacial Architecture:
   // Replaces 12 stacked legacy pre-side-view patches with a single zero-crosstalk C2 basis
   // locked simultaneously to Front 2K, Left Profile 2K, Right Profile 2K, and Left Ear 2K!
+  CraniofacialParametricSpec hannah_spec = hannah_moeller_craniofacial_spec();
+  if (age_rel > 1e-5f) {
+    hannah_spec.orbit_open_dz_mm  *= youth_w;
+    hannah_spec.jaw_arch_dy_mm    *= (1.0f - 0.65f * age_rel);
+    hannah_spec.philtrum_dz_mm    *= (1.0f - 0.55f * age_rel);
+    hannah_spec.lo_lip_dz_mm      *= youth_w;
+    hannah_spec.labiomental_dz_mm *= youth_w;
+    hannah_spec.malar_dz_mm       *= youth_w;
+    hannah_spec.submental_dy_mm   *= (1.0f - 0.82f * age_rel);
+    hannah_spec.ear_scale_y       *= youth_w;
+    hannah_spec.neck_ant_dz_mm    *= (1.0f - 0.65f * age_rel);
+    // Attenuate cheek-plumping and jaw-tightening soft-tissue B-spline residuals while
+    // retaining midline skeletal forehead, nasal bridge, chin and cranial vault identity.
+    const float sf_soft_scale = 1.0f - 0.65f * age_rel;
+    for (size_t r = 4u; r <= 8u; ++r) {
+      for (size_t c = 1u; c <= 5u; ++c) {
+        hannah_spec.surface_field.dr_mm[r][c] *= sf_soft_scale;
+      }
+    }
+  }
   apply_craniofacial_parametric_spec(
-      st, hannah_moeller_craniofacial_spec(), p, sx, ax, w_head_zone, w_lid_up, w_lid_lo, w_ear);
+      st, hannah_spec, p, sx, ax, w_head_zone, w_lid_up, w_lid_lo, w_ear);
 
   const float dy_live = eye_y - p.y;
 
@@ -133,7 +173,7 @@ void apply_hannah_1to1_vertex_sculpt(
     const float nl_asym = (sx > 0.0f) ? 1.25f : 0.85f;
     const float nl_groove = std::exp(-std::pow((ax - nl_x_ref) / (0.0052f * h_scale), 2.0f)) * nl_y_env * nl_asym;
     const float nl_pad = std::exp(-std::pow((ax - (nl_x_ref + 0.0075f * h_scale)) / (0.0092f * h_scale), 2.0f)) * nl_y_env;
-    p.z += (-0.00105f * nl_groove + 0.00095f * nl_pad) * h_scale;
+    p.z += (-0.00105f * nl_groove + 0.00095f * nl_pad * youth_w) * h_scale;
   }
 
   // 2. Crisp Almond Eyelid Fissure, High Arch, Positive Canthal Tilt & Supratarsal Crease (v254 2mm-grid 1:1!)
@@ -149,16 +189,16 @@ void apply_hannah_1to1_vertex_sculpt(
     p.x -= sx * 0.0006f * med_pull * (0.55f + 0.45f * lid_mask) * h_scale;
     p.y += (-0.0011f * w_lid_up + 0.0009f * lo_shelf_w) * med_pull * h_scale;
     p.x -= sx * 0.00125f * lat_pull * (0.50f + 0.50f * lid_mask) * h_scale;
-    p.y += 0.00095f * lat_pull * lid_mask * h_scale;
+    p.y += 0.00095f * lat_pull * lid_mask * (1.0f - 0.75f * age_rel) * h_scale;
     // Graceful high rainbow upper-lid arch peaking slightly medial of pupil (+1.65 mm -> REF +4.8 mm!)
     const float up_open = std::exp(-std::pow((ax - (eye_x - 0.0012f * h_scale)) / (0.0076f * h_scale), 2.0f)) *
                           ant_mask * w_lid_up;
-    p.y += 0.00165f * up_open * h_scale;
+    p.y += 0.00165f * up_open * (1.0f - 0.60f * age_rel) * h_scale;
     // Smooth almond lower-lid hammock kissing lower iris rim (+0.85 mm central, +0.35 mm lateral lift -> REF -5.2 mm!)
     const float lo_arch = std::exp(-std::pow((ax - (eye_x + 0.0010f * h_scale)) / (0.0108f * h_scale), 2.0f)) *
                           ant_mask * lo_shelf_w;
     const float lo_lat_lift = smoothstep01(eye_x + 0.0025f * h_scale, eye_x + 0.0125f * h_scale, ax) * lo_arch;
-    p.y += (0.00085f * lo_arch + 0.00035f * lo_lat_lift) * h_scale;
+    p.y += (0.00085f * lo_arch + 0.00035f * lo_lat_lift) * (1.0f - 0.55f * age_rel) * h_scale;
     const float ex_arc = clamp01((ax - (eye_x - 0.0135f * h_scale)) / (0.0265f * h_scale));
     const float eye_span_w = std::sin(ex_arc * kPi) * smoothstep01(eye_x - 0.0155f * h_scale, eye_x - 0.0085f * h_scale, ax) *
                              (1.0f - smoothstep01(eye_x + 0.0100f * h_scale, eye_x + 0.0165f * h_scale, ax)) * ant_mask;
@@ -169,7 +209,8 @@ void apply_hannah_1to1_vertex_sculpt(
       const float pretarsal  = std::exp(-std::pow((p.y - (crease_y - 0.0023f * h_scale)) / (0.00165f * h_scale), 2.0f)) * eye_span_w;
       const float preseptal  = std::exp(-std::pow((p.y - (crease_y + 0.0025f * h_scale)) / (0.00240f * h_scale), 2.0f)) * eye_span_w;
       const float lo_orb_roll = std::exp(-std::pow((p.y - (eye_y - 0.0073f * h_scale)) / (0.0024f * h_scale), 2.0f)) * eye_span_w;
-      p.z += (-0.00245f * sup_crease + 0.00055f * pretarsal + 0.00110f * preseptal + 0.00085f * lo_orb_roll) * h_scale;
+      p.z += (-0.00245f * sup_crease * (1.0f - 0.55f * age_rel) +
+              (0.00055f * pretarsal + 0.00110f * preseptal + 0.00085f * lo_orb_roll) * youth_w) * h_scale;
     }
     // Spherical globe-wrap contact seat: eliminates +5.7 mm mask float & lateral canthus detachment while
     // restoring a 2.0 mm tarsal shelf whose posterior wet edge seals flush onto the sclera.
@@ -186,7 +227,7 @@ void apply_hannah_1to1_vertex_sculpt(
     const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0046f * h_scale), 2.0f)) *
                             (1.0f - smoothstep01(0.026f * h_scale, 0.040f * h_scale, ax)) * ant_mask * w_lips;
     p.y += (stom_target_y - p.y) * 0.42f * stom_seal;
-    p.z += 0.00065f * stom_seal * h_scale;
+    p.z += 0.00065f * stom_seal * youth_w * h_scale;
   }
   if (ant_mask > 0.25f && ax < 0.046f * h_scale && dy_live > 0.044f * h_scale && dy_live < 0.094f * h_scale) {
     const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0044f * h_scale)) / (0.0038f * h_scale), 2.0f)) *
@@ -198,8 +239,8 @@ void apply_hannah_1to1_vertex_sculpt(
                              0.85f * std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f))) * bow_col;
     const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0042f * h_scale), 2.0f)) *
                             std::exp(-std::pow((ax - 0.0275f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
-    p.z += (0.00120f * up_lip_3d + 0.00195f * lo_lip_3d + 0.00042f * phil_cols - 0.00080f * comm_pkt) * h_scale;
-    p.y += 0.00065f * comm_pkt * h_scale;
+    p.z += ((0.00120f * up_lip_3d + 0.00195f * lo_lip_3d + 0.00042f * phil_cols) * youth_w - 0.00080f * comm_pkt) * h_scale;
+    p.y += 0.00065f * comm_pkt * youth_w * h_scale;
   }
 
   // 4. Delicate Soft Nasal Tip & Nostril Rim Refinement (synced -3.5 mm to coupled nose lift!)
@@ -211,14 +252,14 @@ void apply_hannah_1to1_vertex_sculpt(
                               std::exp(-std::pow((dy_live - 0.0390f * h_scale) / (0.0030f * h_scale), 2.0f)) * nost_gate * ant_mask;
     const float tip_round   = std::exp(-std::pow(ax / (0.0078f * h_scale), 2.0f)) *
                               std::exp(-std::pow((dy_live - 0.0320f * h_scale) / (0.0055f * h_scale), 2.0f)) * ant_mask;
-    p.z += (-0.00135f * alar_groove - 0.00210f * nost_3d + 0.00035f * tip_round) * h_scale;
+    p.z += (-0.00135f * alar_groove - 0.00210f * nost_3d + 0.00035f * tip_round * youth_w) * h_scale;
   }
 
   // 5. Smooth Feminine Anterior Throat Contour (softens residual thyroid prominence on 22F side profiles!)
   if (ant_mask > 0.15f && ax < 0.030f * h_scale && dy_live > 0.112f * h_scale && dy_live < 0.168f * h_scale) {
     const float th_y = std::exp(-std::pow((dy_live - 0.136f * h_scale) / (0.0145f * h_scale), 2.0f));
     const float th_x = std::exp(-std::pow(ax / (0.0155f * h_scale), 2.0f));
-    p.z -= 0.0032f * th_y * th_x * ant_mask * h_scale;
+    p.z -= 0.0032f * th_y * th_x * ant_mask * youth_w * h_scale;
   }
 }
 

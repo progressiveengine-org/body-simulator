@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v256)"
+        description: "Render tag (e.g. v257)"
         type: string
-        default: "v256"
+        default: "v257"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
@@ -33,7 +33,11 @@ on:
       - "src/anatomy/anatomy_realism_validator.*"
       - "src/anatomy/clean_slate_3d_body.h"
       - "src/anatomy/envelope_3d_field.h"
+      - "src/anatomy/extremity_geriatric_90y.h"
+      - "src/anatomy/geriatric_ptosis_physics.*"
+      - "src/anatomy/skin_thin_shell_xpbd.cpp"
       - "src/anatomy/soft_tissue_biomechanics.*"
+      - "src/anatomy/soft_tissue_pose_deform.cpp"
       - "src/anatomy/volumetric_shell_adapter.*"
       - "src/anatomy/skin_system.cpp"
       - "src/anatomy/auricle_ear_system.cpp"
@@ -43,9 +47,12 @@ on:
       - "src/anatomy/clothing/**"
       - "src/anatomy/clothing_props_system.h"
       - "src/physics/spine_and_contact_solver.cpp"
+      - "src/physics/geriatric_90y_poses.*"
       - "src/render/pathtracer/**"
       - "src/render/procedural_skin_maps.cpp"
       - "src/render/procedural_skin_maps.h"
+      - "src/render/procedural_skin_geriatric_90y.h"
+      - "src/render/hannah_young_skin_polish.h"
       - "src/render/kira_pigment_profile.h"
       - "src/render/hannah_pigment_profile.h"
       - "src/render/procedural_eye_maps.cpp"
@@ -113,7 +120,7 @@ jobs:
         run: |
           ccache --zero-stats
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build --target bs_studio_render bs_face_head_test bs_anatomy_realism_test bs_volumetric_shell_adapter_test bs_soft_tissue_biomechanics_test bs_genotype_skin_test bs_procedural_skin_maps_test -j4
+          cmake --build build --target bs_studio_render bs_face_head_test bs_anatomy_realism_test bs_volumetric_shell_adapter_test bs_soft_tissue_biomechanics_test bs_genotype_skin_test bs_procedural_skin_maps_test bs_adipose_fascia_test bs_hair_system_test bs_skin_thin_shell_xpbd_test bs_stage32_kinematics_test -j4
           ccache --show-stats
           ./build/bs_face_head_test
           ./build/bs_anatomy_realism_test
@@ -121,6 +128,10 @@ jobs:
           ./build/bs_soft_tissue_biomechanics_test
           ./build/bs_genotype_skin_test
           ./build/bs_procedural_skin_maps_test
+          ./build/bs_adipose_fascia_test
+          ./build/bs_hair_system_test
+          ./build/bs_skin_thin_shell_xpbd_test
+          ./build/bs_stage32_kinematics_test
 
       - name: Upload compiled bs_studio_render binary for parallel matrix renderers
         uses: actions/upload-artifact@v4
@@ -163,7 +174,15 @@ jobs:
           lukas_side,
           sabina_lookout,
           sabina_macro,
-          sabina_side
+          sabina_side,
+          hannah90_standing_front,
+          hannah90_standing_side,
+          hannah90_standing_back,
+          hannah90_leaning_forward,
+          hannah90_arms_raised,
+          hannah90_seated,
+          hannah90_supine,
+          hannah90_face_macro
         ]
     steps:
       - name: Checkout repository scripts
@@ -204,7 +223,7 @@ jobs:
 
       - name: Render single hero shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v256' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v257' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -248,7 +267,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 4x1 macros, swimwear audit, 2x4 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v256' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v257' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}

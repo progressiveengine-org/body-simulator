@@ -225,12 +225,12 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Phase H64 Photorealistic Layered HighPonytail: natural organic crown loft (`lift_m = 0.0085`),
-      // ultra-fine silky overlapping warm honey-ash blonde strands + delicate temple wisps & flyaways!
+      // Photorealistic Layered HighPonytail: softly lifted brushed crown arch (`lift_m = 0.0110`),
+      // plush overlapping sunlit golden-ash blonde strands + soft oval hairline & temple wisps!
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0082f; c.strand_rad_m = 0.00058f;
-      c.flyaway_frac = 0.12f; c.base_clumps = 5800u; c.segs_per_strand = 10; c.ribbon_aspect = 1.48f;
+      c.gravity = 0.24f; c.lift_m = 0.0110f; c.strand_rad_m = 0.00060f;
+      c.flyaway_frac = 0.13f; c.base_clumps = 5800u; c.segs_per_strand = 10; c.ribbon_aspect = 1.52f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:
@@ -392,35 +392,45 @@ void smooth_hair_spine_c2(std::vector<V3>& spine, int passes) {
 }
 
 void eval_ponytail_combed_ribbon(float phi_c, float& out_lock_frac, float& out_lock_crest) noexcept {
-  // Synchronized organic multi-scale finger-combed scalp lock field (22 primary ribbons + 44 sub-ribbons):
-  // both geometric tension grooves and dimensional balayage highlights read this exact phase!
-  const float phi_w = phi_c + 0.15f * std::sin(phi_c * 4.0f + 0.55f) + 0.07f * std::cos(phi_c * 9.0f - 0.90f);
+  // Synchronized organic multi-scale brushed scalp wave field (11 soft macro locks + 22 primary + 44 sub):
+  // softens rigid periodic comb-tooth stripes into plush brushed-back Nordic blonde ribbons.
+  const float phi_w = phi_c + 0.18f * std::sin(phi_c * 3.0f + 0.55f) + 0.08f * std::cos(phi_c * 7.0f - 0.90f);
+  const float lp0 = phi_w * 11.0f / (2.0f * kPi);
+  const float lf0 = (lp0 - std::floor(lp0)) - 0.5f;
   const float lp1 = phi_w * 22.0f / (2.0f * kPi);
   const float lf1 = (lp1 - std::floor(lp1)) - 0.5f;
   const float lp2 = (phi_w + 0.19f) * 44.0f / (2.0f * kPi);
   const float lf2 = (lp2 - std::floor(lp2)) - 0.5f;
-  out_lock_frac = lf1 * 0.68f + lf2 * 0.32f;
-  // Smooth signed crest in [-1..+1]: +1 on raised sunlit ribbon ridges, -1 in shadowed combed grooves.
+  out_lock_frac = lf0 * 0.26f + lf1 * 0.50f + lf2 * 0.24f;
+  // Smooth signed crest in [-1..+1]: +1 on raised sunlit brushed ridges, -1 in soft shadowed grooves.
+  const float ridge0 = std::cos(lf0 * 2.0f * kPi);
   const float ridge1 = std::cos(lf1 * 2.0f * kPi);
   const float ridge2 = std::cos(lf2 * 2.0f * kPi);
-  out_lock_crest = clampf(ridge1 * 0.68f + ridge2 * 0.32f, -1.0f, 1.0f);
+  out_lock_crest = clampf(ridge0 * 0.26f + ridge1 * 0.50f + ridge2 * 0.24f, -1.0f, 1.0f);
 }
 
 V3 eval_hannah_hairline_arch(const V3& p, const V3& n, const V3& head_c, float h_scale) noexcept {
-  // Unified organic rounded Nordic forehead-to-temple hairline arch shared by ALL scalp & baby-hair layers
-  // (eliminates both straight diagonal ruler cuts and any gap between main roots and forehead baby hairs!).
-  const float fz = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.062f * h_scale, p.z);
+  // Higher, softly curved oval Nordic forehead-to-temple hairline arch shared across scalp layers
+  // (replaces low horizontal comb-tooth forehead bar with an organic tall rounded oval arch).
+  const float fz = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.058f * h_scale, p.z);
   if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
   const float ax = std::fabs(p.x) / h_scale;
-  const float lat_fade = 1.0f - smoothstep01(0.066f, 0.090f, ax);
-  // Natural soft oval forehead arch + gentle realistic temporal bay curve (zero sharp straight line!).
-  const float temp_bay = 0.0072f * smoothstep01(0.022f, 0.052f, ax) * (1.0f - smoothstep01(0.062f, 0.088f, ax));
-  const float left_soft = -0.0016f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade;
-  const float oval_curve = (0.0135f * std::pow(1.0f - smoothstep01(0.006f, 0.068f, ax), 1.22f) + temp_bay + left_soft) * lat_fade;
-  // Multi-scale organic hairline micro-undulation (soft natural widow/temple curves instead of a ruler edge).
-  const float micro_wave = (0.0018f * std::sin(p.x * 54.0f + 0.65f) +
-                            0.0011f * std::cos(p.x * 132.0f - 0.55f) +
-                            0.0006f * std::sin(p.x * 275.0f + 1.15f)) * lat_fade;
+  const float lat_fade = 1.0f - smoothstep01(0.064f, 0.088f, ax);
+  const float ux = clamp01(ax / 0.064f);
+  // Tall rounded central oval dome curving smoothly down toward gentle natural temporal bays.
+  const float oval_dome = 0.0218f * std::pow(clamp01(1.0f - ux * ux), 1.20f);
+  const float temp_bay = 0.0050f * smoothstep01(0.022f, 0.046f, ax) * (1.0f - smoothstep01(0.054f, 0.082f, ax));
+  const float left_soft = -0.0012f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade;
+  // Pull any low forehead fringe root cleanly up onto the curved oval hairline floor (zero horizontal wall).
+  const float hl_floor_y = head_c.y + (0.0770f - 0.0235f * smoothstep01(0.004f, 0.064f, ax)) * h_scale;
+  const float floor_lift = (p.y < hl_floor_y)
+                               ? std::min(0.014f, ((hl_floor_y - p.y) / h_scale) * 0.62f) * lat_fade
+                               : 0.0f;
+  const float oval_curve = (oval_dome + temp_bay + left_soft) * lat_fade + floor_lift;
+  // Multi-scale organic hairline micro-undulation breaking up geometric uniformity.
+  const float micro_wave = (0.0016f * std::sin(p.x * 56.0f + 0.65f) +
+                            0.0010f * std::cos(p.x * 136.0f - 0.55f) +
+                            0.0005f * std::sin(p.x * 270.0f + 1.15f)) * lat_fade;
   const float arch_m = (oval_curve + micro_wave) * fz * h_scale;
   const V3 up_back = norm3(V3{0.0f, 0.68f, -0.73f} - n * dot3(V3{0.0f, 0.68f, -0.73f}, n));
   return up_back * arch_m;
@@ -518,10 +528,13 @@ void apply_scalp_canopy_self_shadowing(ProceduralBoneMesh& scalp_mesh,
     return (c00 * (1.0f - tx) + c10 * tx) * (1.0f - ty) + (c01 * (1.0f - tx) + c11 * tx) * ty;
   };
   const bool is_hp = (gather == GatherKind::HighPonytail);
-  // Keep HighPonytail AO strictly >= 0.365 (above 0.340 brow band!) so roots and combed grooves achieve authentic
-  // deeper cool-ash Nordic blonde depth while outer ribbon crests stay luminous champagne-gold.
-  const float ao_min = is_hp ? 0.365f : 0.36f;
-  auto shade_point_ao = [&](const V3& p, float ao_in, bool is_curve) -> float {
+  const uint8_t kPigmentStrand = static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+  const uint8_t kGrayStrand = static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
+  // Keep HighPonytail AO strictly >= 0.365 (above 0.340 brow band!) while lifting young pigmented
+  // Scandinavian blonde crown & ponytail crests out of dark olive-brown shadow (`HairStrandGray` untouched!).
+  auto shade_point_ao = [&](const V3& p, float ao_in, bool is_curve, uint8_t mat_id) -> float {
+    const bool is_young_hp_blonde = is_hp && (mat_id == kPigmentStrand);
+    const float ao_min = is_young_hp_blonde ? 0.395f : (is_hp ? 0.365f : 0.36f);
     const V3 d = p - collider.center;
     const float r = len3(d);
     if (r < 1e-4f) return clampf(ao_in, ao_min, 0.98f);
@@ -534,6 +547,15 @@ void apply_scalp_canopy_self_shadowing(ProceduralBoneMesh& scalp_mesh,
     const float free_tail = smoothstep01(0.036f * h_scale, 0.072f * h_scale, h_skull);
     const float depth_in = std::max(0.0f, r_out - r) * (1.0f - (is_hp ? 0.92f : 0.88f) * free_tail);
     const float canopy_vis = std::exp(-depth_in / std::max(0.004f, (is_hp ? 0.0095f : 0.0115f) * h_scale));
+    if (is_young_hp_blonde) {
+      const float skull_vis = (is_curve ? 0.84f : 0.80f) +
+                              (is_curve ? 0.16f : 0.20f) * smoothstep01(0.0004f * h_scale, 0.0050f * h_scale, h_skull);
+      const float nape_vis = 1.0f - 0.14f * (1.0f - free_tail) * smoothstep01(0.15f, -0.58f, dir.y);
+      const float can_mix = 0.66f + 0.34f * canopy_vis;
+      const float sun_crown = 0.085f * canopy_vis * smoothstep01(0.04f, 0.62f, dir.y) * (1.0f - free_tail);
+      const float sun_tail = 0.065f * free_tail * canopy_vis;
+      return clampf(ao_in * can_mix * skull_vis * nape_vis + sun_crown + sun_tail, ao_min, 0.95f);
+    }
     const float skull_vis = is_hp
                                 ? ((is_curve ? 0.76f : 0.72f) +
                                    (is_curve ? 0.24f : 0.28f) * smoothstep01(0.0004f * h_scale, 0.0055f * h_scale, h_skull))
@@ -545,15 +567,15 @@ void apply_scalp_canopy_self_shadowing(ProceduralBoneMesh& scalp_mesh,
   };
   for (size_t i = 0; i < snv && i < scalp_mesh.vertex_ao.size(); ++i) {
     const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
+    const uint8_t vmat = (i < scalp_mesh.vertex_material.size()) ? scalp_mesh.vertex_material[i] : kPigmentStrand;
     const float ao_old = static_cast<float>(scalp_mesh.vertex_ao[i]) / 255.0f;
-    const float ao_new = shade_point_ao(p, ao_old, false);
+    const float ao_new = shade_point_ao(p, ao_old, false, vmat);
     scalp_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new * 255.0f), 93L, 250L));
   }
   for (auto& seg : scalp_mesh.hair_curves) {
-    if (seg.mat_id == static_cast<uint8_t>(BoneMaterialKind::HairStrand) ||
-        seg.mat_id == static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)) {
-      seg.ao0 = shade_point_ao({seg.p0[0], seg.p0[1], seg.p0[2]}, seg.ao0, true);
-      seg.ao1 = shade_point_ao({seg.p1[0], seg.p1[1], seg.p1[2]}, seg.ao1, true);
+    if (seg.mat_id == kPigmentStrand || seg.mat_id == kGrayStrand) {
+      seg.ao0 = shade_point_ao({seg.p0[0], seg.p0[1], seg.p0[2]}, seg.ao0, true, seg.mat_id);
+      seg.ao1 = shade_point_ao({seg.p1[0], seg.p1[1], seg.p1[2]}, seg.ao1, true, seg.mat_id);
     }
   }
 }

@@ -667,14 +667,17 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
-            // Allow even triangle-upper vertices strictly > +3.5 mm above the posterior collar curve to recess
+            // Allow even triangle-upper vertices strictly > +1.2 mm above the posterior collar curve to recess
             // cleanly behind Skin_HeadFace (eliminates the 2 mm triangular rear-nape shark-fin poke in side profiles!),
             // then re-seat collar vertices below so `seams(neck)` remains mathematically 0.000 mm!
-            const bool post_fin = (tz < col_z_avg - 0.018f * h_scale && dy_ab > 0.0035f * h_scale);
+            const bool post_fin = (tz < col_z_avg - 0.014f * h_scale && dy_ab > 0.0012f * h_scale);
             if (tor_collar_locked[ti] && !post_fin) continue;
             float shrink_req = 0.0f;
             if (dy_ab > 0.0020f * h_scale) {
               shrink_req = 0.0125f * h_scale * smoothstep01(0.0020f * h_scale, 0.0140f * h_scale, dy_ab);
+            }
+            if (post_fin) {
+              shrink_req = std::max(shrink_req, 0.0085f * h_scale * smoothstep01(0.0010f * h_scale, 0.0070f * h_scale, dy_ab));
             }
             if (is_tor_neck_open[ti] && dy_ab > 0.0005f * h_scale) {
               shrink_req = std::max(shrink_req, 0.0075f * h_scale * smoothstep01(0.0005f * h_scale, 0.0050f * h_scale, dy_ab));

@@ -10,6 +10,7 @@
 
 #include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/extremity_atlas.h"
+#include "anatomy/extremity_geriatric_90y.h"
 #include "anatomy/skeleton_rig.h"
 
 namespace bs::anatomy {
@@ -669,9 +670,13 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     }
   }
 
+  // Photo-calibrated 90y skeletonized hands, feet & senile longitudinal-ridged nails (strictly 0.00 mm for age <= 35!)
+  const float sen_curl = extremity_detail::apply_geriatric_90y_extremities(
+      *atlas, pts, is_cuff_v, cuff_dist, age_f, h_scale, opt.preserve_morph_topology, kNailMat);
+
   // Optional gentle anatomical resting finger curl (natural ergonomic 3-joint MCP+PIP+DIP cascade vs rigid claw!)
   const float base_curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
-  float curl = opt.preserve_morph_topology ? base_curl : std::max(base_curl, 0.42f * ger_e);
+  float curl = opt.preserve_morph_topology ? base_curl : std::max({base_curl, 0.42f * ger_e, sen_curl});
   if (!opt.preserve_morph_topology && is_hannah_3d) {
     // Natural graceful relaxed resting finger cascade matching the 3D full-body OBJ & 2K swimsuit hands 1:1.
     curl = std::max(curl, 0.82f);

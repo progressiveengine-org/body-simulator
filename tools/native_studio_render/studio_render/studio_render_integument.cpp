@@ -3,6 +3,8 @@
 
 #include "studio_render_common.h"
 
+#include "physics/geriatric_90y_poses.h"
+
 namespace bs::studio_render_detail {
 
 void eval_clinical(
@@ -108,11 +110,12 @@ void eval_skin(
         bs::anatomy::SkinThinShellOptions ts_opt{};
         ts_opt.subdivide_4x = (g.age_years >= 74.0);
         ts_opt.substeps = (g.age_years >= 74.0) ? 20 : 14;
-        if (pose_name == "geriatric_standing" || pose_name == "geriatric_90" ||
-            pose_name == "geriatric_seated" || pose_name == "parkinson_stooped") {
-          // Inverse-rotated world gravity in rest frame for ~23 deg forward thoracic kyphosis:
-          // pendulous tissue hangs vertically downward off the forward-pitched ribcage!
-          ts_opt.gravity_dir = {0.0f, -0.9205f, 0.3907f};
+        if (bs::physics::is_geriatric_90y_pose_name(pose_name) || pose_name == "parkinson_stooped") {
+          // Exact chest-local world gravity vector for the target pose (`leaning_forward` -> +0.914 Z,
+          // `supine` -> -0.942 Z, `standing_side` -> +0.620 Z, `standing_front` -> +0.422 Z)!
+          const auto gf = bs::physics::describe_geriatric_pose_gravity(
+              pose_name, static_cast<float>(g.age_years), static_cast<float>(g.height_m));
+          ts_opt.gravity_dir = gf.chest_local_gravity_dir;
         }
         const auto ts_rep = bs::anatomy::simulate_skin_thin_shell_xpbd(sk, g, ts_opt);
         if (ts_rep.executed) {

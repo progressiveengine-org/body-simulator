@@ -4,6 +4,7 @@
  * Clothing 3.5 post-Taubin tension folds, tailored collars, patch pockets & HV sleeve stripes).
  */
 #include "anatomy/clothing/clothing_common.h"
+#include "anatomy/clothing/collar_soft_drape.h"
 
 namespace bs::anatomy::clothing_detail {
 
@@ -904,9 +905,9 @@ void append_draped_garment(
           const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
           const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
           const float v_drop = gs.v_neck ? 0.026f : 0.024f;
-          const float neck_rim_y = 1.468f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
-                                 + 0.032f * smoothstep01(0.92f, 1.24f, r_nk);
-          if (r_nk < 1.32f && std::fabs(yh - neck_rim_y) < 0.030f) p.y = neck_rim_y * h_scale;
+          const float neck_rim_y = 1.468f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk));
+          const float max_rim_y = base_p[li].y / h_scale + 0.004f;
+          if (r_nk < 1.16f && std::fabs(yh - neck_rim_y) < 0.026f) p.y = std::min(neck_rim_y, max_rim_y) * h_scale;
         }
       }
     }
@@ -1249,6 +1250,8 @@ void append_draped_garment(
       cur_p.swap(nxt);
     }
   }
+
+  apply_collar_soft_drape(cur_p, base_p, base_n, adj, b_adj, is_open_edge, na, gs, h_scale);
 
   // Compute outward cloth normals
   std::vector<V3> n_acc(lnv, {0.0f, 0.0f, 0.0f});

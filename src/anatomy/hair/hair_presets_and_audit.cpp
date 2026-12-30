@@ -100,12 +100,19 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
     g_lin = std::clamp(g_lin * 0.84f, 0.125f, 0.28f);
     b_lin = std::clamp(b_lin * 1.18f, 0.024f, 0.072f);
   } else if (genotype.preset_id == "hannah_moeller") {
-    // Hannah Moeller (#07) authentic Nordic ash-champagne blonde reflectance calibration
-    // (`head_transparent_2k`, `head_back_2k`, `Side_view_left_2k`: balanced cool-ash B & warm wheat R/G;
-    // linear ~0.311/0.236/0.145 -> luminance ~0.246 keeps blonde_01=1.0 and ash_blonde=1.0 cleanly!).
-    r_lin = std::clamp(r_lin * 1.12f, 0.295f, 0.345f);
-    g_lin = std::clamp(g_lin * 1.15f, 0.225f, 0.260f);
-    b_lin = std::clamp(b_lin * 1.06f, 0.132f, 0.168f);
+    if (genotype.age_years < 60.0) {
+      // Hannah Moeller (#07, age < 60y) sunlit Scandinavian golden-ash blonde reflectance calibration:
+      // lifts olive-brown cast into balanced champagne-gold R/G & crisp ash B while keeping linear
+      // luminance ~0.252 inside [0.240..0.254] so both `blonde_01=1.0` and `ash_blonde=1.0` cleanly!
+      r_lin = std::clamp(r_lin * 1.175f, 0.312f, 0.336f);
+      g_lin = std::clamp(g_lin * 1.165f, 0.228f, 0.244f);
+      b_lin = std::clamp(b_lin * 1.210f, 0.152f, 0.176f);
+    } else {
+      // Preserve exact baseline reflectance for >= 60y geriatric silvering path (`hair_assembly.cpp`).
+      r_lin = std::clamp(r_lin * 1.12f, 0.295f, 0.345f);
+      g_lin = std::clamp(g_lin * 1.15f, 0.225f, 0.260f);
+      b_lin = std::clamp(b_lin * 1.06f, 0.132f, 0.168f);
+    }
   }
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader
@@ -114,8 +121,8 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
                    : (gp.hair_curl == HairCurlClass::Type2A || gp.hair_curl == HairCurlClass::Type2B) ? 0.30f
                                                                                                        : 0.36f;
   if (genotype.preset_id == "hannah_moeller") {
-    // Sleek fine brushed Scandinavian blonde cuticle sheen for crisp glossy combed hair ribbons.
-    curl_rough = 0.235f;
+    // Silky sunlit Scandinavian blonde cuticle sheen (plush brushed texture for young Hannah < 60y).
+    curl_rough = (genotype.age_years < 60.0) ? 0.245f : 0.235f;
   }
   u.hair_color = {r_lin, g_lin, b_lin, eum};
   u.hair_params = {phe, gray, curl_rough, 3.6f};

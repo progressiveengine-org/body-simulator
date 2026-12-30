@@ -138,6 +138,15 @@ def main() -> int:
     p_lswimn = f"{out}/{tag}_hero24_lukas_navy_swim_shorts.png"
     p_sswim = f"{out}/{tag}_hero25_sabine_white_swimsuit.png"
     p_sswimb = f"{out}/{tag}_hero26_sabine_white_swimsuit_back.png"
+    # Bare 90-year-old Hannah Moeller clinical aging & pose-gravity audit (FULL edition, 7 ref poses + face macro)
+    p_h90_front = f"{out}/{tag}_hannah90_01_standing_front.png"
+    p_h90_side = f"{out}/{tag}_hannah90_02_standing_side.png"
+    p_h90_back = f"{out}/{tag}_hannah90_03_standing_back.png"
+    p_h90_lean = f"{out}/{tag}_hannah90_04_leaning_forward.png"
+    p_h90_arms = f"{out}/{tag}_hannah90_05_arms_raised.png"
+    p_h90_seat = f"{out}/{tag}_hannah90_06_seated.png"
+    p_h90_sup = f"{out}/{tag}_hannah90_07_supine.png"
+    p_h90_face = f"{out}/{tag}_hannah90_08_face_macro.png"
 
     jobs = [
         # --- Hannah Moeller (#07) ---
@@ -247,6 +256,57 @@ def main() -> int:
                  "--pt-env", "studio", "--pt-hdri", "daylight", "--pt-exposure", "0.12",
                  "--yaw", "82", "--pitch", "0", "--cam-y", "0.08", "--cam-z", "0.00", "--dist", "3.05",
                  "--fov", "28.0", "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_sside]),
+
+        # --- Hannah Moeller @ Age 90 (Bare Clinical Aging, Skin Folds & Gravity Hang across all 7 ref poses!) ---
+        ("hannah90_standing_front", "90y-01 Hannah 90y Bare Standing Front (#04/#05/#12)",
+         base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                 "--pose", "geriatric_90_standing_front",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "-0.02", "--dist", "3.05", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "768", "--height", "1536", "--out", p_h90_front]),
+        ("hannah90_standing_side", "90y-02 Hannah 90y Bare Standing Side Profile (#01)",
+         base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                 "--pose", "geriatric_90_standing_side",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.32",
+                 "--yaw", "86", "--pitch", "0", "--cam-y", "-0.02", "--dist", "3.05", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "768", "--height", "1536", "--out", p_h90_side]),
+        ("hannah90_standing_back", "90y-03 Hannah 90y Bare Standing Back (#16)",
+         base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                 "--pose", "geriatric_90_standing_back",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34",
+                 "--yaw", "180", "--pitch", "0", "--cam-y", "-0.02", "--dist", "3.05", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "768", "--height", "1536", "--out", p_h90_back]),
+        ("hannah90_leaning_forward", "90y-04 Hannah 90y Bare Leaning Forward 45deg Gravity Hang (#06)",
+         base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                 "--pose", "geriatric_90_leaning_forward",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34",
+                 "--yaw", "68", "--pitch", "4", "--cam-y", "0.14", "--dist", "2.25", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1024", "--out", p_h90_lean]),
+        ("hannah90_arms_raised", "90y-05 Hannah 90y Bare Arms Raised Overhead (#13/#20)",
+         base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                 "--pose", "geriatric_90_arms_raised",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "0.16", "--dist", "2.55", "--fov", "34.0",
+                 "--pt-aperture", "7.2", "--width", "768", "--height", "1365", "--out", p_h90_arms]),
+        ("hannah90_seated", "90y-06 Hannah 90y Bare Seated 3/4 Lap Contact (#00/#02/#15/#19)",
+         base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                 "--pose", "geriatric_90_seated",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34",
+                 "--yaw", "28", "--pitch", "8", "--cam-y", "0.10", "--dist", "2.25", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "960", "--height", "1280", "--out", p_h90_seat]),
+        ("hannah90_supine", "90y-07 Hannah 90y Bare Supine Lateral Splay (#08)",
+         base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                 "--pose", "geriatric_90_supine",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34",
+                 "--yaw", "48", "--pitch", "28", "--cam-y", "-0.05", "--dist", "2.65", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "1280", "--height", "800", "--out", p_h90_sup]),
+        ("hannah90_face_macro", "90y-08 Hannah 90y Face, Platysma & Silver Hair 8K Macro (#02/#07)",
+         macro_base + ["--character", "hannah_moeller", "--age", "90", "--outfit", "none",
+                       "--pose", "geriatric_90_standing_front",
+                       "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                       "--yaw", "0", "--pitch", "2", "--cam-y", "0.56", "--cam-z", "0.12",
+                       "--dist", "1.65", "--fov", "15.5", "--pt-aperture", "7.2",
+                       "--width", "1024", "--height", "1365", "--out", p_h90_face]),
     ]
 
     # Optional ready-to-enable multi-hero swimwear jobs (require `subM4_swimwear_wiring.txt` presets merged)
@@ -389,6 +449,27 @@ def main() -> int:
             f"4-HERO BENCHMARK — LUKAS, HANNAH, KIRA & SABINA — {tag} (2x4 VERTICAL)",
             vert_items,
             cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+        )
+    h90_items = [
+        (lbl, pth)
+        for lbl, pth in [
+            ("1. 90y Standing Front (#04/#12)", p_h90_front),
+            ("2. 90y Standing Side (#01)", p_h90_side),
+            ("3. 90y Standing Back (#16)", p_h90_back),
+            ("4. 90y Leaning Forward (#06)", p_h90_lean),
+            ("5. 90y Arms Raised (#13/#20)", p_h90_arms),
+            ("6. 90y Seated Lap Contact (#15)", p_h90_seat),
+            ("7. 90y Supine Lateral Splay (#08)", p_h90_sup),
+            ("8. 90y Face & Platysma Macro (#02)", p_h90_face),
+        ]
+        if os.path.exists(pth)
+    ]
+    if len(h90_items) >= 2:
+        save_grid(
+            f"{out}/{tag}_sheet23_hannah_90y_bare_7poses.png",
+            f"HANNAH MOELLER (AGE 90, BARE FULL EDITION) — 7 REFERENCE POSES & GRAVITY AUDIT ({tag})",
+            h90_items,
+            cols=4, cell_w=512, cell_h=768, ft=ft, fl=fl, pad=6,
         )
     print(f"[hero_benchmark] SUCCESS: All hero renders & Sheet 22 grids saved in {out}", flush=True)
     return 0
