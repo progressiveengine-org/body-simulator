@@ -222,14 +222,32 @@ int main() {
     expect(vrep.pokes_after <= vrep.pokes_before, "Live adaptation must never worsen poke count");
   }
 
-  // 3. Clean-Slate 3D-Scan-First 4D Bilateral Wendland-C2 RBF Engine Check (`clean_slate_3d_body.h`)
+  // 3. Clean-Slate 3D-Scan-First Global Body-Frame & 2-Tier 4D Bilateral Wendland-C2 RBF Check
   {
+    expect(bs::anatomy::has_clean_3d_body_frame("hannah_moeller"),
+           "Hannah Moeller must enable Clean-Slate 3D-Scan-First global body frame");
+    expect(!bs::anatomy::has_clean_3d_body_frame("lukas_weber"),
+           "Non-3D-scan characters must remain untouched by Clean-Slate body frame");
     expect(bs::anatomy::has_clean_3d_body_target("hannah_moeller"),
            "Hannah Moeller must use Clean-Slate 3D-Scan-First body engine");
     expect(!bs::anatomy::has_clean_3d_body_target("lukas_weber"),
            "Non-3D-scan characters must remain untouched by Clean-Slate branch");
+    // Verify global body-frame rigid head translation, flat floor, bilateral symmetry & cross-midline knee safety
+    const auto f_sole = bs::anatomy::eval_clean_slate_body_frame(0.05f, 0.00f, 0.05f, 0.97126f, +1);
+    expect(std::fabs(f_sole[1]) < 1e-6f, "Clean-Slate body frame must keep plantar soles strictly flat on y=0");
+    const auto f_h1 = bs::anatomy::eval_clean_slate_body_frame(0.03f, 1.56f, 0.05f, 0.97126f, 0);
+    const auto f_h2 = bs::anatomy::eval_clean_slate_body_frame(0.00f, 1.66f, -0.04f, 0.97126f, 0);
+    expect(std::fabs((f_h1[1] - 1.56f) - (f_h2[1] - 1.66f)) < 1e-5f &&
+               std::fabs((f_h1[2] - 0.05f) - (f_h2[2] + 0.04f)) < 1e-5f,
+           "Clean-Slate body frame must be a pure rigid translation across the entire cranium/face");
+    const auto f_kl = bs::anatomy::eval_clean_slate_body_frame(-0.001f, 0.45f, 0.0f, 0.97126f, +1);
+    const auto f_kr = bs::anatomy::eval_clean_slate_body_frame(+0.001f, 0.45f, 0.0f, 0.97126f, -1);
+    expect(f_kl[0] > 0.005f && f_kr[0] < -0.005f && std::fabs(f_kl[0] + f_kr[0]) < 1e-6f,
+           "Clean-Slate body frame must keep cross-midline medial knee vertices strictly on their topological leg");
+
     const auto cs = bs::anatomy::make_clean_3d_body_field("hannah_moeller");
-    expect(cs.enabled && cs.num_anchors == 260u, "Hannah Clean-Slate 4D RBF field must load all 260 anchors");
+    expect(cs.enabled && cs.num_anchors == 160u && cs.num_fine_anchors == 320u,
+           "Hannah Clean-Slate 2-tier 4D RBF field must load all 160 coarse + 320 fine anchors");
     // Exact 0.0000 mm cuff lock
     const auto d_cuff = bs::anatomy::eval_clean_slate_3d_body_disp(cs, 0.25f, 0.85f, -0.06f, 1u, 0.97f, 0.0f);
     expect(d_cuff[0] == 0.0f && d_cuff[1] == 0.0f && d_cuff[2] == 0.0f,

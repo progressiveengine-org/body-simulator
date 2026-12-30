@@ -111,7 +111,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             }
             std::vector<float> cuff_w(nv, 1.0f);
             for (size_t i = 0; i < nv; ++i) {
-              const float t = clamp01(static_cast<float>(ring_dist[i]) / 5.0f);
+              const float t = clamp01(static_cast<float>(ring_dist[i]) / 3.5f);
               cuff_w[i] = t * t * (3.0f - 2.0f * t);
             }
             for (size_t i = 0; i < nv; ++i) {
@@ -119,24 +119,26 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                   atlas->pos_female[i * 3u + 0u] * st_scale,
                   atlas->pos_female[i * 3u + 1u] * st_scale,
                   atlas->pos_female[i * 3u + 2u] * st_scale};
+              const int side_hint = (pr_clean[i] == 3u) ? +1 : ((pr_clean[i] == 4u) ? -1 : 0);
+              const auto pf = eval_clean_slate_body_frame(pb.x, pb.y, pb.z, st_scale, side_hint);
               const auto d = eval_clean_slate_3d_body_disp(
                   cs_field, pb.x, pb.y, pb.z, pr_clean[i], st_scale, cuff_w[i]);
-              pts_sat[i] = V3{pb.x + d[0], pb.y + d[1], pb.z + d[2]};
+              pts_sat[i] = V3{pf[0] + d[0], pf[1] + d[1], pf[2] + d[2]};
             }
-            for (int fp = 0; fp < 3; ++fp) {
+            for (int fp = 0; fp < 2; ++fp) {
               std::vector<V3> nxt = pts_sat;
               for (size_t i = 0; i < nv; ++i) {
                 if (is_cuff[i] || adj[i].empty()) continue;
                 V3 avg{0.0f, 0.0f, 0.0f};
                 for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
                 avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-                nxt[i] = pts_sat[i] + (avg - pts_sat[i]) * (0.28f * cuff_w[i]);
+                nxt[i] = pts_sat[i] + (avg - pts_sat[i]) * (0.16f * cuff_w[i]);
               }
               pts_sat.swap(nxt);
             }
             for (size_t i = 0; i < nv; ++i) {
-              if (pr_clean[i] == 3u && pts_sat[i].x <  0.0045f * st_scale) pts_sat[i].x =  0.0045f * st_scale;
-              if (pr_clean[i] == 4u && pts_sat[i].x > -0.0045f * st_scale) pts_sat[i].x = -0.0045f * st_scale;
+              if (pr_clean[i] == 3u && pts_sat[i].x <  0.0050f * st_scale) pts_sat[i].x =  0.0050f * st_scale;
+              if (pr_clean[i] == 4u && pts_sat[i].x > -0.0050f * st_scale) pts_sat[i].x = -0.0050f * st_scale;
             }
             n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
             // Conform `Fascia_DeepInvesting` (`pts_fas`) smoothly INSIDE the clean-slate 3D outer shell (`>= 2.2 mm`)

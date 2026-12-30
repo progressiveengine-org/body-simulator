@@ -4,6 +4,7 @@
  * the optional De Greef (2006) soft-tissue radial clearance over the raw CT `Head`,
  * `Jaw` and dentition bones.
  */
+#include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/face/face_state.h"
 
 #include <algorithm>
@@ -33,6 +34,7 @@ void FaceHeadState::weld_neck_collar() {
     // (`|x| = 62..158 mm`) cleanly down `-7.5 mm` into Hannah's graceful concave feminine shoulder angle, shifting BOTH
     // `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` identically (`min_sat_clearance_mm` 100% invariant!).
     const bool is_hero_slender_neck =
+        (!has_clean_3d_body_frame(genotype.preset_id)) &&
         (genotype.preset_id == "hannah_moeller" || genotype.preset_id == "kira_neumann");
     if (is_hero_slender_neck) {
       ProceduralBoneMesh* live_limbs = nullptr;

@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/extremity_atlas.h"
 #include "anatomy/skeleton_rig.h"
 
@@ -352,7 +353,11 @@ ExtremityBuildResult attach_extremities_to_skeleton(
   // Optional gentle anatomical resting finger curl (natural ergonomic standing posture vs rigid board hand!)
   // Phase G8: geriatric 90y hands naturally assume a relaxed 10-16 deg semi-flexed resting finger cascade + mild DIP clinodactyly!
   const float base_curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
-  const float curl = opt.preserve_morph_topology ? base_curl : std::max(base_curl, 0.42f * ger_e);
+  float curl = opt.preserve_morph_topology ? base_curl : std::max(base_curl, 0.42f * ger_e);
+  if (!opt.preserve_morph_topology && has_clean_3d_body_frame(genome.preset_id)) {
+    // Natural graceful relaxed resting finger cascade matching the 3D full-body scan hands 1:1.
+    curl = std::max(curl, 0.62f);
+  }
   if (curl > 0.01f) {
     // Compute MCP/PIP flexion pivots per hand & digit directly from live vertex bands
     for (uint8_t pid = 0u; pid <= 1u; ++pid) {
@@ -417,6 +422,17 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           }
         }
       }
+    }
+  }
+
+  // Clean-Slate 3D-Scan-First Rigid Hand/Foot Frame Registration (`T_frame`, 0.01-0.02 mm cuff lock!):
+  // Moves both hands & feet rigidly into the exact upright 3D-scan wrist/ankle frames BEFORE cuff welding.
+  if (has_clean_3d_body_frame(genome.preset_id)) {
+    for (size_t i = 0u; i < nv; ++i) {
+      const uint8_t pid = atlas->part_id[i];
+      const int side_hint = (pid == 2u) ? +1 : ((pid == 3u) ? -1 : 0);
+      const auto q = eval_clean_slate_body_frame(pts[i].x, pts[i].y, pts[i].z, h_scale, side_hint);
+      pts[i] = {q[0], q[1], q[2]};
     }
   }
 

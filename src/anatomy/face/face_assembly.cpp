@@ -4,6 +4,7 @@
  * clean-room Gullstrand eyeball and oral cavity attachment stages, and the public
  * `bs::anatomy::attach_face_head_to_skeleton` entry point.
  */
+#include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/face/face_state.h"
 
 namespace bs::anatomy::face_detail {
@@ -258,6 +259,33 @@ bool FaceHeadState::prepare() {
         res.live_landmarks.chin_pt = to_arr(chin_pt);
       }
     }
+  }
+
+  // Clean-Slate 3D-Scan-First Rigid Head-Frame Registration (`T_frame`, 100% pure translation above neck):
+  // Places the entire cranium, face, eyeballs, hair roots & teeth directly on the target 3D scan's upright
+  // cervical plumb line & crown height (`0.0000 mm` facial distortion, `2.4 mm -> 0.0 mm` neck collar alignment!).
+  if (has_clean_3d_body_frame(genotype.preset_id)) {
+    auto warp_head_pt = [&](V3& v) {
+      const auto q = eval_clean_slate_body_frame(v.x, v.y, v.z, h_scale, 0);
+      v = {q[0], q[1], q[2]};
+    };
+    neck_y_min = 1e9f;
+    for (size_t i = 0u; i < nv; ++i) {
+      warp_head_pt(pts[i]);
+      neck_y_min = std::min(neck_y_min, pts[i].y);
+    }
+    warp_head_pt(eye_l);
+    warp_head_pt(eye_r);
+    warp_head_pt(nose_tip);
+    warp_head_pt(mouth_ctr);
+    warp_head_pt(chin_pt);
+    warp_head_pt(head_c);
+    warp_head_pt(tmj_pivot);
+    res.live_landmarks.eye_l = to_arr(eye_l);
+    res.live_landmarks.eye_r = to_arr(eye_r);
+    res.live_landmarks.nose_tip = to_arr(nose_tip);
+    res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
+    res.live_landmarks.chin_pt = to_arr(chin_pt);
   }
 
   // Identify exact 96-vertex open neck collar boundary loop BEFORE identity/FACS so the slanted collar stays

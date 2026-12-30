@@ -1300,7 +1300,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     float y_sum[kBins]{};
     float w_sum[kBins]{};
     for (size_t i = 0; i < nv; ++i) {
-      const float wl = static_cast<float>(atlas->facs_weights[i * 8u + 4u]) / 255.0f;
+      const float wl = static_cast<float>(atlas->facs_weights[i * 8u + 6u]) / 255.0f;
       const float wc = static_cast<float>(atlas->facs_weights[i * 8u + 5u]) / 255.0f;
       const float w_m = std::max(wl, wc * 0.85f);
       if (w_m < 0.30f) continue;
@@ -1321,7 +1321,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       else { y_bin[b] = last_y; }
     }
     for (size_t i = 0; i < nv; ++i) {
-      const float wl = static_cast<float>(atlas->facs_weights[i * 8u + 4u]) / 255.0f;
+      const float wl = static_cast<float>(atlas->facs_weights[i * 8u + 6u]) / 255.0f;
       const float wc = static_cast<float>(atlas->facs_weights[i * 8u + 5u]) / 255.0f;
       const float w_m = clamp01(std::max(wl, wc * 0.90f));
       if (w_m < 0.05f || pts[i].z < head_c.z + 0.020f * h_scale) continue;

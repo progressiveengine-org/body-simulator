@@ -721,19 +721,19 @@ void apply_sabina_1to1_vertex_sculpt(
   const float jaw_broad = std::exp(-std::pow((dy0 - 0.068f * hs) / (0.036f * hs), 2.0f)) *
                           clamp01(ax / (0.056f * hs)) * jaw_z_front *
                           ear_excl * ear_box_excl * w_head_zone * eye_protect;
-  x += sx * 0.0026f * jaw_broad * hs;
+  x += sx * 0.0008f * jaw_broad * hs;
 
   const float chin_x_env = std::exp(-std::pow((dy0 - 0.098f * hs) / (0.032f * hs), 2.0f)) *
                            smoothstep01(head_c.z - 0.018f * hs, head_c.z + 0.025f * hs, z0) *
                            smoothstep01(0.016f * hs, 0.048f * hs, ax) *
                            ear_excl * ear_box_excl * w_head_zone;
   x += sx * 0.0016f * chin_x_env * hs;
-  // Smooth continuous youthful oval lower jaw fullness (`v246` restores natural Sabine jawline width 1:1!)
+  // Smooth continuous youthful oval lower jaw contour (`v247` tightens lower jaw corners cleanly onto Sabine oval!)
   const float chin_sq_w = std::exp(-std::pow((dy0 - 0.092f * hs) / (0.034f * hs), 2.0f)) *
                           smoothstep01(0.020f * hs, 0.042f * hs, ax) *
                           (1.0f - smoothstep01(0.058f * hs, 0.078f * hs, ax)) *
                           smoothstep01(head_c.z - 0.018f * hs, head_c.z + 0.026f * hs, z0) * w_head_zone;
-  x += sx * 0.0022f * chin_sq_w * hs;
+  x += sx * 0.0005f * chin_sq_w * hs;
   const float sab_ear_f = std::exp(-0.5f * (std::pow((y0 - (eye_y - 0.012f * hs)) / (0.045f * hs), 2.0f) +
                                             std::pow((z0 - (head_c.z - 0.012f * hs)) / (0.040f * hs), 2.0f))) *
                           smoothstep01(0.046f * hs, 0.068f * hs, ax) * w_head_zone;

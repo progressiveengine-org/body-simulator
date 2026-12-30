@@ -298,7 +298,12 @@ void eval_head(
           }
         }
         eff_gaze_yaw = std::clamp(yaw_deg - pose_head_yaw, -22.0f, 22.0f);
-        eff_gaze_pitch = std::clamp(pitch_deg - pose_head_pitch, -14.0f, 14.0f);
+        // Compute true 3D camera elevation angle from live eye level (~0.686 norm units above body midpoint)
+        // so full-body shots (`cam_y = -0.02..0.29`) look directly into the lens instead of rolling upward!
+        const float cam_eye_y_norm = ctx.opts.cam_y_off + std::sin(pitch_deg * kDeg2Rad) * ctx.opts.dist;
+        const float cam_horiz_norm = std::max(0.25f, std::cos(pitch_deg * kDeg2Rad) * ctx.opts.dist);
+        const float cam_elev_deg = std::atan2(cam_eye_y_norm - 0.686f, cam_horiz_norm) * (180.0f / kPi);
+        eff_gaze_pitch = std::clamp(cam_elev_deg - pose_head_pitch, -14.0f, 14.0f);
       }
       if (gaze_camera || std::fabs(eff_gaze_yaw) > 0.01f || std::fabs(eff_gaze_pitch) > 0.01f || blink_01 > 0.01f) {
         if (!fopt.override_facs) {

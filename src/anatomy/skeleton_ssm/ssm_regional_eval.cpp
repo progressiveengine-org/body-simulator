@@ -3,6 +3,7 @@
  * Region / full-skeleton assembly (`evaluate_region`, `evaluate_full_skeleton`) and CT
  * morphometric measurement (`measure_morphometry`).
  */
+#include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skeleton_ssm/ssm_common.h"
 
@@ -16,7 +17,12 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     const ProceduralBoneMesh* cranial_mask_ref) const {
   if (target == BoneIsolationTarget::FullSkeleton206) {
     auto skel = evaluate_full_skeleton(genome, dim, true, full_skeleton_lod_cell_m);
-    if (center_at_origin) floor_ground_skeleton(skel);
+    if (center_at_origin) {
+      floor_ground_skeleton(skel);
+      if (has_clean_3d_body_frame(genome.preset_id)) {
+        apply_clean_slate_body_frame_to_skeleton(skel, genome);
+      }
+    }
     return skel;
   }
   if (target == BoneIsolationTarget::Hyoid) {

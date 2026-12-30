@@ -16,6 +16,7 @@
 
 #include "anatomy/adipose/adipose_common.h"
 
+#include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
 
@@ -194,6 +195,15 @@ std::vector<uint8_t>& pr_clean_saved = env.pr_clean_saved;
           }
           const uint8_t side_pr = (q.size() < 16u) ? 0u : ((sx_comp >= 0.0) ? 3u : 4u);
           for (uint32_t u : q) pr_clean[u] = side_pr;
+        }
+      }
+      if (has_clean_3d_body_frame(genome.preset_id)) {
+        for (size_t i = 0; i < nv; ++i) {
+          const int sh = (pr_clean[i] == 3u) ? +1 : ((pr_clean[i] == 4u) ? -1 : 0);
+          const auto qr = eval_clean_slate_body_frame(p_ref[i].x, p_ref[i].y, p_ref[i].z, st_scale, sh);
+          p_ref[i] = {qr[0], qr[1], qr[2]};
+          const auto qa = eval_clean_slate_body_frame(p_anthro[i].x, p_anthro[i].y, p_anthro[i].z, st_scale, sh);
+          p_anthro[i] = {qa[0], qa[1], qa[2]};
         }
       }
       ja_clean = atlas->joint_id_a;

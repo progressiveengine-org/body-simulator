@@ -1152,7 +1152,7 @@ void HairBuildState::build_scalp_layer() {
                 if (!is_pt_temp && !is_kira_temp && q.z < ear_z_ant + 0.0035f * h_scale) {
                   q.z = ear_z_ant + 0.0035f * h_scale;
                 }
-                if (is_lukas_sweep) { const float min_sb_y = ear_max_y + 0.001f * h_scale; if (q.y < min_sb_y) q.y = min_sb_y; }
+                if (is_lukas_sweep) { const float sb_t = clamp01((q.z - ear_z_ant) / (0.018f * h_scale)); const float min_sb_y = ear_max_y + (-0.0085f + 0.0105f * sb_t) * h_scale; if (q.y < min_sb_y) q.y = min_sb_y; }
                 q = deflect_around_auricles(q);
                 const V3 qd = q - collider.center;
                 const float qr = len3(qd);

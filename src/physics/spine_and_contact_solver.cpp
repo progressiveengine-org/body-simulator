@@ -721,8 +721,8 @@ bool fill_named_body_pose(
     out_euler_deg[1]  = { 30.0f,   0.0f,  0.0f}; out_euler_deg[2]  = { 14.0f,   0.0f,  0.0f};
     out_euler_deg[3]  = {-34.0f,   0.0f,  0.0f}; out_euler_deg[4]  = {-24.0f,   0.0f,  0.0f};
     out_euler_deg[6]  = {-12.0f,   0.0f,  6.0f}; out_euler_deg[7]  = {-12.0f,   0.0f, -6.0f};
-    out_euler_deg[8]  = {-94.0f, -14.0f,  8.0f}; out_euler_deg[9]  = {-94.0f,  14.0f, -8.0f};
-    out_euler_deg[10] = {-24.0f,   0.0f,  0.0f}; out_euler_deg[11] = {-24.0f,   0.0f,  0.0f};
+    out_euler_deg[8]  = {-94.0f, -14.0f,  4.0f}; out_euler_deg[9]  = {-94.0f,  14.0f, -4.0f};
+    out_euler_deg[10] = { -6.0f,   0.0f,  0.0f}; out_euler_deg[11] = { -6.0f,   0.0f,  0.0f};
     out_euler_deg[14] = {-128.0f,  0.0f,  1.0f}; out_euler_deg[15] = { 55.0f,  -6.0f, -2.0f};
     out_euler_deg[19] = { 44.0f,   0.0f,  0.0f};
     return true;
@@ -1111,10 +1111,10 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.3f, -0.3f,  0.2f};
     out_euler_deg[3]  = { 1.0f, -0.5f,  0.1f};
     out_euler_deg[4]  = { 1.0f, -0.9f,  0.1f};
-    out_euler_deg[8]  = { -6.0f,-14.0f, -3.5f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
-    out_euler_deg[9]  = {  2.0f,  3.0f,  4.5f};  // Right arm (viewer's LEFT) gently adducted straight down by hip!
-    out_euler_deg[10] = {-32.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = { -6.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = { -4.0f, -8.0f,   4.0f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
+    out_euler_deg[9]  = {  2.0f,  0.0f,  -2.0f};  // Right arm (viewer's LEFT) naturally draped straight down by hip!
+    out_euler_deg[10] = {-16.0f,  0.0f,   0.0f};
+    out_euler_deg[11] = {  0.0f,  0.0f,   0.0f};
     out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
     out_euler_deg[15] = {-2.0f, -2.5f,  -1.8f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1129,10 +1129,10 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
     out_euler_deg[3]  = { 2.6f,  0.0f,  0.0f};
     out_euler_deg[4]  = { 3.0f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-12.0f,-46.0f,  8.0f};  // Left upper arm gently adducted to clasp tilted clipboard bottom edge
-    out_euler_deg[9]  = {-12.0f, 44.0f, -8.0f};  // Right upper arm cradling left rim of tilted aluminum clipboard
-    out_euler_deg[10] = {-78.0f,  0.0f,  0.0f};  // Left forearm seated naturally along bottom-center clipboard rim
-    out_euler_deg[11] = {-80.0f,  0.0f,  0.0f};  // Right forearm cradling left side of clipboard (Ref 3!)
+    out_euler_deg[8]  = {-10.0f,-36.0f,  4.0f};  // Left upper arm gently adducted to clasp tilted clipboard bottom edge
+    out_euler_deg[9]  = {-10.0f, 34.0f, -4.0f};  // Right upper arm cradling left rim of tilted aluminum clipboard
+    out_euler_deg[10] = {-62.0f,  0.0f,  0.0f};  // Left forearm seated naturally along bottom-center clipboard rim
+    out_euler_deg[11] = {-64.0f,  0.0f,  0.0f};  // Right forearm cradling left side of clipboard (Ref 3!)
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
