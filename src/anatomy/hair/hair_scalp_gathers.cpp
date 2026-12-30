@@ -486,19 +486,19 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       for (size_t i = 0; i < nv; ++i) {
         if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
         const V3& p = f_pos[i];
-        const float y_lo_t = is_sabine_braid ? (ear_min_y + 0.014f * h_scale) : (ear_max_y - 0.004f * h_scale);
-        const float y_hi_t = ear_max_y + (is_sabine_braid ? 0.044f : 0.036f) * h_scale;
-        const float z_lo_t = ear_z_ant - (is_sabine_braid ? 0.006f : 0.002f) * h_scale;
-        const float z_hi_t = ear_z_ant + (is_sabine_braid ? 0.036f : 0.030f) * h_scale;
-        const uint8_t f_min_t = is_sabine_braid ? 8u : 28u;
-        if (p.x * s > (is_sabine_braid ? 0.044f : 0.048f) * h_scale &&
+        const float y_lo_t = is_sabine_braid ? (ear_min_y + 0.012f * h_scale) : (ear_max_y - 0.004f * h_scale);
+        const float y_hi_t = ear_max_y + (is_sabine_braid ? 0.052f : 0.036f) * h_scale;
+        const float z_lo_t = ear_z_ant - (is_sabine_braid ? 0.008f : 0.002f) * h_scale;
+        const float z_hi_t = ear_z_ant + (is_sabine_braid ? 0.046f : 0.030f) * h_scale;
+        const uint8_t f_min_t = is_sabine_braid ? 4u : 28u;
+        if (p.x * s > (is_sabine_braid ? 0.042f : 0.048f) * h_scale &&
             p.y >= y_lo_t && p.y <= y_hi_t && p.z >= z_lo_t && p.z <= z_hi_t &&
             atlas->follicles[i * 4u] >= f_min_t) {
           side_temp_v.push_back(static_cast<uint32_t>(i));
         }
       }
       if (side_temp_v.empty()) continue;
-      const int kWispsPerSide = tidy_ponytail ? 32 : (is_sabine_braid ? 64 : 24);
+      const int kWispsPerSide = tidy_ponytail ? 32 : (is_sabine_braid ? 84 : 24);
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 64 + wi) * 668265263u);
         const uint32_t vi = side_temp_v[(static_cast<size_t>(wi) * 2654435761u) % side_temp_v.size()];
@@ -539,7 +539,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         emit_tapered_strand_tube(
             scalp_mesh, wisp_sp,
             (tidy_ponytail ? (0.00010f + 0.00005f * rand01(wseed + 6u))
-                           : (is_sabine_braid ? (0.00018f + 0.00012f * rand01(wseed + 6u))
+                           : (is_sabine_braid ? (0.00022f + 0.00014f * rand01(wseed + 6u))
                                               : (0.00022f + 0.00010f * rand01(wseed + 6u)))) * shaft_scale * h_scale,
             1.10f, w_mat, 4u, 4u, 1.0f,
             tidy_ponytail ? 0.56f : (is_sabine_braid ? 0.58f : 0.40f), 0.94f, rand_signed(wseed + 5u) * 0.09f);

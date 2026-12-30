@@ -678,7 +678,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float et_luma = 0.2126f * et[0] + 0.7152f * et[1] + 0.0722f * et[2];
       const float blue_eye_lift = smoothstep01(0.14f, 0.30f, et_luma);
       const float iris_luma_lift = 1.0f + 0.68f * blue_eye_lift * (1.0f - scl_blend) * (1.0f - smoothstep01(0.74f, 0.91f, r_norm));
-      const V3 scl_gain = lerp3(V3{1.0f, 1.0f, 1.0f}, V3{1.68f, 1.90f, 2.12f}, scl_blend);
+      const bool is_clinic_scl = (opt.env_preset == PtEnvPreset::ClinicHannah);
+      const V3 scl_gain = lerp3(V3{1.0f, 1.0f, 1.0f},
+                                is_clinic_scl ? V3{1.68f, 1.90f, 2.12f} : V3{1.16f, 1.20f, 1.22f}, scl_blend);
       V3 iris_col = V3{et[0] * scl_gain.x, et[1] * scl_gain.y, et[2] * scl_gain.z} * (lid_sh * iris_luma_lift);
       iris_col = lerp3(iris_col, V3{0.028f, 0.020f, 0.015f} * lid_sh, ruff_band * 0.62f);
       iris_col = lerp3(V3{0.0018f, 0.0020f, 0.0032f}, iris_col, ruff_open);
@@ -727,17 +729,21 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.cls = BsdfClass::WetMucosa;
     if (opt.skin_maps != nullptr && opt.skin_maps->eye_res > 8 && (hit.u_uv + hit.v_uv) > 0.002f) {
       const auto st = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, hit.u_uv, hit.v_uv);
-      // Phase H51 Bright Living Porcelain Sclera (`eyebrow_original_crop_2k.png` 1:1 -> eliminates grey-brown dark sclera!)
+      // Phase H51/v245 Natural Orbital-Shaded Living Sclera (preserves ClinicHannah indoor porcelain lift while
+      // calibrating outdoor/daylight sclera reflectance ~0.58-0.72 -> eliminates chalk-white eyeball glare!)
+      const bool is_clinic_scl = (opt.env_preset == PtEnvPreset::ClinicHannah);
       const float dv_s = hit.v_uv - 0.5f;
       const float du_s = std::fabs(hit.u_uv - 0.5f);
-      const float up_scl_sh = 1.0f - 0.22f * smoothstep01(0.08f, 0.30f, dv_s);
+      const float up_scl_sh = 1.0f - (is_clinic_scl ? 0.22f : 0.34f) * smoothstep01(0.06f, 0.30f, dv_s);
       const float corner_warm = smoothstep01(0.35f, 0.49f, du_s);
       const float lid_sh = (0.78f + 0.22f * std::clamp(st[3], 0.42f, 1.0f)) * up_scl_sh;
-      const V3 scl_c = V3{st[0] * 1.62f, st[1] * 1.70f, st[2] * 1.76f} * lid_sh;
+      const V3 scl_mul = is_clinic_scl ? V3{1.62f, 1.70f, 1.76f} : V3{1.12f, 1.15f, 1.16f};
+      const V3 scl_c = V3{st[0] * scl_mul.x, st[1] * scl_mul.y, st[2] * scl_mul.z} * lid_sh;
       // Warm peripheral scleral SSS / subconjunctival capillary depth falloff (kills sterile porcelain-white eyeballs!)
       const float periph_scl = clamp01(corner_warm * 0.85f + (1.0f - clamp01(hit.ao)) * 0.45f);
       const V3 scl_scl_warm = lerp3(scl_c, scl_c * V3{1.02f, 0.84f, 0.82f}, corner_warm * 0.44f);
-      sp.albedo = clamp_v3(lerp3(scl_scl_warm, scl_c * V3{1.06f, 0.86f, 0.78f}, periph_scl * 0.26f), 0.22f, 0.94f);
+      sp.albedo = clamp_v3(lerp3(scl_scl_warm, scl_c * V3{1.06f, 0.86f, 0.78f}, periph_scl * 0.26f),
+                           0.18f, is_clinic_scl ? 0.94f : 0.72f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.84f, 0.85f, 0.86f}, {0.78f, 0.64f, 0.62f}, vasc * 0.45f) * (0.72f + 0.28f * hit.ao);

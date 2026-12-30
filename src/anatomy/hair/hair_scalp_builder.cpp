@@ -1102,7 +1102,7 @@ void HairBuildState::build_scalp_layer() {
                 temp_verts.push_back(static_cast<uint32_t>(i));
               }
             } else if (std::fabs(p.x) > (is_pt_temp ? 0.044f : 0.052f) * h_scale &&
-                       p.y >= ear_min_y + (is_pt_temp ? 0.004f : 0.012f) * h_scale && p.y <= ear_max_y + 0.054f * h_scale &&
+                       p.y >= (is_pt_temp ? (ear_max_y - 0.005f * h_scale) : (ear_min_y + 0.012f * h_scale)) && p.y <= ear_max_y + 0.054f * h_scale &&
                        p.z >= ear_z_ant - (is_pt_temp ? 0.008f : -0.002f) * h_scale && p.z <= ear_z_ant + 0.046f * h_scale &&
                        atlas->follicles[i * 4u] >= (is_pt_temp ? 2u : 24u)) {
               temp_verts.push_back(static_cast<uint32_t>(i));
@@ -1204,7 +1204,7 @@ void HairBuildState::build_scalp_layer() {
                                         p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.012f * h_scale &&
                                         p.z >= ear_z_post - 0.0015f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
             if (on_pinna_cart) continue;
-            const bool above_ear = (p.y >= ear_max_y - 0.022f * h_scale && p.z <= ear_z_ant + 0.046f * h_scale);
+            const bool above_ear = (p.y >= ear_max_y - 0.007f * h_scale && p.z <= ear_z_ant + 0.046f * h_scale);
             const bool behind_ear = (p.z <= ear_z_post + 0.008f * h_scale && p.y >= ear_min_y + 0.004f * h_scale);
             if (std::fabs(p.x) > 0.026f * h_scale &&
                 p.y >= ear_min_y + 0.002f * h_scale &&

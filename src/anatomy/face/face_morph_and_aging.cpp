@@ -558,6 +558,9 @@ void FaceHeadState::apply_identity_and_facs_morph() {
   }
   for (size_t i = 0; i < nv; ++i) raw_nrm[i] = norm3(raw_nrm[i]);
 
+  std::vector<float> orig_y(nv);
+  for (size_t i = 0; i < nv; ++i) orig_y[i] = pts[i].y;
+
   for (size_t i = 0; i < nv; ++i) {
     V3 p = pts[i];
     if (is_collar_v[i]) continue;
@@ -1281,6 +1284,58 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p = pts[i];
     }
     pts[i] = p;
+  }
+
+  // Phase L9/S5 Post-FACS Watertight Closed-Lip Stomion Contact Seal (`v245` Lukas & Sabine fix!):
+  // Runs AFTER all hero sculpts & AU12 smile corner lifts, measuring the exact live upper/lower lip meeting curve
+  // per horizontal bin so closed resting/smiling lips NEVER reopen a dark horizontal slit or corner dots!
+  if ((is_lukas_1to1 || is_sabine_1to1) && facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f) {
+    constexpr int kBins = 9;  // |x| bins from 0..36 mm (4 mm each)
+    float y_sum[kBins]{};
+    float w_sum[kBins]{};
+    for (size_t i = 0; i < nv; ++i) {
+      const float wl = static_cast<float>(atlas->facs_weights[i * 8u + 4u]) / 255.0f;
+      const float wc = static_cast<float>(atlas->facs_weights[i * 8u + 5u]) / 255.0f;
+      const float w_m = std::max(wl, wc * 0.80f);
+      if (w_m < 0.35f) continue;
+      const float ax = std::fabs(pts[i].x);
+      if (ax >= 0.036f * h_scale || pts[i].z < head_c.z + 0.025f * h_scale) continue;
+      const int bi = std::clamp(static_cast<int>(ax / (0.004f * h_scale)), 0, kBins - 1);
+      // Weight vertices closest to pre-morph stomion heaviest so bin average locks directly onto the lip seam!
+      const float y0 = orig_y[i];
+      const float ws = w_m * std::exp(-std::pow((y0 - mouth_ctr.y) / (0.0032f * h_scale), 2.0f));
+      if (ws > 1e-4f) {
+        y_sum[bi] += pts[i].y * ws;
+        w_sum[bi] += ws;
+      }
+    }
+    float y_bin[kBins]{};
+    float last_y = mouth_ctr.y + (is_lukas_1to1 ? 0.0082f : 0.0062f) * h_scale;
+    for (int b = 0; b < kBins; ++b) {
+      if (w_sum[b] > 1e-3f) { y_bin[b] = y_sum[b] / w_sum[b]; last_y = y_bin[b]; }
+      else { y_bin[b] = last_y; }
+    }
+    for (size_t i = 0; i < nv; ++i) {
+      const float wl = static_cast<float>(atlas->facs_weights[i * 8u + 4u]) / 255.0f;
+      const float wc = static_cast<float>(atlas->facs_weights[i * 8u + 5u]) / 255.0f;
+      const float w_m = clamp01(std::max(wl, wc * 0.90f));
+      if (w_m < 0.05f || pts[i].z < head_c.z + 0.020f * h_scale) continue;
+      const float ax = std::fabs(pts[i].x);
+      if (ax >= 0.038f * h_scale) continue;
+      const float fb = std::clamp(ax / (0.004f * h_scale) - 0.5f, 0.0f, static_cast<float>(kBins - 1));
+      const int b0 = std::clamp(static_cast<int>(std::floor(fb)), 0, kBins - 1);
+      const int b1 = std::min(kBins - 1, b0 + 1);
+      const float t_b = fb - std::floor(fb);
+      const float y_seam = y_bin[b0] * (1.0f - t_b) + y_bin[b1] * t_b;
+      const float y0 = orig_y[i];
+      const float near_inner = std::exp(-std::pow((y0 - mouth_ctr.y) / (0.0040f * h_scale), 2.0f));
+      const float lat_fade = 1.0f - smoothstep01(0.028f * h_scale, 0.038f * h_scale, ax);
+      const float seal_w = near_inner * lat_fade * w_m;
+      if (seal_w > 1e-3f) {
+        pts[i].y += (y_seam - pts[i].y) * (0.96f * seal_w);
+        pts[i].z += 0.0028f * seal_w * h_scale;
+      }
+    }
   }
 
   // Synchronize live `nose_tip`, `mouth_ctr` & `chin_pt` landmarks with Phase F6 / H10+H15 / K3 proportions!

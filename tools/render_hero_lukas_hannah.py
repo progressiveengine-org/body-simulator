@@ -239,7 +239,7 @@ def main() -> int:
                  "--fov", "32.0", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_slook]),
         ("sabina_macro", f"19 Sabina Steinbach Face/Eyes/Braid 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "sabine_sova2", "--outfit", "sabine_sova2", "--pose", "standing_relaxed",
-                       "--pt-env", "studio", "--pt-hdri", "daylight", "--pt-exposure", "0.72", "--gaze-camera",
+                       "--pt-env", "studio", "--pt-hdri", "daylight", "--pt-exposure", "0.82", "--gaze-camera",
                        "--yaw", "0", "--pitch", "1", "--cam-y", "0.692", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_sface]),
         ("sabina_side", "20 Sabina Steinbach Side Profile Audit (1024x1365)",
