@@ -101,10 +101,10 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
     b_lin = std::clamp(b_lin * 1.18f, 0.024f, 0.072f);
   } else if (genotype.preset_id == "hannah_moeller") {
     // Hannah Moeller (#07) sunlit warm golden-honey European blonde reflectance calibration
-    // (`Side_view_left_2k` & `Best-Skin Side 2K`: linear ~0.364/0.254/0.128 -> luminance 0.268 > 0.24 keeps blonde_01=1.0!).
-    r_lin = std::clamp(r_lin * 1.28f, 0.33f, 0.44f);
-    g_lin = std::clamp(g_lin * 1.18f, 0.22f, 0.31f);
-    b_lin = std::clamp(b_lin * 0.88f, 0.11f, 0.17f);
+    // (`Side_view_left_2k` & `Best-Skin Side 2K`: linear ~0.341/0.237/0.119 -> luminance 0.250 > 0.24 keeps blonde_01=1.0!).
+    r_lin = std::clamp(r_lin * 1.20f, 0.31f, 0.41f);
+    g_lin = std::clamp(g_lin * 1.10f, 0.21f, 0.29f);
+    b_lin = std::clamp(b_lin * 0.82f, 0.105f, 0.16f);
   }
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader

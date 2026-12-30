@@ -570,6 +570,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float cheek_jaw_v = smoothstep01(0.032f, 0.085f, adu_v) * (1.0f - smoothstep01(0.66f, 0.78f, hit.v_uv));
       const float nose_v = std::exp(-std::pow(adu_v / 0.030f, 2.0f)) * std::exp(-std::pow((hit.v_uv - 0.474f) / 0.036f, 2.0f));
       vellus_zone = std::clamp((0.72f + 0.92f * cheek_jaw_v - 0.55f * nose_v) * (1.0f - lip_mask_s), 0.0f, 1.48f);
+      vellus_zone = 1.0f + (vellus_zone - 1.0f) * neck_fade_s;
     }
     sp.sheen_weight = 0.22f * vellus_zone * (1.0f - 0.50f * ger_el);
     sp.sheen_tint = lerp3(sp.albedo, {0.99f, 0.92f, 0.83f}, 0.76f);

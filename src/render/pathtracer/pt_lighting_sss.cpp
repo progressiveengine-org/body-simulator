@@ -418,8 +418,27 @@ bool trace_random_walk_sss(
     const float ds = -std::log(u) / hero_sig;
 
     HitInfo probe{};
-    const Ray r = Ray::make(pos, dir, 1.0e-4f, ds);
-    if (intersect_bvh_sss_exit(scene, r, entry_hit.mat_id, probe, ray_counter)) {
+    bool exited = false;
+    float t_min_step = 1.0e-4f;
+    for (int skip_inner = 0; skip_inner < 3 && t_min_step < ds; ++skip_inner) {
+      const Ray r = Ray::make(pos, dir, t_min_step, ds);
+      if (!intersect_bvh_sss_exit(scene, r, entry_hit.mat_id, probe, ray_counter)) break;
+      // Exact monolithic-volume check: if a co-oriented outer skin sheet lies <= 4.8 mm outside `probe`
+      // (concealed Skin_IntegumentTorso overlapped beneath Skin_HeadFace neck collar), `probe` is an
+      // INTERIOR seam sheet — NOT an air boundary! Skip it and continue the walk transparently so the
+      // photon undergoes full Beer-Lambert dermal absorption all the way to the true outer skin boundary!
+      const V3 pn = (dot3(probe.n_geom, dir) < 0.0f) ? -probe.n_geom : probe.n_geom;
+      HitInfo outer_shingle{};
+      const Ray r_out = Ray::make(probe.pos + pn * 5.0e-6f, pn, 1.0e-6f, 0.0048f);
+      if (intersect_bvh_sss_exit(scene, r_out, entry_hit.mat_id, outer_shingle, ray_counter) &&
+          dot3(outer_shingle.n_geom, pn) < -0.72f) {
+        t_min_step = probe.t + 5.0e-5f;
+        continue;
+      }
+      exited = true;
+      break;
+    }
+    if (exited) {
       const float d_tr = probe.t;
       // Ballistic step-0 exit across razor-thin single-sided mesh rims (< 2.8 mm: eyelid margins, lip creases,
       // alar rims) has ZERO internal scatter events — resolve cleanly as local diffuse skin.
@@ -442,18 +461,6 @@ bool trace_random_walk_sss(
       }
       out_exit_hit = probe;
       if (dot3(out_exit_hit.n_geom, dir) < 0.0f) {
-        out_exit_hit.n_geom = -out_exit_hit.n_geom;
-        out_exit_hit.n_shade = -out_exit_hit.n_shade;
-      }
-      // Shingle outer-sheet promotion: if an outward SSS exit lands on an overlapped interior sheet
-      // (e.g. Skin_IntegumentTorso concealed <= 2.8 mm directly beneath co-oriented Skin_HeadFace collar),
-      // promote exit to the outer sheet so NEE/GI rays launch cleanly into air with ZERO collar seam!
-      HitInfo outer_shingle{};
-      const Ray r_out = Ray::make(
-          out_exit_hit.pos + out_exit_hit.n_geom * 0.00005f, out_exit_hit.n_geom, 1.0e-5f, 0.0028f);
-      if (intersect_bvh_sss_exit(scene, r_out, entry_hit.mat_id, outer_shingle, ray_counter) &&
-          dot3(outer_shingle.n_geom, out_exit_hit.n_geom) < -0.72f) {
-        out_exit_hit = outer_shingle;
         out_exit_hit.n_geom = -out_exit_hit.n_geom;
         out_exit_hit.n_shade = -out_exit_hit.n_shade;
       }

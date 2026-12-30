@@ -760,7 +760,7 @@ void HairBuildState::build_scalp_layer() {
           V3 rp = (cfg.gather != GatherKind::None || is_kira_waves)
                       ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + up_back_u * front_set_u + smp.nrm * (0.00042f * h_scale))
                       : (smp.pos - smp.nrm * (0.00055f * h_scale));
-          if (is_native_fine_under) rp = snap_skull(rp, 0.00045f * h_scale);
+          if (is_native_fine_under) rp = snap_skull(rp, (is_ponytail_sleek_under ? -0.00028f : 0.00045f) * h_scale);
           build_scalp_spine(smp.ref_vi, rp, seed, false, is_ponytail_sleek_under ? 0.36f : 0.58f, spine);
           const uint8_t s_mat = pick_strand_mat(seed, rp, false);
           // Phase H12/H13/K1: Keep WebGL2 triangle coverage (`emit_curve = false` on hero fine styles!) and emit 5 lush
@@ -785,8 +785,8 @@ void HairBuildState::build_scalp_layer() {
                 const V3 rn_u = norm3(spine[k] - head_c);
                 const V3 bl_u = norm3(cross3(tg, rn_u));
                 V3 q_u = spine[k] + bl_u * (std::cos(u_ang) * u_off) + rn_u * (std::sin(u_ang) * u_off * 0.18f);
-                if (q_u.y > head_c.y - 0.130f * h_scale) {
-                  q_u = collider.push_outside(q_u, 0.00026f * h_scale);
+                if (q_u.y > head_c.y - 0.130f * h_scale && (k > 0u || !is_ponytail_sleek_under)) {
+                  q_u = collider.push_outside(q_u, (k == 0u ? 0.00026f : 0.00038f) * h_scale);
                 }
                 u_sp[k] = q_u;
               }
@@ -813,7 +813,8 @@ void HairBuildState::build_scalp_layer() {
                                ? scalp_samp.sample(gseed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[(gi + n_under) % scalp_verts.size()]], f_nrm[scalp_verts[(gi + n_under) % scalp_verts.size()]], 1.0f, scalp_verts[(gi + n_under) % scalp_verts.size()]};
           const float front_edge = (1.0f - smoothstep01(0.46f, 0.82f, smp.weight_01)) *
-                                   smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.056f * h_scale, smp.pos.z);
+                                   smoothstep01(is_ponytail_sleek ? (ear_z_ant - 0.004f * h_scale) : (head_c.z + 0.014f * h_scale),
+                                                head_c.z + 0.048f * h_scale, smp.pos.z);
           const V3 back_dir = norm3(V3{0.0f, 0.22f, -0.97f} - smp.nrm * dot3(V3{0.0f, 0.22f, -0.97f}, smp.nrm));
           const float fg_r = rand01(gseed + 29u);
           const float setback_m = front_edge * (is_ponytail_sleek ? (0.0022f + 0.0220f * fg_r)
@@ -822,7 +823,7 @@ void HairBuildState::build_scalp_layer() {
                                    ? ((0.00012f + 0.00018f * front_edge) * h_scale)
                                    : ((0.00075f + 0.00045f * front_edge) * h_scale);
           V3 g_root = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_dir * setback_m - smp.nrm * sink_m;
-          if (cfg.gather == GatherKind::HighPonytail) g_root = snap_skull(g_root, 0.00040f * h_scale);
+          if (cfg.gather == GatherKind::HighPonytail) g_root = snap_skull(g_root, -0.00028f * h_scale);
           build_scalp_spine(smp.ref_vi, g_root, gseed, false, 1.0f, guide_spine);
           if (guide_spine.size() < 3u) continue;
           // Preserve styled side-swept male coifs (`cfg.gravity <= 0.48`) from over-sagging XPBD gravity!
@@ -887,9 +888,9 @@ void HairBuildState::build_scalp_layer() {
               }
               if (q.y > head_c.y - 0.130f * h_scale) {
                 q = deflect_around_auricles(q);
-                const float clr_b = is_ponytail_sleek ? (k == 0u ? 0.00032f : 0.00110f)
-                                                      : (k == 0u ? 0.00020f : 0.00140f);
-                q = collider.push_outside(q, clr_b * h_scale);
+                if (k > 0u || !is_ponytail_sleek) {
+                  q = collider.push_outside(q, (is_ponytail_sleek ? 0.00110f : (k == 0u ? 0.00020f : 0.00140f)) * h_scale);
+                }
               }
               // Keep tapered male child tips neatly trimmed above earlobes (ZERO dark tendrils below Lukas's ear!)
               if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.075f &&
@@ -935,7 +936,7 @@ void HairBuildState::build_scalp_layer() {
                   const float wave_s = std::sin(tk * 2.6f * kPi + sf_ph) * 0.00018f * h_scale;
                   V3 qs = child_spine[k] + bl_s * (std::cos(sf_ang) * sf_off * env_s + wave_s) +
                           bn_s * (std::sin(sf_ang) * sf_off * 0.55f * env_s);
-                  if (qs.y > head_c.y - 0.130f * h_scale) {
+                  if (qs.y > head_c.y - 0.130f * h_scale && (k > 0u || !is_ponytail_sleek)) {
                     qs = collider.push_outside(qs, (k == 0u ? 0.00028f : 0.00095f) * h_scale);
                   }
                   sub_sp[k] = qs;
@@ -996,7 +997,7 @@ void HairBuildState::build_scalp_layer() {
             const float jb_base = (is_lukas_sweep || is_ponytail_sleek) ? 0.0004f : 0.0005f;
             const float jitter_b = (jb_base + jb_max * std::pow(rand01(fseed + 13u), jb_exp)) * h_scale;
             V3 rp = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_t * jitter_b - smp.nrm * (0.00055f * h_scale);
-            if (cfg.gather == GatherKind::HighPonytail || is_kira_waves) rp = snap_skull(rp, 0.00038f * h_scale);
+            if (cfg.gather == GatherKind::HighPonytail || is_kira_waves) rp = snap_skull(rp, (is_ponytail_sleek ? -0.00025f : 0.00038f) * h_scale);
             build_scalp_spine(smp.ref_vi, rp, fseed, false, 0.44f + 0.22f * rand01(fseed + 3u), spine);
             const uint8_t f_mat = pick_strand_mat(fseed, rp, false);
             const float f_rad = cfg.strand_rad_m * (is_ponytail_sleek ? (0.11f + 0.06f * rand01(fseed + 5u)) : (0.24f + 0.15f * rand01(fseed + 5u))) * shaft_scale * h_scale;
@@ -1027,7 +1028,7 @@ void HairBuildState::build_scalp_layer() {
                                           : (0.0014f + 0.0028f * rand01(bseed + 12u)) * h_scale;
             V3 r0 = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_c * fwd_feather +
                     V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00020f * h_scale);
-            if (cfg.gather == GatherKind::HighPonytail || is_kira_waves) r0 = snap_skull(r0, 0.00028f * h_scale);
+            if (cfg.gather == GatherKind::HighPonytail || is_kira_waves) r0 = snap_skull(r0, (is_ponytail_sleek ? -0.00022f : 0.00028f) * h_scale);
             const float sx = std::tanh((r0.x - eff_part_x) / (0.014f * h_scale));
             const V3 slerp_tan = norm3(geodesic_dir(norm3(r0 - head_c), norm3(tie_pt - head_c), 0.05f) - norm3(r0 - head_c));
             const V3 flow_raw = (cfg.gather != GatherKind::None)
@@ -1201,7 +1202,7 @@ void HairBuildState::build_scalp_layer() {
                                         p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.008f * h_scale &&
                                         p.z >= ear_z_post - 0.0015f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
             if (on_pinna_cart) continue;
-            const bool above_ear = (p.y >= ear_max_y + 0.001f * h_scale && p.y <= ear_max_y + 0.046f * h_scale && p.z <= ear_z_ant + 0.018f * h_scale && p.z >= ear_z_post - 0.022f * h_scale && std::fabs(p.x) > 0.044f * h_scale && atlas->follicles[i * 4u] >= 72u);
+            const bool above_ear = (p.y >= ear_max_y + 0.003f * h_scale && p.y <= ear_max_y + 0.042f * h_scale && p.z <= ear_z_ant + 0.006f * h_scale && p.z >= ear_z_post - 0.022f * h_scale && std::fabs(p.x) > 0.044f * h_scale && atlas->follicles[i * 4u] >= 78u);
             const bool behind_ear = (p.z <= ear_z_post + 0.006f * h_scale && p.y >= ear_min_y + 0.004f * h_scale && atlas->follicles[i * 4u] >= 96u);
             if (std::fabs(p.x) > 0.026f * h_scale && p.y >= ear_min_y + 0.002f * h_scale && p.y <= ear_max_y + 0.072f * h_scale && p.z >= ear_z_post - 0.068f * h_scale && (above_ear || behind_ear)) {
               retro_v.push_back(static_cast<uint32_t>(i));
@@ -1219,7 +1220,7 @@ void HairBuildState::build_scalp_layer() {
               const V3 jv = norm3(cross3(rn, ju));
               V3 r0 = f_pos[vi] + ju * (rand_signed(rseed + 1u) * 0.0028f * h_scale) +
                       jv * (rand_signed(rseed + 2u) * 0.0028f * h_scale) - rn * (0.00018f * h_scale);
-              r0 = snap_skull(r0, 0.00185f * h_scale);
+              r0 = snap_skull(r0, -0.00025f * h_scale);
               const V3 d0_r = r0 - head_c;
               const float r0_l = std::max(0.02f, len3(d0_r));
               const V3 u0_r = d0_r * (1.0f / r0_l);
@@ -1235,19 +1236,19 @@ void HairBuildState::build_scalp_layer() {
                 const V3 du = geodesic_dir(u0_r, u1_r, u);
                 const float rs_u = collider.query_radius(du);
                 const float st_u = u * u * (3.0f - 2.0f * u);
-                const float loft_u = (0.00360f + 0.00260f * std::sin(u * kPi)) * h_scale;
+                const float loft_u = (0.00080f + 0.00200f * std::sin(u * kPi)) * smoothstep01(0.0f, 0.28f, u) * h_scale;
                 V3 q = head_c + du * (rs_u + off0_r * (1.0f - st_u) + off1_r * st_u + loft_u);
                 q = q + ju * (std::sin(u * 1.8f * kPi + wave_ph_r) * 0.0014f * h_scale * std::sin(u * kPi));
                 if (u < 0.90f) {
                   q = deflect_around_auricles(q);
-                  q = collider.push_outside(q, 0.00210f * h_scale);
+                  q = collider.push_outside(q, (0.00035f + 0.00160f * smoothstep01(0.0f, 0.28f, u)) * h_scale);
                 }
                 spine.push_back(q);
               }
               for (int sm_i = 0; sm_i < 2 && spine.size() >= 4u; ++sm_i) {
                 auto sm = spine;
                 for (size_t k = 1u; k + 1u < spine.size(); ++k) {
-                  sm[k] = spine[k - 1u] * 0.25f + spine[k] * 0.50f + spine[k + 1u] * 0.25f;
+                  sm[k] = deflect_around_auricles(spine[k - 1u] * 0.25f + spine[k] * 0.50f + spine[k + 1u] * 0.25f);
                 }
                 spine.swap(sm);
               }
@@ -1283,7 +1284,7 @@ void HairBuildState::build_scalp_layer() {
           for (size_t hi = 0; hi < n_halo; ++hi) {
             const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2246822519u);
             const auto smp = scalp_samp.sample(hseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const V3 rp = snap_skull(smp.pos + female_hairline_arch(smp.pos, smp.nrm), 0.00020f * h_scale);
+            const V3 rp = snap_skull(smp.pos + female_hairline_arch(smp.pos, smp.nrm), ((cfg.gather == GatherKind::HighPonytail) ? -0.00022f : 0.00020f) * h_scale);
             build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.04f + 0.14f * rand01(hseed + 7u), spine);
             if (spine.size() < 4u) continue;
             const float rp_front_w = smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.060f * h_scale, rp.z);

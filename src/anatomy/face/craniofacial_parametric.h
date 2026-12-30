@@ -243,7 +243,7 @@ inline void apply_craniofacial_parametric_spec(
     const float t_post = smoothstep01(0.0f, 0.075f * hs, d_post);
     // Extend occipital compaction smoothly down the posterior nape to the collar fade (`w_head_zone`)
     // so `Skin_HeadFace` merges tangentially into upright `Skin_IntegumentTorso` with ZERO rear-nape sac!
-    const float occ_y_env = 1.0f - smoothstep01(0.088f * hs, 0.132f * hs, dy);
+    const float occ_y_env = 1.0f - smoothstep01(0.112f * hs, 0.155f * hs, dy);
     p.z += sp.occiput_fwd_mm * mm * t_post * occ_y_env * (1.0f - 0.85f * w_ear_field) * w_head_zone;
   }
 

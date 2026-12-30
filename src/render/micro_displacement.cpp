@@ -499,10 +499,10 @@ MicroDisplacementReport apply_head_micro_displacement(
           if (best_m != nullptr) {
             const float d = std::sqrt(best_d2);
             const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
-            // Phase H73/v250 Watertight Shingle Collar Flush Seat: exact 0.000 mm tangent-flush along the interior
-            // torso triangle ring (`d = 0..4 mm`, ZERO negative inward gap that could open a black crack!), gently
-            // clearing `+0.10 mm` proud at `6..15 mm` above the rim so ZERO Z-fighting occurs over the overlapped cuff!
-            const float rim_clear = 0.00010f * smooth01(0.005f, 0.015f, d);
+            // Phase H74/v252 Monolithic Shingle Clearance: keep Skin_HeadFace a microscopic +0.04..+0.12 mm
+            // outside overlapped interior torso triangles (invisible geometrically, guarantees 0 Z-fighting AND
+            // 100% reliable inner-sheet detection in monolithic Random-Walk SSS!)
+            const float rim_clear = 0.00004f + 0.00008f * smooth01(0.005f, 0.015f, d);
             const float tuck_n = rim_clear * wp;
             p.positions[i * 3u]      += best_m->delta.x * wp + best_m->tn.x * tuck_n;
             p.positions[i * 3u + 1u] += best_m->delta.y * wp + best_m->tn.y * tuck_n;

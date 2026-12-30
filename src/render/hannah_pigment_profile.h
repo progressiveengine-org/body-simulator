@@ -428,7 +428,7 @@ inline float smooth01(float e0, float e1, float x) noexcept {
 inline MacroChromoSample sample_macro_chromophores(float u, float v) noexcept {
   MacroChromoSample out{};
   const float env = smooth01(kU0, kU0 + 0.032f, u) * (1.0f - smooth01(kU1 - 0.032f, kU1, u)) *
-                    smooth01(kV0, kV0 + 0.032f, v) * (1.0f - smooth01(kV1 - 0.032f, kV1, v));
+                    smooth01(0.245f, 0.305f, v) * (1.0f - smooth01(kV1 - 0.032f, kV1, v));
   if (env < 1e-4f) return out;
   const float fu = std::clamp((u - kU0) / (kU1 - kU0), 0.0f, 1.0f) * static_cast<float>(kGridRes - 1);
   const float fv = std::clamp((v - kV0) / (kV1 - kV0), 0.0f, 1.0f) * static_cast<float>(kGridRes - 1);
