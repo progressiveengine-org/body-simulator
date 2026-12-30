@@ -109,6 +109,13 @@ void apply_hannah_1to1_vertex_sculpt(
                               std::exp(-std::pow((dy_live - 0.0320f * h_scale) / (0.0055f * h_scale), 2.0f)) * ant_mask;
     p.z += (-0.00135f * alar_groove - 0.00210f * nost_3d + 0.00095f * tip_round) * h_scale;
   }
+
+  // 5. Smooth Feminine Anterior Throat Contour (softens residual thyroid prominence on 22F side profiles!)
+  if (ant_mask > 0.15f && ax < 0.030f * h_scale && dy_live > 0.112f * h_scale && dy_live < 0.168f * h_scale) {
+    const float th_y = std::exp(-std::pow((dy_live - 0.136f * h_scale) / (0.0145f * h_scale), 2.0f));
+    const float th_x = std::exp(-std::pow(ax / (0.0155f * h_scale), 2.0f));
+    p.z -= 0.0032f * th_y * th_x * ant_mask * h_scale;
+  }
 }
 
 void apply_kira_1to1_vertex_sculpt(
@@ -511,15 +518,15 @@ void apply_lukas_1to1_vertex_sculpt(
     // pillow (+3.0 mm at m_y+4.6 mm) and full lower lip cushion (+2.8 mm at m_y-5.2 mm) — zero squished flat slot!
     const float m_y_live = eye_y - 0.0725f * h_scale;
     if (au25_lips_part < 0.02f && au26_jaw_drop < 0.02f) {
-      const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0026f * h_scale), 2.0f)) *
+      const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0036f * h_scale), 2.0f)) *
                               (1.0f - smoothstep01(0.030f * h_scale, 0.044f * h_scale, ax)) * ant_mask * w_lips;
       const float tgt_y = m_y_live -
                           0.00025f * std::exp(-std::pow(ax / (0.0060f * h_scale), 2.0f)) * h_scale +
                           0.00085f * smoothstep01(0.016f * h_scale, 0.030f * h_scale, ax) * h_scale;
-      p.y += (tgt_y - p.y) * 0.72f * stom_seal;
-      const float slit_fill = std::exp(-std::pow((p.y - m_y_live) / (0.0032f * h_scale), 2.0f)) *
+      p.y += (tgt_y - p.y) * 0.88f * stom_seal;
+      const float slit_fill = std::exp(-std::pow((p.y - m_y_live) / (0.0038f * h_scale), 2.0f)) *
                               (1.0f - smoothstep01(0.030f * h_scale, 0.044f * h_scale, ax)) * ant_mask * w_lips;
-      p.z += 0.0024f * slit_fill * h_scale;
+      p.z += 0.0028f * slit_fill * h_scale;
     }
 
     const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0046f * h_scale)) / (0.0038f * h_scale), 2.0f)) *
@@ -627,14 +634,14 @@ void apply_sabina_1to1_vertex_sculpt(
   const float chin_mid = 0.78f + 0.22f * std::exp(-std::pow(ax / (0.048f * hs), 2.0f));
   y += (0.0038f * sab_nose_y + 0.0040f * sab_mouth_y + 0.0016f * sab_smile_c +
         0.0096f * chin_y_env * chin_z_env0 * chin_mid * ear_excl * w_head_zone * eye_protect) * hs;
-  // Phase S3 Gentle Closed-Lip Warm Smile Seal (eliminates dark resting oral slit on Sabine macro!)
+  // Phase S3/v241 Complete Closed-Lip Warm Smile Seal (zero dark resting oral slit on Sabine macro!)
   if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
     const float sab_my = eye_y - 0.0628f * hs;
-    const float sab_seal = std::exp(-std::pow((y - sab_my) / (0.0048f * hs), 2.0f)) *
-                           (1.0f - smoothstep01(0.024f * hs, 0.038f * hs, ax)) * ant_mask * w_lips;
-    const float sab_tgt = sab_my + 0.0011f * smoothstep01(0.014f * hs, 0.028f * hs, ax) * hs;
-    y += (sab_tgt - y) * 0.62f * sab_seal;
-    z += 0.0011f * sab_seal * hs;
+    const float sab_seal = std::exp(-std::pow((y - sab_my) / (0.0056f * hs), 2.0f)) *
+                           (1.0f - smoothstep01(0.026f * hs, 0.040f * hs, ax)) * ant_mask * w_lips;
+    const float sab_tgt = sab_my + 0.0012f * smoothstep01(0.014f * hs, 0.028f * hs, ax) * hs;
+    y += (sab_tgt - y) * 0.88f * sab_seal;
+    z += 0.0018f * sab_seal * hs;
   }
 
   const float dy = eye_y - y;

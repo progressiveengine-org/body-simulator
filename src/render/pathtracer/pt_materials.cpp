@@ -372,7 +372,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_grad_mul = (1.0f - 0.12f * upper_lip_w) * (1.0f - 0.46f * stom_roll_w) * (1.0f - 0.12f * lo_under_w);
         // Phase H67 Cool Dusty Rose-Pink Unmadeup Blonde Female Lip Tone (kills +9 db* terracotta-orange cast!)
         const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.62f, 0.36f, 0.54f}, blonde_01);
-        const V3 fair_lip = lerp3(fem_lip, V3{0.66f, 0.35f, 0.40f}, is_male);
+        const V3 fair_lip = lerp3(fem_lip, V3{0.58f, 0.28f, 0.34f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.003f, 0.008f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
         // Soft rose-pink depth inside vertical lip pillow grooves (matches 8K Col 4!)
@@ -382,7 +382,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_under = smoothstep01(-0.10f, -0.58f, hit.n_shade.y);
         const float lip_cc_vis = smoothstep01(-0.38f, 0.16f, hit.n_shade.y);
         skin_col = lerp3(skin_col, verm * (1.0f - 0.14f * lip_under),
-                         lip_mask * (0.70f + 0.14f * blonde_01 * (1.0f - is_male) - 0.04f * is_male - 0.18f * ger_el));
+                         lip_mask * (0.70f + 0.14f * blonde_01 * (1.0f - is_male) + 0.04f * is_male - 0.18f * ger_el));
         // Natural hydrated satin lip-pillow sheen
         const float crest_wet = lip_wet * (0.42f + 0.58f * smoothstep01(0.46f, 0.92f, cav_occ));
         sp.clearcoat_weight = (0.14f * lip_mask * cav_occ + 0.32f * crest_wet) * lip_cc_vis;

@@ -223,7 +223,8 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float sweep_u = std::sin(std::min(1.0f, u * 1.55f) * 0.5f * kPi);
       const float x = br_start.x - (0.062f * sweep_u - 0.004f * u) * h_scale;
       const float y = br_start.y - br_len * u;
-      const float z = br_start.z + (0.160f * smoothstep01(0.0f, 0.42f, u) + 0.015f * std::sin(u * kPi)) * h_scale;
+      // Drape smoothly forward over clavicle & chest sweater (zero floating air-gap kink in front of throat!)
+      const float z = br_start.z + (0.118f * smoothstep01(0.06f, 0.72f, u) + 0.022f * smoothstep01(0.45f, 1.0f, u)) * h_scale;
       return {x, y, z};
     };
     std::vector<V3> spine;
@@ -345,13 +346,16 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         }
       }
       if (!front_v.empty()) {
-        const size_t n_fl = static_cast<size_t>(std::max(84.0f, ((kside == 0) ? 236.0f : 156.0f) * dens_sc));
+        const size_t n_fl = static_cast<size_t>(std::max(72.0f, ((kside == 0) ? 176.0f : 128.0f) * dens_sc));
         std::vector<V3> fl_sp;
         std::vector<V3> sub_fl;
         for (size_t fi = 0; fi < n_fl; ++fi) {
           const uint32_t fseed = (kside == 0 ? 0x419Au : 0x52C3u) + static_cast<uint32_t>(fi * 2246822519u);
           const uint32_t vi = front_v[(fi * 374761393u) % front_v.size()];
-          const V3 r0 = f_pos[vi] - f_nrm[vi] * (0.00018f * h_scale);
+          const V3 j_t = norm3(cross3(f_nrm[vi], V3{0.0f, 1.0f, 0.0f}));
+          const V3 j_b = norm3(cross3(f_nrm[vi], j_t));
+          const V3 r0 = f_pos[vi] + j_t * (rand_signed(fseed + 11u) * 0.0036f * h_scale) +
+                        j_b * (rand_signed(fseed + 12u) * 0.0036f * h_scale) - f_nrm[vi] * (0.00018f * h_scale);
           const uint32_t grp = static_cast<uint32_t>(fi % 14u);
           const float flen = ((kside == 0 ? 0.45f : 0.41f) + 0.14f * rand01(fseed + 1u)) * h_scale;
           const float w_ph = static_cast<float>(grp) * 1.38f + rand_signed(fseed + 2u) * 0.36f;
@@ -555,17 +559,17 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        // Phase H64 Delicate Authentic Loose Temple/Ear Tendrils (`Side_view_left_head` & `Side_right_head` 1:1!):
-        const int kLooseTendrils = 5;
+        // Phase H64/v241 Tidy Short Post-Auricular Baby Tendrils (tucked neatly behind ear -> zero long wire strands!)
+        const int kLooseTendrils = 2;
         for (int ti = 0; ti < kLooseTendrils; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
           const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];
           const V3 rn = f_nrm[vi];
           const V3 root_t = f_pos[vi] - rn * (0.00015f * h_scale);
           const bool is_right_arc = (s > 0.0f);
-          const float tlen = (0.052f + 0.032f * rand01(tseed + 1u)) * h_scale;
-          const float out_bow = (0.0045f + 0.0030f * rand01(tseed + 2u)) * h_scale;
-          const float back_drift = (0.010f + 0.010f * rand01(tseed + 3u)) * h_scale;
+          const float tlen = (0.018f + 0.010f * rand01(tseed + 1u)) * h_scale;
+          const float out_bow = (0.0020f + 0.0014f * rand01(tseed + 2u)) * h_scale;
+          const float back_drift = (0.018f + 0.010f * rand01(tseed + 3u)) * h_scale;
           const float ph_w = rand01(tseed + 4u) * 2.0f * kPi;
           wisp_sp.clear();
           constexpr int kTS = 10;

@@ -761,9 +761,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto s = sabine_pigment::sample_macro_chromophores(u, v);
         mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
       }
-      float pheo_bal = 0.50f;
+      float pheo_bal = 0.50f + (p.is_sabine_1to1 ? (0.09f * mac_env * non_lip) : (p.is_kira_1to1 ? (-0.11f * mac_env * non_lip) : 0.0f));
       const float fh_smooth = 1.0f - 0.58f * forehead_m * (1.0f - age_01);
-      const float hero_mel_off = p.is_lukas_1to1 ? -0.004f : (p.is_kira_1to1 ? 0.006f : (p.is_sabine_1to1 ? -0.028f : 0.015f));
+      const float hero_mel_off = p.is_lukas_1to1 ? -0.004f : (p.is_kira_1to1 ? -0.004f : (p.is_sabine_1to1 ? -0.044f : 0.015f));
       const float hero_mel_mul = p.is_lukas_1to1 ? 1.05f : (p.is_kira_1to1 ? 1.12f : (p.is_sabine_1to1 ? 1.05f : 1.15f));
       float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.06f : 0.17f) +
                   (n_med - 0.5f) * (has_hero_mac ? 0.032f : 0.11f) * fh_smooth +
@@ -870,12 +870,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                   std::exp(-std::pow((v - 0.352f) / 0.044f, 2.0f)) * non_lip;
       const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) *
                                  (has_hero_mac ? 0.12f : 0.22f) * non_lip;
-      // Phase K21/v230 Balanced Natural Dermal Perfusion (calms Kira +4.7 a*/+8.2 b* orange-flush overshoot!)
-      const float malar_hb_w = p.is_hannah_1to1 ? 0.11f : (p.is_kira_1to1 ? 0.26f : (p.is_lukas_1to1 ? 0.15f : 0.21f));
-      const float kira_rose_base = p.is_kira_1to1 ? (0.040f * non_lip) : 0.0f;
+      // Phase K21/v241 Balanced Natural Dermal Perfusion (calms Kira +2.4 a*/+4.6 b* warmth, restores Sabine warm peach!)
+      const float malar_hb_w = p.is_hannah_1to1 ? 0.11f : (p.is_kira_1to1 ? 0.18f : (p.is_lukas_1to1 ? 0.15f : 0.24f));
+      const float kira_rose_base = p.is_kira_1to1 ? (0.012f * non_lip) : (p.is_sabine_1to1 ? (0.028f * non_lip) : 0.0f);
       float hb = 0.45f + kira_rose_base + (n_mac - 0.5f) * (has_hero_mac ? 0.08f : 0.16f) + (n_med - 0.5f) * (has_hero_mac ? 0.065f : 0.11f) +
                  (n_fin - 0.5f) * (has_hero_mac ? 0.020f : 0.048f) + eryth_mottle - perioral_halo * 0.014f * vasc_vis +
-                 (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.04f : (p.is_lukas_1to1 ? 0.06f : 0.14f)) * mac_env) * 0.62f * non_lip) : 0.0f) +
+                 (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.06f : (p.is_lukas_1to1 ? 0.06f : (p.is_sabine_1to1 ? -0.02f : 0.14f))) * mac_env) * 0.62f * non_lip) : 0.0f) +
                  (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
                   periorb_m * 0.055f * (1.0f - 0.78f * lid_crease) + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
                   chin_m * 0.065f + cap_val * 0.12f) * vasc_vis +

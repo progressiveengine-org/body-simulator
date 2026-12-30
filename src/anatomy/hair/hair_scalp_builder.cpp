@@ -28,7 +28,7 @@ void HairBuildState::build_scalp_layer() {
       const float ax_p = std::fabs(p.x);
       const float sb = smoothstep01(0.050f * h_scale, 0.062f * h_scale, ax_p) * smoothstep01(ear_z_ant - 0.002f * h_scale, ear_z_ant + 0.010f * h_scale, p.z);
       const float tm = 0.008f * smoothstep01(0.020f * h_scale, 0.042f * h_scale, ax_p) * (1.0f - smoothstep01(0.052f * h_scale, 0.070f * h_scale, ax_p));
-      const float ry = head_c.y + (0.068f + 0.012f * smoothstep01(eff_part_x - 0.010f * h_scale, eff_part_x + 0.036f * h_scale, p.x) + tm) * h_scale;
+      const float ry = head_c.y + (0.0725f + 0.012f * smoothstep01(eff_part_x - 0.010f * h_scale, eff_part_x + 0.036f * h_scale, p.x) + tm) * h_scale;
       return 1.0f - clamp01(smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.042f * h_scale, p.z) * (1.0f - sb) * (1.0f - smoothstep01(ry - 0.010f * h_scale, ry + 0.008f * h_scale, p.y)));
     };
     const float gen_curl = (gp.hair_curl == HairCurlClass::Type1A) ? 0.04f
@@ -98,9 +98,9 @@ void HairBuildState::build_scalp_layer() {
             if (style == HairStylePreset::KiraWavyEspresso) {
               const float dx_kv = (f_pos[vi].x - cfg.part_x * h_scale) / (0.064f * h_scale);
               const float oval_kv = 0.0365f * std::pow(clamp01(1.0f - dx_kv * dx_kv), 1.35f);
-              const float rec_y = head_c.y + (0.044f + oval_kv) * h_scale;
+              const float rec_y = head_c.y + (0.058f + oval_kv) * h_scale;
               rec_tuck = (1.0f - smoothstep01(rec_y - 0.012f * h_scale, rec_y + 0.018f * h_scale, f_pos[vi].y)) *
-                         smoothstep01(head_c.z - 0.012f * h_scale, head_c.z + 0.020f * h_scale, f_pos[vi].z);
+                         smoothstep01(head_c.z - 0.026f * h_scale, head_c.z + 0.012f * h_scale, f_pos[vi].z);
             } else {
               const float tw = smoothstep01(0.018f * h_scale, 0.058f * h_scale, ax_v) *
                                smoothstep01(head_c.z + 0.018f * h_scale, head_c.z + 0.064f * h_scale, f_pos[vi].z);
@@ -115,7 +115,7 @@ void HairBuildState::build_scalp_layer() {
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
           const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.98f * edge_recess);
-          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? -0.00045f : 0.0f;
+          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail || style == HairStylePreset::KiraWavyEspresso) ? -0.00058f : 0.0f;
           const float lift = (!opt.preserve_morph_topology)
                                  ? (-0.0024f + (0.00285f + loft + ponytail_fill) * deep_crown) * h_scale
                                  : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
@@ -966,7 +966,7 @@ void HairBuildState::build_scalp_layer() {
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
                 scalp_mesh, spine, cfg.strand_rad_m * (is_kira_waves ? (0.76f + 0.24f * rand01(pseed + 5u))
-                                                                     : (seal_part ? (0.34f + 0.14f * rand01(pseed + 5u)) : (0.56f + 0.18f * rand01(pseed + 5u)))) * shaft_scale * h_scale,
+                                                                     : (seal_part ? (0.50f + 0.16f * rand01(pseed + 5u)) : (0.56f + 0.18f * rand01(pseed + 5u)))) * shaft_scale * h_scale,
                 1.72f, p_mat, 4u, 4u, 1.0f, 0.38f, 0.80f, rand_signed(pseed + 7u) * 0.08f, !seal_part);
             if (seal_part && spine.size() >= 3u) {
               for (int sub = 0; sub < 3; ++sub) {

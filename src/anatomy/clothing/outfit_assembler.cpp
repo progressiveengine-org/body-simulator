@@ -646,8 +646,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     bool emit_outer = true;
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
-        // Trim tailored European boiled-wool work coat (wider open front showing marled grey knit sweater like Ref 1!)
-        os.y_bottom_h = 0.835f; os.y_top_h = 1.492f; os.sleeve_min_y_h = 0.896f;
+        // Trim tailored European boiled-wool work coat (hem 0.855 clears thumb cleanly on side profiles!)
+        os.y_bottom_h = 0.855f; os.y_top_h = 1.492f; os.sleeve_min_y_h = 0.896f;
         os.open_front = true; os.front_gap_m = 0.068f;
         os.offset_m = 0.0132f; os.sleeve_ease_m = 0.0052f;
         os.waist_flare_m = 0.007f; os.hem_flare_m = 0.010f;
@@ -1032,7 +1032,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
           emit_tube(out_mesh, hem_c, 0.0024f * h_scale, 0.0044f * h_scale, 6, false, m_pk, 1u, 0.76f, true);
         }
         for (int side = 0; side < 2; ++side) {
-          const float sx = (side == 0) ? 1.0f : -1.0f, yt_h = (side == 0) ? 0.880f : 1.255f;
+          const float sx = (side == 0) ? 1.0f : -1.0f, yt_h = (side == 0) ? 0.908f : 1.255f;
           const float x_lim = (side == 0) ? 0.16f : 0.16f, y_tol = (side == 0) ? 0.022f : 0.068f;
           V3 ctr{}; size_t cnt = 0u;
           for (size_t i = 0; i < out_mesh.positions.size() / 3u; ++i) {
