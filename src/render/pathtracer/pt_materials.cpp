@@ -372,7 +372,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_grad_mul = (1.0f - 0.12f * upper_lip_w) * (1.0f - 0.46f * stom_roll_w) * (1.0f - 0.12f * lo_under_w);
         // Phase H67 Cool Dusty Rose-Pink Unmadeup Blonde Female Lip Tone (kills +9 db* terracotta-orange cast!)
         const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.62f, 0.36f, 0.54f}, blonde_01);
-        const V3 fair_lip = lerp3(fem_lip, V3{0.76f, 0.44f, 0.48f}, is_male);
+        const V3 fair_lip = lerp3(fem_lip, V3{0.66f, 0.35f, 0.40f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.003f, 0.008f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
         // Soft rose-pink depth inside vertical lip pillow grooves (matches 8K Col 4!)
@@ -382,7 +382,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_under = smoothstep01(-0.10f, -0.58f, hit.n_shade.y);
         const float lip_cc_vis = smoothstep01(-0.38f, 0.16f, hit.n_shade.y);
         skin_col = lerp3(skin_col, verm * (1.0f - 0.14f * lip_under),
-                         lip_mask * (0.70f + 0.14f * blonde_01 * (1.0f - is_male) - 0.12f * is_male - 0.18f * ger_el));
+                         lip_mask * (0.70f + 0.14f * blonde_01 * (1.0f - is_male) - 0.04f * is_male - 0.18f * ger_el));
         // Natural hydrated satin lip-pillow sheen
         const float crest_wet = lip_wet * (0.42f + 0.58f * smoothstep01(0.46f, 0.92f, cav_occ));
         sp.clearcoat_weight = (0.14f * lip_mask * cav_occ + 0.32f * crest_wet) * lip_cc_vis;
@@ -417,22 +417,23 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float malar_gl    = std::exp(-std::pow((adu - 0.072f) / 0.036f, 2.0f)) * std::exp(-std::pow((hit.v_uv - 0.500f) / 0.038f, 2.0f));
       const float tzone_w     = clamp01(std::exp(-std::pow(adu / 0.050f, 2.0f)) * smoothstep01(0.435f, 0.505f, hit.v_uv) +
                                         nose_tip_gl * 0.60f + malar_gl * 0.62f);
-      // Wavelength-dependent sebum-dependent primary epidermal micro-roughness
-      const float sebum_rough = 0.48f - 0.10f * oil_zone - 0.055f * nose_tip_gl - 0.035f * malar_gl * crista_peak - 0.14f * lip_mask + 0.05f * (1.0f - cav_occ) + 0.10f * ger_el;
+      // Wavelength-dependent sebum-dependent primary epidermal micro-roughness (+ velvet matte damping on sunlit tanned skin!)
+      const float tan_velvet = smoothstep01(0.055f, 0.145f, mel) * (1.0f - blonde_01);
+      const float sebum_rough = 0.48f - 0.10f * oil_zone - 0.055f * nose_tip_gl - 0.035f * malar_gl * crista_peak - 0.14f * lip_mask + 0.05f * (1.0f - cav_occ) + 0.10f * ger_el + 0.085f * tan_velvet;
       rough = std::clamp(sebum_rough, 0.22f, 0.68f);
       const float lip_under_spec = (lip_mask > 0.005f) ? (1.0f - lip_mask * (1.0f - smoothstep01(-0.42f, 0.12f, hit.n_shade.y))) : 1.0f;
-      sp.spec_weight = (0.58f + 0.18f * nose_tip_gl + 0.14f * malar_gl * crista_peak) * (0.68f + 0.32f * cav_occ) * lip_under_spec;
+      sp.spec_weight = (0.58f + 0.18f * nose_tip_gl + 0.14f * malar_gl * crista_peak) * (0.68f + 0.32f * cav_occ) * lip_under_spec * (1.0f - 0.34f * tan_velvet);
       const float cc_zone_mul = 0.50f + 0.62f * tzone_w;
       const float skin_oil_cc = clamp01((oil_zone * 0.46f + (0.12f + 0.14f * blonde_01) * crista_peak + 0.16f * nose_tip_gl) * cc_zone_mul *
-                                        (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask);
+                                        (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask) * (1.0f - 0.62f * tan_velvet);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
         // Glossy micro-sebum glints + Toksvig/LEAN 8K normal-variance roughness compensation
         const float peak_glint = std::max(nose_tip_gl, malar_gl * crista_peak * blonde_01);
         const float toksvig_dr = std::clamp((gx * gx + gy * gy) * 0.042f, 0.0f, 0.065f);
-        const float cc_min_r = 0.220f + (0.140f - 0.220f) * peak_glint;
+        const float cc_min_r = 0.220f + (0.140f - 0.220f) * peak_glint + 0.075f * tan_velvet;
         sp.clearcoat_rough = std::clamp(0.265f - 0.065f * oil_zone - 0.055f * peak_glint - 0.028f * crista_peak +
-                                            0.06f * (1.0f - cav_occ) + toksvig_dr, cc_min_r, 0.34f);
+                                            0.06f * (1.0f - cav_occ) + toksvig_dr + 0.065f * tan_velvet, cc_min_r, 0.38f);
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar
       if (neck_fade < 0.995f) {
@@ -806,7 +807,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         // v231 140-Segment Benchmark Calibrated Eyebrow Pigments (closes Hannah +4.6 L* & Sabine -11.2 L* brow errors!)
         const V3 male_brow{0.080f, 0.050f, 0.028f};
         const V3 fem_base = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.065f, 0.043f, 0.026f}, ash_blonde);
-        const V3 female_brow = lerp3(fem_base, V3{0.165f, 0.072f, 0.026f}, redhead_01);
+        const V3 female_brow = lerp3(fem_base, V3{0.215f, 0.064f, 0.022f}, redhead_01);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.52f, brow_pig, std::max(redhead_01 * 0.90f, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male)));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);

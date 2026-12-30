@@ -886,9 +886,10 @@ void append_draped_garment(
                                    : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
           if (std::fabs(axh - gap_h) < 0.024f) p.x = sx * gap_h * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
-                   !gs.apron_bib_cut && yh > 1.15f && axh > 0.115f) {
-          const float max_vest_x = 0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh);
-          if (std::fabs(axh - max_vest_x) < 0.022f) p.x = sx * max_vest_x * h_scale;
+                   !gs.apron_bib_cut && yh > 1.135f && axh > 0.115f) {
+          const float scye_in = smoothstep01(1.135f, 1.245f, yh);
+          const float max_vest_x = 0.215f - 0.068f * scye_in + 0.011f * smoothstep01(1.32f, 1.43f, yh);
+          if (std::fabs(axh - max_vest_x) < 0.024f) p.x = sx * max_vest_x * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
           const float v_apex_y = 1.468f - gs.v_neck_depth_m;
           const float v_half_w = 0.004f + std::max(0.0f, yh - v_apex_y) * 0.42f;

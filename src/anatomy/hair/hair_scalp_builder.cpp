@@ -182,7 +182,8 @@ void HairBuildState::build_scalp_layer() {
         const float wc = static_cast<float>(atlas->follicles[c * 4u]) / 255.0f;
         const float w_avg = (wa + wb + wc) / 3.0f;
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
-        const bool is_pt_temple = (cfg.gather == GatherKind::HighPonytail && std::fabs(ctr.x) > 0.040f * h_scale &&
+        const bool is_pt_temple = ((cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) &&
+                                   std::fabs(ctr.x) > 0.040f * h_scale &&
                                    ctr.y >= ear_max_y - 0.006f * h_scale && ctr.y <= head_c.y + 0.070f * h_scale &&
                                    ctr.z >= ear_z_post - 0.010f * h_scale && ctr.z <= head_c.z + 0.052f * h_scale);
         if (w_avg < (is_pt_temple ? 0.14f : 0.44f)) continue;
@@ -211,7 +212,7 @@ void HairBuildState::build_scalp_layer() {
         const float front_band = smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.065f * h_scale, ctr.z);
         const float kira_part_boost = (style == HairStylePreset::KiraWavyEspresso) ? 2.65f : (is_lukas_sweep ? 2.05f : 1.55f);
         const float front_boost = (cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) ? 2.35f : (is_lukas_sweep ? 1.35f : 0.95f);
-        const float nape_peri_boost = (cfg.gather == GatherKind::HighPonytail &&
+        const float nape_peri_boost = ((cfg.gather == GatherKind::HighPonytail || cfg.gather == GatherKind::SideBraid) &&
                                        (is_pt_temple || (ctr.z < ear_z_ant + 0.026f * h_scale && ctr.y < ear_max_y + 0.036f * h_scale)))
                                           ? (is_pt_temple ? 3.20f : 2.10f)
                                           : 0.0f;
@@ -959,15 +960,15 @@ void HairBuildState::build_scalp_layer() {
             const float pull_x = cfg.part_x * h_scale + (smp.pos.x - cfg.part_x * h_scale) * pull_frac +
                                  rand_signed(pseed + 9u) * (seal_part ? 0.0044f : 0.0028f) * h_scale;
             V3 rp{pull_x, smp.pos.y, smp.pos.z};
-            if (is_kira_waves) rp = rp + female_hairline_arch(smp.pos, smp.nrm);
+            if (is_kira_waves || cfg.gather == GatherKind::SideBraid) rp = rp + female_hairline_arch(smp.pos, smp.nrm);
             rp = collider.push_outside(rp, (seal_part ? 0.00060f : -0.00045f) * h_scale);
             build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.38f + 0.22f * rand01(pseed + 3u), spine);
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
                 scalp_mesh, spine, cfg.strand_rad_m * (is_kira_waves ? (0.76f + 0.24f * rand01(pseed + 5u))
-                                                                     : (0.56f + 0.18f * rand01(pseed + 5u))) * shaft_scale * h_scale,
-                1.72f, p_mat, 4u, 4u, 1.0f, 0.38f, 0.80f, rand_signed(pseed + 7u) * 0.08f, !is_kira_waves);
-            if (is_kira_waves && spine.size() >= 3u) {
+                                                                     : (seal_part ? (0.34f + 0.14f * rand01(pseed + 5u)) : (0.56f + 0.18f * rand01(pseed + 5u)))) * shaft_scale * h_scale,
+                1.72f, p_mat, 4u, 4u, 1.0f, 0.38f, 0.80f, rand_signed(pseed + 7u) * 0.08f, !seal_part);
+            if (seal_part && spine.size() >= 3u) {
               for (int sub = 0; sub < 3; ++sub) {
                 const uint32_t ss = pseed ^ static_cast<uint32_t>((sub + 1) * 2246822519u);
                 std::vector<V3> sub_p = spine;
@@ -1134,7 +1135,7 @@ void HairBuildState::build_scalp_layer() {
               const float tlen = (is_kira_temp ? (0.016f + 0.020f * rand01(tseed + 3u))
                                                : (is_lukas_sweep ? (0.0052f + 0.0068f * rand01(tseed + 3u))
                                                                  : (is_ear_wisp ? (0.008f + 0.010f * rand01(tseed + 3u))
-                                                                                : (is_pt_temp ? (0.014f + 0.022f * rand01(tseed + 3u))
+                                                                                : (is_pt_temp ? (0.018f + 0.026f * rand01(tseed + 3u))
                                                                                               : (0.008f + 0.012f * rand01(tseed + 3u)))))) * h_scale;
               const float sway = rand_signed(tseed + 4u) * 0.0012f * h_scale;
               spine.clear();

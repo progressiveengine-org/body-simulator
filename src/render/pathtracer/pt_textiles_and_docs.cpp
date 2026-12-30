@@ -522,9 +522,9 @@ bool eval_pt_textile_or_gear_material(
       float rip = 0.0f;
       float wool_twill = 0.0f;
       if (is_ripstop_vest) {
-        const float rip_x = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.x * 580.0f + hit.pos.z * 420.0f)));
-        const float rip_y = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.y * 580.0f)));
-        rip = std::max(rip_x, rip_y) * 0.28f;
+        const float rip_x = smoothstep01(0.89f, 0.985f, std::fabs(std::sin(hit.pos.x * 580.0f + hit.pos.z * 420.0f)));
+        const float rip_y = smoothstep01(0.89f, 0.985f, std::fabs(std::sin(hit.pos.y * 580.0f)));
+        rip = std::max(rip_x, rip_y) * 0.44f;
       } else if (is_lukas_wool_coat) {
         // Authentic brushed 2/2 diagonal twill boiled Melton wool weave (Lukas Ref 1 & 8K!):
         // fine diagonal ribbed twill + cross-over warp micro-weave + rich brushed wool fiber nap!
@@ -536,15 +536,15 @@ bool eval_pt_textile_or_gear_material(
       wv_u = nap * (is_ripstop_vest ? 0.22f : 2.45f) + drape_x + rip * 0.30f + (wool_twill - 0.5f) * 1.35f;
       wv_v = fine * (is_ripstop_vest ? 0.24f : 2.10f) + drape_y + rip * 0.30f - (wool_twill - 0.5f) * 1.15f;
       if (is_ripstop_vest) {
-        // Sleek uniform dark slate-navy woven technical ripstop (zero blotchy low-frequency wool camo clouds!)
-        base_c = base_c * (0.95f + 0.018f * nap + 0.025f * (drape_base - 0.5f) + 0.10f * rip + edge_patina);
+        // Crisp woven technical dark slate-navy ripstop nylon with tactile reinforcement grid & subtle twill sheen!
+        base_c = base_c * (0.94f + 0.024f * nap + 0.030f * (drape_base - 0.5f) + 0.16f * rip + edge_patina);
       } else {
         base_c = base_c * ((0.86f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.18f * (wool_twill - 0.5f) + edge_patina) *
                            (is_lukas_wool_coat ? 0.94f : 1.0f)) +
                  V3{0.011f, 0.013f, 0.020f} * wool_speck;
       }
-      custom_rough = is_ripstop_vest ? 0.74f : 0.90f;
-      custom_sheen = is_ripstop_vest ? 0.18f : 0.62f;
+      custom_rough = is_ripstop_vest ? 0.68f : 0.90f;
+      custom_sheen = is_ripstop_vest ? 0.28f : 0.62f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-cobalt matte-satin nitrile medical exam gloves (Hannah!): thin limp elastomer crease folds + latex sheen!
       sp.cls = BsdfClass::DiffuseOpaque;

@@ -351,12 +351,12 @@ void FaceHeadState::weld_neck_collar() {
           for (float& cy : col_y) {
             if (cy < -1e8f) cy = mean_col_y;
           }
-          // Smooth 3-tap circular maximum envelope so slanted diagonal transitions never undercut adjacent bins!
+          // Smooth 3-tap average collar envelope (avoids 3-bin max inflating slanted collar by +15 mm over rear-neck peak!)
           std::array<float, kNB> col_y_safe = col_y;
           for (int bi = 0; bi < kNB; ++bi) {
             const float c_prev = col_y[static_cast<size_t>((bi + kNB - 1) % kNB)];
             const float c_next = col_y[static_cast<size_t>((bi + 1) % kNB)];
-            col_y_safe[static_cast<size_t>(bi)] = std::max(col_y[static_cast<size_t>(bi)], std::max(c_prev, c_next));
+            col_y_safe[static_cast<size_t>(bi)] = 0.25f * c_prev + 0.50f * col_y[static_cast<size_t>(bi)] + 0.25f * c_next;
           }
           for (size_t ti = 0u; ti < tnv; ++ti) {
             const float ty = live_torso->positions[ti * 3u + 1u];
@@ -367,8 +367,8 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
-            if (dy_ab > 0.0040f * h_scale) {
-              const float tw = smoothstep01(0.0040f * h_scale, 0.0160f * h_scale, dy_ab);
+            if (dy_ab > 0.0015f * h_scale) {
+              const float tw = smoothstep01(0.0015f * h_scale, 0.0120f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

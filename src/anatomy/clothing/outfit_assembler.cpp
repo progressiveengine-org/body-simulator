@@ -74,7 +74,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
-        gs.sleeve_min_y_h = 0.888f;
+        gs.sleeve_min_y_h = 0.904f;
         gs.y_top_h = 1.484f;
         gs.y_bottom_h = 1.005f;
         gs.offset_m = 0.0052f;
@@ -253,7 +253,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::SabineLookoutParkaBraid:
         // Chunky oatmeal-marl vertical 2x2 ribbed knit crew-neck sweater (hem yh=0.94 above charcoal trekking pants)
-        gs.sleeve_min_y_h = 0.885f;
+        gs.sleeve_min_y_h = 0.905f;
         gs.y_top_h = 1.448f;
         gs.y_bottom_h = 0.922f;  // +0.017 ribbed waist hem -> effective hem yh=0.939f matching 2K ref!
         gs.offset_m = 0.0092f;
@@ -535,7 +535,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       ls.offset_m = 0.0120f;
       ls.fold_amp_m = 0.0032f;
       ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
-      if (outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) {
+      if (outfit == CharacterOutfitPreset::LukasCouncilCoat) {
+        // Trim tailored wool work trousers clearing relaxed hands cleanly on side profiles
+        ls.offset_m = 0.0076f;
+        ls.fold_amp_m = 0.0022f;
+      } else if (outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) {
         // Crisp white cotton medical scrub trousers matching Reference Photos 1 & 2 (elastic drawstring waist, natural fold relief!)
         ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
         ls.offset_m = 0.0108f;
@@ -643,7 +647,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
         // Trim tailored European boiled-wool work coat (wider open front showing marled grey knit sweater like Ref 1!)
-        os.y_bottom_h = 0.835f; os.y_top_h = 1.492f; os.sleeve_min_y_h = 0.858f;
+        os.y_bottom_h = 0.835f; os.y_top_h = 1.492f; os.sleeve_min_y_h = 0.896f;
         os.open_front = true; os.front_gap_m = 0.068f;
         os.offset_m = 0.0132f; os.sleeve_ease_m = 0.0052f;
         os.waist_flare_m = 0.007f; os.hem_flare_m = 0.010f;
@@ -775,7 +779,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::SabineLookoutParkaBraid:
         // Open stone-taupe/greige technical hooded shell parka (worn wide open showing oatmeal knit + binoculars!)
-        os.y_bottom_h = 0.805f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 0.865f;
+        os.y_bottom_h = 0.805f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 0.895f;
         os.open_front = true; os.front_gap_m = 0.090f; os.straight_placket = true;
         os.offset_m = 0.0215f; os.sleeve_ease_m = 0.0165f;
         os.chest_bridge_01 = 0.93f; os.hang_stiffness = 0.994f;
