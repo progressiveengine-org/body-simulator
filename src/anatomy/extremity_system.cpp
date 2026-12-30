@@ -114,6 +114,7 @@ inline NailLocalFrame build_nail_frame(
   size_t nc_n = 0u, bs_n = 0u;
   for (size_t i = 0u; i < nv; ++i) {
     if (atlas.part_id[i] != pid || atlas.digit_id[i] != dig) continue;
+    if (!std::isfinite(pts[i].x) || !std::isfinite(pts[i].y) || !std::isfinite(pts[i].z)) continue;
     if (atlas.vertex_mat[i] == k_nail_mat) { nc = nc + pts[i]; nn_s = nn_s + nrm[i]; ++nc_n; }
     if (atlas.phal_id[i] == 1u) { bs = bs + pts[i]; ++bs_n; }
   }
@@ -654,7 +655,8 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             pts[i] = pts[i] - nf.tu * (uu * u_cmp);
             if (vv < 0.0f) pts[i] = pts[i] - nf.tv * (vv * vp_cmp);
             else if (!is_hand && d == 1u) pts[i] = pts[i] - nf.tv * (vv * 0.08f);
-            const float u_arch = std::sin(un * kPi), v_body = smoothstep01(0.0f, 0.28f, vn);
+            const float u_arch = std::max(0.0f, std::sin(un * kPi));
+            const float v_body = smoothstep01(0.0f, 0.28f, vn);
             const float groove = -0.00036f * (1.0f - u_arch * v_body);
             const float crown = 0.00028f * std::pow(u_arch, 1.35f) * v_body * (1.0f - 0.30f * smoothstep01(0.84f, 1.0f, vn));
             pts[i] = pts[i] + nf.nn * ((groove + crown) * h_scale);

@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "anatomy/containment_audit.h"
+#include "anatomy/visceral_packing_solver.h"
+#include "anatomy/volumetric_cavity_warp.h"
 
 namespace bs::anatomy {
 namespace {
@@ -809,6 +811,30 @@ VolumetricShellAdaptReport adapt_internal_anatomy_to_skin_shell(
     return rep;
   }
 
+  // Snapshot visceral organ rest centroids & signed volumes BEFORE any warp or shell adaptation so
+  // Stage 3 vascular hilum retargeting couples cleanly to the cumulative organ displacement!
+  std::vector<OrganShiftRecord> organ_snapshots;
+  if (opt.enable_inter_organ_packing) {
+    organ_snapshots = snapshot_visceral_organ_states(skel);
+  }
+
+  // Stage 1: Bidirectional Volumetric Cavity Warp & Joint-Safe Skeletal Cage Adaptation (shrinks OR expands
+  // ribs, sternum, scapulae, clavicles, pelvis, cranium & internal soft cavities to match outer skin 1:1!)
+  if (opt.enable_cavity_warp) {
+    VolumetricCavityWarpOptions cw_opt{};
+    cw_opt.adapt_skeletal_cage = opt.adapt_skeletal_cage;
+    cw_opt.adapt_soft_layers = (opt.adapt_adipose || opt.adapt_fascia || opt.adapt_muscles ||
+                                opt.adapt_viscera || opt.adapt_vessels_nerves);
+    cw_opt.recompute_normals = opt.recompute_normals;
+    const auto cw_rep = apply_volumetric_cavity_warp(skel, genome, cw_opt);
+    rep.cavity_bones_warped = cw_rep.bone_parts_warped;
+    rep.cavity_soft_warped = cw_rep.soft_parts_warped;
+    rep.cavity_max_joint_drift_mm = cw_rep.max_joint_drift_mm;
+    rep.bone_parts_adapted += cw_rep.bone_parts_warped;
+    rep.max_bone_shift_mm = std::max(rep.max_bone_shift_mm, cw_rep.max_bone_shift_mm);
+    rep.non_finite_verts += cw_rep.non_finite_verts;
+  }
+
   const int outer_iters = std::clamp(opt.max_outer_iters, 1, 4);
   const int smooth_passes = std::clamp(opt.smooth_passes, 0, 8);
 
@@ -975,6 +1001,21 @@ VolumetricShellAdaptReport adapt_internal_anatomy_to_skin_shell(
           break;
       }
     }
+  }
+
+  // Stage 3: Coupled Multi-Organ & Organ-to-Bone PBD Packing, Signed-Volume Conservation & Vascular Hilum Coupling!
+  if (opt.enable_inter_organ_packing) {
+    VisceralPackingOptions vp_opt{};
+    vp_opt.recompute_normals = opt.recompute_normals;
+    const auto vp_rep = solve_visceral_inter_organ_packing(skel, genome, organ_snapshots, vp_opt);
+    rep.organ_contacts_before = vp_rep.organ_organ_contacts_before;
+    rep.organ_contacts_after = vp_rep.organ_organ_contacts_after;
+    rep.organ_bone_contacts_before = vp_rep.organ_bone_contacts_before;
+    rep.organ_bone_contacts_after = vp_rep.organ_bone_contacts_after;
+    rep.min_organ_volume_retention_01 = vp_rep.min_volume_retention_01;
+    rep.vascular_parts_retargeted = vp_rep.vascular_parts_retargeted;
+    rep.max_hilum_follow_mm = vp_rep.max_hilum_follow_mm;
+    rep.non_finite_verts += vp_rep.non_finite_verts;
   }
 
   rep.outer_skin_drift_mm = 0.0f;

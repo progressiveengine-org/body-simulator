@@ -232,6 +232,109 @@ int main() {
     }
   }
 
+  // 3. Internal-Organ Packing, Inter-Organ Overlap, Skeletal-Cage Intrusion & Cavity Centering QA Audits
+  {
+    // 3a. Clean non-overlapping synthetic visceral organs + rib inside centered outer torso skin
+    bs::anatomy::ProceduralSkeleton clean{};
+    clean.parts.push_back(make_sphere_mesh(
+        "Skin_IntegumentTorso", bs::anatomy::BoneMaterialKind::HumanSkin, 0.0f, 1.15f, 0.0f, 0.140f, 24, 36));
+    clean.parts.push_back(make_sphere_mesh(
+        "Organ_Liver", bs::anatomy::BoneMaterialKind::LungParenchyma, -0.045f, 1.15f, 0.0f, 0.036f, 16, 24));
+    clean.parts.push_back(make_sphere_mesh(
+        "Organ_Stomach", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.045f, 1.15f, 0.0f, 0.036f, 16, 24));
+    clean.parts.push_back(make_sphere_mesh(
+        "Rib6_R", bs::anatomy::BoneMaterialKind::CorticalBone, -0.105f, 1.15f, 0.0f, 0.010f, 12, 16));
+
+    bs::anatomy::InternalOrganPackingAuditOptions popt{};
+    popt.emit_console_report = true;
+    const auto clean_rep = bs::anatomy::audit_internal_organ_packing(clean, popt);
+    expect(clean_rep.valid, "Clean synthetic organ packing audit must report valid");
+    expect(clean_rep.organs_audited == 2u, "Clean synthetic packing must audit exactly 2 visceral organs");
+    expect(clean_rep.organ_pairs_checked == 1u, "Clean synthetic packing must check 1 distinct organ pair");
+    expect(clean_rep.organ_organ_overlap_pairs == 0u && clean_rep.organ_organ_overlap_verts == 0u,
+           "Clean non-overlapping visceral organs must report zero inter-organ overlaps");
+    expect(clean_rep.organ_bone_overlap_verts == 0u && clean_rep.max_organ_bone_overlap_mm == 0.0f,
+           "Clean visceral organs separated from rib must report zero skeletal-cage intrusion");
+    expect(clean_rep.total_visceral_volume_liters > 0.30f && clean_rep.total_visceral_volume_liters < 0.50f,
+           "Clean synthetic visceral volume must match analytical two-sphere volume (~0.39 L)");
+    expect(clean_rep.cavity_center_offset_mm < 1.0f,
+           "Centered visceral organs inside centered torso skin must report < 1.0 mm cavity offset");
+    expect(clean_rep.min_rib_skin_clearance_mm >= 22.0f && clean_rep.min_rib_skin_clearance_mm <= 28.0f,
+           "Rib-to-skin clearance must match synthetic ~25 mm radial margin");
+    expect(clean_rep.min_viscera_skin_clearance_mm >= 35.0f,
+           "Deep centered viscera must report healthy skin clearance (>= 35 mm)");
+
+    // 3b. Deliberately colliding Organ_Liver + Organ_Stomach (~20 mm overlap depth)
+    bs::anatomy::ProceduralSkeleton collide{};
+    collide.parts.push_back(make_sphere_mesh(
+        "Skin_IntegumentTorso", bs::anatomy::BoneMaterialKind::HumanSkin, 0.0f, 1.15f, 0.0f, 0.140f, 20, 28));
+    collide.parts.push_back(make_sphere_mesh(
+        "Organ_Liver", bs::anatomy::BoneMaterialKind::LungParenchyma, -0.030f, 1.15f, 0.0f, 0.040f, 16, 24));
+    collide.parts.push_back(make_sphere_mesh(
+        "Organ_Stomach", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.030f, 1.15f, 0.0f, 0.040f, 16, 24));
+
+    const auto col_rep = bs::anatomy::audit_internal_organ_packing(collide, popt);
+    expect(col_rep.valid, "Colliding organ packing audit must report valid");
+    expect(col_rep.organ_organ_overlap_pairs >= 1u && col_rep.organ_organ_overlap_verts > 0u,
+           "Deliberately colliding Organ_Liver + Organ_Stomach must be detected");
+    expect(col_rep.max_organ_overlap_mm > 5.0f && col_rep.max_organ_overlap_mm <= 22.0f,
+           "Colliding Organ_Liver + Organ_Stomach must measure exact penetration depth (> 5 mm, ~20 mm)");
+    expect(!col_rep.top_overlaps.empty() &&
+               col_rep.top_overlaps[0].organ_a == "Organ_Liver" &&
+               col_rep.top_overlaps[0].organ_b == "Organ_Stomach",
+           "Worst overlap record must name Organ_Liver <-> Organ_Stomach");
+
+    // 3c. Deliberate organ-to-skeletal-cage intrusion (Organ_Liver intersecting Rib6_R by ~11 mm)
+    bs::anatomy::ProceduralSkeleton bone_hit{};
+    bone_hit.parts.push_back(make_sphere_mesh(
+        "Skin_IntegumentTorso", bs::anatomy::BoneMaterialKind::HumanSkin, 0.0f, 1.15f, 0.0f, 0.150f, 20, 28));
+    bone_hit.parts.push_back(make_sphere_mesh(
+        "Organ_Liver", bs::anatomy::BoneMaterialKind::LungParenchyma, -0.060f, 1.15f, 0.0f, 0.040f, 16, 24));
+    bone_hit.parts.push_back(make_sphere_mesh(
+        "Rib6_R", bs::anatomy::BoneMaterialKind::CorticalBone, -0.105f, 1.15f, 0.0f, 0.016f, 16, 24));
+
+    const auto bone_rep = bs::anatomy::audit_internal_organ_packing(bone_hit, popt);
+    expect(bone_rep.valid && bone_rep.organ_bone_overlap_verts > 0u && bone_rep.max_organ_bone_overlap_mm > 5.0f,
+           "Organ_Liver penetrating Rib6_R must be detected by skeletal-cage intrusion audit");
+
+    // 3d. Deliberately shifted outer skin envelope (+30 mm X, -15 mm Z -> ~33.54 mm XZ offset)
+    bs::anatomy::ProceduralSkeleton shifted{};
+    shifted.parts.push_back(make_sphere_mesh(
+        "Skin_IntegumentTorso", bs::anatomy::BoneMaterialKind::HumanSkin, 0.030f, 1.15f, -0.015f, 0.150f, 24, 36));
+    shifted.parts.push_back(make_sphere_mesh(
+        "Organ_Liver", bs::anatomy::BoneMaterialKind::LungParenchyma, -0.045f, 1.15f, 0.0f, 0.036f, 16, 24));
+    shifted.parts.push_back(make_sphere_mesh(
+        "Organ_Stomach", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.045f, 1.15f, 0.0f, 0.036f, 16, 24));
+
+    const auto shift_rep = bs::anatomy::audit_internal_organ_packing(shifted, popt);
+    expect(shift_rep.valid, "Shifted outer skin packing audit must report valid");
+    expect(shift_rep.cavity_center_offset_mm >= 31.0f && shift_rep.cavity_center_offset_mm <= 36.0f,
+           "Deliberately shifted outer skin must be accurately measured by cavity_center_offset_mm (~33.5 mm)");
+
+    // 3e. Intra-organ sub-part exemptions (Heart myocardium/pericardium, Brain cortex/meninges, Lung/pleura)
+    bs::anatomy::ProceduralSkeleton intra{};
+    intra.parts.push_back(make_sphere_mesh(
+        "Skin_IntegumentTorso", bs::anatomy::BoneMaterialKind::HumanSkin, 0.0f, 1.25f, 0.0f, 0.150f, 20, 28));
+    intra.parts.push_back(make_sphere_mesh(
+        "Organ_HeartMyocardium", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.0f, 1.25f, 0.0f, 0.035f, 16, 24));
+    intra.parts.push_back(make_sphere_mesh(
+        "Organ_HeartPericardium", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.0f, 1.25f, 0.0f, 0.040f, 16, 24));
+    intra.parts.push_back(make_sphere_mesh(
+        "Organ_LungLeftLobes", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.075f, 1.25f, 0.0f, 0.030f, 14, 20));
+    intra.parts.push_back(make_sphere_mesh(
+        "Organ_ParietalPleura", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.075f, 1.25f, 0.0f, 0.034f, 14, 20));
+    intra.parts.push_back(make_sphere_mesh(
+        "Organ_Cerebrum", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.0f, 1.62f, 0.0f, 0.042f, 14, 20));
+    intra.parts.push_back(make_sphere_mesh(
+        "Organ_MeningesDura", bs::anatomy::BoneMaterialKind::LungParenchyma, 0.0f, 1.62f, 0.0f, 0.046f, 14, 20));
+
+    const auto intra_rep = bs::anatomy::audit_internal_organ_packing(intra, popt);
+    expect(intra_rep.valid && intra_rep.organs_audited == 6u,
+           "Intra-organ exemption test must audit all 6 organ sub-parts cleanly");
+    expect(intra_rep.organ_organ_overlap_pairs == 0u && intra_rep.organ_organ_overlap_verts == 0u,
+           "Nested intra-organ sub-parts (heart/pericardium, lung/pleura, cerebrum/meninges) must be exempted");
+  }
+
   if (g_failures == 0) {
     std::printf("[PASS] All Anatomical Containment & Penetration Audit checks passed!\n");
     return 0;

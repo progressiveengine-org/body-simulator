@@ -659,7 +659,6 @@ void FaceHeadState::weld_neck_collar() {
             }
           }
           for (size_t ti = 0u; ti < tnv; ++ti) {
-            if (tor_collar_locked[ti]) continue;
             const float ty = live_torso->positions[ti * 3u + 1u];
             if (ty < mean_col_y - 0.025f * h_scale) continue;
             const float tx = live_torso->positions[ti * 3u];
@@ -668,6 +667,11 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
+            // Allow even triangle-upper vertices strictly > +3.5 mm above the posterior collar curve to recess
+            // cleanly behind Skin_HeadFace (eliminates the 2 mm triangular rear-nape shark-fin poke in side profiles!),
+            // then re-seat collar vertices below so `seams(neck)` remains mathematically 0.000 mm!
+            const bool post_fin = (tz < col_z_avg - 0.018f * h_scale && dy_ab > 0.0035f * h_scale);
+            if (tor_collar_locked[ti] && !post_fin) continue;
             float shrink_req = 0.0f;
             if (dy_ab > 0.0020f * h_scale) {
               shrink_req = 0.0125f * h_scale * smoothstep01(0.0020f * h_scale, 0.0140f * h_scale, dy_ab);
@@ -675,7 +679,7 @@ void FaceHeadState::weld_neck_collar() {
             if (is_tor_neck_open[ti] && dy_ab > 0.0005f * h_scale) {
               shrink_req = std::max(shrink_req, 0.0075f * h_scale * smoothstep01(0.0005f * h_scale, 0.0050f * h_scale, dy_ab));
             }
-            if (tor_near_lock[ti]) {
+            if (tor_near_lock[ti] && !post_fin) {
               shrink_req = std::min(shrink_req, 0.0060f * h_scale);
             }
             if (shrink_req > 1e-5f) {
@@ -694,6 +698,18 @@ void FaceHeadState::weld_neck_collar() {
                   live_sat_torso->positions[ti * 3u + 2u] += dz_t;
                 }
               }
+            }
+          }
+          // Refresh neck_tris coordinates and re-seat collar boundary vertices onto the updated torso triangles
+          // so posterior nape recess preserves exact 0.000 mm seam weld!
+          for (auto& tr : neck_tris) {
+            tr.a = read_tp(tr.ia); tr.b = read_tp(tr.ib); tr.c = read_tp(tr.ic);
+          }
+          for (size_t i = 0u; i < nv; ++i) {
+            if (!col_ok[i]) continue;
+            V3 tp{}, tn{}; uint8_t ja = 3u, jb = 4u; float wa = 1.0f;
+            if (snap_to_interior(pts[i], tp, tn, ja, jb, wa) < 0.015f * 0.015f) {
+              pts[i] = tp;
             }
           }
         }

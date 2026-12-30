@@ -352,8 +352,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                (0.84f - 0.38f * blonde_01 * (1.0f - lip_mask) + 0.10f * scalp_z * (1.0f - blonde_01)) * neck_fade;
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_w_eff, 0.0f, 0.90f));
       if (wl_skin_s > 0.01f) {
-        const V3 wl_muc = clamp_v3(skin_col * V3{1.14f, 0.87f, 0.86f} + V3{0.082f, 0.040f, 0.038f}, 0.04f, 0.92f);
-        skin_col = lerp3(skin_col, wl_muc, wl_skin_s * 0.78f);
+        const V3 wl_muc = clamp_v3(skin_col * V3{1.06f, 0.90f, 0.89f} + V3{0.022f, 0.011f, 0.010f}, 0.04f, 0.84f);
+        skin_col = lerp3(skin_col, wl_muc, wl_skin_s * 0.48f);
       }
       // Phase K15/K21/K25 Deep Crown Scalp Root Shadowing + Narrow Parting Seal (`v > 0.782` inside `adu < 0.055`)
       const float redhead_s = smoothstep01(0.45f, 0.78f, opt.hair.hair_params[0]);
@@ -449,10 +449,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                             0.06f * (1.0f - cav_occ) + toksvig_dr + 0.065f * tan_velvet, cc_min_r, 0.39f);
       }
       if (wl_skin_s > 0.01f) {
-        rough = rough + (0.13f - rough) * wl_skin_s;
-        sp.spec_weight = sp.spec_weight + (0.52f - sp.spec_weight) * wl_skin_s;
-        sp.clearcoat_weight = std::max(sp.clearcoat_weight, 0.88f * wl_skin_s);
-        sp.clearcoat_rough = sp.clearcoat_rough + (0.032f - sp.clearcoat_rough) * wl_skin_s;
+        rough = rough + (0.24f - rough) * wl_skin_s;
+        sp.spec_weight = sp.spec_weight + (0.36f - sp.spec_weight) * wl_skin_s;
+        sp.clearcoat_weight = std::max(sp.clearcoat_weight, 0.48f * wl_skin_s);
+        sp.clearcoat_rough = sp.clearcoat_rough + (0.065f - sp.clearcoat_rough) * wl_skin_s;
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar
       if (neck_fade < 0.995f) {
@@ -875,17 +875,20 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   // 7. Biological Keratin Nails, Vermilion Lip Mucosa, Tongue & Teeth
   if (m == M::NailKeratinPlate || m == M::KeratinNail) {
     sp.cls = BsdfClass::WetMucosa;
-    const float tip_w = smoothstep01(0.80f, 0.96f, hit.v_uv);
-    const float lun_w = (1.0f - smoothstep01(0.06f, 0.22f, hit.v_uv)) *
-                        (1.0f - smoothstep01(0.24f, 0.48f, std::fabs(hit.u_uv - 0.5f)));
-    const float cut_w = 1.0f - smoothstep01(0.00f, 0.10f, hit.v_uv);
+    const float nu = std::isfinite(hit.u_uv) ? clamp01(hit.u_uv) : 0.5f;
+    const float nv = std::isfinite(hit.v_uv) ? clamp01(hit.v_uv) : 0.5f;
+    const float tip_w = smoothstep01(0.80f, 0.96f, nv);
+    const float lun_w = (1.0f - smoothstep01(0.06f, 0.22f, nv)) *
+                        (1.0f - smoothstep01(0.24f, 0.48f, std::fabs(nu - 0.5f)));
+    const float cut_w = 1.0f - smoothstep01(0.00f, 0.10f, nv);
     // Physically linear melanin-coupled translucent keratin nail bed matching surrounding dermis (ZERO chalk-white nails!)
     const float mel_n = (opt.skin.flags[3] >= 0.5f) ? std::clamp(opt.skin.pigment[0], 0.014f, 0.46f) : 0.056f;
     const float m_att = std::clamp(std::exp(-2.2f * (mel_n - 0.045f)), 0.34f, 1.08f);
     const V3 bed_col = V3{0.43f, 0.255f, 0.205f} * m_att;
     const V3 edge_col = V3{0.54f, 0.385f, 0.315f} * (0.45f + 0.55f * m_att);
+    const float nail_ao = std::isfinite(hit.ao) ? clamp01(hit.ao) : 0.92f;
     sp.albedo = lerp3(bed_col, edge_col, std::max(tip_w * 0.34f, lun_w * 0.22f)) *
-                (0.86f + 0.14f * hit.ao) * (1.0f - 0.16f * cut_w);
+                (0.86f + 0.14f * nail_ao) * (1.0f - 0.16f * cut_w);
     sp.roughness = 0.28f;
     sp.clearcoat_weight = 0.22f;
     sp.clearcoat_rough = 0.14f;
@@ -895,17 +898,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     // Moist translucent coral-pink lacrimal caruncle, plica semilunaris & 1.6 mm lower tarsal waterline shelf (`LipMucosa`):
     // use luminous `WetMucosa` so tiny 1.5 mm inner-canthus geometry never darkens from thin-sphere ballistic SSS!
     sp.cls = (m == M::LipMucosa) ? BsdfClass::WetMucosa : BsdfClass::SkinSss;
-    // Phase H24/H35 Luminous Rosy-Ivory Lower Waterline Shelf (`ao > 0.92`, bright `{0.96,0.74,0.70}`!) vs Wet Pink Caruncle!
+    // Natural rosy-flesh lower waterline shelf (zero chalk-white lateral strip!) vs wet pink caruncle
     const float is_wl_shelf = smoothstep01(0.91f, 0.95f, hit.ao);
-    const V3 lip_muc_col = lerp3(V3{0.84f, 0.48f, 0.45f}, V3{0.94f, 0.72f, 0.69f}, is_wl_shelf);
+    const V3 lip_muc_col = lerp3(V3{0.76f, 0.42f, 0.40f}, V3{0.80f, 0.52f, 0.50f}, is_wl_shelf);
     const float oral_ao = 0.24f + 0.76f * clamp01(hit.ao);
     sp.albedo = (m == M::TongueDorsumMucosa) ? (V3{0.58f, 0.24f, 0.26f} * oral_ao)
-              : ((m == M::LipMucosa) ? (lip_muc_col * (0.88f + 0.12f * hit.ao)) : (V3{0.62f, 0.28f, 0.30f} * oral_ao));
+              : ((m == M::LipMucosa) ? (lip_muc_col * (0.86f + 0.14f * hit.ao)) : (V3{0.62f, 0.28f, 0.30f} * oral_ao));
     sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
-    sp.roughness = (m == M::LipMucosa) ? (0.11f + 0.02f * is_wl_shelf) : 0.20f;
-    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.96f : 0.72f;
-    sp.clearcoat_rough = (m == M::LipMucosa) ? (0.024f + 0.006f * is_wl_shelf) : 0.05f;
-    sp.spec_weight = (m == M::LipMucosa) ? 0.50f : 0.25f;
+    sp.roughness = (m == M::LipMucosa) ? (0.16f + 0.04f * is_wl_shelf) : 0.20f;
+    sp.clearcoat_weight = (m == M::LipMucosa) ? (0.76f - 0.18f * is_wl_shelf) : 0.72f;
+    sp.clearcoat_rough = (m == M::LipMucosa) ? (0.042f + 0.022f * is_wl_shelf) : 0.05f;
+    sp.spec_weight = (m == M::LipMucosa) ? (0.40f - 0.08f * is_wl_shelf) : 0.25f;
     sp.ior = 1.38f;
     return sp;
   }
@@ -1224,15 +1227,15 @@ bool sample_bsdf_scatter(
     const V3 refl_dir = norm3(reflect3(-wo, n));
     // Phase H33/K20 Crisp Liquid Silver-White Tear Meniscus Specular Ribbon along lower eyelid margin!
     const float tear_vis = is_tear_film ? smoothstep01(-0.18f, 0.20f, refl_dir.y) * smoothstep01(-0.04f, 0.28f, refl_dir.z) : 1.0f;
-    const float F = std::min(F_raw, is_tear_film ? 0.52f : 0.65f) * rim_fade * tear_vis;
+    const float F = std::min(F_raw, is_tear_film ? 0.24f : 0.65f) * rim_fade * tear_vis;
     const float sin2_t = eta * eta * std::max(0.0f, 1.0f - ndv * ndv);
     const bool tir = (sin2_t > 1.0f) && !is_tear_film && !is_cornea;
     const float p_refl = tir ? 1.0f
-                             : ((F > 0.002f && hit.front_face) ? std::clamp(std::max(F, is_tear_film ? 0.16f : 0.26f), 0.02f, 0.88f) : 0.0f);
+                             : ((F > 0.002f && hit.front_face) ? std::clamp(std::max(F, is_tear_film ? 0.08f : 0.26f), 0.02f, 0.88f) : 0.0f);
     if (tir || (p_refl > 0.0f && rng.next_f() < p_refl)) {
       out_wi = refl_dir;
-      // Clean physical Fresnel weighting (`1.18x` cornea / `1.55x` water tear meniscus) -> crisp living ocular moisture!
-      const float catch_boost = is_cornea ? 1.18f : 1.55f;
+      // Clean physical Fresnel weighting (`1.18x` cornea / `1.12x` water tear meniscus) -> subtle photographic glint!
+      const float catch_boost = is_cornea ? 1.18f : 1.12f;
       const float w_r = tir ? 1.0f : std::min(1.42f, (F * catch_boost) / std::max(1e-4f, p_refl));
       out_weight = {w_r, w_r, w_r};
     } else {

@@ -15,6 +15,8 @@
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skin_system.h"
 #include "anatomy/visceral_organ_system.h"
+#include "anatomy/visceral_packing_solver.h"
+#include "anatomy/volumetric_cavity_warp.h"
 #include "anatomy/volumetric_shell_adapter.h"
 #include "core/body_params.h"
 #include "core/human_genotype.h"
@@ -113,6 +115,8 @@ int main() {
     bs::BodyGenome bg{};
     bg.height_m = 1.69;
     bs::anatomy::VolumetricShellAdaptOptions opt{};
+    opt.enable_cavity_warp = false;
+    opt.enable_inter_organ_packing = false;
     opt.context_label = "SyntheticSlimShell";
     const auto rep = bs::anatomy::adapt_internal_anatomy_to_skin_shell(sk, bg, opt);
 
@@ -265,6 +269,60 @@ int main() {
                std::fabs(l_pos[1] - l_neg[1]) < 1e-6f &&
                std::fabs(l_pos[2] - l_neg[2]) < 1e-6f,
            "Clean-Slate 4D RBF legs must satisfy exact 0.0000 mm bilateral symmetry");
+  }
+
+  // 4. Bidirectional Volumetric Cavity Warp + Joint-Safe Skeletal Cage + Inter-Organ PBD Packing + Vascular Hila Test
+  {
+    bs::anatomy::ProceduralSkeleton sk{};
+    // Expanded outer torso shell (wider + shifted +14 mm in +X -> tests OUTWARD bidirectional cavity expansion!)
+    sk.parts.push_back(make_sphere("Skin_IntegumentTorso", bs::anatomy::BoneMaterialKind::HumanSkin,
+                                   0.014f, 1.15f, 0.0f, 0.175f, 0.240f, 0.125f, 24, 36));
+    // Thoracic ribcage bone sitting inside narrower baseline radius (must expand smoothly outward with shell!)
+    sk.parts.push_back(make_sphere("Rib05_R", bs::anatomy::BoneMaterialKind::CorticalBone,
+                                   -0.068f, 1.18f, 0.0f, 0.024f, 0.018f, 0.024f, 12, 16));
+    // Two overlapping visceral organs (stiff Liver colliding into compliant Stomach) + supplying hepatic vessel!
+    sk.parts.push_back(make_sphere("Organ_Liver", bs::anatomy::BoneMaterialKind::LungParenchyma,
+                                   -0.022f, 1.10f, 0.010f, 0.044f, 0.038f, 0.038f, 14, 20));
+    sk.parts.push_back(make_sphere("Organ_UpperGI", bs::anatomy::BoneMaterialKind::GiStomachWall,
+                                   0.020f, 1.10f, 0.010f, 0.038f, 0.034f, 0.034f, 14, 20));
+    sk.parts.push_back(make_sphere("Organ_PortalHepaticVessels", bs::anatomy::BoneMaterialKind::SystemicArtery,
+                                   -0.015f, 1.10f, 0.010f, 0.012f, 0.026f, 0.012f, 10, 14));
+
+    const std::vector<float> skin_orig = sk.parts[0].positions;
+    const auto snaps = bs::anatomy::snapshot_visceral_organ_states(sk);
+
+    bs::BodyGenome bg{};
+    bg.height_m = 1.69;
+    bs::anatomy::VolumetricCavityWarpOptions cw_opt{};
+    const auto cw_rep = bs::anatomy::apply_volumetric_cavity_warp(sk, bg, cw_opt);
+    const auto pk_rep = bs::anatomy::solve_visceral_inter_organ_packing(sk, bg, snaps);
+
+    bs::anatomy::InternalOrganPackingAuditOptions io_opt{};
+    const auto io_rep = bs::anatomy::audit_internal_organ_packing(sk, io_opt);
+
+    float max_skin_drift = 0.0f;
+    for (size_t i = 0u; i < skin_orig.size(); ++i) {
+      max_skin_drift = std::max(max_skin_drift, std::fabs(sk.parts[0].positions[i] - skin_orig[i]));
+    }
+    std::printf("[CAVITY+PACK] cwValid=%d bones=%zu soft=%zu pkValid=%d orgContacts=%zu->%zu volRet=%.2f "
+                "hila=%zu hilumMm=%.2f ioValid=%d ioVolL=%.3f skinDrift=%.4fmm\n",
+                static_cast<int>(cw_rep.valid), cw_rep.bone_parts_warped, cw_rep.soft_parts_warped,
+                static_cast<int>(pk_rep.valid), pk_rep.organ_organ_contacts_before, pk_rep.organ_organ_contacts_after,
+                pk_rep.min_volume_retention_01, pk_rep.vascular_parts_retargeted, pk_rep.max_hilum_follow_mm,
+                static_cast<int>(io_rep.valid), io_rep.total_visceral_volume_liters, max_skin_drift * 1000.0f);
+
+    expect(cw_rep.valid && cw_rep.has_skin_shell, "Bidirectional cavity warp must succeed on synthetic torso");
+    expect(max_skin_drift == 0.0f && cw_rep.outer_skin_drift_mm == 0.0f,
+           "Bidirectional cavity warp + packing must keep outer skin strictly 0.0000 mm invariant");
+    expect(pk_rep.valid && pk_rep.organs_processed >= 2u, "Inter-organ PBD packing solver must process organs cleanly");
+    expect(pk_rep.organ_organ_contacts_after <= pk_rep.organ_organ_contacts_before,
+           "Inter-organ PBD packing must reduce or hold zero inter-organ contacts");
+    expect(pk_rep.min_volume_retention_01 >= 0.88f,
+           "Signed-volume conservation must retain >=88% organ volume");
+    expect(pk_rep.vascular_parts_retargeted >= 1u,
+           "Vascular hilum coupling must retarget supplying organ vessels");
+    expect(io_rep.valid && io_rep.organs_audited >= 2u && io_rep.total_visceral_volume_liters > 0.05f,
+           "Internal organ packing QA audit must run cleanly and report positive visceral volume");
   }
 
   if (g_failures == 0) {

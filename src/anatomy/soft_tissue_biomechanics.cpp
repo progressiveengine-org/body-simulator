@@ -823,8 +823,13 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
                                    smoothstep01(0.034f, 0.062f, axn) * (1.0f - smoothstep01(0.110f, 0.138f, axn)) *
                                    ant_w;
 
+          // Lined opaque compression swimwear gently flattens protruding nipple papilla (~2 mm) while bare body stays 100% intact
+          const float pap_flat = is_onepiece_swim
+                                     ? std::exp(-std::pow((axn - 0.082f) / 0.013f, 2.0f)) *
+                                           std::exp(-std::pow((yn - 1.242f) / 0.013f, 2.0f)) * ant_w
+                                     : 0.0f;
           const float k = bust_comp_k * comp_scale * hs;
-          disp.z += (-0.0076f * dome + 0.0017f * upper_fill - 0.0013f * lat_hold + 0.0007f * imf_bridge) * k;
+          disp.z += (-0.0076f * dome + 0.0017f * upper_fill - 0.0013f * lat_hold + 0.0007f * imf_bridge - 0.0020f * pap_flat) * k;
           disp.y += (0.0030f * dome * (0.45f + 0.55f * smoothstep01(1.260f, 1.190f, yn))) * k;
           disp.x += (-sgn * 0.0014f * lat_hold) * k;
         }

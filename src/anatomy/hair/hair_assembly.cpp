@@ -188,8 +188,8 @@ V3 HairBuildState::deflect_around_auricles(V3 q) const {
   if (ax <= ear_x_root - 0.0085f * h_scale) return q;
   const float y_c = 0.5f * (ear_min_y + ear_max_y);
   const float z_c = 0.5f * (ear_z_post + ear_z_ant);
-  const float ry = std::max(0.018f * h_scale, 0.5f * (ear_max_y - ear_min_y) + 0.0035f * h_scale);
-  const float rz = std::max(0.014f * h_scale, 0.5f * (ear_z_ant - ear_z_post) + 0.0030f * h_scale);
+  const float ry = std::max(0.018f * h_scale, 0.5f * (ear_max_y - ear_min_y) + 0.0046f * h_scale);
+  const float rz = std::max(0.014f * h_scale, 0.5f * (ear_z_ant - ear_z_post) + 0.0048f * h_scale);
   const float dy = (q.y - y_c) / ry;
   const float dz = (q.z - z_c) / rz;
   const float rho2 = dy * dy + dz * dz;

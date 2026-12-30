@@ -452,7 +452,7 @@ void refine_auricle_pinna_micro_shading(bs::anatomy::ProceduralBoneMesh& head) {
     const float lobe_w = (1.0f - smoothstep01(0.08f, 0.30f, v_y)) * smoothstep01(0.15f, 0.55f, u_z);
     float ao = static_cast<float>(head.vertex_ao[i]) / 255.0f;
     ao -= (0.20f * meatus_w + 0.14f * concha_w + 0.10f * scapha_w + 0.09f * tri_w) * lat_front * ear_g;
-    ao += (0.11f * helix_w + 0.09f * lobe_w) * ear_g;
+    ao += (0.048f * helix_w + 0.042f * lobe_w) * lat_front * ear_g;
     write_ao(head, i, clamp01(ao), 26L, 253L);
   }
 }
@@ -570,12 +570,18 @@ void apply_body_and_limb_skin_atlas_and_relief(
           slot = 3u; is_up_seg = l_tr; classified = true;
           is_blend = (ja == static_cast<uint8_t>(J::ThighR) && jb == static_cast<uint8_t>(J::LowerLegR)) ||
                      (ja == static_cast<uint8_t>(J::LowerLegR) && jb == static_cast<uint8_t>(J::ThighR));
+        } else if (ja == static_cast<uint8_t>(J::Pelvis) || ja == static_cast<uint8_t>(J::SpineLower)) {
+          // Upper-hip / trochanteric limb cuff vertices weighted to Pelvis ALWAYS belong to Legs, never Arms!
+          slot = (p.x >= 0.0f) ? 2u : 3u;
+          is_up_seg = true;
+          classified = true;
         }
       }
       if (!classified) {
-        const bool arm_fb = (std::fabs(p.x) > 0.145f * hs && p.y > skel.landmarks.symphysis_center[1]);
+        const float y_arm_min = skel.landmarks.symphysis_center[1] + 0.24f * hs;
+        const bool arm_fb = (std::fabs(p.x) > 0.155f * hs && p.y > y_arm_min);
         slot = arm_fb ? ((p.x >= 0.0f) ? 0u : 1u) : ((p.x >= 0.0f) ? 2u : 3u);
-        is_up_seg = (p.y > (arm_fb ? 0.14f * hs : -0.44f * hs));
+        is_up_seg = (p.y > (arm_fb ? (y_arm_min + 0.18f * hs) : (skel.landmarks.symphysis_center[1] - 0.36f * hs)));
       }
       v_slot[i] = slot;
       auto& st = ls[slot];

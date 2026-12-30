@@ -46,7 +46,10 @@ struct VolumetricShellAdaptOptions {
   bool adapt_muscles = true;
   bool adapt_viscera = true;
   bool adapt_vessels_nerves = true;
-  bool adapt_bones = false;  // Opt-in bounded skeletal centering; preserves joint articulation!
+  bool adapt_bones = false;               // Opt-in bounded skeletal retraction in residual shell pass
+  bool enable_cavity_warp = true;         // Stage 1: Bidirectional 3D cavity & joint-safe skeletal cage warp
+  bool adapt_skeletal_cage = true;        // Joint-safe ribs/sternum/scapulae/clavicles/pelvis/cranium warp
+  bool enable_inter_organ_packing = true; // Stage 3: Coupled multi-organ PBD, volume conservation & vascular hila
 
   // Organ packing & smoothness guardrails.
   float min_organ_scale = 0.78f;          // Floor on isotropic organ compression (never flattens!)
@@ -80,6 +83,18 @@ struct VolumetricShellAdaptReport {
   float max_bone_shift_mm = 0.0f;
   float outer_skin_drift_mm = 0.0f;  // Guaranteed 0.0f (outer skin shell is strictly read-only!)
   size_t non_finite_verts = 0u;
+
+  // Stage 1 (Bidirectional Cavity Warp) & Stage 3 (Inter-Organ Packing & Vascular Hila) telemetry.
+  size_t cavity_bones_warped = 0u;
+  size_t cavity_soft_warped = 0u;
+  float cavity_max_joint_drift_mm = 0.0f;
+  size_t organ_contacts_before = 0u;
+  size_t organ_contacts_after = 0u;
+  size_t organ_bone_contacts_before = 0u;
+  size_t organ_bone_contacts_after = 0u;
+  float min_organ_volume_retention_01 = 1.0f;
+  size_t vascular_parts_retargeted = 0u;
+  float max_hilum_follow_mm = 0.0f;
 };
 
 /// Smoothly adapts internal anatomical layers (SAT, fascia, muscles, viscera, vessels, nerves,

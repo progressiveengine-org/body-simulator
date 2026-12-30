@@ -222,11 +222,17 @@ void eval_containment(
       vs_opt.allow_open_oral_aperture = mouth_open_live_strip;
       vs_opt.context_label = !gt_inst.preset_id.empty() ? std::string(gt_inst.preset_id) : ("Body_" + pose_name);
       const auto vs_rep = bs::anatomy::adapt_internal_anatomy_to_skin_shell(sk, ctx.g, vs_opt);
-      if (vs_rep.total_verts_adapted > 0u) {
-        std::printf("[bs_studio_render] Phase M3 Volumetric Shell Adapter: pokes=%zu->%zu sat=%zu mus=%zu org=%zu vas=%zu skinDrift=%.4fmm\n",
+      if (vs_rep.total_verts_adapted > 0u || vs_rep.cavity_bones_warped > 0u || vs_rep.vascular_parts_retargeted > 0u) {
+        std::printf("[bs_studio_render] Phase M3 Volumetric Internal Adapter: cavity(bones=%zu soft=%zu jDrift=%.2fmm) "
+                    "shell(pokes=%zu->%zu sat=%zu mus=%zu org=%zu vas=%zu) "
+                    "pack(org=%zu->%zu bone=%zu->%zu volRet=%.2f hila=%zu maxHilum=%.1fmm) skinDrift=%.4fmm\n",
+                    vs_rep.cavity_bones_warped, vs_rep.cavity_soft_warped, vs_rep.cavity_max_joint_drift_mm,
                     vs_rep.pokes_before, vs_rep.pokes_after, vs_rep.sat_parts_adapted,
                     vs_rep.muscle_parts_adapted, vs_rep.viscera_parts_adapted,
-                    vs_rep.vessel_nerve_parts_adapted, vs_rep.outer_skin_drift_mm);
+                    vs_rep.vessel_nerve_parts_adapted, vs_rep.organ_contacts_before, vs_rep.organ_contacts_after,
+                    vs_rep.organ_bone_contacts_before, vs_rep.organ_bone_contacts_after,
+                    vs_rep.min_organ_volume_retention_01, vs_rep.vascular_parts_retargeted,
+                    vs_rep.max_hilum_follow_mm, vs_rep.outer_skin_drift_mm);
       }
       // Always run the Anatomical Containment Engine BEFORE stripping internal layers so raw bone/muscle/organ
       // poke-throughs are never silently swept under the rug!

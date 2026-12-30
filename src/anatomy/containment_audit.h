@@ -143,4 +143,40 @@ void print_containment_report(
     ProceduralSkeleton& skel,
     const ContainmentClearanceOptions& opt = {});
 
+struct OrganOverlapRecord {
+  std::string organ_a;
+  std::string organ_b;
+  size_t overlap_verts = 0u;
+  float max_depth_mm = 0.0f;
+};
+
+struct InternalOrganPackingAuditOptions {
+  float overlap_tolerance_mm = 1.2f;
+  bool check_organ_bone = true;
+  bool check_cavity_centering = true;
+  bool emit_console_report = false;
+};
+
+struct InternalOrganPackingAuditReport {
+  bool valid = true;
+  size_t organs_audited = 0u;
+  size_t organ_pairs_checked = 0u;
+  size_t organ_organ_overlap_pairs = 0u;
+  size_t organ_organ_overlap_verts = 0u;
+  float max_organ_overlap_mm = 0.0f;
+  size_t organ_bone_overlap_verts = 0u;
+  float max_organ_bone_overlap_mm = 0.0f;
+  float cavity_center_offset_mm = 0.0f;
+  float min_rib_skin_clearance_mm = 999.0f;
+  float min_viscera_skin_clearance_mm = 999.0f;
+  float total_visceral_volume_liters = 0.0f;
+  std::vector<OrganOverlapRecord> top_overlaps;
+};
+
+/// Audits inter-organ packing overlaps, organ-to-skeletal-cage intrusions, cavity centering symmetry,
+/// rib/viscera dermal clearances, and total closed-mesh visceral volume without modifying geometry.
+[[nodiscard]] InternalOrganPackingAuditReport audit_internal_organ_packing(
+    const ProceduralSkeleton& skel,
+    const InternalOrganPackingAuditOptions& opt = {});
+
 }  // namespace bs::anatomy

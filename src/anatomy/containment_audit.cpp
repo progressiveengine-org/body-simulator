@@ -235,7 +235,7 @@ struct SkinShellGrid {
   std::vector<uint32_t> stamp;
   uint32_t cur_stamp = 0u;
 
-  void build(const ProceduralSkeleton& skel, int target_group, float h_m) {
+  void build_parts(const ProceduralSkeleton& skel, const std::vector<size_t>& part_indices, float h_m) {
     cell_size = h_m;
     tris.clear();
     cells.clear();
@@ -243,9 +243,9 @@ struct SkinShellGrid {
     bmax = {-1e9f, -1e9f, -1e9f};
     present = false;
 
-    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    for (size_t pi : part_indices) {
+      if (pi >= skel.parts.size()) continue;
       const auto& pt = skel.parts[pi];
-      if (skin_group_for_part(pt.name) != target_group) continue;
       if (pt.positions.empty() || pt.indices.size() < 3u) continue;
       if (!present) first_part_idx = pi;
       present = true;
@@ -306,6 +306,14 @@ struct SkinShellGrid {
     max_cx = present ? static_cast<int>(std::floor(bmax.x / cell_size)) + 1 : 0;
     min_cz = present ? static_cast<int>(std::floor(bmin.z / cell_size)) - 1 : 0;
     max_cz = present ? static_cast<int>(std::floor(bmax.z / cell_size)) + 1 : 0;
+  }
+
+  void build(const ProceduralSkeleton& skel, int target_group, float h_m) {
+    std::vector<size_t> idxs;
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+      if (skin_group_for_part(skel.parts[pi].name) == target_group) idxs.push_back(pi);
+    }
+    build_parts(skel, idxs, h_m);
   }
 
   struct QueryHit {
@@ -467,6 +475,28 @@ struct SkinShellGrid {
     out.skin_normal = n_pseudo;
     out.skin_part_idx = tr.part_idx;
     return out;
+  }
+
+  /// Returns exact penetration depth in meters if `p` is strictly inside this closed mesh beyond `tol_m`, else 0.
+  float query_inside_depth_m(const V3& p, float tol_m, int min_votes = 3) {
+    if (!present || p.x < bmin.x || p.x > bmax.x || p.y < bmin.y || p.y > bmax.y || p.z < bmin.z || p.z > bmax.z) {
+      return 0.0f;
+    }
+    const int votes = count_horizontal_inside_votes(p);
+    if (votes < min_votes) return 0.0f;
+    if (const auto h = query_local(p, 0, 2); h.found) {
+      return (min_votes < 3 && h.signed_dist_m >= 0.0f) ? 0.0f : ((h.abs_dist_m > tol_m) ? h.abs_dist_m : 0.0f);
+    }
+    if (votes < 3) return 0.0f;
+    if (const auto h_wide = query_local(p, 0, 4); h_wide.found) {
+      return (h_wide.abs_dist_m > tol_m) ? h_wide.abs_dist_m : 0.0f;
+    }
+    float best_d2 = 1e30f;
+    if (tris.size() <= 12000u) {
+      for (const auto& tr : tris) best_d2 = std::min(best_d2, closest_point_on_triangle(p, tr.a, tr.b, tr.c).dist2);
+    }
+    const float dist = (best_d2 < 1e29f) ? std::sqrt(std::max(0.0f, best_d2)) : (4.0f * cell_size);
+    return (dist > tol_m) ? dist : 0.0f;
   }
 };
 
@@ -680,6 +710,121 @@ inline float wendland_c2(float r01) noexcept {
   const float q = 1.0f - r01;
   const float q2 = q * q;
   return q2 * q2 * (1.0f + 4.0f * r01);
+}
+
+inline bool is_finite3(const V3& v) noexcept {
+  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+inline V3 mesh_v3(const ProceduralBoneMesh& m, size_t vi) noexcept {
+  return {m.positions[vi * 3u], m.positions[vi * 3u + 1u], m.positions[vi * 3u + 2u]};
+}
+
+enum class OrganGroup : uint8_t {
+  Unknown = 0u, Heart, LungL, LungR, RespShared, Diaphragm, Liver, Pancreas, Spleen,
+  UpperGI, SmallIntestine, LargeIntestine, GiShared, KidneyL, KidneyR, Kidneys,
+  RenalShared, Adrenal, Brain, SpinalCord, Endocrine, Reproductive, Lymphatic,
+};
+
+OrganGroup classify_organ_group(std::string_view n) noexcept {
+  if (starts_with(n, "Organ_Heart") || starts_with(n, "Organ_Pericard") || starts_with(n, "Organ_Coronary") ||
+      starts_with(n, "Organ_Cardiac") || n == "Organ_GreatVessels") return OrganGroup::Heart;
+  if (starts_with(n, "Organ_LungL") || starts_with(n, "Organ_LeftLung") || starts_with(n, "Organ_PleuraL")) return OrganGroup::LungL;
+  if (starts_with(n, "Organ_LungR") || starts_with(n, "Organ_RightLung") || starts_with(n, "Organ_PleuraR")) return OrganGroup::LungR;
+  if (n == "Organ_BronchialTree" || n == "Organ_ParietalPleura" || n == "Organ_TracheaLarynx" || starts_with(n, "Organ_Pleura")) return OrganGroup::RespShared;
+  if (n == "Organ_Diaphragm") return OrganGroup::Diaphragm;
+  if (n == "Organ_Liver" || n == "Organ_PortalHepaticVessels" || n == "Organ_GallbladderBiliary") return OrganGroup::Liver;
+  if (n == "Organ_Pancreas") return OrganGroup::Pancreas;
+  if (n == "Organ_Spleen") return OrganGroup::Spleen;
+  if (n == "Organ_UpperGI" || starts_with(n, "Organ_Stomach") || starts_with(n, "Organ_Esophagus") || starts_with(n, "Organ_Duodenum")) return OrganGroup::UpperGI;
+  if (n == "Organ_SmallIntestine") return OrganGroup::SmallIntestine;
+  if (n == "Organ_LargeIntestine") return OrganGroup::LargeIntestine;
+  if (n == "Organ_GiMesentery" || n == "Organ_GiVessels") return OrganGroup::GiShared;
+  if (starts_with(n, "Organ_KidneyL") || starts_with(n, "Organ_LeftKidney")) return OrganGroup::KidneyL;
+  if (starts_with(n, "Organ_KidneyR") || starts_with(n, "Organ_RightKidney")) return OrganGroup::KidneyR;
+  if (n == "Organ_Kidneys") return OrganGroup::Kidneys;
+  if (n == "Organ_RenalVessels" || n == "Organ_UretersBladder") return OrganGroup::RenalShared;
+  if (starts_with(n, "Organ_Adrenal")) return OrganGroup::Adrenal;
+  if (starts_with(n, "Organ_Cerebr") || starts_with(n, "Organ_DeepBrain") || starts_with(n, "Organ_Meninges") || starts_with(n, "Organ_Brain")) return OrganGroup::Brain;
+  if (n == "Organ_SpinalCord") return OrganGroup::SpinalCord;
+  if (starts_with(n, "Organ_Endocrine")) return OrganGroup::Endocrine;
+  if (starts_with(n, "Organ_Reproductive")) return OrganGroup::Reproductive;
+  if (starts_with(n, "Organ_Lymph")) return OrganGroup::Lymphatic;
+  return OrganGroup::Unknown;
+}
+
+bool is_enclosing_organ_sac(std::string_view n) noexcept {
+  return n == "Organ_Pericardium" || n == "Organ_HeartPericardium" ||
+         n == "Organ_ParietalPleura" || starts_with(n, "Organ_Meninges");
+}
+
+bool are_organ_parts_exempt(std::string_view a, OrganGroup ga, std::string_view b, OrganGroup gb) noexcept {
+  if (a == b || (ga != OrganGroup::Unknown && ga == gb)) return true;
+  auto sym = [&](OrganGroup x, OrganGroup y) noexcept { return (ga == x && gb == y) || (ga == y && gb == x); };
+  return sym(OrganGroup::RespShared, OrganGroup::LungL) || sym(OrganGroup::RespShared, OrganGroup::LungR) ||
+         sym(OrganGroup::GiShared, OrganGroup::UpperGI) || sym(OrganGroup::GiShared, OrganGroup::SmallIntestine) ||
+         sym(OrganGroup::GiShared, OrganGroup::LargeIntestine) || sym(OrganGroup::RenalShared, OrganGroup::Kidneys) ||
+         sym(OrganGroup::RenalShared, OrganGroup::KidneyL) || sym(OrganGroup::RenalShared, OrganGroup::KidneyR) ||
+         sym(OrganGroup::Brain, OrganGroup::SpinalCord);
+}
+
+bool is_rib_cage_part(std::string_view n) noexcept {
+  return starts_with(n, "Rib") || starts_with(n, "Sternum") || starts_with(n, "Manubrium") ||
+         starts_with(n, "Xiphoid") || starts_with(n, "CostalCartilage");
+}
+
+bool is_skeletal_cage_bone(const ProceduralBoneMesh& pt) noexcept {
+  const std::string_view n = pt.name;
+  if (is_external_or_exempt_part(n, pt.material) || starts_with(n, "Organ_") || starts_with(n, "Muscles_") ||
+      starts_with(n, "Adipose_") || starts_with(n, "Fascia_") || starts_with(n, "Vascular_") ||
+      starts_with(n, "Nerves_") || starts_with(n, "Lymph_") || starts_with(n, "Ligaments_")) return false;
+  if (is_rib_cage_part(n) || starts_with(n, "Pelvis") || n == "Sacrum" ||
+      starts_with(n, "Coccyx") || starts_with(n, "PubicSymphysis") || starts_with(n, "Vertebra")) return true;
+  return n.size() >= 2u && (n[0] == 'T' || n[0] == 'L') && n[1] >= '0' && n[1] <= '9' &&
+         !contains_sv(n, "CaudaEquina") && !contains_sv(n, "Nerve");
+}
+
+inline bool aabb_overlaps(const V3& a0, const V3& a1, const V3& b0, const V3& b1) noexcept {
+  return a0.x <= b1.x && a1.x >= b0.x && a0.y <= b1.y && a1.y >= b0.y && a0.z <= b1.z && a1.z >= b0.z;
+}
+
+float compute_mesh_volume_and_centroid(
+    const ProceduralBoneMesh& m, V3& out_ctr, V3& out_bmin, V3& out_bmax, size_t& non_finite) noexcept {
+  out_bmin = {1e9f, 1e9f, 1e9f};
+  out_bmax = {-1e9f, -1e9f, -1e9f};
+  out_ctr = {};
+  const size_t nv = m.positions.size() / 3u;
+  double sx = 0.0, sy = 0.0, sz = 0.0;
+  size_t valid_v = 0u;
+  for (size_t i = 0u; i < nv; ++i) {
+    const V3 p = mesh_v3(m, i);
+    if (!is_finite3(p)) { ++non_finite; continue; }
+    out_bmin = {std::min(out_bmin.x, p.x), std::min(out_bmin.y, p.y), std::min(out_bmin.z, p.z)};
+    out_bmax = {std::max(out_bmax.x, p.x), std::max(out_bmax.y, p.y), std::max(out_bmax.z, p.z)};
+    sx += static_cast<double>(p.x); sy += static_cast<double>(p.y); sz += static_cast<double>(p.z);
+    ++valid_v;
+  }
+  if (valid_v == 0u) return 0.0f;
+  const double inv_v = 1.0 / static_cast<double>(valid_v);
+  const V3 ref{static_cast<float>(sx * inv_v), static_cast<float>(sy * inv_v), static_cast<float>(sz * inv_v)};
+  out_ctr = ref;
+  double v6 = 0.0, cx6 = 0.0, cy6 = 0.0, cz6 = 0.0;
+  for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
+    const uint32_t i0 = m.indices[t], i1 = m.indices[t + 1u], i2 = m.indices[t + 2u];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    const V3 a = mesh_v3(m, i0) - ref, b = mesh_v3(m, i1) - ref, c = mesh_v3(m, i2) - ref;
+    if (!is_finite3(a) || !is_finite3(b) || !is_finite3(c)) continue;
+    const double dv6 = static_cast<double>(dot3(a, cross3(b, c)));
+    v6 += dv6;
+    cx6 += dv6 * static_cast<double>(a.x + b.x + c.x);
+    cy6 += dv6 * static_cast<double>(a.y + b.y + c.y);
+    cz6 += dv6 * static_cast<double>(a.z + b.z + c.z);
+  }
+  if (std::fabs(v6) > 1e-12) {
+    const double inv4v = 1.0 / (4.0 * v6);
+    out_ctr = {ref.x + static_cast<float>(cx6 * inv4v), ref.y + static_cast<float>(cy6 * inv4v),
+               ref.z + static_cast<float>(cz6 * inv4v)};
+  }
+  return static_cast<float>(std::fabs(v6) / 6.0);
 }
 
 }  // namespace
@@ -1097,6 +1242,206 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
                 out.skin_vertices_adjusted, out.max_skin_push_mm);
   }
   return out;
+}
+
+InternalOrganPackingAuditReport audit_internal_organ_packing(
+    const ProceduralSkeleton& skel,
+    const InternalOrganPackingAuditOptions& opt) {
+  InternalOrganPackingAuditReport rep{};
+  const float tol_m = std::max(0.0f, opt.overlap_tolerance_mm) * 0.001f;
+  size_t non_finite = 0u;
+
+  struct OrganEntry {
+    size_t part_idx = 0u;
+    OrganGroup group = OrganGroup::Unknown;
+    bool is_sac = false, is_cns = false, grid_built = false;
+    float vol_m3 = 0.0f;
+    V3 ctr{}, bmin{}, bmax{};
+    SkinShellGrid grid{};
+  };
+
+  std::vector<OrganEntry> organs;
+  std::array<bool, 32> group_has_solid{};
+  for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    const auto& pt = skel.parts[pi];
+    if (!starts_with(pt.name, "Organ_") || pt.positions.empty() || pt.indices.size() < 3u) continue;
+    OrganEntry oe{};
+    oe.part_idx = pi;
+    oe.group = classify_organ_group(pt.name);
+    oe.is_sac = is_enclosing_organ_sac(pt.name);
+    oe.is_cns = (oe.group == OrganGroup::Brain || oe.group == OrganGroup::SpinalCord);
+    oe.vol_m3 = compute_mesh_volume_and_centroid(pt, oe.ctr, oe.bmin, oe.bmax, non_finite);
+    const size_t gi = static_cast<size_t>(oe.group);
+    if (!oe.is_sac && gi < group_has_solid.size()) group_has_solid[gi] = true;
+    organs.push_back(std::move(oe));
+  }
+  rep.organs_audited = organs.size();
+
+  double total_vol_m3 = 0.0;
+  for (const auto& oe : organs) {
+    const size_t gi = static_cast<size_t>(oe.group);
+    if (!(oe.is_sac && gi < group_has_solid.size() && group_has_solid[gi])) {
+      total_vol_m3 += static_cast<double>(oe.vol_m3);
+    }
+  }
+  rep.total_visceral_volume_liters = static_cast<float>(total_vol_m3 * 1000.0);
+
+  auto ensure_grid = [&](OrganEntry& oe) {
+    if (oe.grid_built) return;
+    oe.grid_built = true;
+    if (oe.vol_m3 <= 1e-8f) return;
+    const V3 ext = oe.bmax - oe.bmin;
+    oe.grid.build_parts(skel, {oe.part_idx}, std::clamp(std::max({ext.x, ext.y, ext.z}) * 0.10f, 0.006f, 0.022f));
+  };
+  auto check_verts_in_grid = [&](const ProceduralBoneMesh& src, SkinShellGrid& dst, int min_votes,
+                                 size_t& hit_verts, float& max_d_m) {
+    if (!dst.present) return;
+    const size_t nv = src.positions.size() / 3u;
+    for (size_t vi = 0u; vi < nv; ++vi) {
+      const V3 p = mesh_v3(src, vi);
+      if (!is_finite3(p)) continue;
+      const float d_m = dst.query_inside_depth_m(p, tol_m, min_votes);
+      if (d_m > 0.0f) { ++hit_verts; max_d_m = std::max(max_d_m, d_m); }
+    }
+  };
+
+  // 1. Inter-organ 3D interpenetration audit (exempting intra-organ sub-parts).
+  for (size_t i = 0u; i < organs.size(); ++i) {
+    for (size_t j = i + 1u; j < organs.size(); ++j) {
+      const auto& pt_a = skel.parts[organs[i].part_idx];
+      const auto& pt_b = skel.parts[organs[j].part_idx];
+      if (are_organ_parts_exempt(pt_a.name, organs[i].group, pt_b.name, organs[j].group)) continue;
+      ++rep.organ_pairs_checked;
+      if (!aabb_overlaps(organs[i].bmin, organs[i].bmax, organs[j].bmin, organs[j].bmax)) continue;
+      ensure_grid(organs[i]);
+      ensure_grid(organs[j]);
+      size_t pair_verts = 0u;
+      float pair_max_m = 0.0f;
+      check_verts_in_grid(pt_a, organs[j].grid, 3, pair_verts, pair_max_m);
+      check_verts_in_grid(pt_b, organs[i].grid, 3, pair_verts, pair_max_m);
+      if (pair_verts > 0u) {
+        const float depth_mm = pair_max_m * 1000.0f;
+        ++rep.organ_organ_overlap_pairs;
+        rep.organ_organ_overlap_verts += pair_verts;
+        rep.max_organ_overlap_mm = std::max(rep.max_organ_overlap_mm, depth_mm);
+        rep.top_overlaps.push_back({pt_a.name, pt_b.name, pair_verts, depth_mm});
+      }
+    }
+  }
+  std::sort(rep.top_overlaps.begin(), rep.top_overlaps.end(),
+            [](const OrganOverlapRecord& a, const OrganOverlapRecord& b) {
+              return (a.max_depth_mm != b.max_depth_mm) ? (a.max_depth_mm > b.max_depth_mm)
+                                                        : (a.overlap_verts > b.overlap_verts);
+            });
+  if (rep.top_overlaps.size() > 16u) rep.top_overlaps.resize(16u);
+
+  // 2. Organ-to-skeletal-cage cortical intrusion audit (ribs, sternum, spine, pelvis).
+  if (opt.check_organ_bone && !organs.empty()) {
+    std::vector<size_t> cage_bones;
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+      const auto& pt = skel.parts[pi];
+      if (!pt.positions.empty() && pt.indices.size() >= 3u && is_skeletal_cage_bone(pt)) cage_bones.push_back(pi);
+    }
+    if (!cage_bones.empty()) {
+      SkinShellGrid bone_grid{};
+      bone_grid.build_parts(skel, cage_bones, 0.012f);
+      float max_bone_m = 0.0f;
+      for (const auto& oe : organs) {
+        if (!oe.is_cns && aabb_overlaps(oe.bmin, oe.bmax, bone_grid.bmin, bone_grid.bmax)) {
+          check_verts_in_grid(skel.parts[oe.part_idx], bone_grid, 2, rep.organ_bone_overlap_verts, max_bone_m);
+        }
+      }
+      rep.max_organ_bone_overlap_mm = max_bone_m * 1000.0f;
+    }
+  }
+
+  // 3. Cavity centering symmetry & rib/viscera dermal clearances inside live outer skin envelope.
+  if (opt.check_cavity_centering) {
+    const ProceduralBoneMesh* skin_tor = nullptr;
+    for (const auto& pt : skel.parts) {
+      if (pt.name == "Skin_IntegumentTorso" && !pt.positions.empty() && pt.indices.size() >= 3u) {
+        skin_tor = &pt;
+        break;
+      }
+    }
+    double ox_w = 0.0, oz_w = 0.0, ow_sum = 0.0;
+    float org_y0 = 1e9f, org_y1 = -1e9f;
+    for (const auto& oe : organs) {
+      if (oe.is_cns || oe.is_sac) continue;
+      const double w = (oe.vol_m3 > 1e-8f) ? static_cast<double>(oe.vol_m3) : 1e-6;
+      ox_w += static_cast<double>(oe.ctr.x) * w;
+      oz_w += static_cast<double>(oe.ctr.z) * w;
+      ow_sum += w;
+      org_y0 = std::min(org_y0, oe.bmin.y);
+      org_y1 = std::max(org_y1, oe.bmax.y);
+    }
+    if (skin_tor && ow_sum > 0.0) {
+      const float org_cx = static_cast<float>(ox_w / ow_sum), org_cz = static_cast<float>(oz_w / ow_sum);
+      const size_t snv = skin_tor->positions.size() / 3u;
+      auto skin_xz_center = [&](bool clamp_y, float& sx, float& sz) -> bool {
+        double ax = 0.0, az = 0.0, asum = 0.0;
+        for (size_t t = 0u; t + 2u < skin_tor->indices.size(); t += 3u) {
+          const uint32_t i0 = skin_tor->indices[t], i1 = skin_tor->indices[t + 1u], i2 = skin_tor->indices[t + 2u];
+          if (i0 >= snv || i1 >= snv || i2 >= snv) continue;
+          const V3 p0 = mesh_v3(*skin_tor, i0), p1 = mesh_v3(*skin_tor, i1), p2 = mesh_v3(*skin_tor, i2);
+          const V3 tc = (p0 + p1 + p2) * (1.0f / 3.0f);
+          if (clamp_y && (tc.y < org_y0 || tc.y > org_y1)) continue;
+          const double w = static_cast<double>(len3(cross3(p1 - p0, p2 - p0)));
+          if (w <= 1e-12 || !std::isfinite(w)) continue;
+          ax += static_cast<double>(tc.x) * w; az += static_cast<double>(tc.z) * w; asum += w;
+        }
+        if (asum <= 1e-9) return false;
+        sx = static_cast<float>(ax / asum); sz = static_cast<float>(az / asum);
+        return true;
+      };
+      float sk_cx = 0.0f, sk_cz = 0.0f;
+      if (skin_xz_center(true, sk_cx, sk_cz) || skin_xz_center(false, sk_cx, sk_cz)) {
+        rep.cavity_center_offset_mm = std::hypot(org_cx - sk_cx, org_cz - sk_cz) * 1000.0f;
+      }
+    }
+
+    EnvelopeIndex env{};
+    env.build(skel);
+    if (env.skin_parts > 0u && env.skin_tris > 0u) {
+      auto min_part_clr = [&](const ProceduralBoneMesh& pt, float& cur_min) {
+        const size_t nv = pt.positions.size() / 3u;
+        for (size_t vi = 0u; vi < nv; ++vi) {
+          const V3 p = mesh_v3(pt, vi);
+          if (!is_finite3(p) || vertex_outside_partial_skin_cuffs(p, env)) continue;
+          if (const auto h = env.query_union(p); h.found) {
+            cur_min = std::min(cur_min, -h.signed_dist_m * 1000.0f);
+          }
+        }
+      };
+      for (const auto& oe : organs) {
+        const auto& pt = skel.parts[oe.part_idx];
+        if (env.groups[1].present || !part_is_cranial_head(pt.name)) {
+          min_part_clr(pt, rep.min_viscera_skin_clearance_mm);
+        }
+      }
+      for (const auto& pt : skel.parts) {
+        if (!pt.positions.empty() && is_rib_cage_part(pt.name)) min_part_clr(pt, rep.min_rib_skin_clearance_mm);
+      }
+    }
+  }
+
+  rep.valid = (non_finite == 0u);
+  if (opt.emit_console_report) {
+    std::printf(
+        "[ORGAN PACKING] organs=%zu pairs=%zu overlap_pairs=%zu overlap_verts=%zu max_overlap=%.2f mm | "
+        "bone_verts=%zu max_bone=%.2f mm | center_off=%.2f mm | min_clr(rib=%.2f, visc=%.2f mm) | vol=%.2f L\n",
+        rep.organs_audited, rep.organ_pairs_checked, rep.organ_organ_overlap_pairs,
+        rep.organ_organ_overlap_verts, rep.max_organ_overlap_mm, rep.organ_bone_overlap_verts,
+        rep.max_organ_bone_overlap_mm, rep.cavity_center_offset_mm, rep.min_rib_skin_clearance_mm,
+        rep.min_viscera_skin_clearance_mm, rep.total_visceral_volume_liters);
+    const size_t n_show = std::min<size_t>(8u, rep.top_overlaps.size());
+    for (size_t i = 0u; i < n_show; ++i) {
+      const auto& ov = rep.top_overlaps[i];
+      std::printf("  [OVERLAP] %-26s <-> %-26s: verts=%4zu max=%.2f mm\n",
+                  ov.organ_a.c_str(), ov.organ_b.c_str(), ov.overlap_verts, ov.max_depth_mm);
+    }
+  }
+  return rep;
 }
 
 }  // namespace bs::anatomy

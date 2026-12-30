@@ -321,17 +321,19 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kMU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-        const float x_off = s * (-0.0096f + 0.0196f * u) * st_scale;
-        const float arc = std::sin(u * kPi);
-        const float med_rise = 0.0013f * std::pow(1.0f - u, 2.2f);
-        const float lat_rise = 0.0018f * std::pow(u, 2.1f);
-        const float y_base_m = is_hannah_fiss ? -0.00445f : -0.00515f;
-        const float y_off = (y_base_m - 0.00085f * arc + med_rise + lat_rise) * st_scale +
+        const float x_off = s * (-0.0084f + 0.0168f * u) * st_scale;
+        const float arc = std::max(0.0f, std::sin(u * kPi));
+        const float end_t = std::pow(arc, 1.35f);
+        const float med_rise = 0.0012f * std::pow(1.0f - u, 2.2f);
+        const float lat_rise = 0.0014f * std::pow(u, 2.1f);
+        const float y_base_m = is_hannah_fiss ? -0.00455f : -0.00525f;
+        const float y_off = (y_base_m - 0.00080f * arc + med_rise + lat_rise) * st_scale +
                             lo_lid_lift * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
         const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_off * y_off));
-        const float h_men = (0.00018f + 0.00048f * arc) * st_scale;
-        const float d_men = (0.00022f + 0.00054f * arc) * st_scale;
+        const float h_men = (0.00042f * end_t) * st_scale;
+        const float d_men = (0.00044f * end_t) * st_scale;
+        const float tip_recess = -0.00048f * (1.0f - end_t) * st_scale;
         const float lat_rad = std::clamp(x_off / std::max(1e-5f, r_globe), -0.78f, 0.78f);
         for (int iv = 0; iv < kMV; ++iv) {
           // Concave quarter-round meniscus arc from top sclera contact (t=0) down-and-forward onto waterline (t=1),
@@ -345,12 +347,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
             const float th_c = tv * 0.5f * kPi;
             // Concave meniscus profile: bows gently INWARD toward the lid-sclera trough!
             dy_m = h_men * (1.0f - std::sin(th_c));
-            dz_m = d_men * (1.0f - std::cos(th_c)) + 0.00008f * st_scale;
+            dz_m = d_men * (1.0f - std::cos(th_c)) + 0.00005f * end_t * st_scale + tip_recess;
             n_m = norm3({lat_rad * 0.28f, 0.26f + 0.58f * tv, 0.94f - 0.26f * tv});
           } else {
             const float tb = (v_ang - 0.667f) / 0.333f;  // hidden return back along lid-sclera trough
             dy_m = h_men * tb * 0.25f;
-            dz_m = d_men * (1.0f - tb) + 0.00004f * st_scale;
+            dz_m = d_men * (1.0f - tb) + tip_recess;
             n_m = norm3({lat_rad * 0.20f, 0.45f, 0.87f});
           }
           push_v(ec + V3{x_off, y_off + dy_m, z_scl + dz_m}, n_m,
@@ -380,16 +382,18 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
-        const float x_off = s * (-0.0112f + 0.0226f * u) * st_scale;
-        const float arc = std::sin(u * kPi);
-        const float med_rise = 0.0012f * std::pow(1.0f - u, 2.2f);
-        const float lat_rise = 0.0014f * std::pow(u, 2.1f);
-        const float y_base_w = is_hannah_fiss ? -0.00465f : -0.00565f;
-        const float y_back = (y_base_w - 0.00095f * arc + med_rise + lat_rise) * st_scale +
+        const float x_off = s * (-0.0094f + 0.0188f * u) * st_scale;
+        const float arc = std::max(0.0f, std::sin(u * kPi));
+        const float end_t = std::pow(arc, 1.35f);
+        const float med_rise = 0.0011f * std::pow(1.0f - u, 2.2f);
+        const float lat_rise = 0.0012f * std::pow(u, 2.1f);
+        const float y_base_w = is_hannah_fiss ? -0.00475f : -0.00570f;
+        const float y_back = (y_base_w - 0.00090f * arc + med_rise + lat_rise) * st_scale +
                              lo_lid_lift * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00008f * st_scale;
-        const float shelf_d = (0.00072f + 0.00042f * arc) * (0.65f + 0.35f * arc) * st_scale;
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) +
+                             (0.00004f * end_t - 0.00055f * (1.0f - end_t)) * st_scale;
+        const float shelf_d = (0.00088f * end_t) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 under Skin_HeadFace shelf
           const float pz = z_back + shelf_d * std::sin(v * 0.5f * kPi);

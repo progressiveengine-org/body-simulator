@@ -106,6 +106,8 @@ add_library(bs_core STATIC
   src/anatomy/soft_tissue_pose_deform.cpp
   src/anatomy/soft_tissue_biomechanics.cpp
   src/anatomy/containment_audit.cpp
+  src/anatomy/volumetric_cavity_warp.cpp
+  src/anatomy/visceral_packing_solver.cpp
   src/anatomy/volumetric_shell_adapter.cpp
   src/anatomy/anatomy_realism_validator.cpp
   src/anatomy/clothing_realism_validator.cpp

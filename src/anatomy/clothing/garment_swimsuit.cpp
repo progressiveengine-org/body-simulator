@@ -248,13 +248,13 @@ float eval_hannah_swimsuit_sdf(const V3& p, const NeckAnchor& na, float z_mid, f
   const float sh_top_w = smoothstep01(1.405f, 1.462f, yh);
   const float d_arm = (d_arm_front * w_arm_f + d_arm_back * (1.0f - w_arm_f)) * (1.0f - sh_top_w) + (0.106f - axh) * sh_top_w;
 
-  // Watertight gusset + rounded athletic lateral hip arch (`0.946` soft-capped, zero corner tab)
-  // + convex cheek-hugging back glute curve (`pow 1.56`) matching `back_body_white_swimsuit_2k.png`!
-  const float u_lf = clamp01((axh - 0.012f) / (0.160f - 0.012f));
-  const float u_lb = clamp01((axh - 0.016f) / (0.162f - 0.016f));
-  const float hip_round_f = 1.0f - 0.04f * smoothstep01(0.84f, 1.00f, u_lf);
-  const float y_leg = (0.752f + 0.194f * std::pow(u_lf, 0.96f) * hip_round_f) * w_front +
-                      (0.748f + 0.196f * std::pow(u_lb, 1.56f)) * (1.0f - w_front);
+  // Classic athletic rounded front leg cut & full cheek-hugging back gluteal coverage matching
+  // `front_body_swimsuit_2k.png` + `back_body_white_swimsuit_2k.png` 1:1 (smooth hip arch, zero V-tanga!)
+  const float u_lf = clamp01((axh - 0.018f) / (0.160f - 0.018f));
+  const float u_lb = clamp01((axh - 0.020f) / (0.162f - 0.020f));
+  const float hip_round_f = 1.0f - 0.03f * smoothstep01(0.84f, 1.00f, u_lf);
+  const float y_leg = (0.750f + 0.166f * std::pow(u_lf, 1.28f) * hip_round_f) * w_front +
+                      (0.748f + 0.168f * std::pow(u_lb, 2.35f)) * (1.0f - w_front);
   const float d_leg = (yh - y_leg) * 0.74f;
   const float d_upper = swim_smin(d_neck, d_arm, 0.008f);
   return std::min({d_neck_cyl, d_top, swim_smin(d_upper, d_leg, 0.012f)});
@@ -781,32 +781,36 @@ void emit_swim_bound_ribbon(
   }
 }
 
-/// Watertight curved perineal gusset panel bridging across the `|x| <= 0.028` thigh-root cleft
-/// so front, back, and 180-deg split renders have zero center pinhole (`joint 0 = pelvis` rigid bind).
+/// Recessed internal perineal gusset liner tucked strictly underneath the thigh-root cleft
+/// (`|ang| <= 20 deg`, `-2.8 mm` inside outer shell) so front/back views show ONE continuous
+/// smooth swimsuit surface with ZERO visible patch while keeping the underside watertight.
 void append_swim_gusset_bridge(
     ProceduralBoneMesh& dst, const SwimClippedMesh& m, float z_mid, float h_scale, uint8_t body_mat) {
-  constexpr int kNArc = 22;
-  constexpr int kNX = 9;
+  constexpr int kNArc = 14;
+  constexpr int kNX = 7;
   const float yc = 0.855f * h_scale;
   std::array<float, kNArc> r_arc{};
   r_arc.fill(-1.0f);
   for (int ia = 0; ia < kNArc; ++ia) {
     const float u = static_cast<float>(ia) / static_cast<float>(kNArc - 1);
-    const float ang = -1.10f + 2.20f * u;  // -63 deg (back) -> 0 (bottom) -> +63 deg (front)
+    const float ang = -0.36f + 0.72f * u;  // Strictly hidden inferior perineal floor (-20 deg .. +20 deg)
     const float d_z = std::sin(ang), d_y = -std::cos(ang);
-    float best_r = -1.0f;
+    float sum_r = 0.0f;
+    int cnt_r = 0;
     for (const auto& sv : m.verts) {
       const float axh = std::fabs(sv.pos.x) / h_scale;
-      if (axh < 0.006f || axh > 0.036f) continue;
+      if (axh < 0.005f || axh > 0.032f) continue;
       const float ry = sv.pos.y - yc, rz = sv.pos.z - z_mid;
       const float rl = std::hypot(ry, rz);
-      if (rl < 0.045f * h_scale || rl > 0.165f * h_scale) continue;
+      if (rl < 0.045f * h_scale || rl > 0.155f * h_scale) continue;
       const float cs = (ry * d_y + rz * d_z) / rl;
-      if (cs > 0.965f && rl > best_r) best_r = rl;
+      if (cs > 0.965f) {
+        sum_r += rl;
+        ++cnt_r;
+      }
     }
-    r_arc[static_cast<size_t>(ia)] = best_r;
+    if (cnt_r > 0) r_arc[static_cast<size_t>(ia)] = sum_r / static_cast<float>(cnt_r);
   }
-  // Fill any sparse arc samples & smooth radially so the gusset forms one taut fabric curve
   for (int pass = 0; pass < 6; ++pass) {
     auto nxt = r_arc;
     for (int ia = 0; ia < kNArc; ++ia) {
@@ -827,21 +831,21 @@ void append_swim_gusset_bridge(
   const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
   for (int ia = 0; ia < kNArc; ++ia) {
     const float u = static_cast<float>(ia) / static_cast<float>(kNArc - 1);
-    const float ang = -1.10f + 2.20f * u;
+    const float ang = -0.36f + 0.72f * u;
     const float d_z = std::sin(ang), d_y = -std::cos(ang);
-    const float end_tuck = -0.0026f * h_scale * std::pow(std::fabs(u * 2.0f - 1.0f), 3.0f);
-    const float half_w = (0.024f + 0.006f * std::fabs(d_z)) * h_scale;
-    const float r_base = r_arc[static_cast<size_t>(ia)] + 0.0002f * h_scale + end_tuck;
+    const float end_tuck = -0.0036f * h_scale * std::pow(std::fabs(u * 2.0f - 1.0f), 2.0f);
+    const float half_w = 0.020f * h_scale;
+    const float r_base = r_arc[static_cast<size_t>(ia)] - 0.0028f * h_scale + end_tuck;
     for (int ix = 0; ix < kNX; ++ix) {
       const float sx = -1.0f + 2.0f * static_cast<float>(ix) / static_cast<float>(kNX - 1);
-      const float tuck = -0.0012f * h_scale * sx * sx;
+      const float tuck = -0.0018f * h_scale * sx * sx;
       const float r_pt = r_base + tuck;
       const V3 pos{sx * half_w, yc + d_y * r_pt, z_mid + d_z * r_pt};
       const V3 nrm = norm3({sx * 0.14f, d_y, d_z});
       dst.positions.insert(dst.positions.end(), {pos.x, pos.y, pos.z});
       dst.normals.insert(dst.normals.end(), {nrm.x, nrm.y, nrm.z});
       dst.vertex_material.push_back(body_mat);
-      dst.vertex_ao.push_back(static_cast<uint8_t>(236u - static_cast<uint8_t>(std::fabs(sx) * 14.0f)));
+      dst.vertex_ao.push_back(static_cast<uint8_t>(216u - static_cast<uint8_t>(std::fabs(sx) * 14.0f)));
       dst.vertex_joint_id.push_back(0u);
       dst.vertex_joint_id_b.push_back(0u);
       dst.vertex_joint_w_a.push_back(1.0f);
