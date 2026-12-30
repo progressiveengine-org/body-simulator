@@ -226,7 +226,7 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       // ultra-fine silky overlapping warm honey-ash blonde strands + delicate temple wisps & flyaways!
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0085f; c.strand_rad_m = 0.00058f;
+      c.gravity = 0.24f; c.lift_m = 0.0125f; c.strand_rad_m = 0.00058f;
       c.flyaway_frac = 0.12f; c.base_clumps = 5800u; c.segs_per_strand = 10; c.ribbon_aspect = 1.48f;
       c.gather = GatherKind::HighPonytail;
       break;

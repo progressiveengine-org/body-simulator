@@ -135,9 +135,9 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   // Simultaneously solved on 308K 3D Head Scan + Front 2K + Left/Right Profile 2K + Left Ear 2K
   // directly from clean BFAC0001 baseline (0.0000 mm collar drift, 0 ear crush, 0 nape hump).
   CraniofacialParametricSpec s{};
-  s.crown_dy_mm       = -2.2f;   // Sleek natural European skull vault height (eliminates v249 domed top!)
-  s.fh_upper_dz_mm    =  3.6f;   // Tall luminous gently vertical upper forehead matching Side 8K & Full-Head REF
-  s.brow_dz_mm        =  0.8f;
+  s.crown_dy_mm       =  1.4f;   // Natural tall European skull vault matching Side 2K & Front 2K REF
+  s.fh_upper_dz_mm    =  8.0f;   // Upright luminous upper forehead matching Side 2K/8K profile
+  s.brow_dz_mm        =  3.6f;   // Smooth feminine glabella/brow alignment matching Side 2K REF
   s.orbit_open_dz_mm  =  1.8f;
   s.occiput_fwd_mm    = 27.5f;   // Clean compact occiput aligned smoothly over slender upright cervical column
 
@@ -159,17 +159,17 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   s.alar_dx_mm        = -0.5f;
 
   s.philtrum_dz_mm    = -2.4f;   // Delicate concave philtrum sweep below nose matching Best-Skin Side 2K
-  s.up_lip_dz_mm      = -1.3f;   // Soft delicate youthful upper lip matching Side 2K profile
-  s.lo_lip_dz_mm      =  1.2f;   // Balanced delicate lower-lip profile aligned with upper lip
-  s.labiomental_dz_mm =  1.5f;   // Gentle natural labiomental curve above sculpted chin
-  s.chin_dz_mm        =  5.2f;   // Crisp sculpted projecting feminine chin tip (Side 8K & Front 2K!)
+  s.up_lip_dz_mm      = -1.8f;   // Soft delicate youthful upper lip matching Side 2K profile
+  s.lo_lip_dz_mm      =  0.5f;   // Balanced delicate lower-lip profile aligned with upper lip
+  s.labiomental_dz_mm =  0.8f;   // Gentle natural labiomental curve above sculpted chin
+  s.chin_dz_mm        =  8.2f;   // Crisp sculpted projecting feminine chin tip matching Side 2K/8K overlay!
   s.malar_dz_mm       =  1.6f;
-  s.submental_dy_mm   = 12.2f;   // Crisp taut youthful submental contour matching Side 2K/8K profile!
+  s.submental_dy_mm   = 17.0f;   // Taut rising youthful submental floor matching Side 2K/8K profile!
 
-  s.ear_dy_mm         = -0.8f;   // Exact eye-corner to subnasale ear band matching pure-90 Side 8K photo
+  s.ear_dy_mm         =  1.5f;   // Exact eye-corner to subnasale ear band matching Side 2K overlay
   s.ear_dz_mm         = -5.2f;
   s.ear_dx_mm         = -4.6f;   // Seamless tucked ear-to-cheek contour (matches Hannah Front & Side REF!)
-  s.ear_scale_y       =  0.04f;
+  s.ear_scale_y       = -0.02f;
 
   s.neck_ant_dz_mm    = 14.0f;
   s.neck_lat_dx_mm    =  4.5f;
@@ -179,7 +179,7 @@ inline CraniofacialParametricSpec hannah_moeller_craniofacial_spec() noexcept {
   static constexpr float kHannah3D[CraniofacialSurfaceField::kRows][CraniofacialSurfaceField::kCols] = {
       /* dy= -68 */ { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
       /* dy= -46 */ { 0.45f,  1.80f,  0.30f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
-      /* dy= -24 */ {-0.80f, -1.00f, -1.80f, -1.20f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
+      /* dy= -24 */ { 0.60f,  0.40f, -0.20f, -0.40f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
       /* dy=  -4 */ { 0.35f,  0.00f,  0.00f,  0.00f, -0.80f, -1.00f,  0.00f,  0.00f,  0.00f},
       /* dy= +16 */ { 0.50f,  0.80f,  1.10f,  0.40f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
       /* dy= +36 */ { 0.00f, -0.60f,  1.40f, -0.60f, -0.60f, -0.80f,  0.00f,  0.00f,  0.00f},
@@ -306,7 +306,7 @@ inline void apply_craniofacial_parametric_spec(
   const float w_subm = std::exp(-std::pow((dy_l - 0.1125f * hs) / (0.023f * hs), 2.0f)) *
                        (1.0f - smoothstep01(0.022f * hs, 0.052f * hs, ax)) *
                        smoothstep01(hc.z + 0.008f * hs, hc.z + 0.032f * hs, z0) *
-                       (1.0f - smoothstep01(z_mand - 0.016f * hs, z_mand + 0.008f * hs, z0)) * w_head_zone;
+                       (1.0f - smoothstep01(z_mand - 0.022f * hs, z_mand - 0.002f * hs, z0)) * w_head_zone;
   const float w_cm_tuck = std::exp(-std::pow((dy_l - 0.1155f * hs) / (0.020f * hs), 2.0f)) *
                           (1.0f - smoothstep01(0.018f * hs, 0.042f * hs, ax)) *
                           smoothstep01(hc.z + 0.008f * hs, hc.z + 0.030f * hs, z0) *

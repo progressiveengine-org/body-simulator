@@ -578,13 +578,11 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         std::vector<uint32_t> ear_tail_v;
         ear_tail_v.reserve(96u);
         for (size_t i = 0; i < nv; ++i) {
-          if (atlas->facs_weights[i * 8u + 7u] > 16u &&
-            std::fabs(atlas->pos_female[i * 3u]) > 0.0768f &&
-            atlas->pos_female[i * 3u + 1u] <= 1.630f) continue;
+          if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
           const V3& p = f_pos[i];
           if (p.x * s > 0.044f * h_scale &&
               p.y >= ear_min_y + 0.006f * h_scale && p.y <= ear_min_y + 0.032f * h_scale &&
-              p.z >= ear_z_post - 0.024f * h_scale && p.z <= ear_z_post + 0.004f * h_scale &&
+              p.z >= ear_z_post - 0.026f * h_scale && p.z <= ear_z_post - 0.006f * h_scale &&
               atlas->follicles[i * 4u] >= 48u) {
             ear_tail_v.push_back(static_cast<uint32_t>(i));
           }
@@ -642,6 +640,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
               const float uk = static_cast<float>(k) / static_cast<float>(s_sp.size() - 1u);
               s_sp[k].x += sx_j * uk;
               s_sp[k].z += sz_j * uk;
+              s_sp[k] = deflect_around_auricles(s_sp[k]);
             }
             emit_native_hair_curve(
                 scalp_mesh, s_sp, (0.000064f + 0.000024f * rand01(ss + 3u)) * shaft_scale * h_scale,

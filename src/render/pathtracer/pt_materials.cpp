@@ -681,11 +681,18 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float lid_sh = iris_lid_sh + (scl_lid_sh - iris_lid_sh) * scl_blend;
       const float et_luma = 0.2126f * et[0] + 0.7152f * et[1] + 0.0722f * et[2];
       const float blue_eye_lift = smoothstep01(0.14f, 0.30f, et_luma);
-      const float iris_luma_lift = 1.0f + 0.68f * blue_eye_lift * (1.0f - scl_blend) * (1.0f - smoothstep01(0.74f, 0.91f, r_norm));
+      // Oblique corneal-chamber optical attenuation: 1.00x in front portraits (`ndv >= 0.62`, 0% front change!),
+      // smoothly calming grazing-angle cyan glow into authentic shadowed slate-blue at +-84 deg side profile!
+      const float ndv_eye = clamp01(dot3(wo, hit.n_shade));
+      const float eye_front_w = smoothstep01(0.18f, 0.62f, ndv_eye);
+      const float iris_luma_lift = 1.0f + 0.68f * blue_eye_lift * eye_front_w * (1.0f - scl_blend) * (1.0f - smoothstep01(0.74f, 0.91f, r_norm));
       const bool is_clinic_scl = (opt.env_preset == PtEnvPreset::ClinicHannah);
       const V3 scl_gain = lerp3(V3{1.0f, 1.0f, 1.0f},
                                 is_clinic_scl ? V3{1.68f, 1.90f, 2.12f} : V3{1.16f, 1.20f, 1.22f}, scl_blend);
       V3 iris_col = V3{et[0] * scl_gain.x, et[1] * scl_gain.y, et[2] * scl_gain.z} * (lid_sh * iris_luma_lift);
+      const float iris_gr = 0.2126f * iris_col.x + 0.7152f * iris_col.y + 0.0722f * iris_col.z;
+      const float graze_att = 1.0f - (1.0f - (0.58f + 0.42f * eye_front_w)) * (1.0f - scl_blend);
+      iris_col = lerp3(V3{iris_gr, iris_gr, iris_gr}, iris_col, 0.68f + 0.32f * eye_front_w) * graze_att;
       iris_col = lerp3(iris_col, V3{0.028f, 0.020f, 0.015f} * lid_sh, ruff_band * 0.62f);
       iris_col = lerp3(V3{0.0018f, 0.0020f, 0.0032f}, iris_col, ruff_open);
       sp.albedo = clamp_v3(iris_col, 0.0018f, 0.98f);
@@ -1113,7 +1120,8 @@ V3 eval_bsdf_direct(
         const V3 b_e = norm3(cross3(hit.n_shade, t_e));
         const float caust_align = -(dot3(wi, t_e) * (du / 0.34f) + dot3(wi, b_e) * (dv / 0.34f));
         const float rad_env = smoothstep01(0.24f, 0.44f, rn) * (1.0f - smoothstep01(0.76f, 0.94f, rn));
-        const float caust_gain = 1.0f + rad_env * (0.64f * smoothstep01(0.02f, 0.72f, caust_align) -
+        const float caust_view = smoothstep01(0.18f, 0.58f, ndv);
+        const float caust_gain = 1.0f + rad_env * (0.64f * caust_view * smoothstep01(0.02f, 0.72f, caust_align) -
                                                    0.18f * smoothstep01(0.10f, 0.75f, -caust_align));
         diff_col = clamp_v3(diff_col * caust_gain, 0.0f, 0.96f);
       }
