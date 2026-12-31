@@ -35,6 +35,7 @@
 
 #include "anatomy/skeleton_rig.h"
 #include "physics/hair_dynamic_animator.h"
+#include "physics/urinary_posture_biomechanics.h"
 
 namespace bs::physics {
 
@@ -151,22 +152,26 @@ enum class HumanActionId : uint16_t {
   HipSway = 58u,
   HairFlipSlow = 59u,
 
-  // 8. Clinical & BioFluid-Coupled Actions (5 baseline + 2 FULL)
+  // 8. Clinical & BioFluid-Coupled Actions (9 baseline + 2 FULL)
   UrinationSquat = 60u,
   UrinationStand = 61u,
   InspectForearmWound = 62u,
   TamponadePressWound = 63u,
   SalivaSwallow = 64u,
+  UrinationSeatedContact = 65u,
+  UrinationSeatedHover = 66u,
+  UrinationDeepSquat = 67u,
+  UrinationRimPerchSquat = 68u,
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
-  AutonomicArousalBreath = 65u,
-  PerinealSelfCheck = 66u,
+  AutonomicArousalBreath = 69u,
+  PerinealSelfCheck = 70u,
 #endif
 };
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
-inline constexpr size_t kHumanActionCount = 67u;
+inline constexpr size_t kHumanActionCount = 71u;
 #else
-inline constexpr size_t kHumanActionCount = 65u;
+inline constexpr size_t kHumanActionCount = 69u;
 #endif
 
 /// Static metadata describing a single cataloged human action.
@@ -262,6 +267,8 @@ struct HumanActionFrame {
   float upper_layer_weight_01 = 0.0f;
   GarmentLifecycleStage garment_stage = GarmentLifecycleStage::None;
   float garment_progress_01 = 0.0f;
+  float foot_support_y_m = kPostureFloorSurfaceY;
+  std::optional<UrinaryPostureKind> active_urinary_posture{};
 };
 
 /// Returns the complete static catalog of all compiled human actions.
@@ -310,6 +317,40 @@ void clamp_human_pose_to_rom(
     float time_s,
     float duration_override_s = 0.0f) noexcept;
 
+/// Maps any of the 6 ergonomic urinary postures to its corresponding `HumanActionId`.
+[[nodiscard]] inline HumanActionId urinary_posture_to_action_id(UrinaryPostureKind posture) noexcept {
+  switch (posture) {
+    case UrinaryPostureKind::DiagnosticWideSquat: return HumanActionId::UrinationSquat;
+    case UrinaryPostureKind::SeatedToiletContact: return HumanActionId::UrinationSeatedContact;
+    case UrinaryPostureKind::SeatedToiletHover: return HumanActionId::UrinationSeatedHover;
+    case UrinaryPostureKind::DeepFloorSquat: return HumanActionId::UrinationDeepSquat;
+    case UrinaryPostureKind::ToiletRimPerchSquat: return HumanActionId::UrinationRimPerchSquat;
+    case UrinaryPostureKind::StandingForwardAimed: return HumanActionId::UrinationStand;
+  }
+  return HumanActionId::UrinationSquat;
+}
+
+/// Maps a urinary `HumanActionId` back to its `UrinaryPostureKind` (or nullopt for other actions).
+[[nodiscard]] inline std::optional<UrinaryPostureKind> action_id_to_urinary_posture(
+    HumanActionId action) noexcept {
+  switch (action) {
+    case HumanActionId::UrinationSquat: return UrinaryPostureKind::DiagnosticWideSquat;
+    case HumanActionId::UrinationSeatedContact: return UrinaryPostureKind::SeatedToiletContact;
+    case HumanActionId::UrinationSeatedHover: return UrinaryPostureKind::SeatedToiletHover;
+    case HumanActionId::UrinationDeepSquat: return UrinaryPostureKind::DeepFloorSquat;
+    case HumanActionId::UrinationRimPerchSquat: return UrinaryPostureKind::ToiletRimPerchSquat;
+    case HumanActionId::UrinationStand: return UrinaryPostureKind::StandingForwardAimed;
+    default: return std::nullopt;
+  }
+}
+
+/// Evaluates a parameterized ergonomic urinary posture frame (supporting seat contact, hover clearance,
+/// full-flexion floor/rim-perch squats, standing pelvic-tilt/labial-tension steering, and wide squat).
+[[nodiscard]] HumanActionFrame evaluate_urinary_posture_pose(
+    UrinaryPostureKind posture,
+    const UrinaryPostureControl& ctrl = {},
+    float time_s = 0.0f) noexcept;
+
 /// Converts a live `HumanActionFrame` into a `HairAnimPoseSample` for 1:1 coupling with
 /// `HairDynamicAnimator::step_and_pose_custom`.
 [[nodiscard]] HairAnimPoseSample to_hair_anim_pose(
@@ -332,6 +373,29 @@ class HumanActionController {
 
   /// Triggers a full-body or upper-body-layerable action directly.
   void trigger_action(HumanActionId action, bool force_restart = true) noexcept;
+
+  /// Smoothly triggers any of the 6 ergonomic bathroom/urodynamic postures with biomechanical controls.
+  void trigger_urinary_posture(
+      UrinaryPostureKind posture,
+      const UrinaryPostureControl& ctrl = {},
+      bool force_restart = true) noexcept {
+    urinary_posture_ctrl_ = ctrl;
+    urinary_posture_ctrl_.kind = posture;
+    has_custom_urinary_ctrl_ = true;
+    trigger_action(urinary_posture_to_action_id(posture), force_restart);
+  }
+
+  /// Updates live ergonomic posture parameters (e.g. hover clearance, standing pelvic tilt/aim) smoothly.
+  void set_urinary_posture_control(const UrinaryPostureControl& ctrl) noexcept {
+    urinary_posture_ctrl_ = ctrl;
+    has_custom_urinary_ctrl_ = true;
+  }
+  [[nodiscard]] const UrinaryPostureControl& urinary_posture_control() const noexcept {
+    return urinary_posture_ctrl_;
+  }
+  [[nodiscard]] std::optional<UrinaryPostureKind> active_urinary_posture() const noexcept {
+    return action_id_to_urinary_posture(active_base_action_);
+  }
 
   /// Smoothly clears locked postures, active upper-body gestures, and click gaze lock.
   void cancel_actions() noexcept;
@@ -411,6 +475,10 @@ class HumanActionController {
   PoseState out_vel_{};
   PoseState offset_x_{};
   PoseState offset_v_{};
+
+  // Optional parameterized ergonomic urinary posture control state
+  bool has_custom_urinary_ctrl_ = false;
+  UrinaryPostureControl urinary_posture_ctrl_{};
 };
 
 }  // namespace bs::physics

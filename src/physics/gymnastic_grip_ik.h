@@ -25,6 +25,7 @@
 #include "physics/drivesim/drivesim_common.h"
 #include "physics/drivesim_cockpit_ik.h"
 #include "physics/spine_and_contact_solver.h"
+#include "physics/vertical_split_balance.h"
 
 namespace bs::physics {
 
@@ -227,145 +228,87 @@ inline std::array<float, 4> solve_dls_3x4(
   return {step_d(J[0]), step_d(J[1]), step_d(J[2]), step_d(J[3])};
 }
 
-/// Tapered standing-ankle cross-section profile measured directly from posed skin vertices.
+/// Computes the unit 4D nullspace vector of a 3x4 Jacobian `J` (swivel direction around shoulder->wrist axis)
+/// so humeral axial twist can be regularized smoothly with zero effect on wrist position accuracy!
+inline std::array<float, 4> nullspace_3x4(const std::array<V3, 4>& J) noexcept {
+  auto det3 = [](const V3& a, const V3& b, const V3& c) noexcept -> double {
+    return static_cast<double>(a.x) * (static_cast<double>(b.y) * c.z - static_cast<double>(b.z) * c.y) -
+           static_cast<double>(a.y) * (static_cast<double>(b.x) * c.z - static_cast<double>(b.z) * c.x) +
+           static_cast<double>(a.z) * (static_cast<double>(b.x) * c.y - static_cast<double>(b.y) * c.x);
+  };
+  const double n0 =  det3(J[1], J[2], J[3]);
+  const double n1 = -det3(J[0], J[2], J[3]);
+  const double n2 =  det3(J[0], J[1], J[3]);
+  const double n3 = -det3(J[0], J[1], J[2]);
+  const double nl = std::sqrt(n0 * n0 + n1 * n1 + n2 * n2 + n3 * n3);
+  if (nl < 1e-12) return {0.0f, 0.0f, 0.0f, 0.0f};
+  const double inv = 1.0 / nl;
+  return {static_cast<float>(n0 * inv), static_cast<float>(n1 * inv),
+          static_cast<float>(n2 * inv), static_cast<float>(n3 * inv)};
+}
+
+/// True quaternion swing-twist axial roll (deg) around the bone's longitudinal Y axis between parent & child.
+inline float rel_axial_twist_y_deg(const Mat4& mp, const Mat4& mc) noexcept {
+  auto r = [&](int row, int col) noexcept {
+    return mp[static_cast<size_t>(row * 4 + 0)] * mc[static_cast<size_t>(col * 4 + 0)] +
+           mp[static_cast<size_t>(row * 4 + 1)] * mc[static_cast<size_t>(col * 4 + 1)] +
+           mp[static_cast<size_t>(row * 4 + 2)] * mc[static_cast<size_t>(col * 4 + 2)];
+  };
+  const float m00 = r(0, 0), m10 = r(1, 0), m20 = r(2, 0);
+  const float m01 = r(0, 1), m11 = r(1, 1), m21 = r(2, 1);
+  const float m02 = r(0, 2), m12 = r(1, 2), m22 = r(2, 2);
+  float qw = 1.0f, qy = 0.0f;
+  const float tr = m00 + m11 + m22;
+  if (tr > 0.0f) {
+    const float s = std::sqrt(tr + 1.0f) * 2.0f;
+    qw = 0.25f * s; qy = (m02 - m20) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m00 - m11 - m22)) * 2.0f;
+    qw = (m21 - m12) / s; qy = (m01 + m10) / s;
+  } else if (m11 > m22) {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m11 - m00 - m22)) * 2.0f;
+    qw = (m02 - m20) / s; qy = 0.25f * s;
+  } else {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m22 - m00 - m11)) * 2.0f;
+    qw = (m10 - m01) / s; qy = (m12 + m21) / s;
+  }
+  return 2.0f * std::atan2(qy, qw) * kRad2Deg;
+}
+
+/// Adapter wrapping `AnklePolarProfile` from `vertical_split_balance.h` for `drivesim_detail::V3`.
 struct StandingAnkleProfile {
+  AnklePolarProfile polar{};
   bool valid = false;
   float floor_y = 0.0f;
   V3 axis_up{0.0f, 1.0f, 0.0f};
-  static constexpr int kSlices = 10;  // h = 0.08 m .. 0.26 m (step 20 mm)
-  std::array<float, kSlices> slice_h{};
-  std::array<V3, kSlices> slice_ctr{};
-  std::array<float, kSlices> slice_rad{};
-  V3 mid_ctr{0.065f, 0.15f, -0.035f};
-  float mid_rad = 0.036f;
+  V3 mid_ctr{0.065f, 0.16f, -0.020f};
+  float mid_rad = 0.035f;
 
-  void sample_at_y(float y, V3& out_ctr, float& out_rad) const noexcept {
-    const float h = y - floor_y;
-    if (h <= slice_h[0]) {
-      out_ctr = slice_ctr[0] + axis_up * (y - slice_ctr[0].y);
-      out_rad = slice_rad[0];
-      return;
-    }
-    if (h >= slice_h[kSlices - 1]) {
-      out_ctr = slice_ctr[kSlices - 1] + axis_up * (y - slice_ctr[kSlices - 1].y);
-      out_rad = slice_rad[kSlices - 1];
-      return;
-    }
-    for (int k = 0; k + 1 < kSlices; ++k) {
-      if (h >= slice_h[k] && h <= slice_h[k + 1]) {
-        const float t = (h - slice_h[k]) / std::max(1e-5f, slice_h[k + 1] - slice_h[k]);
-        out_ctr = lerp3(slice_ctr[k], slice_ctr[k + 1], t);
-        out_rad = slice_rad[k] * (1.0f - t) + slice_rad[k + 1] * t;
-        return;
-      }
-    }
-    out_ctr = mid_ctr;
-    out_rad = mid_rad;
-  }
+  static vsplit_bal_detail::V3 to_vb(const V3& v) noexcept { return {v.x, v.y, v.z}; }
+  static V3 from_vb(const vsplit_bal_detail::V3& v) noexcept { return {v.x, v.y, v.z}; }
 
-  float sdf(const V3& pt) const noexcept {
-    V3 ctr{};
-    float rad = mid_rad;
-    sample_at_y(pt.y, ctr, rad);
-    const V3 d = pt - ctr;
-    const V3 perp = d - axis_up * dot3(d, axis_up);
-    return len3(perp) - rad;
+  void sample_at_y_dir(float y, const V3& dir_w, V3& out_ctr, float& out_rad) const noexcept {
+    vsplit_bal_detail::V3 c{};
+    polar.sample_at_y_dir(y, to_vb(dir_w), c, out_rad);
+    out_ctr = from_vb(c);
   }
-
-  V3 radial_out(const V3& pt) const noexcept {
-    V3 ctr{};
-    float rad = mid_rad;
-    sample_at_y(pt.y, ctr, rad);
-    const V3 d = pt - ctr;
-    const V3 perp = d - axis_up * dot3(d, axis_up);
-    return (len3(perp) > 1e-6f) ? norm3(perp) : V3{1.0f, 0.0f, 0.0f};
-  }
+  float sdf(const V3& pt) const noexcept { return polar.sdf(to_vb(pt)); }
+  V3 radial_out(const V3& pt) const noexcept { return from_vb(polar.radial_out(to_vb(pt))); }
 };
 
-/// Measures standing Left shin/ankle profile either from rest meshes via `mats` (`use_mats=true`)
-/// or directly from already-posed meshes (`use_mats=false`).
+/// Measures exact 16-sector polar standing-ankle contour (`use_mats=true` rest, `false` posed).
 inline StandingAnkleProfile measure_standing_ankle_profile(
     const anatomy::ProceduralSkeleton& skel,
     const anatomy::SkeletonRig& rig,
     const std::array<Mat4, anatomy::kRigJointCount>& mats,
     bool use_mats) noexcept {
   StandingAnkleProfile prof{};
-  const V3 pk_r{rig.joints[16].pivot[0], rig.joints[16].pivot[1], rig.joints[16].pivot[2]};
-  const V3 pa_r{rig.joints[18].pivot[0], rig.joints[18].pivot[1], rig.joints[18].pivot[2]};
-  const V3 pk_w = xform_pt(mats[16], pk_r);
-  const V3 pa_w = xform_pt(mats[18], pa_r);
-  prof.axis_up = norm3(pk_w - pa_w);
-
-  // Locate standing Left foot sole minimum Y (use Left foot vertices: rest x > 0.01, or posed near pa_w)
-  float sole_y = 1e9f;
-  std::vector<V3> leg_pts;
-  leg_pts.reserve(1024u);
-
-  for (const auto& part : skel.parts) {
-    const bool is_foot = (part.name == "Skin_Feet");
-    const bool is_limb = (part.name == "Skin_IntegumentLimbs");
-    if (!is_foot && !is_limb) continue;
-    const size_t nv = part.positions.size() / 3u;
-    const bool has_jid = (part.vertex_joint_id.size() == nv);
-    for (size_t i = 0u; i < nv; ++i) {
-      V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      if (use_mats) {
-        if (p.x <= 0.010f) continue;  // Strictly Left standing leg in rest space
-        const uint8_t jid = has_jid ? part.vertex_joint_id[i] : (is_foot ? 18u : 16u);
-        if (jid != 16u && jid != 18u && jid != 14u) continue;
-        p = xform_pt(mats[jid], p);
-      } else {
-        if (has_jid) {
-          const uint8_t jid = part.vertex_joint_id[i];
-          const uint8_t jb = (i < part.vertex_joint_id_b.size()) ? part.vertex_joint_id_b[i] : jid;
-          if (jid != 16u && jid != 18u && jb != 16u && jb != 18u) continue;
-        }
-      }
-      if (is_foot) sole_y = std::min(sole_y, p.y);
-      leg_pts.push_back(p);
-    }
-  }
-  if (sole_y > 1e8f) {
-    sole_y = pa_w.y - 0.090f;
-  }
-  prof.floor_y = sole_y;
-
-  // Build exact tapered cross-section slices from h = 0.08 m to h = 0.26 m above floor.
-  for (int k = 0; k < StandingAnkleProfile::kSlices; ++k) {
-    const float h = 0.080f + static_cast<float>(k) * 0.020f;
-    prof.slice_h[k] = h;
-    const float yt = sole_y + h;
-    double sx = 0.0, sy = 0.0, sz = 0.0;
-    std::vector<V3> band;
-    for (const auto& p : leg_pts) {
-      if (std::fabs(p.y - yt) < 0.012f) {
-        sx += p.x; sy += p.y; sz += p.z;
-        band.push_back(p);
-      }
-    }
-    if (band.size() >= 10u) {
-      const V3 ctr{static_cast<float>(sx / band.size()), yt, static_cast<float>(sz / band.size())};
-      std::vector<float> rs;
-      rs.reserve(band.size());
-      for (const auto& p : band) {
-        const V3 d = p - ctr;
-        const V3 perp = d - prof.axis_up * dot3(d, prof.axis_up);
-        rs.push_back(len3(perp));
-      }
-      std::sort(rs.begin(), rs.end());
-      // Use 78th percentile radius (true snug ankle/shin contour without medial malleolus outlier inflation).
-      const float r78 = rs[static_cast<size_t>(std::min<size_t>(rs.size() - 1u, (rs.size() * 78u) / 100u))];
-      prof.slice_ctr[k] = ctr;
-      prof.slice_rad[k] = std::clamp(r78, 0.026f, 0.046f);
-      prof.valid = true;
-    } else {
-      const float t_leg = std::clamp((yt - pa_w.y) / std::max(0.10f, pk_w.y - pa_w.y), 0.0f, 1.0f);
-      prof.slice_ctr[k] = lerp3(pa_w, pk_w, t_leg);
-      prof.slice_ctr[k].y = yt;
-      prof.slice_rad[k] = 0.032f + 0.012f * t_leg;
-    }
-  }
-  prof.sample_at_y(sole_y + 0.152f, prof.mid_ctr, prof.mid_rad);
+  prof.polar = measure_standing_ankle_polar_profile(skel, rig, mats, use_mats);
+  prof.valid = prof.polar.valid;
+  prof.floor_y = prof.polar.floor_y;
+  prof.axis_up = StandingAnkleProfile::from_vb(prof.polar.axis_up);
+  prof.mid_ctr = StandingAnkleProfile::from_vb(prof.polar.mid_ctr);
+  prof.mid_rad = prof.polar.mid_rad;
   return prof;
 }
 
@@ -532,6 +475,7 @@ inline RestSkinHandInfo analyze_rest_skin_hand(
 
 struct VerticalSplitGripResult {
   bool solved = false;
+  VerticalSplitBalanceReport balance{};
   DriveSimCockpitPose grip_pose{};
   std::array<gym_grip_detail::RestSkinHandInfo, 2> rest_hands{};
   std::vector<float> rest_skin_hands_positions;
@@ -586,243 +530,234 @@ struct VerticalSplitWrapReport {
 
   std::array<Mat4, anatomy::kRigJointCount> mats{};
   Spine24Solution sp{};
-  compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-
-  const StandingAnkleProfile ankle = measure_standing_ankle_profile(rest_skel, rig, mats, /*use_mats=*/true);
-  out.ankle_center_pre_snap_m = {ankle.mid_ctr.x, ankle.mid_ctr.y, ankle.mid_ctr.z};
-  out.ankle_axis_up = {ankle.axis_up.x, ankle.axis_up.y, ankle.axis_up.z};
-  out.ankle_skin_radius_m = ankle.mid_rad;
-
-  // Standing Left foot forward axis (+Z in horizontal plane) & lateral axis (+X).
-  V3 shin_fwd = xform_dir(mats[18], {0.0f, 0.0f, 1.0f});
-  shin_fwd = norm3(shin_fwd - ankle.axis_up * dot3(shin_fwd, ankle.axis_up));
-  const V3 shin_lat = norm3(cross3(ankle.axis_up, shin_fwd));  // Points +X (anatomical Left)
-
   auto fk_pt_loc = [&](size_t j, const V3& p) -> V3 { return xform_pt(mats[j], p); };
 
-  // Natural 22 mm vertical stagger across the standing lower shin/ankle (Left slightly superior,
-  // Right slightly inferior) matching `vertical_split_white_legs_2k.png` so opposing curled fingers nest cleanly!
-  const std::array<float, 2> grip_heights_m = {0.172f, 0.148f};
-  std::array<Basis3, 2> des_skin_bases{};
-  std::array<V3, 2> palm_targets_w{};
+  // Two coupled outer passes: (0) Balance single-leg CoM -> solve symmetric low-twist arms ->
+  // (1) Re-balance CoM with exact final arm masses -> final polish of symmetric arms & ankle grip!
+  for (int outer = 0; outer < 2; ++outer) {
+    out.balance = solve_hannah_vertical_split_com_balance(rest_skel, rig, joint_euler_deg, root_rot_deg, genome_opt);
+    // Reset clavicles to clean symmetric physiological protraction/slight-elevation (zero armpit collapse!)
+    joint_euler_deg[6] = {-4.0f,  10.0f,  4.0f};
+    joint_euler_deg[7] = {-4.0f, -10.0f, -4.0f};
+    compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
 
-  for (int side = 0; side < 2; ++side) {
-    const float sgn = (side == 0) ? 1.0f : -1.0f;  // +1 Left (+X), -1 Right (-X)
-    const size_t j_par = (side == 0) ? 6u : 7u;
-    const size_t j_sh  = (side == 0) ? 8u : 9u;
-    const size_t j_el  = (side == 0) ? 10u : 11u;
-    const size_t j_wr  = (side == 0) ? 12u : 13u;
+    const StandingAnkleProfile ankle = measure_standing_ankle_profile(rest_skel, rig, mats, /*use_mats=*/true);
+    out.ankle_center_pre_snap_m = {ankle.mid_ctr.x, ankle.mid_ctr.y, ankle.mid_ctr.z};
+    out.ankle_axis_up = {ankle.axis_up.x, ankle.axis_up.y, ankle.axis_up.z};
+    out.ankle_skin_radius_m = ankle.mid_rad;
 
-    V3 ctr_s{};
-    float rad_s = ankle.mid_rad;
-    ankle.sample_at_y(ankle.floor_y + grip_heights_m[static_cast<size_t>(side)], ctr_s, rad_s);
+    // Standing Left foot forward axis (+Z in horizontal plane) & lateral axis (+X).
+    V3 shin_fwd = xform_dir(mats[18], {0.0f, 0.0f, 1.0f});
+    shin_fwd = norm3(shin_fwd - ankle.axis_up * dot3(shin_fwd, ankle.axis_up));
+    const V3 shin_lat = norm3(cross3(ankle.axis_up, shin_fwd));  // Points +X (anatomical Left)
 
-    // Palm sits flush on the true lateral (+X Left) / medial (-X Right) ankle wall, slightly anterior (+8 deg),
-    // so MCP knuckles reach the posterior-lateral corner and all 4 fingers wrap straight across the Achilles (-Z)!
-    const V3 out_dir = norm3(shin_lat * (sgn * 0.99f) + shin_fwd * 0.14f);
-    const V3 palm_n = out_dir * -1.0f;
-    // Cylinder tangent wrapping backward around the Achilles (-Z), angled ~28 deg downward from wrist entry.
-    const V3 tan_back = norm3(shin_lat * (-sgn * 0.14f) + shin_fwd * -0.99f);
-    const V3 des_dist = norm3(tan_back * 0.88f - ankle.axis_up * 0.47f);
-    const V3 des_thumb = norm3(cross3(palm_n, des_dist) * sgn);
+    // Natural 20 mm vertical stagger across standing lower shin/ankle (Left slightly superior,
+    // Right slightly inferior) so all 8 posterior fingers nest cleanly with zero inter-hand overlap!
+    const std::array<float, 2> grip_heights_m = {0.180f, 0.160f};
 
-    const Basis3 des_b = build_skin_hand_basis(sgn, des_thumb, palm_n);
-    des_skin_bases[static_cast<size_t>(side)] = des_b;
+    for (int side = 0; side < 2; ++side) {
+      const float sgn = (side == 0) ? 1.0f : -1.0f;  // +1 Left (+X), -1 Right (-X)
+      const size_t j_par = (side == 0) ? 6u : 7u;
+      const size_t j_sh  = (side == 0) ? 8u : 9u;
+      const size_t j_el  = (side == 0) ? 10u : 11u;
+      const size_t j_wr  = (side == 0) ? 12u : 13u;
 
-    // Place distal palmar skin 3.0 mm outside live ankle skin contour (flush palm contact, 0.00 mm wrist/shin clip!).
-    const V3 palm_contact_w = ctr_s + out_dir * (rad_s + 0.0030f);
-    palm_targets_w[static_cast<size_t>(side)] = palm_contact_w;
+      // Seat BOTH palms cleanly & flush along the medial/lateral (very slightly posterior) walls of
+      // the lower shin using the exact directional polar radius (clean wrist clearance, zero hover!).
+      const V3 out_dir = norm3(shin_lat * (sgn * 0.995f) - shin_fwd * 0.10f);
+      V3 ctr_s{};
+      float rad_s = ankle.mid_rad;
+      ankle.sample_at_y_dir(ankle.floor_y + grip_heights_m[static_cast<size_t>(side)], out_dir, ctr_s, rad_s);
+      const V3 palm_n = out_dir * -1.0f;
+      const V3 tan_back = norm3(shin_lat * (-sgn * 0.10f) - shin_fwd * 0.995f);
+      // Graceful diagonal-horizontal wrap (~34 deg descent) -> sleek posterior Achilles wrap & flat anterior thumbs!
+      const V3 des_dist = norm3(tan_back * 0.83f - ankle.axis_up * 0.56f);
+      const V3 des_thumb = norm3(cross3(palm_n, des_dist) * sgn);
 
-    const V3 p_sh{rig.joints[j_sh].pivot[0], rig.joints[j_sh].pivot[1], rig.joints[j_sh].pivot[2]};
-    const V3 p_el{rig.joints[j_el].pivot[0], rig.joints[j_el].pivot[1], rig.joints[j_el].pivot[2]};
-    const V3 p_wr{rig.joints[j_wr].pivot[0], rig.joints[j_wr].pivot[1], rig.joints[j_wr].pivot[2]};
+      const Basis3 des_b = build_skin_hand_basis(sgn, des_thumb, palm_n);
+      const V3 palm_contact_w = ctr_s + out_dir * (rad_s + 0.0052f);
 
-    const Basis3 r_hand_w = basis_mul_transpose(des_b, skin_hand_rest_basis(sgn));
-    V3 v_wr_to_palm_rest{};
-    if (out.rest_hands[static_cast<size_t>(side)].valid) {
-      V3 pc = out.rest_hands[static_cast<size_t>(side)].palm_contact_rest;
-      pc.y = out.rest_hands[static_cast<size_t>(side)].y_cuff - 0.46f * out.rest_hands[static_cast<size_t>(side)].h_len;
-      v_wr_to_palm_rest = pc - p_wr;
-    } else {
-      v_wr_to_palm_rest = {-sgn * 0.020f, -0.045f, 0.0f};
-    }
-    const V3 tgt_wr_w = palm_contact_w - apply_basis(r_hand_w, v_wr_to_palm_rest);
+      const V3 p_sh{rig.joints[j_sh].pivot[0], rig.joints[j_sh].pivot[1], rig.joints[j_sh].pivot[2]};
+      const V3 p_el{rig.joints[j_el].pivot[0], rig.joints[j_el].pivot[1], rig.joints[j_el].pivot[2]};
+      const V3 p_wr{rig.joints[j_wr].pivot[0], rig.joints[j_wr].pivot[1], rig.joints[j_wr].pivot[2]};
 
-    // Natural physiological clavicular/scapular reach assist: if wrist target exceeds 92% of arm span
-    // (e.g. contralateral Right shoulder reaching across to standing Left ankle), gently protract and
-    // depress the sternoclavicular joint within clinical ROM so BOTH elbows stay softly bent (~16-28 deg)!
-    const float arm_span = len3(p_el - p_sh) + len3(p_wr - p_el);
-    {
-      constexpr float kClavEps = 0.5f;
-      for (int cit = 0; cit < 10; ++cit) {
-        compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-        const V3 sh_w = fk_pt_loc(j_par, p_sh);
-        const float d_cur = len3(tgt_wr_w - sh_w);
-        if (d_cur <= arm_span * 0.945f) break;
-        const float need = d_cur - arm_span * 0.940f;
-        const V3 dir_to = norm3(tgt_wr_w - sh_w);
-        float* c_dofs[3] = {
-            &joint_euler_deg[j_par][0],
-            &joint_euler_deg[j_par][1],
-            &joint_euler_deg[j_par][2],
-        };
-        float grad[3] = {0.0f, 0.0f, 0.0f};
-        for (int d = 0; d < 3; ++d) {
-          const float orig = *c_dofs[d];
-          *c_dofs[d] = orig + kClavEps;
-          compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-          const V3 sh_p = fk_pt_loc(j_par, p_sh);
-          grad[d] = dot3(sh_p - sh_w, dir_to) / kClavEps;
-          *c_dofs[d] = orig;
-        }
-        const float g2 = grad[0] * grad[0] + grad[1] * grad[1] + grad[2] * grad[2];
-        if (g2 < 1e-8f) break;
-        const float step_s = std::min(need / g2, 8.0f / std::sqrt(g2));
-        for (int d = 0; d < 3; ++d) {
-          const float lo = rig.joints[j_par].rom_min_deg[static_cast<size_t>(d)];
-          const float hi = rig.joints[j_par].rom_max_deg[static_cast<size_t>(d)];
-          *c_dofs[d] = std::clamp(*c_dofs[d] + grad[d] * step_s, lo, hi);
-        }
+      const Basis3 r_hand_w = basis_mul_transpose(des_b, skin_hand_rest_basis(sgn));
+      V3 v_wr_to_palm_rest{};
+      if (out.rest_hands[static_cast<size_t>(side)].valid) {
+        V3 pc = out.rest_hands[static_cast<size_t>(side)].palm_contact_rest;
+        pc.y = out.rest_hands[static_cast<size_t>(side)].y_cuff - 0.46f * out.rest_hands[static_cast<size_t>(side)].h_len;
+        v_wr_to_palm_rest = pc - p_wr;
+      } else {
+        v_wr_to_palm_rest = {-sgn * 0.020f, -0.045f, 0.0f};
       }
-      compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-    }
+      const V3 tgt_wr_w = palm_contact_w - apply_basis(r_hand_w, v_wr_to_palm_rest);
 
-    // Graceful outward-posterior elbow pole: forms the symmetric `( )` silhouette framing the standing leg
-    // in `her_back_2k.png` and `legs_2k.png`, with soft 16-30 deg elbow bend in `vertical_split_white_2k.png`!
-    const V3 pole_w = norm3(shin_lat * (sgn * 0.84f) + ankle.axis_up * 0.06f - shin_fwd * 0.54f);
-    const V3 tgt_loc = inv_rigid_pt(mats[j_par], tgt_wr_w);
-    const V3 pole_loc = inv_rigid_dir(mats[j_par], pole_w);
+      // Gentle, strictly physiological clavicular reach assist (never depresses/pinches armpit!).
+      const float arm_span = len3(p_el - p_sh) + len3(p_wr - p_el);
+      {
+        constexpr float kClavEps = 0.5f;
+        for (int cit = 0; cit < 8; ++cit) {
+          compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+          const V3 sh_w = fk_pt_loc(j_par, p_sh);
+          const float d_cur = len3(tgt_wr_w - sh_w);
+          if (d_cur <= arm_span * 0.945f) break;
+          const float need = d_cur - arm_span * 0.940f;
+          const V3 dir_to = norm3(tgt_wr_w - sh_w);
+          float* c_dofs[3] = {&joint_euler_deg[j_par][0], &joint_euler_deg[j_par][1], &joint_euler_deg[j_par][2]};
+          float grad[3] = {0.0f, 0.0f, 0.0f};
+          for (int d = 0; d < 3; ++d) {
+            const float orig = *c_dofs[d];
+            *c_dofs[d] = orig + kClavEps;
+            compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+            grad[d] = dot3(fk_pt_loc(j_par, p_sh) - sh_w, dir_to) / kClavEps;
+            *c_dofs[d] = orig;
+          }
+          const float g2 = grad[0] * grad[0] + grad[1] * grad[1] + grad[2] * grad[2];
+          if (g2 < 1e-8f) break;
+          const float step_s = std::min(need / g2, 6.0f / std::sqrt(g2));
+          for (int d = 0; d < 3; ++d) *c_dofs[d] += grad[d] * step_s;
+          joint_euler_deg[j_par][0] = std::clamp(joint_euler_deg[j_par][0], -14.0f, 4.0f);
+          if (side == 0) {
+            joint_euler_deg[j_par][1] = std::clamp(joint_euler_deg[j_par][1], 4.0f, 18.0f);
+            joint_euler_deg[j_par][2] = std::clamp(joint_euler_deg[j_par][2], 2.0f, 16.0f);
+          } else {
+            joint_euler_deg[j_par][1] = std::clamp(joint_euler_deg[j_par][1], -18.0f, -4.0f);
+            joint_euler_deg[j_par][2] = std::clamp(joint_euler_deg[j_par][2], -16.0f, -2.0f);
+          }
+        }
+        compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+      }
 
-    const auto ik = solve_two_bone_arm_local(p_sh, p_el, p_wr, tgt_loc, pole_loc, 10.0f, 118.0f);
-    joint_euler_deg[j_sh] = ik.upper_euler_deg;
-    joint_euler_deg[j_el] = ik.lower_euler_deg;
-    // Keep shoulder cleanly below the 85 deg overhead scapulohumeral-rhythm threshold so the arm IK
-    // stays in the smooth anterior-descent branch with continuous Jacobians and zero deltoid hump!
-    if (joint_euler_deg[j_sh][0] < -82.0f || sgn * joint_euler_deg[j_sh][2] > 82.0f) {
-      joint_euler_deg[j_sh] = {-62.0f, -sgn * 18.0f, sgn * 24.0f};
-      joint_euler_deg[j_el] = {-24.0f, 0.0f, 0.0f};
-    }
+      // Natural posterior-outward elbow pole matching `vertical_split_white_2k.png` & `her_back_2k.png`:
+      // preserves the graceful `( )` silhouette while eliminating +/-67 deg humeral axial twist & armpit pinch!
+      const V3 pole_w = norm3(shin_lat * (sgn * 0.42f) + ankle.axis_up * 0.03f - shin_fwd * 0.91f);
+      const V3 tgt_loc = inv_rigid_pt(mats[j_par], tgt_wr_w);
+      const V3 pole_loc = inv_rigid_dir(mats[j_par], pole_w);
 
-    // 32-iteration damped least-squares FK refinement (matches exact spine-coupled shoulder matrix!).
-    constexpr float kEps = 0.25f;
-    for (int it = 0; it < 32; ++it) {
-      compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-      const V3 cur = fk_pt_loc(j_wr, p_wr);
-      const V3 err = tgt_wr_w - cur;
-      if (len3(err) < 0.00035f) break;
-      float* dof_ptrs[4] = {
-          &joint_euler_deg[j_sh][0],
-          &joint_euler_deg[j_sh][1],
-          &joint_euler_deg[j_sh][2],
-          &joint_euler_deg[j_el][0],
+      const auto ik = solve_two_bone_arm_local(p_sh, p_el, p_wr, tgt_loc, pole_loc, 10.0f, 112.0f);
+      joint_euler_deg[j_sh] = ik.upper_euler_deg;
+      joint_euler_deg[j_el] = ik.lower_euler_deg;
+      if (joint_euler_deg[j_sh][0] < -82.0f || sgn * joint_euler_deg[j_sh][2] > 74.0f) {
+        joint_euler_deg[j_sh] = {-62.0f, sgn * 10.0f, sgn * 22.0f};
+        joint_euler_deg[j_el] = {-24.0f, 0.0f, 0.0f};
+      }
+
+      // 32-iteration damped least-squares FK refinement WITH exact 1D nullspace true-swing-twist minimization!
+      // Cancels Euler `Rz * Rx` gimbal-coupled axial roll so `|Sh -> UArm twist| <= 20 deg` while wrist err < 0.3 mm!
+      constexpr float kEps = 0.25f;
+      const float target_true_twist_deg = -sgn * 20.0f;  // Graceful outward `( )` elbow flare with low twist!
+      auto run_dls_arm = [&](int max_iters) {
+        for (int it = 0; it < max_iters; ++it) {
+          compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+          const V3 cur = fk_pt_loc(j_wr, p_wr);
+          const V3 err = tgt_wr_w - cur;
+          const float cur_tw = rel_axial_twist_y_deg(mats[j_par], mats[j_sh]);
+          float* dof_ptrs[4] = {
+              &joint_euler_deg[j_sh][0],
+              &joint_euler_deg[j_sh][1],
+              &joint_euler_deg[j_sh][2],
+              &joint_euler_deg[j_el][0],
+          };
+          std::array<V3, 4> J{};
+          std::array<float, 4> dtw{};
+          for (int d = 0; d < 4; ++d) {
+            const float orig = *dof_ptrs[d];
+            *dof_ptrs[d] = orig + kEps;
+            compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+            J[static_cast<size_t>(d)] = (fk_pt_loc(j_wr, p_wr) - cur) * (1.0f / kEps);
+            dtw[static_cast<size_t>(d)] = (rel_axial_twist_y_deg(mats[j_par], mats[j_sh]) - cur_tw) / kEps;
+            *dof_ptrs[d] = orig;
+          }
+          const auto dq = solve_dls_3x4(J, err, 2e-7);
+          const auto ns = nullspace_3x4(J);
+          const float dtw_along_ns = dtw[0] * ns[0] + dtw[1] * ns[1] + dtw[2] * ns[2] + dtw[3] * ns[3];
+          const float tw_err = target_true_twist_deg - cur_tw;
+          float null_step = 0.0f;
+          if (std::fabs(dtw_along_ns) > 0.08f) {
+            null_step = std::clamp((tw_err / dtw_along_ns) * 0.45f, -5.0f, 5.0f);
+          }
+          for (int d = 0; d < 4; ++d) {
+            *dof_ptrs[d] += dq[static_cast<size_t>(d)] + ns[static_cast<size_t>(d)] * null_step;
+          }
+          joint_euler_deg[j_sh][0] = std::clamp(joint_euler_deg[j_sh][0], -84.0f, 40.0f);
+          joint_euler_deg[j_sh][1] = std::clamp(joint_euler_deg[j_sh][1], -68.0f, 68.0f);
+          joint_euler_deg[j_el][0] = std::clamp(joint_euler_deg[j_el][0], -118.0f, -8.0f);
+          if (len3(err) < 0.00035f && std::fabs(tw_err) < 2.0f && it >= 10) break;
+        }
       };
-      std::array<V3, 4> J{};
-      for (int d = 0; d < 4; ++d) {
-        const float orig = *dof_ptrs[d];
-        *dof_ptrs[d] = orig + kEps;
-        compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-        J[static_cast<size_t>(d)] = (fk_pt_loc(j_wr, p_wr) - cur) * (1.0f / kEps);
-        *dof_ptrs[d] = orig;
-      }
-      const auto dq = solve_dls_3x4(J, err, 2e-7);
-      for (int d = 0; d < 4; ++d) *dof_ptrs[d] += dq[static_cast<size_t>(d)];
-      joint_euler_deg[j_sh][0] = std::clamp(joint_euler_deg[j_sh][0], -84.0f, 45.0f);
-      joint_euler_deg[j_el][0] = std::clamp(joint_euler_deg[j_el][0], -125.0f, -8.0f);
-    }
+      run_dls_arm(36);
 
-    // Solve smooth wrist orientation and distribute 65% of axial pronation onto the forearm (`e[j_el][1]`)
-    // so the forearm rotates physiologically while eliminating wrist-cuff candy-wrapper shear!
-    compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-    {
-      const V3 lc0 = inv_rigid_dir(mats[j_el], r_hand_w.c0);
-      const V3 lc1 = inv_rigid_dir(mats[j_el], r_hand_w.c1);
-      const V3 lc2 = inv_rigid_dir(mats[j_el], r_hand_w.c2);
-      const auto wr_e0 = basis_to_euler_xyz_deg(lc0, lc1, lc2);
-      const float share_pron = std::clamp(wr_e0[1] * 0.65f, -72.0f, 72.0f);
-      joint_euler_deg[j_el][1] = share_pron;
-      for (int it = 0; it < 12; ++it) {
-        compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-        const V3 cur = fk_pt_loc(j_wr, p_wr);
-        const V3 err = tgt_wr_w - cur;
-        if (len3(err) < 0.00035f) break;
-        float* dof_ptrs[4] = {
-            &joint_euler_deg[j_sh][0],
-            &joint_euler_deg[j_sh][1],
-            &joint_euler_deg[j_sh][2],
-            &joint_euler_deg[j_el][0],
-        };
-        std::array<V3, 4> J{};
-        for (int d = 0; d < 4; ++d) {
-          const float orig = *dof_ptrs[d];
-          *dof_ptrs[d] = orig + kEps;
-          compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-          J[static_cast<size_t>(d)] = (fk_pt_loc(j_wr, p_wr) - cur) * (1.0f / kEps);
-          *dof_ptrs[d] = orig;
-        }
-        const auto dq = solve_dls_3x4(J, err, 2e-7);
-        for (int d = 0; d < 4; ++d) *dof_ptrs[d] += dq[static_cast<size_t>(d)];
-        joint_euler_deg[j_sh][0] = std::clamp(joint_euler_deg[j_sh][0], -84.0f, 45.0f);
-        joint_euler_deg[j_el][0] = std::clamp(joint_euler_deg[j_el][0], -125.0f, -8.0f);
-      }
+      // Distribute 80% of axial pronation smoothly onto progressive radioulnar `e[j_el][1]`
+      // (`eval_progressive_forearm_mat` ramps 0% at elbow -> 100% at wrist -> zero elbow/wrist twist pinch!).
       compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-      const V3 fc0 = inv_rigid_dir(mats[j_el], r_hand_w.c0);
-      const V3 fc1 = inv_rigid_dir(mats[j_el], r_hand_w.c1);
-      const V3 fc2 = inv_rigid_dir(mats[j_el], r_hand_w.c2);
-      auto wr_e = basis_to_euler_xyz_deg(fc0, fc1, fc2);
-      wr_e[0] = std::clamp(wr_e[0], -58.0f, 58.0f);
-      wr_e[1] = std::clamp(wr_e[1], -34.0f, 34.0f);
-      wr_e[2] = std::clamp(wr_e[2], -38.0f, 38.0f);
-      joint_euler_deg[j_wr] = wr_e;
-    }
+      {
+        const V3 lc0 = inv_rigid_dir(mats[j_el], r_hand_w.c0);
+        const V3 lc1 = inv_rigid_dir(mats[j_el], r_hand_w.c1);
+        const V3 lc2 = inv_rigid_dir(mats[j_el], r_hand_w.c2);
+        const auto wr_e0 = basis_to_euler_xyz_deg(lc0, lc1, lc2);
+        joint_euler_deg[j_el][1] = std::clamp(wr_e0[1] * 0.80f, -58.0f, 58.0f);
+        run_dls_arm(12);
+        compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+        const V3 fc0 = inv_rigid_dir(mats[j_el], r_hand_w.c0);
+        const V3 fc1 = inv_rigid_dir(mats[j_el], r_hand_w.c1);
+        const V3 fc2 = inv_rigid_dir(mats[j_el], r_hand_w.c2);
+        auto wr_e = basis_to_euler_xyz_deg(fc0, fc1, fc2);
+        wr_e[0] = std::clamp(wr_e[0], -48.0f, 48.0f);
+        wr_e[1] = std::clamp(wr_e[1], -18.0f, 18.0f);
+        wr_e[2] = std::clamp(wr_e[2], -28.0f, 28.0f);
+        joint_euler_deg[j_wr] = wr_e;
+      }
 
-    compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
-    const V3 final_wr_w = fk_pt_loc(j_wr, p_wr);
-    const V3 final_palm_w = out.rest_hands[static_cast<size_t>(side)].valid
-                                ? fk_pt_loc(j_wr, out.rest_hands[static_cast<size_t>(side)].palm_contact_rest)
-                                : final_wr_w;
-    const float wr_err = len3(final_wr_w - tgt_wr_w) * 1000.0f;
-    const float palm_surf_err = std::fabs(ankle.sdf(final_palm_w)) * 1000.0f;
-    if (side == 0) {
-      out.left_wrist_err_mm = wr_err;
-      out.left_palm_surface_err_mm = palm_surf_err;
-      out.left_elbow_flex_deg = std::fabs(joint_euler_deg[j_el][0]);
-      out.grip_pose.left_hand_target_world_m = {tgt_wr_w.x, tgt_wr_w.y, tgt_wr_w.z};
-      out.grip_pose.left_grip_center_world_m = {ctr_s.x, ctr_s.y, ctr_s.z};
-      out.grip_pose.left_grip_prim = {
-          GripPrimitiveKind::Cylinder,
-          {ctr_s.x, ctr_s.y, ctr_s.z},
-          {ankle.axis_up.x, ankle.axis_up.y, ankle.axis_up.z},
-          rad_s + 0.0055f,
-          0.0f,
-          false,
-          {},
-          {},
-          0.0f};
-      out.grip_pose.hand_left = evaluate_hand_grip_20dof(HandGripKind::SteeringWheelRimGrip, 0.78f);
-      out.grip_pose.left_forearm_pronation_deg = 0.0f;
-      out.grip_pose.left_hand_reach_err_mm = wr_err;
-      out.grip_pose.left_palm_grip_err_mm = palm_surf_err;
-    } else {
-      out.right_wrist_err_mm = wr_err;
-      out.right_palm_surface_err_mm = palm_surf_err;
-      out.right_elbow_flex_deg = std::fabs(joint_euler_deg[j_el][0]);
-      out.grip_pose.right_hand_target_world_m = {tgt_wr_w.x, tgt_wr_w.y, tgt_wr_w.z};
-      out.grip_pose.right_grip_center_world_m = {ctr_s.x, ctr_s.y, ctr_s.z};
-      out.grip_pose.right_grip_prim = {
-          GripPrimitiveKind::Cylinder,
-          {ctr_s.x, ctr_s.y, ctr_s.z},
-          {ankle.axis_up.x, ankle.axis_up.y, ankle.axis_up.z},
-          rad_s + 0.0055f,
-          0.0f,
-          false,
-          {},
-          {},
-          0.0f};
-      out.grip_pose.hand_right = evaluate_hand_grip_20dof(HandGripKind::SteeringWheelRimGrip, 0.78f);
-      out.grip_pose.right_forearm_pronation_deg = 0.0f;
-      out.grip_pose.right_hand_reach_err_mm = wr_err;
-      out.grip_pose.right_palm_grip_err_mm = palm_surf_err;
+      if (outer == 1) {
+        compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+        const V3 final_wr_w = fk_pt_loc(j_wr, p_wr);
+        const V3 final_palm_w = out.rest_hands[static_cast<size_t>(side)].valid
+                                    ? fk_pt_loc(j_wr, out.rest_hands[static_cast<size_t>(side)].palm_contact_rest)
+                                    : final_wr_w;
+        const float wr_err = len3(final_wr_w - tgt_wr_w) * 1000.0f;
+        const float palm_surf_err = std::fabs(ankle.sdf(final_palm_w)) * 1000.0f;
+        if (side == 0) {
+          out.left_wrist_err_mm = wr_err;
+          out.left_palm_surface_err_mm = palm_surf_err;
+          out.left_elbow_flex_deg = std::fabs(joint_euler_deg[j_el][0]);
+          out.grip_pose.left_hand_target_world_m = {tgt_wr_w.x, tgt_wr_w.y, tgt_wr_w.z};
+          out.grip_pose.left_grip_center_world_m = {ctr_s.x, ctr_s.y, ctr_s.z};
+          out.grip_pose.left_grip_prim = {
+              GripPrimitiveKind::Cylinder, {ctr_s.x, ctr_s.y, ctr_s.z},
+              {ankle.axis_up.x, ankle.axis_up.y, ankle.axis_up.z}, rad_s + 0.0055f, 0.0f, false, {}, {}, 0.0f};
+          out.grip_pose.hand_left = evaluate_hand_grip_20dof(HandGripKind::SteeringWheelRimGrip, 0.78f);
+          out.grip_pose.left_forearm_pronation_deg = 0.0f;
+          out.grip_pose.left_hand_reach_err_mm = wr_err;
+          out.grip_pose.left_palm_grip_err_mm = palm_surf_err;
+        } else {
+          out.right_wrist_err_mm = wr_err;
+          out.right_palm_surface_err_mm = palm_surf_err;
+          out.right_elbow_flex_deg = std::fabs(joint_euler_deg[j_el][0]);
+          out.grip_pose.right_hand_target_world_m = {tgt_wr_w.x, tgt_wr_w.y, tgt_wr_w.z};
+          out.grip_pose.right_grip_center_world_m = {ctr_s.x, ctr_s.y, ctr_s.z};
+          out.grip_pose.right_grip_prim = {
+              GripPrimitiveKind::Cylinder, {ctr_s.x, ctr_s.y, ctr_s.z},
+              {ankle.axis_up.x, ankle.axis_up.y, ankle.axis_up.z}, rad_s + 0.0055f, 0.0f, false, {}, {}, 0.0f};
+          out.grip_pose.hand_right = evaluate_hand_grip_20dof(HandGripKind::SteeringWheelRimGrip, 0.78f);
+          out.grip_pose.right_forearm_pronation_deg = 0.0f;
+          out.grip_pose.right_hand_reach_err_mm = wr_err;
+          out.grip_pose.right_palm_grip_err_mm = palm_surf_err;
+        }
+      }
     }
+  }
+
+  // Final CoM audit with exact solved arms so telemetry matches live posed skeleton 1:1!
+  compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
+  {
+    const auto poly = vsplit_bal_detail::measure_standing_foot_support(rest_skel, rig, mats);
+    const auto com = vsplit_bal_detail::compute_female_com_unshifted(rig, mats, sp);
+    out.balance.com_world_m = {com.x, com.y - poly.sole_y, com.z};
+    out.balance.com_dx_mm = (com.x - poly.mid_x) * 1000.0f;
+    out.balance.com_dz_mm = (com.z - poly.mid_z) * 1000.0f;
+    out.balance.heel_margin_mm = (com.z - poly.min_z) * 1000.0f;
+    out.balance.toe_margin_mm = (poly.max_z - com.z) * 1000.0f;
+    out.balance.sole_tilt_deg = poly.sole_tilt_deg;
   }
 
   out.grip_pose.joint_euler_deg = joint_euler_deg;
@@ -918,7 +853,17 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
   std::vector<uint8_t> hand_side_tag(nv, 2u);  // 0=Left, 1=Right, 2=none
   std::vector<uint8_t> is_finger_v(nv, 0u);
 
-  constexpr float kSkinClearM = 0.0008f;  // +0.8 mm crisp skin-to-skin flush clearance -> 0.00 mm pen!
+  // Build mesh 1-ring adjacency once for smooth continuous thumb-web blending & contact micro-fairing!
+  std::vector<std::vector<uint32_t>> h_adj(nv);
+  for (size_t t = 0u; t + 2u < sh->indices.size(); t += 3u) {
+    const uint32_t ia = sh->indices[t], ib = sh->indices[t + 1u], ic = sh->indices[t + 2u];
+    if (ia < nv && ib < nv && ic < nv) {
+      h_adj[ia].push_back(ib); h_adj[ia].push_back(ic);
+      h_adj[ib].push_back(ia); h_adj[ib].push_back(ic);
+      h_adj[ic].push_back(ia); h_adj[ic].push_back(ib);
+    }
+  }
+  constexpr float kSkinClearM = 0.0014f;  // +1.4 mm clean skin-to-skin clearance over Achilles & tibial crest!
 
   for (int side = 0; side < 2; ++side) {
     const auto& hi = grip_res.rest_hands[static_cast<size_t>(side)];
@@ -931,10 +876,14 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
     const V3 curl_ax = norm3(xform_dir(mw, {0.0f, 0.0f, -sgn}));
     const V3 palm_n  = norm3(xform_dir(mw, {-sgn, 0.0f, 0.0f}));
     const V3 dist_ax = norm3(xform_dir(mw, {0.0f, -1.0f, 0.0f}));
+    // Rodrigues radial-abduction axis: `+angle` opens thumb smoothly FORWARD away from index onto anterior shin!
+    const V3 th_abd_ax = palm_n * sgn;
 
-    // Collect vertices belonging to this hand and classify per-digit (0..3 = Index..Pinky, 4 = Thumb, -1 = Palm/Cuff).
+    // Collect vertices belonging to this hand and segment the Thumb cleanly via EXACT topological
+    // connected components below the thumb-index web (`y < y_cut`), NEVER stealing dorsal F2 vertices!
     std::vector<size_t> hand_verts;
     hand_verts.reserve(nv / 2u);
+    std::vector<float> w_thumb(nv, 0.0f);
     std::array<std::vector<size_t>, 4> finger_verts{};
     std::vector<size_t> thumb_verts;
 
@@ -942,38 +891,129 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       const float rx = grip_res.rest_skin_hands_positions[i * 3u];
       if (rx * sgn <= 0.05f) continue;
       const float ry = grip_res.rest_skin_hands_positions[i * 3u + 1u];
-      const float rz = grip_res.rest_skin_hands_positions[i * 3u + 2u];
       hand_side_tag[i] = static_cast<uint8_t>(side);
       hand_verts.push_back(i);
-
       const float dy = hi.y_cuff - ry;
       // Lock wrist cuff weld loop strictly (`dy <= 14 mm`) -> 0.0000 mm seam drift against Skin_IntegumentLimbs!
-      const float w_cuff_lock = 1.0f - smoothstep01(0.014f, 0.026f, dy);
-      cuff_keep[i] = w_cuff_lock;
-      if (w_cuff_lock > 0.999f) continue;
+      cuff_keep[i] = 1.0f - smoothstep01(0.014f, 0.026f, dy);
+    }
 
-      // Classify thumb vs 4 fingers cleanly using rest coordinates (exclude index web so zero V-pinch!).
-      const bool in_thumb_z = (rz > hi.thumb_z_cut + 0.001f) &&
-                              (dy >= 0.24f * hi.h_len && dy <= 0.72f * hi.h_len) &&
-                              (ry > hi.finger_y_tip[0] + 0.036f);
-      if (in_thumb_z) {
-        thumb_verts.push_back(i);
-      } else if (dy >= 0.48f * hi.h_len) {
+    // 1. Detect the exact disjoint free-thumb connected component below `y_th_cut = y_cuff - 0.525 * h_len`.
+    //    In rest `Skin_Hands`, the thumb sits palmar (`|x| < |x_palmar| - 6 mm`) & anterior (`z > finger_z[0]`),
+    //    completely topologically separated from F2..F5 below `y_th_cut`!
+    const float y_th_cut = hi.y_cuff - 0.525f * hi.h_len;
+    std::vector<uint8_t> comp_vis(nv, 0u);
+    std::vector<uint8_t> is_f25_below(nv, 0u);
+    std::vector<size_t> best_thumb_comp;
+    float best_thumb_score = -1e9f;
+    for (size_t i : hand_verts) {
+      const float ry = grip_res.rest_skin_hands_positions[i * 3u + 1u];
+      if (comp_vis[i] || ry >= y_th_cut) continue;
+      std::vector<size_t> q{i};
+      comp_vis[i] = 1u;
+      double sx_abs = 0.0, sz = 0.0;
+      float ymin_c = 1e9f;
+      for (size_t qi = 0u; qi < q.size(); ++qi) {
+        const size_t u = q[qi];
+        sx_abs += std::fabs(grip_res.rest_skin_hands_positions[u * 3u]);
+        ymin_c = std::min(ymin_c, grip_res.rest_skin_hands_positions[u * 3u + 1u]);
+        sz += grip_res.rest_skin_hands_positions[u * 3u + 2u];
+        for (uint32_t nb : h_adj[u]) {
+          if (!comp_vis[nb] && grip_res.rest_skin_hands_positions[nb * 3u] * sgn > 0.05f &&
+              grip_res.rest_skin_hands_positions[nb * 3u + 1u] < y_th_cut) {
+            comp_vis[nb] = 1u;
+            q.push_back(nb);
+          }
+        }
+      }
+      if (q.size() >= 18u && q.size() < 450u) {
+        const float avg_x = static_cast<float>(sx_abs / q.size());
+        const float avg_z = static_cast<float>(sz / q.size());
+        // Thumb component is palmar (smaller |x|), anterior (high z), and shorter (higher ymin_c) than F2..F5!
+        if (avg_z > hi.finger_z_ctr[0] + 0.002f && ymin_c > hi.finger_y_tip[0] + 0.020f) {
+          const float score = (std::fabs(hi.x_palmar) - avg_x) + (avg_z - hi.finger_z_ctr[0]);
+          if (score > best_thumb_score) {
+            best_thumb_score = score;
+            best_thumb_comp = std::move(q);
+          }
+        }
+      }
+    }
+    float th_x0 = 1e9f, th_x1 = -1e9f, th_y0 = 1e9f, th_y1 = -1e9f, th_z0 = 1e9f, th_z1 = -1e9f;
+    for (size_t idx : best_thumb_comp) {
+      w_thumb[idx] = 1.0f;
+      const float ax = std::fabs(grip_res.rest_skin_hands_positions[idx * 3u]);
+      const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
+      const float rz = grip_res.rest_skin_hands_positions[idx * 3u + 2u];
+      th_x0 = std::min(th_x0, ax); th_x1 = std::max(th_x1, ax);
+      th_y0 = std::min(th_y0, ry); th_y1 = std::max(th_y1, ry);
+      th_z0 = std::min(th_z0, rz); th_z1 = std::max(th_z1, rz);
+    }
+    // Capture the disconnected thumbnail keratin cap sitting directly on `best_thumb_comp` (ZERO floating nail sliver!)
+    if (!best_thumb_comp.empty()) {
+      for (size_t i : hand_verts) {
+        if (w_thumb[i] > 0.5f) continue;
+        const float ax = std::fabs(grip_res.rest_skin_hands_positions[i * 3u]);
+        const float ry = grip_res.rest_skin_hands_positions[i * 3u + 1u];
+        const float rz = grip_res.rest_skin_hands_positions[i * 3u + 2u];
+        if (ax >= th_x0 - 0.006f && ax <= th_x1 + 0.005f &&
+            ry >= th_y0 - 0.006f && ry <= th_y1 + 0.004f &&
+            rz >= th_z0 - 0.004f && rz <= th_z1 + 0.006f) {
+          w_thumb[i] = 1.0f;
+        }
+      }
+    }
+    for (size_t i : hand_verts) {
+      if (grip_res.rest_skin_hands_positions[i * 3u + 1u] < y_th_cut && w_thumb[i] < 0.5f) {
+        is_f25_below[i] = 1u;  // Strictly belongs to F2..F5 -> NEVER touched by thumb transforms!
+      }
+    }
+    // 2. Smoothly propagate thumb base weight ONLY upward (`ry >= y_th_cut`) into the palmar thenar pad
+    //    (strictly bounded on the palmar side `|rx| < |x_palmar| - 2 mm`, NEVER reaching dorsal F2!).
+    for (size_t i : hand_verts) {
+      if (cuff_keep[i] > 0.999f || is_f25_below[i] || w_thumb[i] > 0.5f) continue;
+      const float rx = grip_res.rest_skin_hands_positions[i * 3u];
+      const float ry = grip_res.rest_skin_hands_positions[i * 3u + 1u];
+      const float rz = grip_res.rest_skin_hands_positions[i * 3u + 2u];
+      const float dy = hi.y_cuff - ry;
+      if (ry < y_th_cut) continue;
+      const float wx = smoothstep01(std::fabs(hi.x_palmar) - 0.001f, std::fabs(hi.x_palmar) - 0.015f, std::fabs(rx));
+      const float wz = smoothstep01(hi.finger_z_ctr[0] + 0.002f, hi.finger_z_ctr[0] + 0.012f, rz);
+      const float wy = smoothstep01(0.24f * hi.h_len, 0.42f * hi.h_len, dy);
+      w_thumb[i] = std::clamp(wx * wz * wy, 0.0f, 1.0f) * (1.0f - cuff_keep[i]);
+    }
+    // 2 gentle edge-smoothing passes strictly locking `is_f25_below` at 0.0 and free-thumb core at 1.0!
+    for (int spass = 0; spass < 2; ++spass) {
+      std::vector<float> wn = w_thumb;
+      for (size_t i : hand_verts) {
+        if (cuff_keep[i] > 0.999f || is_f25_below[i] || h_adj[i].empty()) continue;
+        const float ry = grip_res.rest_skin_hands_positions[i * 3u + 1u];
+        if (ry < y_th_cut - 0.006f && w_thumb[i] > 0.9f) continue;
+        float s = w_thumb[i] * 2.0f;
+        for (uint32_t nb : h_adj[i]) s += w_thumb[nb];
+        wn[i] = s / (2.0f + static_cast<float>(h_adj[i].size()));
+      }
+      w_thumb.swap(wn);
+    }
+    for (size_t i : hand_verts) {
+      if (cuff_keep[i] > 0.999f) continue;
+      const float ry = grip_res.rest_skin_hands_positions[i * 3u + 1u];
+      const float rz = grip_res.rest_skin_hands_positions[i * 3u + 2u];
+      const float dy = hi.y_cuff - ry;
+      if (w_thumb[i] > 0.05f) thumb_verts.push_back(i);
+      if (w_thumb[i] < 0.35f && dy >= 0.46f * hi.h_len) {
         int best_f = 0;
         float best_dz = 1e9f;
         for (int f = 0; f < 4; ++f) {
           const float dz = std::fabs(rz - hi.finger_z_ctr[static_cast<size_t>(f)]);
-          if (dz < best_dz) {
-            best_dz = dz;
-            best_f = f;
-          }
+          if (dz < best_dz) { best_dz = dz; best_f = f; }
         }
         finger_verts[static_cast<size_t>(best_f)].push_back(i);
-        is_finger_v[i] = 1u;
+        if (w_thumb[i] < 0.15f) is_finger_v[i] = 1u;
       }
     }
 
-    // Helper: DriveSim vertex-level contact sweep around `(piv, ax, +deg)` against `live_ankle`!
+    // Helper: DriveSim vertex-level contact sweep around `(piv, ax, +deg)` against exact polar `live_ankle`!
     auto sweep_verts_to_ankle = [&](const std::vector<size_t>& vlist,
                                     const V3& piv, const V3& ax,
                                     float deg_lo, float deg_hi, float backoff_min) -> float {
@@ -1022,8 +1062,8 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       return a0;
     };
 
-    // A. Articulate Fingers 2..5 (Index, Middle, Ring, Pinky) sequentially at MCP -> PIP -> DIP
-    //    with cohesive MCP smoothing across interdigital webs so all 4 fingers hug the Achilles organically!
+    // A. Articulate Fingers 2..5 (Index, Middle, Ring, Pinky) smoothly around the posterior Achilles
+    //    with gentle anatomical cylinder wrap (MCP <= 42 deg, PIP <= 46 deg, DIP <= 30 deg -> ZERO fists!).
     std::array<float, 4> solved_mcp_deg{24.0f, 24.0f, 24.0f, 24.0f};
     std::array<V3, 4> p_mcp_arr{}, p_pip_arr{}, p_dip_arr{};
     std::array<float, 4> y_mcp_arr{}, y_pip_arr{}, y_dip_arr{};
@@ -1044,21 +1084,22 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       p_dip_arr[static_cast<size_t>(f)] = xform_pt(mw, {x_ctr, y_dip_r, z_f});
       if (fv.size() < 8u) continue;
       std::vector<size_t> prox_probe;
-      const float prox_cut_hi = y_mcp_r - 0.35f * (y_mcp_r - y_pip_r);
+      const float prox_cut_hi = y_mcp_r - 0.55f * (y_mcp_r - y_pip_r);
       for (size_t idx : fv) {
+        if (w_thumb[idx] > 0.15f) continue;
         const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
         if (ry < prox_cut_hi && ry >= y_pip_r) prox_probe.push_back(idx);
       }
       solved_mcp_deg[static_cast<size_t>(f)] =
-          sweep_verts_to_ankle(prox_probe, p_mcp_arr[static_cast<size_t>(f)], curl_ax, 12.0f, 54.0f, -8.0f);
+          sweep_verts_to_ankle(prox_probe, p_mcp_arr[static_cast<size_t>(f)], curl_ax, 20.0f, 44.0f, 4.0f);
     }
-    // Keep adjacent MCP flexion within +/-10 deg so interdigital finger webs stretch cleanly with zero creases.
-    for (int pass = 0; pass < 2; ++pass) {
+    // Keep adjacent MCP flexion within +/-6 deg for smooth cohesive finger webs & natural silhouette.
+    for (int pass = 0; pass < 3; ++pass) {
       for (int f = 0; f < 3; ++f) {
         const float diff = solved_mcp_deg[static_cast<size_t>(f + 1)] - solved_mcp_deg[static_cast<size_t>(f)];
-        if (std::fabs(diff) > 10.0f) {
+        if (std::fabs(diff) > 6.0f) {
           const float mid_a = 0.5f * (solved_mcp_deg[static_cast<size_t>(f)] + solved_mcp_deg[static_cast<size_t>(f + 1)]);
-          const float s = (diff > 0.0f) ? 5.0f : -5.0f;
+          const float s = (diff > 0.0f) ? 3.0f : -3.0f;
           solved_mcp_deg[static_cast<size_t>(f)] = mid_a - s;
           solved_mcp_deg[static_cast<size_t>(f + 1)] = mid_a + s;
         }
@@ -1076,20 +1117,22 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       V3 p_dip = p_dip_arr[static_cast<size_t>(f)];
 
       std::vector<size_t> mid_probe, dist_probe;
-      const float mid_cut_hi = y_pip_r - 0.32f * (y_pip_r - y_dip_r);
-      const float dist_cut_hi = y_dip_r - 0.28f * (y_dip_r - hi.finger_y_tip[static_cast<size_t>(f)]);
+      const float mid_cut_hi = y_pip_r - 0.45f * (y_pip_r - y_dip_r);
+      const float dist_cut_hi = y_dip_r - 0.35f * (y_dip_r - hi.finger_y_tip[static_cast<size_t>(f)]);
       for (size_t idx : fv) {
+        if (w_thumb[idx] > 0.15f) continue;
         const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
         if (ry < mid_cut_hi && ry >= y_dip_r) mid_probe.push_back(idx);
         if (ry < dist_cut_hi) dist_probe.push_back(idx);
       }
 
-      // 1. Apply coherent MCP flexion
+      // 1. Coherent MCP flexion with wide smooth blend zone (+/-11 mm -> zero knuckle pinch!)
       const float mcp_deg = solved_mcp_deg[static_cast<size_t>(f)];
       const float mcp_rad = mcp_deg * kDeg2Rad;
       for (size_t idx : fv) {
         const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
-        const float w = smoothstep01(y_mcp_r + 0.010f, y_mcp_r - 0.008f, ry) * (1.0f - cuff_keep[idx]);
+        const float w = smoothstep01(y_mcp_r + 0.012f, y_mcp_r - 0.010f, ry) *
+                        (1.0f - cuff_keep[idx]) * (1.0f - w_thumb[idx]);
         if (w <= 1e-4f) continue;
         const V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
         const V3 rp = rotate_pt_axis(p, p_mcp, curl_ax, mcp_rad * w);
@@ -1098,12 +1141,12 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       p_pip = rotate_pt_axis(p_pip, p_mcp, curl_ax, mcp_rad);
       p_dip = rotate_pt_axis(p_dip, p_mcp, curl_ax, mcp_rad);
 
-      // 2. PIP sweep
-      const float pip_deg = sweep_verts_to_ankle(mid_probe, p_pip, curl_ax, 8.0f, 68.0f, -10.0f);
+      // 2. Smooth PIP wrap around Achilles (`18..48 deg`, wide +/-9 mm blend)
+      const float pip_deg = sweep_verts_to_ankle(mid_probe, p_pip, curl_ax, 18.0f, 48.0f, 4.0f);
       const float pip_rad = pip_deg * kDeg2Rad;
       for (size_t idx : fv) {
         const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
-        const float w = smoothstep01(y_pip_r + 0.006f, y_pip_r - 0.006f, ry);
+        const float w = smoothstep01(y_pip_r + 0.009f, y_pip_r - 0.009f, ry) * (1.0f - w_thumb[idx]);
         if (w <= 1e-4f) continue;
         const V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
         const V3 rp = rotate_pt_axis(p, p_pip, curl_ax, pip_rad * w);
@@ -1111,12 +1154,12 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       }
       p_dip = rotate_pt_axis(p_dip, p_pip, curl_ax, pip_rad);
 
-      // 3. DIP sweep (curls distal phalanx + fingernail flush onto Achilles!)
-      const float dip_deg = sweep_verts_to_ankle(dist_probe, p_dip, curl_ax, 4.0f, 54.0f, -10.0f);
+      // 3. Gentle DIP distal wrap (`10..30 deg`, wide +/-7 mm blend -> sleek fingertips, zero fist curl!)
+      const float dip_deg = sweep_verts_to_ankle(dist_probe, p_dip, curl_ax, 10.0f, 30.0f, 0.0f);
       const float dip_rad = dip_deg * kDeg2Rad;
       for (size_t idx : fv) {
         const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
-        const float w = smoothstep01(y_dip_r + 0.005f, y_dip_r - 0.005f, ry);
+        const float w = smoothstep01(y_dip_r + 0.007f, y_dip_r - 0.007f, ry) * (1.0f - w_thumb[idx]);
         if (w <= 1e-4f) continue;
         const V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
         const V3 rp = rotate_pt_axis(p, p_dip, curl_ax, dip_rad * w);
@@ -1128,49 +1171,60 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       else rep.right_finger_total_curl_deg[static_cast<size_t>(f)] = tot_curl;
     }
 
-    // B. Articulate Thumb (Digit 1) smoothly inward onto the anterior shin (`side_hands_zoom.png`!):
-    //    Uses strictly non-negative inward sweep (`backoff_min = 0.0f`) on distal thumb pad only so
-    //    the thumb never flares outward into a wing and hugs the front of the standing shin cleanly!
+    // B. Natural Flat Opposed Thumb on the Anterior Tibial Shin:
+    //    Step 1: Gently abduct/open thumb (+14 deg around `th_abd_ax = palm_n * sgn`) forward onto
+    //            the anterior tibial crest (ZERO web wing!).
+    //    Step 2: Sweep strictly non-flaring distal thumb pad (`backoff_min = -1.5 deg`) flush onto
+    //            the anterior shin surface (flat opposed pad, ZERO balled fist clump!).
     if (thumb_verts.size() >= 10u) {
       const V3 p_cmc = xform_pt(mw, hi.thumb_cmc_rest);
       V3 p_tmcp = xform_pt(mw, hi.thumb_mcp_rest);
       V3 p_tip = xform_pt(mw, hi.thumb_ip_rest);
+
+      // 1. Gently open thumb forward across anterior tibial shin via exact topological `w_thumb`
+      constexpr float kThumbOpenRad = 22.0f * kDeg2Rad;
+      for (size_t idx : thumb_verts) {
+        const float w = w_thumb[idx] * (1.0f - cuff_keep[idx]);
+        if (w <= 1e-4f) continue;
+        const V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
+        const V3 rp = rotate_pt_axis(p, p_cmc, th_abd_ax, kThumbOpenRad * w);
+        sh->positions[idx * 3u] = rp.x; sh->positions[idx * 3u + 1u] = rp.y; sh->positions[idx * 3u + 2u] = rp.z;
+      }
+      p_tmcp = rotate_pt_axis(p_tmcp, p_cmc, th_abd_ax, kThumbOpenRad);
+      p_tip  = rotate_pt_axis(p_tip,  p_cmc, th_abd_ax, kThumbOpenRad);
+
+      // 2. Gently seat distal thumb pad flush onto anterior shin (allows gentle rigid clearance backoff -> plump pad!)
       const V3 th_dir = norm3(p_tip - p_cmc);
       V3 ctr_th{};
       float r_th = live_ankle.mid_rad;
-      live_ankle.sample_at_y(p_tip.y, ctr_th, r_th);
+      live_ankle.sample_at_y_dir(p_tip.y, p_tip - live_ankle.mid_ctr, ctr_th, r_th);
       V3 th_ax = cross3(th_dir, norm3(ctr_th - p_cmc));
       th_ax = (len3(th_ax) > 0.10f) ? norm3(th_ax) : norm3(dist_ax * sgn + palm_n * 0.25f);
       if (live_ankle.sdf(rotate_pt_axis(p_tip, p_cmc, th_ax, 4.0f * kDeg2Rad)) > live_ankle.sdf(p_tip)) {
         th_ax = th_ax * -1.0f;
       }
-      std::vector<size_t> th_prox, th_dist;
+      std::vector<size_t> th_probe;
       for (size_t idx : thumb_verts) {
-        const float rz = grip_res.rest_skin_hands_positions[idx * 3u + 2u];
-        const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
-        if (rz > hi.thumb_z_cut + 0.006f && ry < hi.thumb_mcp_rest.y && ry >= hi.thumb_ip_rest.y) th_prox.push_back(idx);
-        if (rz > hi.thumb_z_cut + 0.005f && ry < hi.thumb_ip_rest.y) th_dist.push_back(idx);
+        if (w_thumb[idx] > 0.85f && grip_res.rest_skin_hands_positions[idx * 3u + 1u] < hi.thumb_ip_rest.y) {
+          th_probe.push_back(idx);
+        }
       }
-      const float cmc_deg = std::max(0.0f, sweep_verts_to_ankle(th_prox, p_cmc, th_ax, 0.0f, 24.0f, 0.0f));
-      const float cmc_rad = cmc_deg * kDeg2Rad;
+      const float th_seat_deg = sweep_verts_to_ankle(th_probe, p_cmc, th_ax, 0.0f, 14.0f, -8.0f);
+      const float th_seat_rad = th_seat_deg * kDeg2Rad;
       for (size_t idx : thumb_verts) {
-        const float rz = grip_res.rest_skin_hands_positions[idx * 3u + 2u];
-        const float w = smoothstep01(hi.thumb_z_cut, hi.thumb_z_cut + 0.014f, rz) * (1.0f - cuff_keep[idx]);
+        const float w = w_thumb[idx] * (1.0f - cuff_keep[idx]);
         if (w <= 1e-4f) continue;
         const V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
-        const V3 rp = rotate_pt_axis(p, p_cmc, th_ax, cmc_rad * w);
+        const V3 rp = rotate_pt_axis(p, p_cmc, th_ax, th_seat_rad * w);
         sh->positions[idx * 3u] = rp.x; sh->positions[idx * 3u + 1u] = rp.y; sh->positions[idx * 3u + 2u] = rp.z;
       }
-      p_tmcp = rotate_pt_axis(p_tmcp, p_cmc, th_ax, cmc_rad);
-      p_tip = rotate_pt_axis(p_tip, p_cmc, th_ax, cmc_rad);
-
-      const float tip_deg = std::max(0.0f, sweep_verts_to_ankle(th_dist, p_tmcp, th_ax, 0.0f, 28.0f, 0.0f));
+      p_tmcp = rotate_pt_axis(p_tmcp, p_cmc, th_ax, th_seat_rad);
+      const float tip_deg = sweep_verts_to_ankle(th_probe, p_tmcp, th_ax, 0.0f, 14.0f, -1.5f);
       const float tip_rad = tip_deg * kDeg2Rad;
       for (size_t idx : thumb_verts) {
         const float ry = grip_res.rest_skin_hands_positions[idx * 3u + 1u];
-        const float rz = grip_res.rest_skin_hands_positions[idx * 3u + 2u];
-        const float w = smoothstep01(hi.thumb_mcp_rest.y + 0.004f, hi.thumb_mcp_rest.y - 0.010f, ry) *
-                        smoothstep01(hi.thumb_z_cut, hi.thumb_z_cut + 0.010f, rz) * (1.0f - cuff_keep[idx]);
+        const float w = w_thumb[idx] * smoothstep01(hi.thumb_mcp_rest.y + 0.008f, hi.thumb_mcp_rest.y - 0.012f, ry) *
+                        (1.0f - cuff_keep[idx]);
         if (w <= 1e-4f) continue;
         const V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
         const V3 rp = rotate_pt_axis(p, p_tmcp, th_ax, tip_rad * w);
@@ -1178,17 +1232,38 @@ inline VerticalSplitWrapReport apply_hannah_vertical_split_ankle_hand_wrap(
       }
     }
 
-    // C. Guaranteed zero-penetration skin-on-shin outer guard (leaves strict wrist cuff loop 0.0000 mm!).
+    // C. Guaranteed zero-penetration guard against exact polar `live_ankle` + 2-pass micro-fairing on web/knuckles!
     for (size_t idx : hand_verts) {
       const float w_push = 1.0f - cuff_keep[idx];
       if (w_push <= 1e-4f) continue;
       V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
       const float sd = live_ankle.sdf(p);
-      if (sd < 0.0007f) {
+      if (sd < kSkinClearM) {
         const V3 n_out = live_ankle.radial_out(p);
-        p = p + n_out * ((0.0007f - sd) * w_push);
+        p = p + n_out * ((kSkinClearM - sd) * w_push);
         sh->positions[idx * 3u] = p.x; sh->positions[idx * 3u + 1u] = p.y; sh->positions[idx * 3u + 2u] = p.z;
       }
+    }
+    // Gentle 2-pass Taubin micro-fairing strictly on thumb-index web transition (`0.08 < w_thumb < 0.92`)
+    for (int fpass = 0; fpass < 2; ++fpass) {
+      const float lam = (fpass == 0) ? 0.36f : -0.32f;
+      std::vector<float> ptmp = sh->positions;
+      for (size_t idx : hand_verts) {
+        const float wt = w_thumb[idx];
+        const float web_w = 4.0f * wt * (1.0f - wt) * (1.0f - cuff_keep[idx]);
+        if (web_w < 0.10f || h_adj[idx].empty()) continue;
+        V3 avg{0.0f, 0.0f, 0.0f};
+        for (uint32_t nb : h_adj[idx]) {
+          avg.x += sh->positions[nb * 3u]; avg.y += sh->positions[nb * 3u + 1u]; avg.z += sh->positions[nb * 3u + 2u];
+        }
+        avg = avg * (1.0f / static_cast<float>(h_adj[idx].size()));
+        V3 p{sh->positions[idx * 3u], sh->positions[idx * 3u + 1u], sh->positions[idx * 3u + 2u]};
+        p = p + (avg - p) * (lam * web_w);
+        const float sd = live_ankle.sdf(p);
+        if (sd < kSkinClearM) p = p + live_ankle.radial_out(p) * (kSkinClearM - sd);
+        ptmp[idx * 3u] = p.x; ptmp[idx * 3u + 1u] = p.y; ptmp[idx * 3u + 2u] = p.z;
+      }
+      sh->positions.swap(ptmp);
     }
   }
 
@@ -1308,23 +1383,23 @@ inline void apply_hannah_vertical_split_pointe_skin(
       if (w_cuff <= 1e-4f) continue;
 
       const float uz = (z - z_min) / foot_len;
-      // 1. Soft posterior calcaneal heel tuck along the Achilles line (eliminates 90 deg ankle ledge).
-      const float w_heel = (1.0f - smoothstep01(0.10f, 0.30f, uz)) *
-                           (1.0f - smoothstep01(0.024f * h_scale, 0.054f * h_scale, y - y_min)) * w_cuff;
+      // 1. Soft posterior-inferior calcaneal heel rounding & Achilles line tuck (eliminates protruding heel beak!).
+      const float w_heel = (1.0f - smoothstep01(0.06f, 0.34f, uz)) *
+                           (1.0f - smoothstep01(0.022f * h_scale, 0.062f * h_scale, y - y_min)) * w_cuff;
       if (w_heel > 1e-4f) {
-        y += 0.012f * h_scale * w_heel;
-        z += 0.0095f * h_scale * w_heel;
+        y += 0.0155f * h_scale * w_heel;
+        z += 0.0125f * h_scale * w_heel;
       }
-      // 2. Progressive Lisfranc midfoot arch plantarflexion (+26 deg around +X -> skyward when raised).
-      const float w_arch = smoothstep01(0.24f, 0.62f, uz) * w_cuff;
+      // 2. Progressive talonavicular + Lisfranc midfoot arch plantarflexion (+30 deg -> sleek ballerina arch!).
+      const float w_arch = smoothstep01(0.20f, 0.64f, uz) * w_cuff;
       if (w_arch > 1e-4f) {
-        const V3 p1 = rotate_pt_axis({x, y, z}, {x, y_mid, z_mid}, ax_x, (26.0f * kDeg2Rad) * w_arch);
+        const V3 p1 = rotate_pt_axis({x, y, z}, {x, y_mid, z_mid}, ax_x, (30.0f * kDeg2Rad) * w_arch);
         x = p1.x; y = p1.y; z = p1.z;
       }
-      // 3. Gentle MTP forefoot & toe pointe (+16 deg around +X) for a sleek ballerina line.
-      const float w_toe = smoothstep01(0.60f, 0.84f, uz) * w_cuff;
+      // 3. Graceful MTP forefoot & pointed-toe line (+20 deg around +X -> continuous dancer extension!).
+      const float w_toe = smoothstep01(0.56f, 0.86f, uz) * w_cuff;
       if (w_toe > 1e-4f) {
-        const V3 p2 = rotate_pt_axis({x, y, z}, {x, y_mtp, z_mtp}, ax_x, (16.0f * kDeg2Rad) * w_toe);
+        const V3 p2 = rotate_pt_axis({x, y, z}, {x, y_mtp, z_mtp}, ax_x, (20.0f * kDeg2Rad) * w_toe);
         x = p2.x; y = p2.y; z = p2.z;
       }
       part.positions[i * 3u] = x; part.positions[i * 3u + 1u] = y; part.positions[i * 3u + 2u] = z;

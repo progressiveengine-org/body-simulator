@@ -2,13 +2,17 @@
 /**
  * Hannah's 3D Modern Daylight Apartment World (`bs::scene`, C++20/C++23).
  *
- * Synthesizes a complete 1:1 real-world metric European modern apartment
- * (10.0 m x 7.5 m x 2.80 m = 75.0 m^2, floor reference y = 0.0 m,
- * 1.0 unit == 1.0 real meter) across four connected walkable rooms:
- *   1. LivingStudio (x: 0.0..6.6,  z: 0.0..4.5, >= 4.5 m x 4.0 m clear gym studio)
- *   2. Kitchenette  (x: 6.6..10.0, z: 0.0..4.5, 0.90 m x 0.62 m counters)
- *   3. Bedroom      (x: 0.0..5.4,  z: 4.5..7.5, 2.00 m x 1.60 m queen bed + walk-in wardrobe)
- *   4. Bathroom     (x: 5.4..10.0, z: 4.5..7.5, 1.10 m x 1.00 m shower, toilet + bidet, vanity)
+ * Synthesizes a complete 1:1 real-world metric Baunatal Union merged twin
+ * apartment (primary 10.0 m x 7.5 m = 75.0 m^2 Unit A + framed Wanddurchbruch
+ * structural archway on East party wall x = 10.0 m into adjoining 7.2 m x 7.5 m
+ * Unit B with open-sky European Lichthof courtyard setback, floor y = 0.0 m,
+ * 1.0 unit == 1.0 real meter) across six connected walkable spaces:
+ *   1. LivingStudio      (x:  0.0..6.6,  z: 0.0..4.5, >= 4.5 m x 4.0 m clear gym studio)
+ *   2. Kitchenette       (x:  6.6..10.0, z: 0.0..4.5, 0.90 m x 0.62 m counters)
+ *   3. Bedroom           (x:  0.0..5.4,  z: 4.5..7.5, 2.00 m x 1.60 m queen bed + wardrobe)
+ *   4. Bathroom          (x:  5.4..10.0, z: 4.5..7.5, 1.10 m x 1.00 m shower, toilet, vanity)
+ *   5. TwinStudyArchive  (x: 10.0..17.2, z: 0.0..4.5, medical archive & engineering workshop)
+ *   6. TwinGuestPantry   (x: 12.6..17.2, z: 4.5..7.5, guest/pantry suite beside Lichthof)
  *
  * Provides:
  *   - Watertight, outward-wound 3D procedural geometry exported as logical
@@ -55,6 +59,16 @@ inline constexpr float kApartmentInteriorWallThick = 0.12f;
 inline constexpr float kApartmentDoorWidthM = 0.90f;
 inline constexpr float kApartmentDoorHeightM = 2.10f;
 inline constexpr float kApartmentDefaultCharRadiusM = 0.24f;
+
+// Canonical Baunatal Union merged Twin Apartment (Wanddurchbruch) constants.
+inline constexpr float kTwinApartmentMinX = 10.0f;
+inline constexpr float kTwinApartmentMaxX = 17.2f;
+inline constexpr float kWanddurchbruchZMin = 2.80f;
+inline constexpr float kWanddurchbruchZMax = 4.40f;
+inline constexpr float kWanddurchbruchHeightY = 2.20f;
+inline constexpr float kTwinLichthofMaxX = 12.60f;
+inline constexpr float kTwinSouthDoorMinX = 12.90f;
+inline constexpr float kTwinSouthDoorMaxX = 13.85f;
 
 inline constexpr float kToiletSeatHeightM = 0.42f;
 inline constexpr float kToiletRimHeightM = 0.405f;
@@ -124,6 +138,8 @@ enum class ApartmentRoomId : uint8_t {
   Bedroom = 2u,
   Bathroom = 3u,
   Outside = 4u,
+  TwinStudyArchive = 5u,
+  TwinGuestPantry = 6u,
 };
 
 [[nodiscard]] const char* apartment_room_name(ApartmentRoomId room) noexcept;

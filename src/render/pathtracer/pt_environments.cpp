@@ -1042,16 +1042,43 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.spec_weight = 0.55f;
       break;
     case kFacadeWindowGlass: {
-      const float blind = smoothstep01(0.25f, 0.85f, std::sin(hit.pos.y * 92.0f) * 0.5f + 0.5f);
-      sp.albedo = lerp3({0.022f, 0.032f, 0.048f}, {0.30f, 0.32f, 0.36f}, blind * 0.52f);
-      sp.roughness = 0.08f;
-      sp.ior = 1.52f;
-      sp.spec_weight = 0.92f;
+      if (hit.u_uv > 1.5f) {
+        // Deep-recessed German residential casement window: per-window varied draped sheer curtains,
+        // warm-dark room interior depth, subtle double-pane thermal pillow bow & crisp sky reflection.
+        const float ws = hit.u_uv - std::floor(hit.u_uv);
+        const float h_coord = (std::fabs(hit.n_shade.x) > std::fabs(hit.n_shade.z)) ? hit.pos.z : hit.pos.x;
+        const float pan_u = std::fabs(std::fmod(std::fabs(h_coord) * 1.12f + ws * 3.7f, 1.0f) - 0.5f) * 2.0f;
+        const float curt_edge = 0.58f + 0.28f * ws;
+        const float curt_fold = 0.5f + 0.5f * std::sin(h_coord * 46.0f + ws * 12.0f);
+        const float curt_mask = smoothstep01(curt_edge - 0.16f, curt_edge + 0.12f, pan_u) * (0.68f + 0.32f * curt_fold);
+        const float upper_sky = smoothstep01(0.25f, 2.25f, hit.pos.y);
+        const V3 room_dark = lerp3({0.018f, 0.022f, 0.028f}, {0.052f, 0.048f, 0.042f}, ws * 0.65f + upper_sky * 0.35f);
+        const V3 sheer_curt = lerp3({0.46f, 0.44f, 0.40f}, {0.62f, 0.60f, 0.55f}, curt_fold * 0.6f + n1 * 0.4f);
+        sp.albedo = lerp3(room_dark, sheer_curt, curt_mask * (0.35f + 0.45f * (1.0f - ws * 0.5f)));
+        const Onb ob_g = Onb::from_normal(hit.n_shade);
+        const float bow_u = std::sin(h_coord * 3.6f + ws * 6.28f) * 0.010f;
+        const float bow_v = std::sin(hit.pos.y * 2.8f + ws * 4.1f) * 0.010f;
+        sp.bump_n = norm3(hit.n_shade + ob_g.t * bow_u + ob_g.b * bow_v);
+        sp.roughness = 0.042f;
+        sp.ior = 1.52f;
+        sp.spec_weight = 0.96f;
+        sp.clearcoat_weight = 0.92f;
+        sp.clearcoat_rough = 0.024f;
+      } else {
+        const float blind = smoothstep01(0.25f, 0.85f, std::sin(hit.pos.y * 92.0f) * 0.5f + 0.5f);
+        sp.albedo = lerp3({0.022f, 0.032f, 0.048f}, {0.30f, 0.32f, 0.36f}, blind * 0.52f);
+        sp.roughness = 0.08f;
+        sp.ior = 1.52f;
+        sp.spec_weight = 0.92f;
+      }
       break;
     }
     case kBirchBark: {
-      const float lent = smoothstep01(0.68f, 0.86f, env_vnoise3({hit.pos.x * 5.0f, hit.pos.y * 38.0f, hit.pos.z * 5.0f}));
-      sp.albedo = lerp3({0.80f, 0.78f, 0.73f}, {0.10f, 0.09f, 0.08f}, lent * 0.85f) * hit.ao;
+      const float lent = smoothstep01(0.66f, 0.85f, env_vnoise3({hit.pos.x * 5.0f, hit.pos.y * 38.0f, hit.pos.z * 5.0f}));
+      const float peel = env_vnoise3({hit.pos.x * 8.0f, hit.pos.y * 22.0f, hit.pos.z * 8.0f}) - 0.5f;
+      sp.albedo = lerp3({0.80f, 0.78f, 0.73f}, {0.10f, 0.09f, 0.08f}, lent * 0.85f) * (0.94f + 0.12f * peel) * hit.ao;
+      const Onb ob_b = Onb::from_normal(hit.n_shade);
+      sp.bump_n = norm3(hit.n_shade + ob_b.b * (lent * 0.09f + peel * 0.04f));
       sp.roughness = 0.78f;
       sp.spec_weight = 0.15f;
       break;
@@ -1060,7 +1087,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float h = clamp01(hit.u_uv);
       sp.cls = BsdfClass::ClothCharlie;
       if (hit.ao < 0.72f) {
-        // Phase K26 Rich Distant Bavarian Forestdale Ridge (`ao = 0.64..0.71`, layered olive/pine woodland away from neon green!)
+        // Rich Bavarian woodland & shaded courtyard lawn (`ao < 0.72`, natural olive/pine away from neon green).
         const float canopy = env_fbm3(hit.pos * 0.42f);
         sp.albedo = lerp3({0.036f, 0.078f, 0.026f}, {0.145f, 0.235f, 0.056f}, clamp01(canopy * 0.62f + h * 0.38f)) *
                     (0.86f + 0.24f * n2);
@@ -1069,12 +1096,12 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
         sp.sheen_weight = 0.18f;
         sp.sheen_tint = {0.16f, 0.24f, 0.08f};
       } else {
-        // Phase K26 Sunlit Summer Deciduous Foliage Crowns & Concrete-Crack Grass Tufts (`ao >= 0.72`)
-        sp.albedo = lerp3({0.16f, 0.34f, 0.068f}, {0.52f, 0.69f, 0.15f}, h) * (0.88f + 0.24f * n2);
-        sp.roughness = 0.44f;
-        sp.spec_weight = 0.36f;
-        sp.sheen_weight = 0.62f;
-        sp.sheen_tint = {0.76f, 0.88f, 0.22f};
+        // Sunlit summer deciduous foliage crowns & concrete-crack grass tufts (`ao >= 0.72`).
+        sp.albedo = lerp3({0.095f, 0.230f, 0.046f}, {0.35f, 0.50f, 0.115f}, h) * (0.88f + 0.24f * n2);
+        sp.roughness = 0.48f;
+        sp.spec_weight = 0.32f;
+        sp.sheen_weight = 0.54f;
+        sp.sheen_tint = {0.58f, 0.72f, 0.18f};
       }
       break;
     }
@@ -1162,12 +1189,14 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.emissive = {0.205f, 0.200f, 0.190f};
       sp.roughness = 0.25f;
       break;
-    case kClinicStainless:
+    case kClinicStainless: {
+      const float br = env_vnoise3({hit.pos.x * 16.0f, hit.pos.y * 180.0f, hit.pos.z * 16.0f}) - 0.5f;
       sp.cls = BsdfClass::MetalHardware;
-      sp.albedo = {0.72f, 0.74f, 0.76f};
+      sp.albedo = V3{0.74f, 0.76f, 0.78f} * (1.0f + br * 0.04f);
       sp.metallic = 0.92f;
-      sp.roughness = 0.22f;
+      sp.roughness = std::clamp(0.24f + br * 0.03f, 0.20f, 0.28f);
       break;
+    }
     case kClinicMedBottle: {
       // Muted authentic clinical glass apothecary palette (amber glass, white porcelain, emerald-teal, cobalt, beige gauze)
       const float tag = clamp01(hit.u_uv);
@@ -1209,10 +1238,63 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kTerracottaRoof: {
-      const float tile = 0.5f + 0.5f * std::sin(hit.pos.x * 16.0f) * std::sin(hit.pos.y * 12.0f);
-      sp.albedo = lerp3({0.40f, 0.15f, 0.085f}, {0.60f, 0.24f, 0.13f}, tile * 0.6f + n1 * 0.4f) * (0.76f + 0.24f * hit.ao);
-      sp.roughness = 0.72f;
-      sp.spec_weight = 0.20f;
+      if (hit.u_uv >= 1.5f) {
+        // Orientation-invariant interlocking German clay pan tiles (`Frankfurter Pfanne` / terracotta & anthracite).
+        const V3 n_s = norm3(hit.n_shade);
+        V3 slope_up = V3{0.0f, 1.0f, 0.0f} - n_s * n_s.y;
+        const float sl_len = len3(slope_up);
+        slope_up = (sl_len > 0.05f) ? (slope_up * (1.0f / sl_len)) : V3{0.0f, 0.0f, 1.0f};
+        const V3 along_r = norm3(cross3(slope_up, n_s));
+        const float u_r = dot3(hit.pos, along_r);
+        const float v_r = dot3(hit.pos, slope_up);
+        constexpr float kTileW = 0.26f;
+        constexpr float kTileH = 0.34f;
+        const float col_f = std::floor(u_r / kTileW);
+        const float row_f = std::floor(v_r / kTileH);
+        const float u_loc = (u_r / kTileW) - col_f;
+        const float v_loc = (v_r / kTileH) - row_f;
+        const float tile_h = env_hash31({col_f, row_f, 7.3f});
+        const float tile_w = env_hash31({col_f + 13.0f, row_f * 2.0f, 19.1f});
+        const float pan_ph = u_loc * 6.2831853f;
+        const float pan_crest = 0.5f + 0.5f * std::cos(pan_ph);
+        const float step_ao = 0.42f + 0.58f * smoothstep01(0.0f, 0.16f, v_loc);
+        const float step_lip = 1.0f - smoothstep01(0.02f, 0.14f, v_loc);
+        const float moss_m = smoothstep01(0.56f, 0.86f, env_fbm3(hit.pos * 1.65f)) * (1.0f - pan_crest * 0.65f);
+        const bool is_anthracite = (hit.u_uv >= 4.5f);
+        V3 clay = is_anthracite
+                      ? lerp3({0.072f, 0.078f, 0.088f}, {0.148f, 0.155f, 0.168f}, tile_h * 0.62f + n1 * 0.38f)
+                      : lerp3({0.30f, 0.108f, 0.062f}, {0.53f, 0.205f, 0.108f}, tile_h * 0.58f + n1 * 0.42f);
+        clay = clay * (0.86f + 0.22f * pan_crest) * (0.90f + 0.18f * tile_w) * step_ao;
+        clay = lerp3(clay, is_anthracite ? V3{0.12f, 0.135f, 0.10f} : V3{0.18f, 0.195f, 0.12f}, moss_m * 0.48f);
+        sp.albedo = clamp_v3(clay * (0.76f + 0.24f * hit.ao), 0.02f, 0.85f);
+        const float gx = std::sin(pan_ph) * 0.34f + (n2 - 0.5f) * 0.04f;
+        const float gy = (0.0f - step_lip) * 0.28f + (n2 - 0.5f) * 0.04f;
+        const V3 pn = norm3(n_s + along_r * gx + slope_up * gy);
+        sp.bump_n = (dot3(pn, n_s) > 0.25f) ? pn : n_s;
+        sp.roughness = std::clamp((is_anthracite ? 0.56f : 0.66f) + moss_m * 0.22f + (1.0f - pan_crest) * 0.08f, 0.52f, 0.88f);
+        sp.ior = 1.50f;
+        sp.spec_weight = is_anthracite ? 0.36f : 0.26f;
+      } else if (hit.u_uv < 0.46f) {
+        // Weathered German red-brown brick chimney masonry with recessed mortar joints.
+        const float by = hit.pos.y * 12.5f;
+        const float row_i = std::floor(by);
+        const float stag = (std::fmod(std::fabs(row_i), 2.0f) >= 1.0f) ? 0.5f : 0.0f;
+        const float bx = (hit.pos.x + hit.pos.z) * 4.4f + stag;
+        const float fx = bx - std::floor(bx);
+        const float fy = by - row_i;
+        const float mortar = std::max(1.0f - smoothstep01(0.03f, 0.08f, std::min(fx, 1.0f - fx)),
+                                      1.0f - smoothstep01(0.06f, 0.14f, std::min(fy, 1.0f - fy)));
+        const float bh = env_hash31({std::floor(bx), row_i, 3.1f});
+        const V3 brick = lerp3({0.26f, 0.095f, 0.065f}, {0.42f, 0.175f, 0.115f}, bh * 0.65f + n1 * 0.35f);
+        sp.albedo = lerp3(brick, {0.44f, 0.42f, 0.38f}, mortar * 0.85f) * (0.76f + 0.24f * hit.ao);
+        sp.roughness = 0.84f;
+        sp.spec_weight = 0.14f;
+      } else {
+        // Weathered matte clay terracotta flower pots, window boxes & ridge caps.
+        sp.albedo = lerp3({0.36f, 0.145f, 0.082f}, {0.54f, 0.230f, 0.128f}, n1 * 0.6f + n2 * 0.4f) * (0.76f + 0.24f * hit.ao);
+        sp.roughness = 0.78f;
+        sp.spec_weight = 0.18f;
+      }
       break;
     }
     default:

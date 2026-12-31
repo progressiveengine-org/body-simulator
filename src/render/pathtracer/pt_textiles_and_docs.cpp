@@ -211,13 +211,15 @@ bool eval_pt_textile_or_gear_material(
       // `HannahNavySwimsuit`, calibrated 1:1 to `front_body_swimsuit_2k.png` & `back_body_swimsuit_2k.png`!):
       const bool is_binding_trim = (m == M::ClothLayer3Accent);
       const bool is_dark_swim = (base_luma < 0.25f);
-      const float warp_k = std::sin(hit.pos.x * 3200.0f + hit.pos.z * 2400.0f);
-      const float course_k = std::sin(hit.pos.y * 3800.0f);
-      const float soft_tension = (tx_vnoise3(hit.pos * 28.0f) - 0.5f);
-      const float stretch_u = tx_vnoise3({hit.pos.x * 16.0f, hit.pos.y * 46.0f, hit.pos.z * 16.0f}) - 0.5f;
-      // Twin-needle coverstitch micro-dashes along inner edge of the 8.5 mm folded elastic binding band
-      const float cov_band = is_binding_trim ? (1.0f - smoothstep01(0.76f, 0.86f, hit.ao)) : 0.0f;
-      const float cov_stitch = cov_band * smoothstep01(0.25f, 0.75f, std::sin((hit.pos.x + hit.pos.y + hit.pos.z) * 1400.0f));
+      const float warp_k = std::sin(hit.pos.x * 3600.0f + hit.pos.z * 2600.0f);
+      const float course_k = std::sin(hit.pos.y * 4200.0f);
+      const float interlock_d = std::sin((hit.pos.x + hit.pos.y * 0.85f + hit.pos.z) * 2900.0f);
+      const float soft_tension = (tx_vnoise3(hit.pos * 30.0f) - 0.5f);
+      const float stretch_u = tx_vnoise3({hit.pos.x * 18.0f, hit.pos.y * 52.0f, hit.pos.z * 18.0f}) - 0.5f;
+      // Subtle tonal white-on-white twin-needle coverstitch & flatlock princess seam micro-relief:
+      // crisp thread sheen + normal groove (NEVER a dark charcoal stripe on white swimwear!).
+      const float cov_band = is_binding_trim ? (1.0f - smoothstep01(0.905f, 0.952f, hit.ao)) : 0.0f;
+      const float cov_stitch = cov_band * smoothstep01(0.28f, 0.78f, std::sin((hit.pos.x + hit.pos.y + hit.pos.z) * 1450.0f));
       V3 t_sw{}, b_sw{};
       if (std::fabs(hit.n_shade.y) < 0.92f) {
         t_sw = norm3(cross3({0.0f, 1.0f, 0.0f}, hit.n_shade));
@@ -227,33 +229,59 @@ bool eval_pt_textile_or_gear_material(
         t_sw = ob.t;
         b_sw = ob.b;
       }
-      const float bu = warp_k * 0.018f + soft_tension * 0.015f + cov_stitch * 0.056f;
-      const float bv = course_k * 0.012f + stretch_u * 0.024f + soft_tension * 0.010f;
+      // Grazing-angle shadow-terminator guard & two-sided white fabric normal alignment:
+      // damp micro-bump cleanly when n_shade diverges from n_geom so rolled elastic edges never go black!
+      const float ng_ns = clamp01(dot3(hit.n_shade, hit.n_geom));
+      const float bump_fade = hit.front_face ? smoothstep01(0.35f, 0.85f, ng_ns) : 0.0f;
+      const float bu = (warp_k * 0.020f + interlock_d * 0.008f + soft_tension * 0.015f + cov_stitch * 0.052f) * bump_fade;
+      const float bv = (course_k * 0.014f + stretch_u * 0.024f + soft_tension * 0.010f + cov_stitch * 0.018f) * bump_fade;
       sp.cls = BsdfClass::ClothCharlie;
-      sp.bump_n = norm3(hit.n_shade + t_sw * bu + b_sw * bv);
+      V3 bn_sw = hit.front_face ? norm3(hit.n_shade + t_sw * bu + b_sw * bv) : hit.n_geom;
+      if (dot3(bn_sw, hit.n_geom) < 0.35f) {
+        bn_sw = norm3(lerp3(bn_sw, hit.n_geom, 0.65f));
+      }
+      sp.bump_n = bn_sw;
       sp.tangent = b_sw;
-      sp.anisotropy = is_binding_trim ? 0.16f : 0.32f;
-      // Stretched-fabric tension-crease trough occlusion (`ao` dips inside waist/bust/lumbar folds & princess seams):
-      // white Lycra shifts cleanly into cool silver-grey crease shadows while crests hold crisp athletic white (< 0.945)!
-      const float crease_t = clamp01((0.942f - hit.ao) / 0.16f);
-      const float micro_shimmer = 1.0f + 0.014f * soft_tension + 0.008f * warp_k * course_k - 0.075f * cov_stitch;
+      sp.anisotropy = is_binding_trim ? 0.22f : 0.36f;
+      // Stretched-fabric fold-trough & tonal seam shading: white-on-white flatlock seams & bindings hold
+      // delicate ivory/white sculptural contrast (`0.955..0.975`), while grazing/backfacing white tricot
+      // stays luminously bright via two-sided translucent fabric bounce (ZERO dark AO rim!).
+      const float eff_ao = is_dark_swim ? hit.ao : std::max(hit.ao, is_binding_trim ? 0.905f : 0.885f);
+      const float crease_t = (!hit.front_face && !is_dark_swim) ? 0.0f : clamp01((0.946f - eff_ao) / 0.16f);
+      const float stitch_shimmer = is_dark_swim ? (-0.045f * cov_stitch) : (0.014f * cov_stitch - 0.016f * cov_band);
+      const float micro_shimmer = 1.0f + 0.014f * soft_tension + 0.009f * warp_k * course_k + stitch_shimmer;
+      const float graze_rim = (!is_dark_swim) ? (1.0f - smoothstep01(0.45f, 0.88f, ng_ns)) : 0.0f;
       if (is_dark_swim) {
         const float ao_k = 0.78f + 0.22f * hit.ao;
         sp.albedo = clamp_v3(base_c * ao_k * micro_shimmer, 0.008f, 0.92f);
+      } else if (!hit.front_face) {
+        // Bright two-sided translucent white tricot bounce on inner/backfacing swimwear surfaces
+        sp.albedo = clamp_v3(base_c * V3{1.035f, 1.055f, 1.085f}, 0.008f, 0.955f);
       } else {
-        const float trim_s = is_binding_trim ? 0.98f : 1.00f;
-        const V3 white_lift{1.025f * trim_s, 1.050f * trim_s, 1.095f * trim_s};
-        const V3 crease_atten{1.0f - 0.36f * crease_t, 1.0f - 0.33f * crease_t, 1.0f - 0.27f * crease_t};
+        const float trim_s = is_binding_trim ? 0.982f : 1.00f;
+        const V3 white_lift{1.022f * trim_s, 1.044f * trim_s, 1.078f * trim_s};
+        const float att_k = is_binding_trim ? 0.18f : 0.24f;
+        const V3 crease_atten{1.0f - att_k * crease_t, 1.0f - (att_k * 0.93f) * crease_t, 1.0f - (att_k * 0.80f) * crease_t};
         sp.albedo = clamp_v3(base_c * white_lift * crease_atten * micro_shimmer, 0.008f, 0.945f);
       }
-      // Nylon 6,6 / elastane IOR 1.53 matte-satin sheen: sleek taut ridges (`0.32`) vs softer recessed fold troughs (`0.44`).
+      // Nylon 6,6 / elastane IOR 1.53 matte-satin tricot + crisp polyester thread specular sheen on seams.
       sp.ior = 1.53f;
-      sp.roughness = std::clamp((is_binding_trim ? 0.43f : (is_dark_swim ? 0.34f : 0.32f)) + 0.12f * crease_t + 0.015f * warp_k, 0.26f, 0.56f);
-      sp.spec_weight = (is_binding_trim ? 0.30f : (is_dark_swim ? 0.46f : 0.50f)) * (1.0f - 0.45f * crease_t);
-      sp.clearcoat_weight = is_binding_trim ? 0.06f : ((is_dark_swim ? 0.15f : 0.14f) * (1.0f - 0.70f * crease_t));
-      sp.clearcoat_rough = is_binding_trim ? 0.35f : 0.26f;
-      sp.sheen_weight = is_binding_trim ? 0.24f : 0.32f;
-      sp.sheen_tint = is_dark_swim ? lerp3(sp.albedo, {0.14f, 0.22f, 0.42f}, 0.52f) : V3{0.93f, 0.96f, 1.00f};
+      sp.roughness = (!hit.front_face && !is_dark_swim)
+                         ? 0.50f
+                         : std::clamp((is_binding_trim ? 0.42f : (is_dark_swim ? 0.35f : 0.33f)) + 0.10f * crease_t - 0.045f * cov_stitch + 0.015f * warp_k, 0.26f, 0.56f);
+      sp.spec_weight = (!hit.front_face && !is_dark_swim)
+                           ? 0.22f
+                           : ((is_binding_trim ? 0.31f : (is_dark_swim ? 0.45f : 0.48f)) * (1.0f - 0.30f * crease_t) + 0.09f * cov_stitch);
+      sp.clearcoat_weight = (!hit.front_face && !is_dark_swim)
+                                ? 0.0f
+                                : (is_binding_trim ? (0.06f + 0.05f * cov_stitch) : ((is_dark_swim ? 0.14f : 0.13f) * (1.0f - 0.62f * crease_t)));
+      sp.clearcoat_rough = is_binding_trim ? 0.32f : 0.27f;
+      sp.sheen_weight = (!hit.front_face && !is_dark_swim)
+                            ? 0.46f
+                            : ((is_binding_trim ? 0.26f : 0.34f) + 0.14f * graze_rim);
+      sp.sheen_tint = is_dark_swim
+                          ? lerp3(sp.albedo, {0.14f, 0.22f, 0.42f}, 0.52f)
+                          : ((!hit.front_face) ? V3{0.98f, 0.98f, 0.99f} : V3{0.95f, 0.97f, 1.00f});
       return true;
     }
 

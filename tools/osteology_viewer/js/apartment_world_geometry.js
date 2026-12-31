@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Photorealistic Scandinavian 1:1 Metric Apartment Shaders & 3D Geometry Builders
-// Floorplan: 10.0 m x 7.5 m x 2.80 m (x in [-5, +5], z in [-3.75, +3.75], y in [0, 2.80])
+// Photorealistic Scandinavian 1:1 Metric Twin-Apartment Shaders & 3D Geometry Builders
+// Floorplan: Primary 10.0 m x 7.5 m (x in [-5, +5], z in [-3.75, +3.75]) merged via East
+// Wanddurchbruch archway (x = +5.0, 1.60 m x 2.20 m) with adjoining Baunatal Twin Wing
+// (x in [+5.0, +12.2], z in [-3.75, +3.75], Twin Study/Workshop + Lichthof + Twin Suite).
 // Warm honey-blonde wide-plank oak parquet, honed limestone & subway tile,
 // curved multi-leaf Monstera, sofa-facing OLED TV & media console, beveled 3-panel crash mat,
 // frameless clear shower glass, backlit bathroom & full-length gym mirrors, pleated curtains,
@@ -92,8 +94,10 @@
     float mk = vMat.y;
 
     // 1. Floors: Honey-blonde Scandinavian oak parquet & honed limestone tiles (strictly interior!)
-    if (mk < 0.12 && vLocalPos.y < 0.022 && n.y > 0.85 && abs(vLocalPos.x) <= 5.02 && abs(vLocalPos.z) <= 3.77) {
-      if (vLocalPos.x >= 0.50 && vLocalPos.z >= 0.25) {
+    bool inLichthof = (vLocalPos.x > 5.02 && vLocalPos.x < 7.58 && vLocalPos.z < -0.77);
+    if (mk < 0.12 && vLocalPos.y < 0.022 && n.y > 0.85 &&
+        vLocalPos.x >= -5.02 && vLocalPos.x <= 12.22 && abs(vLocalPos.z) <= 3.77 && !inLichthof) {
+      if (vLocalPos.x >= 0.50 && vLocalPos.x <= 5.02 && vLocalPos.z >= 0.25) {
         // Bathroom 60x60 cm honed warm dove-grey limestone floor
         vec2 uv = vLocalPos.xz / 0.60;
         vec2 g = fract(uv);
@@ -158,11 +162,13 @@
         rough = mix(0.72, 0.29 + 0.10 * (1.0 - grain) + 0.04 * h2, plankMask);
       }
 
-      // Warm daylight sun bounce pools near North & West windows
+      // Warm daylight sun bounce pools near North, West & Twin-Wing courtyard windows
       float sunKitchen = smoothstep(1.9, 0.0, length((vLocalPos.xz - vec2(-2.60, -2.15)) * vec2(0.75, 0.95)));
       float sunBedroom = smoothstep(2.0, 0.0, length((vLocalPos.xz - vec2(3.25, -2.15)) * vec2(0.75, 0.95)));
       float sunLiving  = smoothstep(2.3, 0.0, length((vLocalPos.xz - vec2(-3.10, 1.40)) * vec2(0.85, 0.72)));
-      base += vec3(0.11, 0.095, 0.065) * (sunKitchen * 0.85 + sunBedroom * 0.85 + sunLiving * 0.75);
+      float sunTwinS   = smoothstep(2.4, 0.0, length((vLocalPos.xz - vec2(9.20, 1.75)) * vec2(0.70, 0.78)));
+      float sunTwinN   = smoothstep(2.0, 0.0, length((vLocalPos.xz - vec2(9.80, -2.15)) * vec2(0.75, 0.92)));
+      base += vec3(0.11, 0.095, 0.065) * (sunKitchen * 0.85 + sunBedroom * 0.85 + sunLiving * 0.75 + sunTwinS * 0.78 + sunTwinN * 0.80);
     }
 
     // 2. Furniture oak fine satin grain (mk ~ 0.20)
@@ -263,7 +269,8 @@
     vec3 v = normalize(uCamPos - vWorldPos);
     vec3 lSun = normalize(vec3(-0.34, 0.82, 0.46));
     vec3 lSky = normalize(vec3(0.52, 0.70, -0.49));
-    bool isOutdoor = (vLocalPos.x < -5.05 || vLocalPos.z < -3.80);
+    bool isOutdoor = (vLocalPos.x < -5.05 || vLocalPos.z < -3.80 || vLocalPos.x > 12.26 ||
+                      (vLocalPos.x > 5.04 && vLocalPos.x < 7.56 && vLocalPos.z < -0.79));
     float ao = mix(0.80, 1.0, smoothstep(0.0, 0.24, vLocalPos.y));
     vec3 hemiIn  = mix(vec3(0.24, 0.20, 0.16), vec3(0.45, 0.46, 0.48), 0.5 + 0.5 * n.y) * ao;
     vec3 hemiOut = mix(vec3(0.32, 0.31, 0.26), vec3(0.54, 0.62, 0.72), 0.5 + 0.5 * n.y) * mix(0.86, 1.0, smoothstep(-0.14, 0.45, vLocalPos.y));
@@ -279,7 +286,9 @@
            + aptPointLight(vLocalPos, n, vec3(4.62, 0.82, -0.91), warmCol * 0.48, 2.5)
            + aptPointLight(vLocalPos, n, vec3(-4.18, 1.44, -3.38), warmCol * 0.58, 2.2)
            + aptPointLight(vLocalPos, n, vec3(1.25, 1.38, 0.44), warmCol * 0.46, 2.0)
-           + aptPointLight(vLocalPos, n, vec3(-4.58, 1.56, -0.08), warmCol * 0.42, 2.4);
+           + aptPointLight(vLocalPos, n, vec3(-4.58, 1.56, -0.08), warmCol * 0.42, 2.4)
+           + aptPointLight(vLocalPos, n, vec3(8.55, 1.24, 1.85), warmCol * 0.54, 2.8)
+           + aptPointLight(vLocalPos, n, vec3(11.35, 1.56, 3.12), warmCol * 0.48, 2.6);
     }
     vec3 leafTrans = (mk > 0.49 && mk < 0.55)
                    ? (base * vec3(1.15, 1.08, 0.65) * (0.14 + 0.22 * pow(max(dot(-v, lSun), 0.0), 2.2)))
@@ -779,8 +788,22 @@
     op.pleatedCurtain("z", -4.895, 0.14, 0.56, 0.02, 2.52, 4, 0.020, linenCream);
     op.pleatedCurtain("z", -4.895, 2.24, 2.68, 0.02, 2.52, 4, 0.020, linenCream);
 
-    // East, South & North outer walls + North windows (Kitchenette & Bedroom)
-    op.box(5.0 - T, 5.0 + T, 0.0, H, -3.75, 3.75, wallPlaster, 0.86, 0.0);
+    // East party wall with framed Wanddurchbruch structural archway (x = +5.0, 1.60 m wide x 2.20 m tall)
+    // opening directly into the merged adjoining Baunatal Twin Wing (x = +5.0..+12.2 m).
+    // Positioned at z = 1.80..3.40 m (clear of Bedroom headboard/nightstands & Walk-in Shower z <= 1.65 m).
+    op.box(5.0 - T, 5.0 + T, 0.0, H, -3.75, 1.80, wallPlaster, 0.86, 0.0);
+    op.box(5.0 - T, 5.0 + T, 0.0, fH, 3.40, 3.75, wallPlaster, 0.86, 0.0);
+    if (!cutaway) op.box(5.0 - T, 5.0 + T, 2.20, H, 1.80, 3.40, wallPlaster, 0.86, 0.0);
+    // Turned Scandinavian oak Wanddurchbruch archway casing jambs, structural header lintel & brass threshold
+    const archH = cutaway ? mH : 2.20;
+    op.box(5.0 - T - 0.025, 5.0 + T + 0.025, 0.0, archH, 1.74, 1.82, oakWarm, 0.40, 0.20);
+    op.box(5.0 - T - 0.025, 5.0 + T + 0.025, 0.0, archH, 3.38, 3.46, oakWarm, 0.40, 0.20);
+    if (!cutaway) {
+      op.box(5.0 - T - 0.030, 5.0 + T + 0.030, 2.18, 2.28, 1.73, 3.47, oakWarm, 0.38, 0.20);
+      op.box(5.0 - T - 0.015, 5.0 + T + 0.015, 2.16, 2.20, 1.80, 3.40, oakLight, 0.36, 0.20);
+    }
+    op.box(4.93, 5.07, 0.0, 0.006, 1.80, 3.40, brass, 0.24, 1.0);
+    // South & North outer walls + North windows (Kitchenette & Bedroom)
     op.box(-5.0, 5.0, 0.0, fH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
     op.box(-5.0, -3.50, 0.0, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
     op.box(-1.70, 2.35, 0.0, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
@@ -818,7 +841,8 @@
     // Crisp white baseboards
     op.box(-4.94, 4.94, 0.0, 0.10, -3.69, -3.665, trimWhite, 0.52, 0.0);
     op.box(-4.94, -4.915, 0.0, 0.10, -3.69, 3.69, trimWhite, 0.52, 0.0);
-    op.box(4.915, 4.94, 0.0, 0.10, -3.69, 3.69, trimWhite, 0.52, 0.0);
+    op.box(4.915, 4.94, 0.0, 0.10, -3.69, 1.74, trimWhite, 0.52, 0.0);
+    op.box(4.915, 4.94, 0.0, 0.10, 3.46, 3.69, trimWhite, 0.52, 0.0);
     op.box(0.415, 0.44, 0.0, 0.10, -0.65, 1.80, trimWhite, 0.52, 0.0);
     // Ceiling recessed LED downlights when full walls enabled
     if (!cutaway) {
@@ -1101,7 +1125,169 @@
     tr.box(4.30, 4.88, 0.062, 2.15, 1.615, 1.625, showerGlass, 0.06, 2.50);
 
     // -------------------------------------------------------------------------
-    // F. Sunlit Scandinavian West Balcony, Birch/Linden Trees & Courtyard Vistas
+    // E2. Adjoining Twin Baunatal Apartment Wing (x = +5.0..+12.2, z = -3.75..+3.75)
+    //     Sunlit Study & Medical-Archive Workshop (7.2 m x 4.5 m), European Lichthof
+    //     Courtyard Setback (2.6 m x 3.0 m open sky), and Twin Adjoining Suite (4.6 m x 3.0 m)
+    // -------------------------------------------------------------------------
+    // Twin Wing honey-oak parquet floor slabs (Study/Workshop + Twin North Suite; Lichthof stays open!)
+    op.box(5.00, 12.20, -0.04, 0.0, -0.75, 3.75, [0.75, 0.58, 0.37, 1], 0.34, 0.0);
+    op.box(7.60, 12.20, -0.04, 0.0, -3.75, -0.75, [0.75, 0.58, 0.37, 1], 0.34, 0.0);
+    // Twin Wing East exterior wall (x = 12.2) with large daylight window (z = 0.65..2.75, y = 0.96..2.42)
+    op.box(12.20 - T, 12.20 + T, 0.0, H, -3.75, 0.65, wallPlaster, 0.86, 0.0);
+    op.box(12.20 - T, 12.20 + T, 0.0, H, 2.75, 3.75, wallPlaster, 0.86, 0.0);
+    op.box(12.20 - T, 12.20 + T, 0.0, 0.96, 0.65, 2.75, wallPlaster, 0.86, 0.0);
+    op.box(12.20 - T, 12.20 + T, 2.42, H, 0.65, 2.75, wallPlaster, 0.86, 0.0);
+    op.box(12.10, 12.26, 0.93, 0.98, 0.61, 2.79, oakLight, 0.40, 0.20);
+    op.box(12.16, 12.23, 0.96, 2.42, 0.65, 0.69, matteBlack, 0.36, 1.0);
+    op.box(12.16, 12.23, 0.96, 2.42, 2.71, 2.75, matteBlack, 0.36, 1.0);
+    op.box(12.16, 12.23, 2.38, 2.42, 0.65, 2.75, matteBlack, 0.36, 1.0);
+    op.box(12.16, 12.23, 0.96, 2.42, 1.68, 1.72, matteBlack, 0.36, 1.0);
+    tr.box(12.212, 12.225, 0.98, 2.38, 0.69, 2.71, windowGlass, 0.05, 2.50);
+    op.pleatedCurtain("z", 12.08, 0.32, 0.70, 0.02, 2.50, 3, 0.018, linenCream);
+    op.pleatedCurtain("z", 12.08, 2.70, 3.08, 0.02, 2.50, 3, 0.018, linenCream);
+
+    // Twin Wing South exterior wall (z = +3.75) with Study daylight window (x = 7.20..9.80)
+    if (cutaway) {
+      op.box(5.00, 12.20, 0.0, fH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    } else {
+      op.box(5.00, 7.20, 0.0, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(9.80, 12.20, 0.0, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(7.20, 9.80, 0.0, 0.96, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(7.20, 9.80, 2.42, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(7.16, 9.84, 0.93, 0.98, 3.63, 3.81, oakLight, 0.40, 0.20);
+      op.box(7.20, 7.24, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      op.box(9.76, 9.80, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      op.box(7.20, 9.80, 2.38, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      op.box(8.48, 8.52, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      tr.box(7.24, 9.76, 0.98, 2.38, 3.745, 3.758, windowGlass, 0.05, 2.50);
+    }
+
+    // Twin Study North wall facing European Lichthof courtyard (x = 5.0..7.6, z = -0.75) with daylight window
+    op.box(5.00, 5.45, 0.0, H, -0.75 - T, -0.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(7.15, 7.60, 0.0, H, -0.75 - T, -0.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(5.45, 7.15, 0.0, 0.96, -0.75 - T, -0.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(5.45, 7.15, 2.40, H, -0.75 - T, -0.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(5.41, 7.19, 0.93, 0.98, -0.81, -0.62, oakLight, 0.40, 0.20);
+    op.box(5.45, 5.49, 0.96, 2.40, -0.78, -0.71, matteBlack, 0.36, 1.0);
+    op.box(7.11, 7.15, 0.96, 2.40, -0.78, -0.71, matteBlack, 0.36, 1.0);
+    op.box(5.45, 7.15, 2.36, 2.40, -0.78, -0.71, matteBlack, 0.36, 1.0);
+    op.box(6.28, 6.32, 0.96, 2.40, -0.78, -0.71, matteBlack, 0.36, 1.0);
+    tr.box(5.49, 7.11, 0.98, 2.36, -0.758, -0.745, windowGlass, 0.05, 2.50);
+
+    // Twin Study / Twin Suite interior partition (z = -0.75, x = 7.60..12.20) with 0.95 m doorway (x = 7.90..8.85)
+    op.box(7.60, 7.90, 0.0, mH, -0.75 - T, -0.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(8.85, 12.20, 0.0, mH, -0.75 - T, -0.75 + T, wallPlaster, 0.86, 0.0);
+    if (!cutaway) op.box(7.90, 8.85, 2.14, H, -0.75 - T, -0.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(7.86, 7.91, 0.0, cutaway ? mH : 2.16, -0.83, -0.67, oakWarm, 0.40, 0.20);
+    op.box(8.84, 8.89, 0.0, cutaway ? mH : 2.16, -0.83, -0.67, oakWarm, 0.40, 0.20);
+    if (!cutaway) op.box(7.86, 8.89, 2.13, 2.19, -0.83, -0.67, oakWarm, 0.40, 0.20);
+    op.box(7.90, 8.85, 0.0, 0.005, -0.78, -0.72, brass, 0.24, 1.0);
+
+    // Twin Suite West wall facing Lichthof (x = 7.60, z = -3.75..-0.75) + daylight Lichthof window
+    op.box(7.60 - T, 7.60 + T, 0.0, H, -3.75, -2.95, wallPlaster, 0.86, 0.0);
+    op.box(7.60 - T, 7.60 + T, 0.0, H, -1.55, -0.75, wallPlaster, 0.86, 0.0);
+    op.box(7.60 - T, 7.60 + T, 0.0, 0.98, -2.95, -1.55, wallPlaster, 0.86, 0.0);
+    op.box(7.60 - T, 7.60 + T, 2.38, H, -2.95, -1.55, wallPlaster, 0.86, 0.0);
+    op.box(7.54, 7.70, 0.95, 1.00, -2.99, -1.51, oakLight, 0.40, 0.20);
+    op.box(7.57, 7.64, 0.98, 2.38, -2.95, -2.91, matteBlack, 0.36, 1.0);
+    op.box(7.57, 7.64, 0.98, 2.38, -1.59, -1.55, matteBlack, 0.36, 1.0);
+    op.box(7.57, 7.64, 2.34, 2.38, -2.95, -1.55, matteBlack, 0.36, 1.0);
+    tr.box(7.588, 7.600, 1.00, 2.34, -2.91, -1.59, windowGlass, 0.05, 2.50);
+
+    // Twin Suite North exterior wall (z = -3.75, x = 7.60..12.20) with North courtyard window (x = 9.00..10.80)
+    op.box(7.60, 9.00, 0.0, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(10.80, 12.20, 0.0, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(9.00, 10.80, 0.0, 1.04, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(9.00, 10.80, 2.36, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(8.96, 10.84, 1.01, 1.06, -3.81, -3.62, oakLight, 0.40, 0.20);
+    op.box(9.00, 9.04, 1.04, 2.36, -3.78, -3.71, matteBlack, 0.36, 1.0);
+    op.box(10.76, 10.80, 1.04, 2.36, -3.78, -3.71, matteBlack, 0.36, 1.0);
+    op.box(9.00, 10.80, 2.32, 2.36, -3.78, -3.71, matteBlack, 0.36, 1.0);
+    op.box(9.88, 9.92, 1.04, 2.36, -3.78, -3.71, matteBlack, 0.36, 1.0);
+    tr.box(9.04, 10.76, 1.06, 2.32, -3.758, -3.745, windowGlass, 0.05, 2.50);
+    op.pleatedCurtain("x", -3.62, 8.76, 9.10, 0.02, 2.50, 3, 0.022, linenCream);
+    op.pleatedCurtain("x", -3.62, 10.70, 11.04, 0.02, 2.50, 3, 0.022, linenCream);
+
+    // Twin Wing baseboards & ceiling with recessed LED downlights (Lichthof stays open to sky!)
+    op.box(5.06, 5.085, 0.0, 0.10, -0.69, 1.74, trimWhite, 0.52, 0.0);
+    op.box(12.115, 12.14, 0.0, 0.10, -3.69, 3.69, trimWhite, 0.52, 0.0);
+    op.box(7.66, 12.14, 0.0, 0.10, -3.69, -3.665, trimWhite, 0.52, 0.0);
+    if (!cutaway) {
+      op.box(5.00, 12.20, H, H + 0.04, -0.75, 3.75, [0.95, 0.94, 0.92, 1], 0.90, 0.0);
+      op.box(7.60, 12.20, H, H + 0.04, -3.75, -0.75, [0.95, 0.94, 0.92, 1], 0.90, 0.0);
+      for (const lp of [[6.80, 1.60], [10.10, 1.60], [9.80, -2.20]]) {
+        op.cyl(lp[0], H - 0.015, lp[1], 0.09, 0.09, 0.015, 12, trimWhite, 0.4, 0.0);
+        op.cyl(lp[0], H - 0.018, lp[1], 0.068, 0.068, 0.008, 12, warmLed, 0.2, 2.0);
+      }
+    }
+
+    // Twin Study/Workshop Furnishings: Woven Rug, Oak Workbench/Desk, Bookshelves, Reading Chair & Lamp
+    op.box(6.25, 10.25, 0.0, 0.012, 0.55, 3.05, rugJute, 0.94, 0.35);
+    // Solid Scandinavian oak medical-archive workbench / study desk (x = 7.40..9.60, z = 1.55..2.35)
+    op.beveledSlab(7.40, 9.60, 0.72, 0.76, 1.55, 2.35, 0.012, oakLight, 0.38, 0.20);
+    op.box(7.52, 9.48, 0.65, 0.72, 1.63, 2.27, oakWarm, 0.42, 0.20);
+    for (const lx of [7.52, 9.48]) for (const lz of [1.63, 2.27]) {
+      op.cyl(lx, 0.0, lz, 0.020, 0.026, 0.725, 8, oakWarm, 0.42, 0.20);
+    }
+    // Workstation monitor, archival anatomical folios & warm 2700K brass architect desk lamp
+    op.box(7.76, 8.24, 0.76, 0.78, 1.72, 1.98, matteBlack, 0.30, 1.0);
+    op.box(7.96, 8.04, 0.78, 0.94, 1.78, 1.84, stainless, 0.24, 1.0);
+    op.box(7.66, 8.34, 0.92, 1.32, 1.77, 1.81, matteBlack, 0.26, 1.0);
+    op.box(7.68, 8.32, 0.94, 1.30, 1.81, 1.816, [0.70, 0.84, 0.96, 1.0], 0.16, 2.0);
+    op.box(8.84, 9.26, 0.76, 0.79, 1.74, 2.08, [0.92, 0.90, 0.86, 1], 0.74, 0.0);
+    op.box(8.87, 9.23, 0.79, 0.82, 1.77, 2.05, slateThrow, 0.70, 0.0);
+    op.cyl(8.56, 0.76, 1.72, 0.072, 0.064, 0.020, 12, matteBlack, 0.34, 1.0);
+    op.cyl(8.56, 0.78, 1.72, 0.009, 0.009, 0.40, 8, brass, 0.24, 1.0);
+    op.cyl(8.56, 1.14, 1.80, 0.088, 0.040, 0.11, 12, warmLed, 0.45, 2.0);
+    // Ergonomic studio desk chair facing workbench
+    op.cyl(8.50, 0.0, 2.74, 0.24, 0.04, 0.045, 10, matteBlack, 0.35, 1.0);
+    op.cyl(8.50, 0.045, 2.74, 0.024, 0.024, 0.39, 8, chrome, 0.20, 1.0);
+    op.beveledSlab(8.26, 8.74, 0.43, 0.49, 2.52, 2.96, 0.02, linenOat, 0.88, 0.35);
+    op.beveledSlab(8.28, 8.72, 0.49, 0.92, 2.89, 2.96, 0.02, linenOat, 0.88, 0.35);
+
+    // Full-height Scandinavian oak medical-archive bookshelves along Twin Study North wall (x = 9.40..11.75)
+    op.box(9.40, 11.75, 0.0, 2.24, -0.66, -0.62, oakDeep, 0.46, 0.20);
+    for (const sx of [9.40, 10.18, 10.96, 11.71]) {
+      op.box(sx, sx + 0.04, 0.0, 2.24, -0.64, -0.24, oakWarm, 0.40, 0.20);
+    }
+    const bookPal = [[0.78, 0.72, 0.64, 1], [0.44, 0.52, 0.60, 1], [0.76, 0.58, 0.48, 1], [0.88, 0.86, 0.82, 1]];
+    for (let sh = 0; sh < 6; ++sh) {
+      const sy = 0.06 + sh * 0.42;
+      op.box(9.42, 11.73, sy, sy + 0.032, -0.64, -0.24, oakLight, 0.38, 0.20);
+      if (sh < 5) {
+        for (let bi = 0; bi < 6; ++bi) {
+          const bx0 = 9.50 + bi * 0.35;
+          const bh = 0.22 + ((sh * 3 + bi) % 3) * 0.045;
+          op.box(bx0, bx0 + 0.26, sy + 0.032, sy + 0.032 + bh, -0.58, -0.32, bookPal[(sh + bi) % 4], 0.74, 0.0);
+        }
+      }
+    }
+
+    // Sunlit reading armchair, side table, warm brass floor lamp & potted Monstera in Twin Study East corner
+    for (const lx of [10.68, 11.42]) for (const lz of [2.56, 3.24]) {
+      op.cyl(lx, 0.0, lz, 0.018, 0.024, 0.16, 8, oakWarm, 0.42, 0.20);
+    }
+    op.box(10.62, 11.48, 0.16, 0.26, 2.50, 3.30, oakWarm, 0.42, 0.20);
+    op.beveledSlab(10.66, 11.44, 0.26, 0.46, 2.54, 3.26, 0.04, linenCream, 0.90, 0.35);
+    op.beveledSlab(11.18, 11.48, 0.46, 0.88, 2.54, 3.26, 0.045, linenOat, 0.90, 0.35);
+    op.ellip(11.06, 0.58, 2.88, 0.10, 0.15, 0.19, blushPillow, 0.92, 0.35, 0.20);
+    op.cyl(11.35, 0.0, 3.48, 0.13, 0.11, 0.025, 12, brass, 0.26, 1.0);
+    op.cyl(11.35, 0.025, 3.48, 0.012, 0.012, 1.48, 8, matteBlack, 0.34, 1.0);
+    op.cyl(11.35, 1.46, 3.48, 0.16, 0.13, 0.25, 14, warmLed, 0.65, 2.0, false);
+    op.pottedMonstera(11.48, 0.0, 0.28, 0.95);
+
+    // Twin Adjoining North Suite (x = 7.60..12.20, z = -3.75..-0.75): Oak Daybed, Rug & Warm Side Lamp
+    op.box(8.35, 11.75, 0.0, 0.012, -3.28, -1.22, rugJute, 0.94, 0.35);
+    op.box(10.65, 11.96, 0.12, 0.34, -3.38, -1.46, oakWarm, 0.42, 0.20);
+    op.beveledSlab(10.69, 11.92, 0.34, 0.52, -3.34, -1.50, 0.035, duvetWhite, 0.90, 0.35);
+    op.beveledSlab(10.69, 11.32, 0.50, 0.57, -3.34, -1.50, 0.025, slateThrow, 0.92, 0.35);
+    op.ellip(11.68, 0.60, -2.42, 0.18, 0.10, 0.34, linenCream, 0.90, 0.35, 0.0);
+    op.box(8.20, 8.95, 0.18, 0.52, -3.56, -3.02, oakWarm, 0.40, 0.20);
+    op.cyl(8.58, 0.52, -3.28, 0.068, 0.048, 0.17, 12, cerWhite, 0.42, 0.50);
+    op.cyl(8.58, 0.69, -3.28, 0.12, 0.10, 0.20, 14, warmLed, 0.60, 2.0, false);
+
+    // -------------------------------------------------------------------------
+    // F. Sunlit Scandinavian West Balcony, European Lichthof, Birch Trees & Courtyard Vistas
     // -------------------------------------------------------------------------
     const slabStone  = [0.80, 0.78, 0.74, 1.0];
     const terraClay  = [0.74, 0.41, 0.27, 1.0];
@@ -1174,19 +1360,29 @@
     }
     op.cyl(-5.74, 0.528, 0.60, 0.036, 0.040, 0.088, 8, cerWhite, 0.32, 0.50);
 
+    // 1B. European Lichthof Open-Sky Courtyard Setback (x = 5.06..7.54, z = -3.75..-0.81)
+    op.box(5.06, 7.54, -0.14, -0.02, -3.75, -0.81, slabStone, 0.70, 0.86);
+    op.box(5.32, 6.08, -0.02, 0.36, -1.42, -1.04, terraClay, 0.72, 0.86);
+    op.box(5.36, 6.04, 0.35, 0.38, -1.38, -1.08, soilDark, 0.92, 0.0);
+    for (let li = 0; li < 4; ++li) {
+      op.herbFrond(5.48 + li * 0.15, 0.37, -1.23, li * 1.45 + 0.5, 0.34, 0.42, 0.11, herbPal[li % 4]);
+    }
+    op.birchTree(6.35, -0.02, -2.42, 4.10, 1.20, false);
+
     // 2. Sunlit Nordic Courtyard Ground Terrace & Garden Flagstone Path (y = -0.18..-0.14)
     op.box(-10.4, -5.06, -0.18, -0.14, -8.60, 3.90, lawnGreen, 0.84, 0.52);
-    op.box(-5.06, 5.40, -0.18, -0.14, -8.60, -3.81, lawnGreen, 0.84, 0.52);
-    op.box(-6.90, 5.20, -0.14, -0.125, -5.15, -4.10, slabStone, 0.72, 0.86);
+    op.box(-5.06, 12.80, -0.18, -0.14, -8.60, -3.81, lawnGreen, 0.84, 0.52);
+    op.box(-6.90, 12.60, -0.14, -0.125, -5.15, -4.10, slabStone, 0.72, 0.86);
 
-    // 3. Four Lightweight Sunlit European Birch & Linden Trees outside West & North Windows
+    // 3. Five Lightweight Sunlit European Birch & Linden Trees outside West & North Windows
     op.birchTree(-7.85, -0.14, 0.90, 4.40, 0.40, false);   // West Living balcony & window birch
     op.birchTree(-7.45, -0.14, -2.55, 4.70, 1.85, false);  // NW garden corner silver birch
     op.birchTree(-2.65, -0.14, -5.85, 4.45, 2.95, true);   // North Kitchenette window linden
     op.birchTree(3.25, -0.14, -5.75, 4.60, 0.95, false);   // North Bedroom window silver birch
+    op.birchTree(9.95, -0.14, -5.85, 4.55, 2.15, true);    // North Twin-Wing courtyard linden
 
     // 4. Distant Warm-Cream Scandinavian Courtyard Facades, Pitched Rooflines & Daylight Sky Horizon
-    // North courtyard facade: warm cream wing (-9.6..-0.4) & muted sage-cream wing (-0.4..+5.8)
+    // North courtyard facade: warm cream wing (-9.6..-0.4), sage-cream wing (-0.4..+5.8) & East twin wing (+5.8..+12.8)
     op.box(-9.60, -0.40, -0.14, 3.40, -9.25, -8.55, courtCream, 0.82, 0.86);
     op.box(-9.65, -0.38, 3.36, 3.46, -9.30, -8.48, courtTrim, 0.72, 0.86);
     op.pitchedRoof(-9.65, -0.38, -9.32, -8.46, 3.46, 0.92, true, roofClay);
@@ -1202,6 +1398,13 @@
       op.box(cwx - 0.48, cwx + 0.48, 1.38, 2.55, -8.50, -8.44, courtTrim, 0.58, 0.0);
       op.box(cwx - 0.42, cwx + 0.42, 1.44, 2.49, -8.45, -8.42, winSkyPane, 0.14, 0.50);
     }
+    op.box(5.80, 12.80, -0.14, 3.36, -9.22, -8.52, courtCream, 0.82, 0.86);
+    op.box(5.78, 12.84, 3.32, 3.42, -9.28, -8.46, courtTrim, 0.72, 0.86);
+    op.pitchedRoof(5.78, 12.84, -9.30, -8.44, 3.42, 0.90, true, roofClay);
+    for (const cwx of [7.20, 9.40, 11.40]) {
+      op.box(cwx - 0.48, cwx + 0.48, 1.42, 2.60, -8.52, -8.46, courtTrim, 0.58, 0.0);
+      op.box(cwx - 0.42, cwx + 0.42, 1.48, 2.54, -8.47, -8.44, winSkyPane, 0.14, 0.50);
+    }
     // West courtyard facade: warm cream wing with pitched terracotta roof & recessed windows
     op.box(-10.85, -10.15, -0.14, 3.32, -8.55, 4.10, courtCream, 0.82, 0.86);
     op.box(-10.90, -10.08, 3.28, 3.38, -8.60, 4.15, courtTrim, 0.72, 0.86);
@@ -1211,7 +1414,7 @@
       op.box(-10.10, -10.07, 1.48, 2.54, cwz - 0.44, cwz + 0.44, winSkyPane, 0.14, 0.50);
     }
     // Soft Nordic daylight sky horizon panels cleanly tucked behind distant courtyard rooflines (4 tris)
-    op.quad([-11.05, 0.35, -9.45], [5.95, 0.35, -9.45], [5.95, 4.95, -9.45], [-11.05, 4.95, -9.45], [0, 0, 1], skyBase, 0.90, 2.15);
+    op.quad([-11.05, 0.35, -9.45], [13.10, 0.35, -9.45], [13.10, 4.95, -9.45], [-11.05, 4.95, -9.45], [0, 0, 1], skyBase, 0.90, 2.15);
     op.quad([-11.05, 0.35, 4.25], [-11.05, 0.35, -9.45], [-11.05, 4.95, -9.45], [-11.05, 4.95, 4.25], [1, 0, 0], skyBase, 0.90, 2.15);
 
     return { opaque: op.finish(), trans: tr.finish() };

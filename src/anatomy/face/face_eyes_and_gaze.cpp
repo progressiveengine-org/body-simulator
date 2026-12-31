@@ -253,8 +253,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
     // Flush Moist Coral-Pink Lacrimal Caruncle seated cleanly recessed inside the medial teardrop pocket
     // (AO=222 -> 0.870 < 0.88 triggers moist lacrimal plasma clearcoat while staying inside [220..232] extractor tag!)
-    const V3 car_c = ec + V3{-s * 0.01010f * st_scale, -0.00145f * st_scale, 0.00760f * st_scale};
-    const float crx = 0.00155f * st_scale, cry = 0.00112f * st_scale, crz = 0.00072f * st_scale;
+    const V3 car_c = ec + V3{-s * 0.01005f * st_scale, -0.00142f * st_scale, 0.00776f * st_scale};
+    const float crx = 0.00162f * st_scale, cry = 0.00118f * st_scale, crz = 0.00078f * st_scale;
     constexpr int kCU = 7, kCV = 12;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -332,13 +332,13 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float med_pool = 1.0f + 0.34f * std::pow(1.0f - u, 2.4f) * smoothstep01(0.02f, 0.16f, u);
         const float med_rise = 0.00135f * std::pow(1.0f - u, 2.1f);
         const float lat_rise = 0.00160f * std::pow(u, 2.0f);
-        const float y_base_m = is_hannah_fiss ? -0.00445f : -0.00520f;
+        const float y_base_m = is_hannah_fiss ? -0.00442f : -0.00520f;
         const float y_off = (y_base_m - 0.00084f * arc + med_rise + lat_rise) * st_scale +
                             lo_lid_lift * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
         const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_off * y_off));
-        const float h_men = (0.00050f * end_t * med_pool) * st_scale;
-        const float d_men = (0.00058f * end_t * med_pool) * st_scale;
+        const float h_men = ((is_hannah_fiss ? 0.00055f : 0.00050f) * end_t * med_pool) * st_scale;
+        const float d_men = ((is_hannah_fiss ? 0.00062f : 0.00058f) * end_t * med_pool) * st_scale;
         const float tip_recess = -0.00038f * (1.0f - end_t) * st_scale;
         const float lat_rad = std::clamp(x_off / std::max(1e-5f, r_globe), -0.78f, 0.78f);
         for (int iv = 0; iv < kMV; ++iv) {
@@ -393,13 +393,13 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float end_tuck = 1.0f - smoothstep01(0.0f, 0.16f, u) * smoothstep01(0.0f, 0.12f, 1.0f - u);
         const float med_rise = 0.00130f * std::pow(1.0f - u, 2.1f);
         const float lat_rise = 0.00155f * std::pow(u, 2.0f);
-        const float y_base_w = is_hannah_fiss ? -0.00462f : -0.00560f;
+        const float y_base_w = is_hannah_fiss ? -0.00452f : -0.00560f;
         const float y_back = (y_base_w - 0.00086f * arc + med_rise + lat_rise) * st_scale +
                              lo_lid_lift * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) +
-                             (-0.00022f * end_t - 0.00048f * end_tuck - 0.00026f * (1.0f - end_t)) * st_scale;
-        const float shelf_d = 0.00142f * end_t * st_scale;
+                             (-0.00025f * end_t - 0.00048f * end_tuck - 0.00026f * (1.0f - end_t)) * st_scale;
+        const float shelf_d = (is_hannah_fiss ? 0.00150f : 0.00142f) * end_t * st_scale;
         const float lat_rad = std::clamp(x_off / std::max(1e-5f, r_globe), -0.82f, 0.82f);
         for (int iv = 0; iv <= kWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 posterior globe seal -> 1 anterior bevel
@@ -438,14 +438,14 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float env_u = std::pow(std::max(0.0f, std::sin(u * kPi)), 1.6f);
         const float end_tuck = 1.0f - smoothstep01(0.0f, 0.16f, u) * smoothstep01(0.0f, 0.12f, 1.0f - u);
         const float lat_overlap = 0.00040f * smoothstep01(0.68f, 0.88f, u) * (1.0f - smoothstep01(0.88f, 1.0f, u));
-        const float y_base_u = is_hannah_fiss ? 0.00125f : 0.00175f;
-        const float y_arch_u = is_hannah_fiss ? 0.00345f : 0.00330f;
+        const float y_base_u = is_hannah_fiss ? 0.00112f : 0.00175f;
+        const float y_arch_u = is_hannah_fiss ? 0.00338f : 0.00330f;
         const float y_back = (y_base_u + y_arch_u * arc + lat_overlap) * st_scale -
                              up_lid_drop * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) +
-                             (-0.00020f - 0.00048f * end_tuck) * st_scale;
-        const float shelf_d = (0.00142f + 0.00038f * arc) * env_u * st_scale;
+                             ((is_hannah_fiss ? -0.00028f : -0.00020f) - 0.00048f * end_tuck) * st_scale;
+        const float shelf_d = ((is_hannah_fiss ? 0.00152f : 0.00142f) + 0.00038f * arc) * env_u * st_scale;
         const float lat_rad = std::clamp(x_off / std::max(1e-5f, r_globe), -0.82f, 0.82f);
         const float uv_u = 0.50f + s * (0.030f + 0.044f * u);
         const float uv_v_base = 0.578f + 0.0056f * arc;
@@ -455,7 +455,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           // Rounded fleshy upper margin lip tapering cleanly to 0 mm at medial & lateral corners
           const float py = y_back + (-0.00020f * std::sin(v * kPi) + 0.00054f * v * v) * env_u * st_scale;
           const V3 nw = norm3({lat_rad * 0.22f, -0.70f + 0.80f * v, 0.66f + 0.30f * std::sin(v * 0.5f * kPi)});
-          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround((0.72f + 0.24f * v) * 255.0f), 180L, 246L));
+          const float ao_u_val = is_hannah_fiss ? (0.56f + 0.38f * v) : (0.72f + 0.24f * v);
+          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround(ao_u_val * 255.0f), 140L, 246L));
           push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::HumanSkin), ao_u,
                  uv_u, uv_v_base + 0.0045f * v);
         }

@@ -61,6 +61,11 @@ bool parse_outfit_preset(std::string_view name, CharacterOutfitPreset& out_prese
     out_preset = CharacterOutfitPreset::HannahSonnenfestDenim;
     return true;
   }
+  if (s == "hannah_white_panties" || s == "white_panties" || s == "hannah_panties" ||
+      s == "panties" || s == "hannah_briefs") {
+    out_preset = CharacterOutfitPreset::HannahWhitePanties;
+    return true;
+  }
   if (s == "bandit" || s == "bandit_balaclava" || s == "outcast_enforcer") { out_preset = CharacterOutfitPreset::BanditBalaclavaRig; return true; }
   if (s == "bandit_hood" || s == "bandit_duster" || s == "outcast_stalker") { out_preset = CharacterOutfitPreset::BanditHoodedDuster; return true; }
   return false;
@@ -362,6 +367,15 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color1 = {0.88f, 0.88f, 0.86f, 0.66f};     // Fitted white 2x2 ribbed scoop cotton crop tank
       u.cloth_color2 = {0.018f, 0.032f, 0.062f, 0.56f};  // Dark-indigo raw denim mini skirt
       u.cloth_color3 = {0.88f, 0.88f, 0.86f, 0.24f};     // White sneaker laces & accents
+      break;
+    case CharacterOutfitPreset::HannahWhitePanties:
+      // Crisp bright white cotton-elastane European-cut briefs/panties + barefoot:
+      // `cloth_color0` drives `ClothLayer0Cotton` (188u) double-lined perineal gusset;
+      // `cloth_color3` (`w = 0.08f < 0.12f`) activates ultra-fine smooth white stretch cotton-elastane jersey & elastic trim (193u)!
+      u.cloth_color0 = {0.905f, 0.908f, 0.916f, 0.20f};
+      u.cloth_color1 = {0.905f, 0.908f, 0.916f, 0.20f};
+      u.cloth_color2 = {0.905f, 0.908f, 0.916f, 0.20f};
+      u.cloth_color3 = {0.902f, 0.905f, 0.912f, 0.08f};
       break;
     case CharacterOutfitPreset::AutoFromCharacter:
     case CharacterOutfitPreset::None:

@@ -731,6 +731,21 @@ void refine_hannah_lower_body_and_glute_sat(
         dz += (-0.0064f * waist_y * w_post_w + 0.0040f * waist_y * w_ant_w) * st_scale;
       }
 
+      // W2. Exposed upper-back scapular medial-border contrast & central spinal furrow refinement
+      //     (strictly Hannah-gated, 0.0000 mm neck-collar drift, keeps Dual-3D bare-skin <= +/-1.5 mm!)
+      if (pr == 0u && yn > 1.040f && yn < 1.445f && zn < -0.022f && n.z < -0.14f) {
+        const float neck_safe = 1.0f - smoothstep01(1.425f, 1.452f, yn);
+        const float post_b = smoothstep01(-0.024f, -0.064f, zn) * smoothstep01(0.16f, 0.54f, -n.z) * neck_safe;
+        const float sp_furrow = std::exp(-sqf(axn / 0.017f)) *
+                                smoothstep01(1.050f, 1.110f, yn) * (1.0f - smoothstep01(1.365f, 1.410f, yn)) * post_b;
+        const float inter_scap = std::exp(-sqf((axn - 0.044f) / 0.018f)) *
+                                 smoothstep01(1.235f, 1.270f, yn) * (1.0f - smoothstep01(1.350f, 1.390f, yn)) * post_b;
+        const float scap_prom = std::exp(-sqf((axn - 0.088f) / 0.028f)) *
+                                std::exp(-sqf((yn - 1.305f) / 0.042f)) * post_b;
+        dz += (0.0015f * sp_furrow + 0.0014f * inter_scap - 0.0010f * scap_prom) * st_scale;
+        sh_ao += 0.075f * sp_furrow + 0.068f * inter_scap;
+      }
+
       // A. Athletic swimmer/gymnast knee, thigh, shin, gastrocnemius & Achilles sculpture (pr == 3, 4)
       if ((pr == 3u || pr == 4u) && yn > 0.116f && yn < 0.775f) {
         const float ankle_safe = cuff_w[i] * smoothstep01(0.118f, 0.148f, yn);
@@ -774,9 +789,14 @@ void refine_hannah_lower_body_and_glute_sat(
         const float med_cond = std::exp(-sqf((yn - 0.478f) / 0.022f)) * w_med * med_safe;
         const float sub_cond = std::exp(-sqf((yn - 0.425f) / 0.022f)) * w_med * med_safe;
 
-        // Posterior knee: popliteal fossa diamond flanked by medial & lateral hamstring tendons
+        // Posterior knee: popliteal fossa diamond, twin oblique flexion creases & hamstring tendon bounds
         const float pop_f = std::exp(-sqf((yn - 0.464f) / 0.022f)) *
-                            std::exp(-sqf(ul / 0.018f)) * w_pos;
+                            std::exp(-sqf(ul / 0.019f)) * w_pos;
+        const float y_pop_cr = 0.462f - 0.012f * std::clamp(ul / 0.032f, -1.0f, 1.0f);
+        const float pop_cr = std::exp(-sqf((yn - y_pop_cr) / 0.0072f)) *
+                             std::exp(-sqf(ul / 0.028f)) * w_pos;
+        const float pop_cr2 = std::exp(-sqf((yn - (y_pop_cr - 0.015f)) / 0.0070f)) *
+                              std::exp(-sqf(ul / 0.024f)) * w_pos;
         const float ham_med = std::exp(-sqf((yn - 0.498f) / 0.038f)) *
                               std::exp(-sqf((ul + 0.022f) / 0.011f)) * w_pos * med_safe;
         const float ham_lat = std::exp(-sqf((yn - 0.500f) / 0.038f)) *
@@ -800,50 +820,70 @@ void refine_hannah_lower_body_and_glute_sat(
                                    smoothstep01(0.220f, 0.265f, yn) *
                                    (1.0f - smoothstep01(0.390f, 0.435f, yn)) *
                                    (1.0f - w_ant) * (1.0f - w_pos);
-        const float ach_env = smoothstep01(0.126f, 0.155f, yn) * (1.0f - smoothstep01(0.215f, 0.260f, yn)) *
+        const float ach_env = smoothstep01(0.126f, 0.155f, yn) * (1.0f - smoothstep01(0.225f, 0.268f, yn)) *
                               ankle_safe;
         const float ach_cord = std::exp(-sqf(ul / 0.0095f)) * ach_env * w_pos;
-        const float ach_grv = std::exp(-sqf((std::fabs(ul) - 0.018f) / 0.0095f)) * ach_env * w_pos;
+        const float ach_grv = std::exp(-sqf((std::fabs(ul) - 0.0185f) / 0.0098f)) * ach_env * w_pos;
 
         const float dz_leg = (0.0034f * pat_oval - 0.0016f * supra_h - 0.0020f * par_med -
                               0.0019f * par_lat + 0.0023f * tib_tub - 0.0013f * inf_hol +
                               0.0017f * tib_cr + 0.0011f * tib_ant +
-                              0.0023f * pop_f - 0.0015f * ham_med - 0.0014f * ham_lat -
+                              0.0034f * pop_f + 0.0018f * pop_cr + 0.0009f * pop_cr2 -
+                              0.0021f * ham_med - 0.0020f * ham_lat -
                               0.0008f * gas_med - 0.0006f * gas_lat + 0.0014f * gas_grv +
                               0.0074f * calf_post_trim -
-                              0.0018f * ach_cord + 0.0022f * ach_grv) * st_scale;
+                              0.0028f * ach_cord + 0.0034f * ach_grv) * st_scale;
         const float dr_leg = (0.0021f * vmo_w + 0.0008f * vlat_w + 0.0011f * med_cond - 0.0011f * sub_cond -
                               0.0042f * thigh_trim_y * (0.65f + 0.35f * (1.0f - w_med)) -
                               0.0020f * calf_ml_trim) * st_scale;
         dx += dir_x * dr_leg + sgn * (-0.0008f * gas_med + 0.0006f * gas_lat) * st_scale;
         dz += dz_leg + dir_z * dr_leg;
         sh_ao += 0.045f * supra_h + 0.068f * par_med + 0.064f * par_lat + 0.042f * inf_hol +
-                 0.075f * pop_f + 0.042f * gas_grv + 0.062f * ach_grv;
+                 0.140f * pop_f + 0.145f * pop_cr + 0.075f * pop_cr2 + 0.042f * gas_grv + 0.145f * ach_grv;
       }
 
-      // B. Unified seamless athletic gluteal fullness, intergluteal cleft & infragluteal crease
+      // B. Unified seamless athletic gluteal fullness, intergluteal cleft & natural curved infragluteal fold
       //    Evaluated identically across pr == 0, 3, 4 (pure spatial C2 -> zero torso/thigh seam step!).
       if (yn > 0.720f && yn < 0.960f && zn < -0.020f && n.z < -0.08f) {
         const float post_gl = smoothstep01(-0.025f, -0.068f, zn) * smoothstep01(0.10f, 0.50f, -n.z);
         const float cleft_mask = smoothstep01(0.014f, 0.042f, axn);
-        const float gl_dome = std::exp(-sqf((yn - 0.850f) / 0.052f)) *
+        const float gl_dome = std::exp(-sqf((yn - 0.854f) / 0.052f)) *
                               std::exp(-sqf((axn - 0.078f) / 0.048f)) * cleft_mask * post_gl;
         const float gl_lat = std::exp(-sqf((yn - 0.835f) / 0.050f)) *
                              std::exp(-sqf((axn - 0.116f) / 0.036f)) * cleft_mask * post_gl;
-        const float gl_low = std::exp(-sqf((yn - 0.804f) / 0.025f)) *
-                             std::exp(-sqf((axn - 0.072f) / 0.044f)) * cleft_mask * post_gl;
-        const float y_ig = 0.766f + 0.022f * smoothstep01(0.045f, 0.135f, axn);
-        const float ig_cr = std::exp(-sqf((yn - y_ig) / 0.018f)) *
-                            smoothstep01(0.026f, 0.050f, axn) * (1.0f - smoothstep01(0.115f, 0.145f, axn)) * post_gl;
+        const float gl_low = std::exp(-sqf((yn - 0.798f) / 0.022f)) *
+                             std::exp(-sqf((axn - 0.078f) / 0.048f)) * cleft_mask * post_gl;
+        const float y_ig = 0.768f + 0.019f * smoothstep01(0.036f, 0.128f, axn);
+        const float ig_x = smoothstep01(0.020f, 0.044f, axn) * (1.0f - smoothstep01(0.116f, 0.144f, axn));
+        const float ig_cr = std::exp(-sqf((yn - y_ig) / 0.0095f)) * ig_x * post_gl;
+        const float sub_th = std::exp(-sqf((yn - (y_ig - 0.018f)) / 0.015f)) * ig_x * post_gl;
         const float gl_clf = std::exp(-sqf(axn / 0.015f)) *
                              smoothstep01(0.785f, 0.815f, yn) * (1.0f - smoothstep01(0.895f, 0.935f, yn)) *
                              smoothstep01(-0.055f, -0.095f, zn) * smoothstep01(0.15f, 0.55f, -n.z);
 
-        dz += (0.0032f * gl_dome + 0.0004f * gl_lat - 0.0004f * gl_low +
-               0.0026f * ig_cr + 0.0024f * gl_clf) * st_scale;
-        dy += (0.0008f * ig_cr) * st_scale;
-        sh_ao += 0.095f * ig_cr + 0.065f * gl_clf;
+        dz += (0.0028f * gl_dome + 0.0004f * gl_lat - 0.0026f * gl_low +
+               0.0056f * ig_cr + 0.0016f * sub_th + 0.0024f * gl_clf) * st_scale;
+        dy += (0.0016f * ig_cr - 0.0010f * gl_low) * st_scale;
+        sh_ao += 0.280f * ig_cr + 0.070f * gl_clf;
       }
+
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      // C. Natural C2-smooth anterior mons pubis subcutaneous convexity & soft bilateral inguinal /
+      //    genitocrural fold tapering organically into the medial thighs (pr == 0, 3, 4; 0 seam step!).
+      if (yn > 0.745f && yn < 0.945f && zn > 0.012f && n.z > 0.08f) {
+        const float ant_g = smoothstep01(0.016f, 0.058f, zn) * smoothstep01(0.10f, 0.48f, n.z);
+        const float mons_c = std::exp(-sqf(axn / 0.044f)) *
+                             std::exp(-sqf((yn - 0.858f) / 0.038f)) * ant_g;
+        const float mons_lo = std::exp(-sqf(axn / 0.030f)) *
+                              std::exp(-sqf((yn - 0.818f) / 0.024f)) * ant_g;
+        // Soft oblique inguinal-genitocrural skin-fold crease separating mons/labia base from medial thighs
+        const float y_ing = 0.794f + 0.62f * std::max(0.0f, axn - 0.022f);
+        const float ing_env = smoothstep01(0.020f, 0.034f, axn) * (1.0f - smoothstep01(0.082f, 0.112f, axn));
+        const float ing_cr = std::exp(-sqf((yn - y_ing) / 0.012f)) * ing_env * ant_g;
+        dz += (0.0028f * mons_c + 0.0014f * mons_lo - 0.0011f * ing_cr) * st_scale;
+        sh_ao += 0.048f * ing_cr;
+      }
+#endif
 
       if (dx != 0.0f || dy != 0.0f || dz != 0.0f) {
         pts_sat[i].x += dx;
@@ -853,7 +893,7 @@ void refine_hannah_lower_body_and_glute_sat(
         if (pr == 4u && pts_sat[i].x > -0.0050f * st_scale) pts_sat[i].x = -0.0050f * st_scale;
       }
       if (sh_ao > 0.005f) {
-        extra_shadow[i] = std::min(0.24f, extra_shadow[i] + sh_ao);
+        extra_shadow[i] = std::min(0.36f, extra_shadow[i] + sh_ao);
       }
     }
   }, 1024u);

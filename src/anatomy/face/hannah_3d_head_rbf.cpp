@@ -437,51 +437,61 @@ void apply_hannah_3d_head_rbf_refinement(
                                (1.0f - smoothstep01(ref_m_y - 0.0042f, ref_m_y - 0.0008f, qy)) *
                                ant_mask * w_lips * w_col * w_ear_p;
             if (lo_y > 1e-4f) {
-              p.z -= (0.24f * lo_y * (0.35f + 0.65f * yw)) * mm;
+              p.z -= (0.26f * lo_y * (0.35f + 0.65f * yw)) * mm;
               p.y -= (0.18f * lo_y * (0.35f + 0.65f * yw)) * mm;
+            }
+            // Gentle lower-lip anterior crest & lateral-wing tuck strictly below stomion
+            // (reduces lower_lip HEAD_3D bias toward +0.2..+0.4 mm with zero drift on upper_lip).
+            const float lo_crest = std::exp(-std::pow((qy - (ref_m_y - 0.0065f)) / 0.0068f, 2.0f)) *
+                                   (1.0f - smoothstep01(0.022f, 0.034f, ax_q)) *
+                                   (0.45f + 0.55f * smoothstep01(0.006f, 0.018f, ax_q)) *
+                                   (1.0f - smoothstep01(ref_m_y - 0.0020f, ref_m_y + 0.0003f, qy)) *
+                                   ant_mask * w_lips * w_col * w_ear_p;
+            if (lo_crest > 1e-4f) {
+              p.z -= (1.02f * lo_crest * (0.30f + 0.70f * yw)) * mm;
             }
           }
         }
       }
 
-      // 5. Dual-3D Submental-Gonial Overhang Tuck, Anterior Mandibular Body & Chin Menton Pad
+      // 5. Dual-3D Lateral Zygoma-Ramus Balance, Submental-Submandibular Overhang Tuck & Menton Pad
       //    Strictly HannahMoeller, 0.0000 mm collar/ear drift, youth-attenuated for 90y aging.
       {
         const float dy_live = eye_y - p.y;
         const float dz_hc = p.z - hc_z;
         const float ax_p = std::fabs(p.x);
         const float safe_m = w_col * w_ear_p;
-        if (safe_m > 1e-4f && dy_live > 0.056f * hs && dy_live < 0.150f * hs) {
+        if (safe_m > 1e-4f && dy_live > 0.004f * hs && dy_live < 0.150f * hs) {
           V3 d_jaw{0.0f, 0.0f, 0.0f};
           const float youth_sub = 0.25f + 0.75f * yw;
 
-          // 5a. Posterior submental-submandibular throat overhang tuck strictly behind anterior chin
-          //     (dz_hc < 0.042 m -> zero upward pull on chin menton bottom!)
+          // 5a. Submandibular throat & posterior-inferior gonial-neck transition tuck strictly below
+          //     the mandibular border and behind the anterior chin pad (dz_hc < 0.048 m).
           const float w_subm_ov =
-              std::exp(-std::pow((dy_live - 0.112f * hs) / (0.022f * hs), 2.0f)) *
-              smoothstep01(0.082f * hs, 0.098f * hs, dy_live) *
-              smoothstep01(-0.040f * hs, -0.014f * hs, dz_hc) *
-              (1.0f - smoothstep01(0.022f * hs, 0.044f * hs, dz_hc)) *
-              (1.0f - smoothstep01(0.048f * hs, 0.070f * hs, ax_p)) *
+              std::exp(-std::pow((dy_live - 0.103f * hs) / (0.020f * hs), 2.0f)) *
+              smoothstep01(0.076f * hs, 0.092f * hs, dy_live) *
+              smoothstep01(-0.038f * hs, -0.010f * hs, dz_hc) *
+              (1.0f - smoothstep01(0.024f * hs, 0.048f * hs, dz_hc)) *
+              (1.0f - smoothstep01(0.056f * hs, 0.072f * hs, ax_p)) *
               safe_m * youth_sub;
           if (w_subm_ov > 1e-4f) {
-            d_jaw.y += (3.0f * w_subm_ov) * mm;
-            d_jaw.x -= sx * (5.2f * smoothstep01(0.010f * hs, 0.036f * hs, ax_p) * w_subm_ov) * mm;
-            d_jaw.z -= (4.6f * (1.0f - smoothstep01(0.024f * hs, 0.052f * hs, ax_p)) *
-                        smoothstep01(-0.008f * hs, 0.018f * hs, dz_hc) * w_subm_ov) * mm;
+            d_jaw.y += (3.8f * w_subm_ov) * mm;
+            d_jaw.x -= sx * (14.2f * smoothstep01(0.014f * hs, 0.034f * hs, ax_p) * w_subm_ov) * mm;
+            d_jaw.z -= (6.8f * (1.0f - smoothstep01(0.042f * hs, 0.064f * hs, ax_p)) *
+                        smoothstep01(-0.010f * hs, 0.014f * hs, dz_hc) * w_subm_ov) * mm;
           }
 
-          // 5b. Posterior gonial / sub-auricular lateral overhang refinement
-          const float w_gon_ov =
-              std::exp(-std::pow((dy_live - 0.088f * hs) / (0.018f * hs), 2.0f)) *
-              smoothstep01(0.028f * hs, 0.046f * hs, ax_p) *
-              (1.0f - smoothstep01(0.058f * hs, 0.074f * hs, ax_p)) *
-              smoothstep01(-0.042f * hs, -0.016f * hs, dz_hc) *
-              (1.0f - smoothstep01(0.016f * hs, 0.038f * hs, dz_hc)) *
-              safe_m * (0.35f + 0.65f * yw);
-          if (w_gon_ov > 1e-4f) {
-            d_jaw.x -= sx * (4.4f * w_gon_ov) * mm;
-            d_jaw.y += (1.6f * w_gon_ov) * mm;
+          // 5b. Unified C2 lateral zygomatic-arch, mid-cheek & upper-ramus restoration
+          //     (strictly superior to dy = 80 mm; restores lateral cheek/ramus vs HEAD_3D & BODY_3D).
+          const float w_lat_zyg_ramus =
+              smoothstep01(0.008f * hs, 0.024f * hs, dy_live) *
+              (1.0f - smoothstep01(0.064f * hs, 0.080f * hs, dy_live)) *
+              smoothstep01(0.036f * hs, 0.052f * hs, ax_p) *
+              smoothstep01(-0.008f * hs, 0.014f * hs, dz_hc) *
+              (1.0f - smoothstep01(0.058f * hs, 0.078f * hs, dz_hc)) *
+              safe_m * (0.72f + 0.28f * yw);
+          if (w_lat_zyg_ramus > 1e-4f) {
+            d_jaw.x += sx * (2.1f * w_lat_zyg_ramus) * mm;
           }
 
           // 5c. Anterior mandibular body gentle balance + smooth anterior-inferior chin menton fullness
@@ -595,8 +605,10 @@ void apply_hannah_3d_head_rbf_refinement(
                              y_bin[static_cast<size_t>(b1)] * tb;
         p.y += (y_seam - p.y) * (0.96f * near_stom);
         // Advance recessed anterior stomion seam forward gently so resting side profile shows zero dark slit
+        // (slightly gentler on the lower vermilion side to keep lower_lip locked to HEAD_3D & BODY_3D).
         const float z_ant_lip = smoothstep01(hc_z + 0.064f * hs, hc_z + 0.074f * hs, p.z);
-        p.z += (0.0024f * near_stom * z_ant_lip * (0.65f + 0.35f * yw)) * hs;
+        const float lo_seam_atten = 1.0f - 0.32f * smoothstep01(0.0020f, -0.0020f, dq_stom);
+        p.z += (0.0024f * lo_seam_atten * near_stom * z_ant_lip * (0.65f + 0.35f * yw)) * hs;
       }
     }, 256u);
   }

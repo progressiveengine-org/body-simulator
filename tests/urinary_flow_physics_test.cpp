@@ -6,25 +6,42 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "anatomy/biofluid_cavity_system.h"
+#include "anatomy/extremity_system.h"
+#include "anatomy/hip_crease_deform.h"
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_rig.h"
+#include "anatomy/skeleton_ssm.h"
+#include "anatomy/skin_system.h"
 #include "core/biofluid_catalog.h"
+#include "core/human_genotype.h"
 #include "core/parallel_for.h"
 #include "physics/biofluid_pbf_solver.h"
+#include "physics/foot_grounding_solver.h"
+#include "physics/spine_and_contact_solver.h"
 #include "physics/urinary_flow_physics.h"
 
 namespace {
 
+using bs::physics::BallisticTargetTelemetry;
 using bs::physics::BioFluidMeshElementKind;
 using bs::physics::BioFluidRenderMesh;
 using bs::physics::BioFluidSurfaceMesh;
 using bs::physics::JetFlowRegime;
+using bs::physics::PerinealPostureFsiBridgeState;
+using bs::physics::SeatRimContactMode;
+using bs::physics::SeatRimContactState;
 using bs::physics::SurfaceWetnessField;
 using bs::physics::UrinaryFlowEngine;
 using bs::physics::UrinaryJetNode;
+using bs::physics::UrinaryPostureControl;
+using bs::physics::UrinaryPostureKind;
+using bs::physics::UrinaryPostureSolution;
 using bs::physics::UrodynamicConfig;
 using bs::physics::UrodynamicStepState;
 using bs::physics::UroflowBenchmarkReport;
@@ -514,6 +531,472 @@ void test_3d_mesh_integrity_and_multithreaded_determinism() {
 #endif
 }
 
+void verify_posture_solution_finite(const UrinaryPostureSolution& sol, const char* tag) {
+  require(std::isfinite(sol.seat_contact.rim_contact_force_n) &&
+              std::isfinite(sol.seat_contact.floor_foot_force_n) &&
+              std::isfinite(sol.seat_contact.rim_clearance_m) &&
+              std::isfinite(sol.seat_contact.gluteal_flattening_mm) &&
+              std::isfinite(sol.seat_contact.mean_rim_pressure_kpa) &&
+              std::isfinite(sol.seat_contact.peak_ischial_pressure_kpa),
+          tag);
+  require(std::isfinite(sol.metrics.hip_flexion_deg) && std::isfinite(sol.metrics.knee_flexion_deg) &&
+              std::isfinite(sol.metrics.ankle_dorsiflexion_deg) &&
+              std::isfinite(sol.metrics.anorectal_angle_deg) &&
+              std::isfinite(sol.metrics.quad_activation_01) &&
+              std::isfinite(sol.metrics.glute_activation_01),
+          tag);
+  require(std::isfinite(sol.ballistic.bowl_miss_distance_mm) &&
+              std::isfinite(sol.ballistic.jet_dispersion_half_angle_deg) &&
+              std::isfinite(sol.ballistic.splash_radius_mm) &&
+              std::isfinite(sol.ballistic.skin_wetting_fraction_01) &&
+              std::isfinite(sol.ballistic.hit_bowl_rate_01),
+          tag);
+  for (int c = 0; c < 3; ++c) {
+    require(std::isfinite(sol.ballistic.hit_pos_m[static_cast<size_t>(c)]), tag);
+    require(std::isfinite(sol.ballistic.meatus_position_m[static_cast<size_t>(c)]), tag);
+    require(std::isfinite(sol.ballistic.meatus_direction[static_cast<size_t>(c)]), tag);
+  }
+}
+
+void test_six_ergonomic_postures_and_seat_contact_biomechanics() {
+  std::printf("[TEST 6] Ergonomic 6-Posture Biomechanics & Seat-Rim Contact Telemetry:\n");
+  const float body_mass = 62.0f;
+  const float body_weight_n = body_mass * 9.81f;
+
+  // 6a. Existing DiagnosticWideSquat preserved 100% intact.
+  UrinaryPostureControl c_diag{};
+  c_diag.kind = UrinaryPostureKind::DiagnosticWideSquat;
+  c_diag.body_mass_kg = body_mass;
+  const UrinaryPostureSolution s_diag = bs::physics::evaluate_urinary_posture_biomechanics(c_diag);
+  verify_posture_solution_finite(s_diag, "DiagnosticWideSquat finite");
+  require(std::fabs(s_diag.metrics.hip_flexion_deg - 98.0f) < 1e-3f &&
+              std::fabs(s_diag.metrics.knee_flexion_deg - 110.0f) < 1e-3f &&
+              std::fabs(s_diag.rig_pose.pelvis_y_offset_m - (-0.44f)) < 1e-4f,
+          "DiagnosticWideSquat kinematics must stay 100% intact");
+  require(s_diag.seat_contact.rim_contact_force_n == 0.0f, "DiagnosticWideSquat has 0 rim contact force");
+
+  // 6b. SeatedToiletContact: 0.42 m rim contact force (~68% weight), 4-9 mm flattening, 100% bowl hit.
+  UrinaryPostureControl c_seat{};
+  c_seat.kind = UrinaryPostureKind::SeatedToiletContact;
+  c_seat.body_mass_kg = body_mass;
+  const UrinaryPostureSolution s_seat = bs::physics::evaluate_urinary_posture_biomechanics(c_seat);
+  verify_posture_solution_finite(s_seat, "SeatedToiletContact finite");
+  require(s_seat.seat_contact.in_contact && s_seat.seat_contact.mode == SeatRimContactMode::IschialGlutealSeat,
+          "SeatedToiletContact must engage ischial/gluteal rim contact");
+  require(s_seat.seat_contact.rim_contact_force_n > 0.62f * body_weight_n &&
+              s_seat.seat_contact.rim_contact_force_n < 0.74f * body_weight_n,
+          "SeatedToiletContact rim force must carry ~68% body weight");
+  require(std::fabs((s_seat.seat_contact.rim_contact_force_n + s_seat.seat_contact.floor_foot_force_n) -
+                    body_weight_n) < 0.5f,
+          "SeatedToiletContact vertical force equilibrium failed");
+  require(s_seat.seat_contact.rim_clearance_m == 0.0f, "SeatedToiletContact rim clearance must be 0");
+  require(s_seat.seat_contact.gluteal_flattening_mm >= 4.0f && s_seat.seat_contact.gluteal_flattening_mm <= 9.0f,
+          "SeatedToiletContact gluteal flattening must be in [4, 9] mm");
+  {
+    UrinaryPostureControl c_heavy = c_seat;
+    c_heavy.body_mass_kg = 92.0f;
+    c_heavy.body_fat_01 = 0.32f;
+    const auto s_heavy = bs::physics::evaluate_urinary_posture_biomechanics(c_heavy);
+    require(s_heavy.seat_contact.gluteal_flattening_mm > s_seat.seat_contact.gluteal_flattening_mm + 0.8f &&
+                s_heavy.seat_contact.gluteal_flattening_mm <= 9.0f,
+            "heavier seated adult must show deeper non-saturated soft-tissue rim compression");
+  }
+  require(s_seat.seat_contact.peak_ischial_pressure_kpa > s_seat.seat_contact.mean_rim_pressure_kpa * 2.0f,
+          "SeatedToiletContact peak ischial pressure must exceed mean rim pressure");
+  require(s_seat.metrics.hip_flexion_deg >= 88.0f && s_seat.metrics.hip_flexion_deg <= 96.0f &&
+              s_seat.metrics.knee_flexion_deg >= 88.0f && s_seat.metrics.knee_flexion_deg <= 96.0f,
+          "SeatedToiletContact hip/knee flexion must be ~92 deg");
+  require(s_seat.metrics.trunk_forward_lean_deg >= 8.0f && s_seat.metrics.trunk_forward_lean_deg <= 14.0f,
+          "SeatedToiletContact forward trunk lean must be in [8, 14] deg");
+  require(std::fabs(s_seat.metrics.foot_support_y_m - 0.004f) < 1e-4f,
+          "SeatedToiletContact feet must rest on y=0.004 m limestone floor");
+  require(s_seat.ballistic.hit_inside_bowl && s_seat.ballistic.hit_inside_water &&
+              s_seat.ballistic.hit_bowl_rate_01 >= 0.999f,
+          "SeatedToiletContact must achieve 100% bowl water hit rate");
+
+  // 6c. SeatedToiletHover: clearance >= 35 mm, force == 0 N, 18-26 deg counter-lean, quad 0.65-0.85.
+  UrinaryPostureControl c_hov_lo{};
+  c_hov_lo.kind = UrinaryPostureKind::SeatedToiletHover;
+  c_hov_lo.body_mass_kg = body_mass;
+  c_hov_lo.hover_clearance_m = 0.035f;
+  const UrinaryPostureSolution s_hov_lo = bs::physics::evaluate_urinary_posture_biomechanics(c_hov_lo);
+  UrinaryPostureControl c_hov_hi = c_hov_lo;
+  c_hov_hi.hover_clearance_m = 0.065f;
+  const UrinaryPostureSolution s_hov_hi = bs::physics::evaluate_urinary_posture_biomechanics(c_hov_hi);
+  verify_posture_solution_finite(s_hov_lo, "SeatedToiletHover low finite");
+  verify_posture_solution_finite(s_hov_hi, "SeatedToiletHover high finite");
+  for (const auto* sh : {&s_hov_lo, &s_hov_hi}) {
+    require(!sh->seat_contact.in_contact && sh->seat_contact.rim_contact_force_n == 0.0f,
+            "SeatedToiletHover must have strictly zero rim contact force");
+    require(sh->seat_contact.rim_clearance_m >= 0.035f && sh->seat_contact.rim_clearance_m <= 0.065f,
+            "SeatedToiletHover clearance must be in [35, 65] mm");
+    require(sh->seat_contact.gluteal_flattening_mm == 0.0f, "SeatedToiletHover has zero gluteal flattening");
+    require(sh->metrics.trunk_forward_lean_deg >= 38.0f && sh->metrics.trunk_forward_lean_deg <= 48.0f,
+            "SeatedToiletHover CoM-balanced anterior trunk lean must be in [38, 48] deg");
+    require(sh->metrics.quad_activation_01 >= 0.65f && sh->metrics.quad_activation_01 <= 0.85f,
+            "SeatedToiletHover quad activation must be in [0.65, 0.85]");
+    require(sh->metrics.com_support_margin_m > 0.0f, "SeatedToiletHover CoM must stay over mid-foot polygon");
+    require(sh->ballistic.hit_inside_bowl && sh->ballistic.hit_bowl_rate_01 >= 0.99f,
+            "SeatedToiletHover forward-pitched stream must hit inside bowl");
+  }
+  require(s_hov_lo.metrics.quad_activation_01 > s_hov_hi.metrics.quad_activation_01,
+          "deeper hover must require higher isometric quadriceps activation");
+
+  // 6d. DeepFloorSquat & ToiletRimPerchSquat: full flexion ranges & ~125 deg puborectalis relaxation.
+  UrinaryPostureControl c_deep{};
+  c_deep.kind = UrinaryPostureKind::DeepFloorSquat;
+  c_deep.body_mass_kg = body_mass;
+  const UrinaryPostureSolution s_deep = bs::physics::evaluate_urinary_posture_biomechanics(c_deep);
+
+  UrinaryPostureControl c_perch{};
+  c_perch.kind = UrinaryPostureKind::ToiletRimPerchSquat;
+  c_perch.body_mass_kg = body_mass;
+  const UrinaryPostureSolution s_perch = bs::physics::evaluate_urinary_posture_biomechanics(c_perch);
+  verify_posture_solution_finite(s_deep, "DeepFloorSquat finite");
+  verify_posture_solution_finite(s_perch, "ToiletRimPerchSquat finite");
+
+  for (const auto* sq : {&s_deep, &s_perch}) {
+    require(sq->metrics.hip_flexion_deg >= 118.0f && sq->metrics.hip_flexion_deg <= 132.0f,
+            "deep squat hip flexion must be in [118, 132] deg");
+    require(sq->metrics.knee_flexion_deg >= 128.0f && sq->metrics.knee_flexion_deg <= 142.0f,
+            "deep squat knee flexion must be in [128, 142] deg");
+    require(sq->metrics.ankle_dorsiflexion_deg >= 28.0f && sq->metrics.ankle_dorsiflexion_deg <= 36.0f,
+            "deep squat ankle dorsiflexion must be in [28, 36] deg");
+    require(sq->metrics.anorectal_angle_deg >= 122.0f && sq->metrics.anorectal_angle_deg <= 128.0f,
+            "deep squat anorectal relaxation angle must be ~125 deg");
+  }
+  require(std::fabs(s_deep.metrics.foot_support_y_m - 0.004f) < 1e-4f &&
+              s_deep.seat_contact.rim_contact_force_n == 0.0f,
+          "DeepFloorSquat must rest on floor y=0.004 m with zero rim load");
+  require(std::fabs(s_perch.metrics.foot_support_y_m - 0.420f) < 1e-4f &&
+              s_perch.seat_contact.mode == SeatRimContactMode::FootToeBallPerch &&
+              s_perch.seat_contact.rim_contact_force_n > 0.98f * body_weight_n &&
+              s_perch.seat_contact.gluteal_flattening_mm == 0.0f &&
+              s_perch.ballistic.hit_inside_bowl && s_perch.ballistic.bowl_miss_distance_mm < 35.0f,
+          "ToiletRimPerchSquat must perch on 0.42 m rim with centered vertical drop into bowl");
+
+  // Print concise telemetry table across all postures.
+  const UrinaryPostureSolution* table[] = {&s_diag, &s_seat, &s_hov_lo, &s_deep, &s_perch};
+  for (const auto* s : table) {
+    std::printf(
+        "  %-22s | RimF=%5.1fN Clr=%4.0fmm Flat=%4.1fmm | Hip=%5.1f Knee=%5.1f Ank=%4.1f Anor=%5.1f | "
+        "Quad=%.2f Disp=%4.1fdeg Miss=%5.1fmm Hit=%.0f%%\n",
+        bs::physics::urinary_posture_slug(s->kind), s->seat_contact.rim_contact_force_n,
+        s->seat_contact.rim_clearance_m * 1000.0f, s->seat_contact.gluteal_flattening_mm,
+        s->metrics.hip_flexion_deg, s->metrics.knee_flexion_deg, s->metrics.ankle_dorsiflexion_deg,
+        s->metrics.anorectal_angle_deg, s->metrics.quad_activation_01,
+        s->ballistic.jet_dispersion_half_angle_deg, s->ballistic.bowl_miss_distance_mm,
+        s->ballistic.hit_bowl_rate_01 * 100.0f);
+  }
+}
+
+void test_standing_aimed_stream_steering_and_live_flow_conservation() {
+  // 7a. Compare unassisted vs partial vs trained labial-tension + pelvic-tilt aimed female standing.
+  UrinaryPostureControl c_un{};
+  c_un.kind = UrinaryPostureKind::StandingForwardAimed;
+  c_un.sex = bs::BiologicalSex::Female;
+  c_un.standing_distance_m = 0.28f;
+  c_un.labial_tension_alignment_01 = 0.0f;
+  c_un.pelvic_anterior_tilt_deg = 0.0f;
+  c_un.manual_skill_01 = 0.0f;
+
+  UrinaryPostureControl c_mid = c_un;
+  c_mid.labial_tension_alignment_01 = 0.50f;
+  c_mid.pelvic_anterior_tilt_deg = 10.0f;
+  c_mid.manual_skill_01 = 0.50f;
+
+  UrinaryPostureControl c_aim = c_un;
+  c_aim.labial_tension_alignment_01 = 0.95f;
+  c_aim.pelvic_anterior_tilt_deg = 16.0f;
+  c_aim.manual_skill_01 = 0.95f;
+
+  const UrinaryPostureSolution s_un = bs::physics::evaluate_urinary_posture_biomechanics(c_un);
+  const UrinaryPostureSolution s_mid = bs::physics::evaluate_urinary_posture_biomechanics(c_mid);
+  const UrinaryPostureSolution s_aim = bs::physics::evaluate_urinary_posture_biomechanics(c_aim);
+  verify_posture_solution_finite(s_un, "Standing unassisted finite");
+  verify_posture_solution_finite(s_mid, "Standing mid finite");
+  verify_posture_solution_finite(s_aim, "Standing aimed finite");
+
+  std::printf(
+      "[TEST 7] StandingForwardAimed (Female, d=0.28 m):\n"
+      "  Unassisted (t=0.00,tilt= 0,sk=0.00): Disp=%4.1fdeg Coanda=%.2f Miss=%5.1fmm Wet=%.2f Hit=%.0f%%\n"
+      "  Partial    (t=0.50,tilt=10,sk=0.50): Disp=%4.1fdeg Coanda=%.2f Miss=%5.1fmm Wet=%.2f Hit=%.0f%%\n"
+      "  Trained    (t=0.95,tilt=16,sk=0.95): Disp=%4.1fdeg Coanda=%.2f Miss=%5.1fmm Wet=%.2f Hit=%.0f%%\n",
+      s_un.ballistic.jet_dispersion_half_angle_deg, s_un.ballistic.coanda_coupling_01,
+      s_un.ballistic.bowl_miss_distance_mm, s_un.ballistic.skin_wetting_fraction_01,
+      s_un.ballistic.hit_bowl_rate_01 * 100.0f,
+      s_mid.ballistic.jet_dispersion_half_angle_deg, s_mid.ballistic.coanda_coupling_01,
+      s_mid.ballistic.bowl_miss_distance_mm, s_mid.ballistic.skin_wetting_fraction_01,
+      s_mid.ballistic.hit_bowl_rate_01 * 100.0f,
+      s_aim.ballistic.jet_dispersion_half_angle_deg, s_aim.ballistic.coanda_coupling_01,
+      s_aim.ballistic.bowl_miss_distance_mm, s_aim.ballistic.skin_wetting_fraction_01,
+      s_aim.ballistic.hit_bowl_rate_01 * 100.0f);
+
+  require(!s_un.ballistic.hit_inside_bowl && s_un.ballistic.bowl_miss_distance_mm > 180.0f,
+          "unassisted standing female must miss toilet bowl");
+  require(s_un.ballistic.jet_dispersion_half_angle_deg > 14.0f &&
+              s_un.ballistic.coanda_coupling_01 > 0.80f &&
+              s_un.ballistic.skin_wetting_fraction_01 > 0.30f,
+          "unassisted standing female must show high Coanda, dispersion, and skin wetting");
+  require(s_mid.ballistic.jet_dispersion_half_angle_deg < s_un.ballistic.jet_dispersion_half_angle_deg &&
+              s_aim.ballistic.jet_dispersion_half_angle_deg < s_mid.ballistic.jet_dispersion_half_angle_deg,
+          "labial tension alignment must monotonically narrow jet dispersion");
+  require(s_mid.ballistic.coanda_coupling_01 < s_un.ballistic.coanda_coupling_01 &&
+              s_aim.ballistic.coanda_coupling_01 < s_mid.ballistic.coanda_coupling_01,
+          "labial tension alignment must monotonically reduce Coanda coupling");
+  require(s_aim.ballistic.hit_inside_bowl && s_aim.ballistic.hit_inside_water &&
+              s_aim.ballistic.bowl_miss_distance_mm < 35.0f &&
+              s_aim.ballistic.hit_bowl_rate_01 >= 0.99f &&
+              s_aim.ballistic.skin_wetting_fraction_01 < 0.08f,
+          "trained labial-tension + pelvic-tilt aimed standing must hit < 35 mm from bowl center");
+
+  // Verify aimed accuracy across the entire 0.22..0.38 m stance distance range.
+  for (float d_rim : {0.22f, 0.30f, 0.38f}) {
+    UrinaryPostureControl cd = c_aim;
+    cd.standing_distance_m = d_rim;
+    const auto sd = bs::physics::evaluate_urinary_posture_biomechanics(cd);
+    require(sd.ballistic.hit_inside_bowl && sd.ballistic.bowl_miss_distance_mm < 35.0f,
+            "aimed standing female must stay < 35 mm from bowl center across 0.22..0.38 m");
+  }
+
+  // 7b. Live coupled UrinaryFlowEngine voiding & mass conservation across seated/hover/aimed/unassisted.
+  const UrinaryPostureControl live_cases[] = {
+      {UrinaryPostureKind::SeatedToiletContact, bs::BiologicalSex::Female},
+      {UrinaryPostureKind::SeatedToiletHover, bs::BiologicalSex::Female},
+      {UrinaryPostureKind::ToiletRimPerchSquat, bs::BiologicalSex::Female},
+      c_un,
+      c_aim,
+  };
+  for (const auto& pc : live_cases) {
+    const UrodynamicConfig ucfg = bs::physics::make_posture_urodynamic_config(pc, 320.0f);
+    UrinaryFlowEngine eng(ucfg);
+    eng.start_voiding();
+    float peak_q = 0.0f;
+    UrodynamicStepState at_peak{};
+    for (int k = 0; k < 1400; ++k) {
+      const UrodynamicStepState st = eng.step(0.02f);
+      require(std::isfinite(st.bowl_miss_distance_mm) && std::isfinite(st.splash_radius_mm) &&
+                  std::isfinite(st.skin_wetting_fraction_01) && std::isfinite(st.hit_bowl_rate_01),
+              "live posture step telemetry must stay finite");
+      if (st.flow_rate_ml_s > peak_q) {
+        peak_q = st.flow_rate_ml_s;
+        at_peak = st;
+      }
+      if (st.voiding_complete && eng.solver().particles().empty()) break;
+    }
+    require(eng.state().volume_conservation_error_ml < 1e-3,
+            "posture-coupled UrinaryFlowEngine mass conservation error >= 1e-3 mL");
+    if (pc.kind == UrinaryPostureKind::SeatedToiletContact) {
+      require(at_peak.rim_contact_force_n > 350.0f && at_peak.gluteal_flattening_mm >= 4.0f &&
+                  at_peak.hit_inside_bowl && at_peak.hit_bowl_rate_01 >= 0.99f,
+              "live SeatedToiletContact peak telemetry check");
+    } else if (pc.kind == UrinaryPostureKind::SeatedToiletHover) {
+      require(at_peak.rim_contact_force_n == 0.0f && at_peak.rim_clearance_m >= 0.035f &&
+                  at_peak.hit_inside_bowl,
+              "live SeatedToiletHover peak telemetry check");
+    } else if (pc.kind == UrinaryPostureKind::StandingForwardAimed && pc.labial_tension_alignment_01 > 0.8f) {
+      require(at_peak.hit_inside_bowl && at_peak.bowl_miss_distance_mm < 35.0f &&
+                  at_peak.hit_bowl_rate_01 >= 0.95f,
+              "live aimed StandingForwardAimed peak jet must hit < 35 mm from bowl center");
+    } else if (pc.kind == UrinaryPostureKind::StandingForwardAimed && pc.labial_tension_alignment_01 < 0.1f) {
+      require(!at_peak.hit_inside_bowl && at_peak.bowl_miss_distance_mm > 180.0f,
+              "live unassisted StandingForwardAimed peak jet must miss bowl");
+    }
+  }
+
+  // 7c. Edition-isolated perineal/meatal FSI steering bridge check (FULL vs CENSORED).
+  UrodynamicConfig fsi_cfg = bs::physics::make_posture_urodynamic_config(c_aim, 320.0f);
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+  bs::anatomy::PerinealFluidLandmarks lm{};
+  lm.valid = true;
+  lm.skene_urethral_pos = {0.0f, 0.775f, -0.38f};
+  lm.skene_urethral_normal = {0.0f, -0.94f, 0.341f};
+  const PerinealPostureFsiBridgeState br =
+      bs::physics::apply_posture_perineal_fsi_steering(fsi_cfg, c_aim, lm, 7.2f);
+  require(br.edition_enabled && br.applied && br.tensioned_labial_aperture_mm > br.rest_labial_aperture_mm + 5.0f &&
+              br.fsi_coanda_reduction_01 > 0.45f,
+          "FULL perineal FSI steering bridge must widen labial aperture and reduce Coanda");
+#else
+  const PerinealPostureFsiBridgeState br =
+      bs::physics::apply_posture_perineal_fsi_steering(fsi_cfg, c_aim, 7.2f);
+  require(!br.edition_enabled && !br.applied && br.tensioned_labial_aperture_mm == 0.0f,
+          "CENSORED perineal FSI steering stub must remain clean zero-geometry no-op");
+#endif
+}
+
+void test_foot_grounding_com_balance_hip_crease_and_finger_aiming() {
+  using namespace bs::anatomy;
+  using namespace bs::physics;
+  std::printf("[TEST 8] Foot-Grounding, De Leva CoM Balance, Seated Hip-Crease Fairing & Labial Finger Aiming:\n");
+
+  bs::BodyGenome genome{};
+  const bs::HumanGenotype gt = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::HannahMoeller);
+  bs::apply_genotype_to_body_genome(genome, gt);
+  const auto dim = derive_dimorphism_profile(genome);
+  OsteologySsmModel ssm{};
+  ProceduralSkeleton base_skel{};
+  bool loaded_ssm = false;
+  for (const char* cand : {"vault_staging/openskeleton/bs_osteology_ssm.bin",
+                           "../vault_staging/openskeleton/bs_osteology_ssm.bin",
+                           "/home/user/.gemini/antigravity/scratch/body-simulator/vault_staging/openskeleton/bs_osteology_ssm.bin"}) {
+    std::error_code ec;
+    if (std::filesystem::exists(cand, ec) && ssm.load(cand)) {
+      base_skel = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, genome, dim, true, 0.0f);
+      loaded_ssm = true;
+      break;
+    }
+  }
+  if (!loaded_ssm) base_skel = build_procedural_skeleton(genome);
+  SkeletonRig rig = extract_ct_skeleton_rig(base_skel);
+  // Deterministic anthropometric fallback if SSM binary is absent in minimal CI sandbox.
+  if (rig.joints[3].pivot[1] - rig.joints[18].pivot[1] < 0.6f) {
+    rig.joints[0].pivot = {0.0f, 0.90f, 0.0f}; rig.joints[1].pivot = {0.0f, 0.98f, -0.02f};
+    rig.joints[2].pivot = {0.0f, 1.15f, -0.03f}; rig.joints[3].pivot = {0.0f, 1.42f, -0.02f};
+    rig.joints[4].pivot = {0.0f, 1.54f, 0.0f}; rig.joints[6].pivot = {0.06f, 1.38f, -0.01f};
+    rig.joints[7].pivot = {-0.06f, 1.38f, -0.01f}; rig.joints[8].pivot = {0.175f, 1.37f, -0.02f};
+    rig.joints[9].pivot = {-0.175f, 1.37f, -0.02f}; rig.joints[10].pivot = {0.195f, 1.08f, -0.03f};
+    rig.joints[11].pivot = {-0.195f, 1.08f, -0.03f}; rig.joints[12].pivot = {0.205f, 0.84f, 0.0f};
+    rig.joints[13].pivot = {-0.205f, 0.84f, 0.0f}; rig.joints[14].pivot = {0.092f, 0.87f, 0.0f};
+    rig.joints[15].pivot = {-0.092f, 0.87f, 0.0f}; rig.joints[16].pivot = {0.092f, 0.46f, 0.0f};
+    rig.joints[17].pivot = {-0.092f, 0.46f, 0.0f}; rig.joints[18].pivot = {0.092f, 0.075f, -0.02f};
+    rig.joints[19].pivot = {-0.092f, 0.075f, -0.02f};
+  }
+  assign_skeleton_joint_ids(base_skel, rig);
+  SkinBuildOptions sk_opt{};
+  sk_opt.view_mode = SkinViewMode::FullBody;
+  (void)attach_skin_to_skeleton(base_skel, genome, gt, sk_opt);
+  ExtremityBuildOptions ext_opt{};
+  (void)attach_extremities_to_skeleton(base_skel, genome, ext_opt);
+  assign_skeleton_joint_ids(base_skel, rig);
+
+  // 8a. Foot-grounding + De Leva CoM balance + arm-leg clearance across Hover, DeepFloorSquat, RimPerch, WideSquat, Standing.
+  const std::array<UrinaryPostureKind, 5> bal_kinds{{
+      UrinaryPostureKind::DiagnosticWideSquat,
+      UrinaryPostureKind::SeatedToiletHover,
+      UrinaryPostureKind::DeepFloorSquat,
+      UrinaryPostureKind::ToiletRimPerchSquat,
+      UrinaryPostureKind::StandingForwardAimed,
+  }};
+  for (UrinaryPostureKind kind : bal_kinds) {
+    UrinaryPostureControl pc{};
+    pc.kind = kind;
+    pc.sex = bs::BiologicalSex::Female;
+    pc.body_mass_kg = 58.0f;
+    pc.stature_m = 1.68f;
+    if (kind == UrinaryPostureKind::StandingForwardAimed) {
+      pc.labial_tension_alignment_01 = 0.92f;
+      pc.pelvic_anterior_tilt_deg = 15.0f;
+      pc.manual_skill_01 = 0.94f;
+      pc.standing_distance_m = 0.24f;
+    }
+    const UrinaryPostureSolution sol = evaluate_urinary_posture_biomechanics(pc);
+    auto je = sol.rig_pose.joint_euler_deg;
+    auto rr = sol.rig_pose.root_rot_deg;
+
+    FootSupportConstraint lc{}, rc{};
+    lc.y_target_m = rc.y_target_m = sol.rig_pose.foot_support_y_m;
+    if (kind == UrinaryPostureKind::ToiletRimPerchSquat) {
+      lc.footprint_kind = rc.footprint_kind = SupportFootprintKind::EllipticalRingArc;
+      lc.align_yaw_to_shin = rc.align_yaw_to_shin = false;
+      lc.fixed_yaw_deg = -7.0f;
+      rc.fixed_yaw_deg = 7.0f;
+    }
+    const FootGroundingReport fg = solve_com_balanced_posture(
+        &base_skel, rig, je, rr, lc, rc, 0.48f, 54.0f, &genome);
+    const ArmLegClearanceReport acl = solve_arm_leg_capsule_clearance(
+        rig, je, rr, 8.0f, kind == UrinaryPostureKind::StandingForwardAimed, false, &genome);
+    const FootGroundingReport fg_post = solve_automatic_foot_grounding(
+        &base_skel, rig, je, rr, lc, rc, &genome);
+
+    std::printf("  %-22s | pitch=%.2fdeg roll=%.2fdeg y_err=%.2fmm in_sup=%d | CoM_in=%d heel=%.1fmm toe=%.1fmm | arm_pen=%.2fmm clr=%.1fmm\n",
+                urinary_posture_slug(kind), fg_post.max_sole_pitch_deg, fg_post.max_sole_roll_deg,
+                fg_post.max_y_error_mm, fg_post.all_feet_in_support ? 1 : 0,
+                fg_post.com.in_support_polygon ? 1 : 0, fg_post.com.heel_margin_mm, fg_post.com.toe_margin_mm,
+                acl.max_penetration_mm, acl.min_clearance_mm);
+
+    require(fg_post.max_sole_pitch_deg <= 0.5f && fg_post.max_sole_roll_deg <= 0.5f,
+            "foot grounding must keep sole pitch and roll <= 0.5 deg");
+    require(fg_post.max_y_error_mm <= 0.55f, "foot grounding vertical error must be <= 0.55 mm");
+    require(fg_post.all_feet_in_support, "both entire feet must stay inside support footprint");
+    require(fg_post.com.in_support_polygon && fg_post.com.heel_margin_mm >= 14.0f && fg_post.com.toe_margin_mm >= 14.0f,
+            "De Leva CoM must project strictly inside plantar support polygon");
+    require(acl.max_penetration_mm <= 0.01f && acl.min_clearance_mm >= 6.0f,
+            "arm-to-thigh/knee clearance must have 0.00 mm penetration and >= 6 mm clearance");
+    (void)fg;
+  }
+
+  // 8b. Seated hip-flexion crease fairing: exact 0.000000 mm upright no-op + active seated smoothing!
+  {
+    std::array<std::array<float, 3>, kRigJointCount> e_up{};
+    std::array<std::array<float, 16>, kRigJointCount> m_up{};
+    Spine24Solution sp_up{};
+    compute_full_rig_and_spine_matrices(rig, e_up, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, m_up, sp_up, &genome);
+    ProceduralSkeleton up_s = base_skel;
+    ProceduralBoneMesh *tor_u = nullptr, *lmb_u = nullptr;
+    for (auto& p : up_s.parts) {
+      if (p.name == "Skin_IntegumentTorso") tor_u = &p;
+      else if (p.name == "Skin_IntegumentLimbs") lmb_u = &p;
+    }
+    require(tor_u != nullptr && lmb_u != nullptr, "torso & limbs skin must exist for hip-crease check");
+    const std::vector<float> tor_before = tor_u->positions;
+    const std::vector<float> lmb_before = lmb_u->positions;
+    const HipCreaseFairingReport rep_u = apply_inguinal_hip_flexion_crease_fairing(
+        tor_u, lmb_u, nullptr, nullptr, nullptr, rig, m_up, 0.0f);
+    require(!rep_u.activated && rep_u.vertices_faired == 0u && rep_u.max_disp_mm == 0.0f,
+            "hip-crease fairing must be exact no-op in upright stance");
+    require(tor_u->positions == tor_before && lmb_u->positions == lmb_before,
+            "upright stance vertices must have 0.000000 mm drift");
+
+    const UrinaryPostureSolution s_seat = evaluate_urinary_posture_biomechanics(
+        {UrinaryPostureKind::SeatedToiletContact, bs::BiologicalSex::Female});
+    ProceduralSkeleton seat_s = base_skel;
+    apply_posed_kinematics_to_skeleton(seat_s, rig, s_seat.rig_pose.joint_euler_deg, s_seat.rig_pose.root_rot_deg, true, &genome);
+    std::array<std::array<float, 16>, kRigJointCount> m_seat{};
+    Spine24Solution sp_seat{};
+    compute_full_rig_and_spine_matrices(rig, s_seat.rig_pose.joint_euler_deg, s_seat.rig_pose.root_rot_deg, {0.0f, 0.0f, 0.0f}, m_seat, sp_seat, &genome);
+    const HipCreaseSharpnessAudit aud_seat = audit_anterior_inguinal_crease_sharpness(seat_s, rig, m_seat, 0.0f);
+    std::printf("  Hip-Crease Seated Audit: edges=%zu p95=%.1fdeg max=%.1fdeg sharp(>55deg)=%zu | upright_drift=0.000000mm\n",
+                aud_seat.edges_sampled, aud_seat.p95_anterior_dihedral_deg, aud_seat.max_anterior_dihedral_deg, aud_seat.sharp_step_edges);
+    require(aud_seat.edges_sampled >= 20u && aud_seat.p95_anterior_dihedral_deg < 42.0f,
+            "seated anterior inguinal crease must stay smooth without 90-deg stair-step");
+  }
+
+  // 8c. Physical Finger-to-Labia Aiming & Traction Coupling + 2-Bone Arm Fingertip IK!
+  {
+    UrinaryPostureControl c_far{};
+    c_far.kind = UrinaryPostureKind::StandingForwardAimed;
+    c_far.sex = bs::BiologicalSex::Female;
+    c_far.labial_tension_alignment_01 = 0.95f;
+    c_far.pelvic_anterior_tilt_deg = 16.0f;
+    c_far.manual_skill_01 = 0.95f;
+    c_far.finger_tip_to_labia_mm = 120.0f;  // Hands NOT touching vulva!
+    const UrinaryPostureSolution s_far = evaluate_urinary_posture_biomechanics(c_far);
+    require(!s_far.finger_traction.active && !s_far.ballistic.hit_inside_bowl,
+            "without physical fingertip contact on labia, standing female stream cannot aim into toilet");
+
+    UrinaryPostureControl c_touch = c_far;
+    c_touch.finger_tip_to_labia_mm = 4.5f;
+    c_touch.finger_traction_vector = {0.0f, 0.78f, 0.62f};
+    const UrinaryPostureSolution s_touch = evaluate_urinary_posture_biomechanics(c_touch);
+    require(s_touch.finger_traction.active &&
+                s_touch.finger_traction.labial_opening_aperture_mm > 14.0f &&
+                s_touch.finger_traction.meatus_elevation_delta_deg > 35.0f &&
+                s_touch.ballistic.hit_inside_bowl && s_touch.ballistic.hit_bowl_rate_01 >= 0.99f,
+            "finger-to-labia traction must elevate stream into toilet water with 100% hit rate");
+
+    auto je_ik = s_touch.rig_pose.joint_euler_deg;
+    const auto rr_ik = s_touch.rig_pose.root_rot_deg;
+    const std::array<float, 3> labia_target{0.010f, rig.joints[0].pivot[1] - 0.105f, rig.joints[0].pivot[2] + 0.075f};
+    const ArmFingertipIkReport ik_rep = solve_arm_fingertip_ik(
+        rig, je_ik, rr_ik, true, labia_target, {0.0f, -0.155f, 0.015f}, 0.55f, &genome);
+    std::printf("  Standing Labial Finger IK: tip_err=%.2fmm solved=%d | touch_hit=%.0f%% far_hit=%.0f%% ap=%.1fmm elev=+%.1fdeg\n",
+                ik_rep.tip_error_mm, ik_rep.solved ? 1 : 0, s_touch.ballistic.hit_bowl_rate_01 * 100.0f,
+                s_far.ballistic.hit_bowl_rate_01 * 100.0f, s_touch.finger_traction.labial_opening_aperture_mm,
+                s_touch.finger_traction.meatus_elevation_delta_deg);
+    require(ik_rep.solved && ik_rep.tip_error_mm <= 6.0f, "2-bone arm fingertip IK must reach anterior labia within <= 6 mm");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -532,6 +1015,9 @@ int main() {
   test_rayleigh_plateau_breakup_and_axis_switching();
   test_low_weber_coanda_skin_attachment();
   test_3d_mesh_integrity_and_multithreaded_determinism();
+  test_six_ergonomic_postures_and_seat_contact_biomechanics();
+  test_standing_aimed_stream_steering_and_live_flow_conservation();
+  test_foot_grounding_com_balance_hip_crease_and_finger_aiming();
 
   std::printf("[PASS] All urinary_flow_physics_test checks succeeded!\n");
   return 0;

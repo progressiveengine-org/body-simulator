@@ -740,6 +740,7 @@ constexpr std::array<WardrobeItemSpec, kWardrobeItemCount> kWardrobeCatalog{{
     {WardrobeItemId::SilkLoungeRobe, "silk_lounge_robe", "Silk Lounge Robe", GarmentSlot::Outerwear, true, false, false, BoneMaterialKind::ClothLayer0Cotton, CharacterOutfitPreset::None, {FabricStretchClass::FilamentSilkSatin, 5u, 0u, 540.f, 460.f, 115.f, 0.095f, 0.00026f, 0.9e-5f, 0.78f, 0.32f, 0.28f, {0.89f, 0.80f, 0.75f}}},
     {WardrobeItemId::PlushTerryBathTowel, "plush_terry_bath_towel", "Plush Terry Bath Towel", GarmentSlot::TowelWrap, false, false, false, BoneMaterialKind::ClothLayer0Heavy, CharacterOutfitPreset::None, {FabricStretchClass::HeavyFleeceKnit, 1u, 1u, 420.f, 360.f, 145.f, 0.490f, 0.00440f, 1.5e-4f, 0.08f, 1.85f, 0.74f, {0.93f, 0.91f, 0.87f}}},
     {WardrobeItemId::GymWristWraps, "gym_wrist_wraps", "Gymnastics Wrist Wraps", GarmentSlot::Accessory, false, false, false, BoneMaterialKind::ClothLayer3Accent, CharacterOutfitPreset::None, {FabricStretchClass::FourWayElastane, 1u, 7u, 460.f, 390.f, 160.f, 0.310f, 0.00180f, 6.5e-5f, 0.14f, 0.70f, 0.66f, {0.86f, 0.86f, 0.88f}}},
+    {WardrobeItemId::WhiteCottonPanties, "white_cotton_panties", "White Cotton-Elastane Panties", GarmentSlot::Bottom, false, false, false, BoneMaterialKind::ClothLayer0Cotton, CharacterOutfitPreset::HannahWhitePanties, {FabricStretchClass::FourWayElastane, 1u, 0u, 220.f, 185.f, 64.f, 0.165f, 0.00055f, 1.8e-5f, 0.56f, 0.58f, 0.52f, {0.96f, 0.96f, 0.97f}}},
 }};
 
 constexpr std::array<WardrobeOutfitSpec, kWardrobeOutfitCount> kOutfitCatalog{{
@@ -755,6 +756,7 @@ constexpr std::array<WardrobeOutfitSpec, kWardrobeOutfitCount> kOutfitCatalog{{
     {WardrobeOutfitId::EverydayDenimCasual, "everyday_denim_casual", "Everyday Denim Casual", CharacterOutfitPreset::HannahPleatedSkirt, 3u, {WardrobeItemId::RelaxedCottonTee, WardrobeItemId::TailoredDenimJeans, WardrobeItemId::AthleticSneakers}},
     {WardrobeOutfitId::HomeLoungeMorning, "home_lounge_morning", "Home Lounge Morning", CharacterOutfitPreset::None, 3u, {WardrobeItemId::WhiteRibbedCropTank, WardrobeItemId::SoftJerseyShorts, WardrobeItemId::SilkLoungeRobe}},
     {WardrobeOutfitId::PostShowerWrap, "post_shower_wrap", "Post-Shower Bath Towel Wrap", CharacterOutfitPreset::None, 1u, {WardrobeItemId::PlushTerryBathTowel}},
+    {WardrobeOutfitId::WhitePantiesBarefoot, "white_panties_barefoot", "White Cotton Panties Barefoot", CharacterOutfitPreset::HannahWhitePanties, 1u, {WardrobeItemId::WhiteCottonPanties}},
 }};
 
 constexpr float kClosetMinX = 2.74f, kClosetMaxX = 4.60f, kClosetDivX = 3.98f;
@@ -1219,7 +1221,7 @@ std::array<float, 3> WardrobeSystem::default_location_pos(WardrobeItemId id, Ite
     case ItemLocation::InCloset:
       if (sp.slot == GarmentSlot::Footwear) return {kClosetMinX + 0.30f + 0.42f * static_cast<float>(idx), 0.114f, kClosetZ};
       if (sp.hangs_on_hanger) return {kClosetMinX + 0.12f + 0.112f * static_cast<float>(idx), kClosetRailY - 0.34f, kClosetZ};
-      return {kClosetDivX + 0.115f + 0.185f * static_cast<float>(idx % 3u), 0.554f + 0.50f * static_cast<float>(std::min<uint8_t>(static_cast<uint8_t>(idx / 3u), 2u)), kClosetZ};
+      return {kClosetDivX + 0.115f + 0.185f * static_cast<float>(idx % 3u), 0.554f + 0.50f * static_cast<float>(std::min<uint8_t>(static_cast<uint8_t>(idx / 3u), 2u)) + ((idx >= 9u) ? 0.052f : 0.0f), kClosetZ};
     case ItemLocation::WornOnBody: return {3.80f, 1.05f, 2.40f};
     case ItemLocation::OnBed: return {1.05f + 0.22f * std::fmod(fi, 4.0f), 0.58f, 5.65f + 0.22f * std::floor(std::fmod(fi, 8.0f) / 4.0f)};
     case ItemLocation::OnFloor: return {2.55f + 0.24f * std::fmod(fi, 5.0f), 0.025f, 5.45f + 0.22f * std::floor(std::fmod(fi, 10.0f) / 5.0f)};

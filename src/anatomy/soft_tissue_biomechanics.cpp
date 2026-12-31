@@ -608,6 +608,7 @@ SoftTissueEvalResult eval_living_field(
     const float soft = 0.55f + 0.90f * ctx.compliance;
     const bool is_swim = (st.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
                           st.outfit == CharacterOutfitPreset::HannahNavySwimsuit);
+    const bool is_panties = (st.outfit == CharacterOutfitPreset::HannahWhitePanties);
     if (is_swim) {
       // Diagonal inguinal swimsuit leg-opening elastic indentation + gentle adjacent tissue pillowing
       if (yn > 0.70f && yn < 0.96f && axn > 0.016f && axn < 0.175f && zn > -0.02f) {
@@ -624,6 +625,17 @@ SoftTissueEvalResult eval_living_field(
       if (yn > 1.38f && yn < 1.49f && n_out.y > 0.32f && axn > 0.072f && axn < 0.118f) {
         const float prof = mexican_hat_indent((axn - 0.094f) * hs, 0.0095f);
         dn_garm += prof * (0.00055f * soft) * body_safe;
+        if (prof < -0.30f) out.ao_drop = std::max(out.ao_drop, -prof * 8.0f);
+      }
+    } else if (is_panties) {
+      // Low-rise European brief waistband contact (matched to `y_waist`, never indents bare navel at yn=1.005!)
+      const float wf_p = smoothstep01(-0.026f, 0.026f, zn - 0.026f);
+      const float uw_p = smoothstep01(0.015f, 0.150f, axn);
+      const float y_wp = (0.950f + 0.018f * uw_p) * wf_p + (0.960f + 0.008f * uw_p) * (1.0f - wf_p);
+      const float dy_wp = (yn - (y_wp - 0.007f)) * hs;
+      if (std::fabs(dy_wp) < 0.026f && axn < 0.21f) {
+        const float prof = mexican_hat_indent(dy_wp, 0.0075f);
+        dn_garm += prof * (0.00060f * soft) * body_safe;
         if (prof < -0.30f) out.ao_drop = std::max(out.ao_drop, -prof * 8.0f);
       }
     } else {
@@ -754,10 +766,11 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
   // Classify elastic compression level of the target garment (0 = loose non-compressive clothing)
   const bool is_onepiece_swim = (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
                                  outfit == CharacterOutfitPreset::HannahNavySwimsuit);
+  const bool is_panties = (outfit == CharacterOutfitPreset::HannahWhitePanties);
   const bool is_bikini = (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot);
   const bool is_athletic_tank = (outfit == CharacterOutfitPreset::HannahAthleticLeggings ||
                                  outfit == CharacterOutfitPreset::HannahTrailRunner);
-  if (!is_onepiece_swim && !is_bikini && !is_athletic_tank) return rep;
+  if (!is_onepiece_swim && !is_panties && !is_bikini && !is_athletic_tank) return rep;
 
   const float hs = std::clamp(static_cast<float>(genome.height_m) / 1.74f, 0.78f, 1.30f);
   const bool is_female = (genome.sex == BiologicalSex::Female);
@@ -766,9 +779,34 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
   const float comp_scale = std::clamp(0.75f + 1.15f * (fat_frac - 0.14f) + 0.15f * smoothstep01(30.0f, 65.0f, age_f),
                                       0.72f, 1.25f);
 
-  // Mammary & gluteal elastic compression magnitudes calibrated to real 4-way polyamide/elastane tension
-  const float bust_comp_k = is_onepiece_swim ? 1.00f : (is_athletic_tank ? 0.68f : 0.45f);
-  const float glute_comp_k = is_onepiece_swim ? 1.00f : (is_bikini ? 0.55f : 0.35f);
+  // Mammary & gluteal elastic compression magnitudes calibrated to real 4-way polyamide/elastane & cotton-elastane tension
+  const float bust_comp_k = is_onepiece_swim ? 1.00f : (is_athletic_tank ? 0.68f : (is_bikini ? 0.45f : 0.0f));
+  const float glute_comp_k = is_onepiece_swim ? 1.00f : (is_bikini ? 0.55f : (is_athletic_tank ? 0.35f : 0.16f));
+  const float band_scale = std::clamp(0.88f + 1.10f * (fat_frac - 0.14f) + 0.12f * smoothstep01(30.0f, 65.0f, age_f),
+                                      0.78f, 1.22f);
+
+  // Measure live torso mid-Z matching `garment_swimsuit.cpp` (`yh in [0.92..1.38]`, `axh < 0.16`)
+  // so elastic leg-opening indentation tracks the exact diagonal swimsuit binding curve!
+  float z_mid = 0.0f;
+  {
+    double z_sum = 0.0;
+    size_t z_cnt = 0u;
+    for (const auto& pt : skel.parts) {
+      if (pt.name != "Skin_IntegumentTorso" && pt.name != "Skin_IntegumentLimbs") continue;
+      const size_t nv_z = pt.positions.size() / 3u;
+      const bool has_jz = (pt.vertex_joint_id.size() == nv_z);
+      for (size_t i = 0u; i < nv_z; ++i) {
+        if (has_jz && pt.vertex_joint_id[i] >= 8u && pt.vertex_joint_id[i] <= 13u) continue;
+        const float yh = pt.positions[i * 3u + 1u] / hs;
+        const float axh = std::fabs(pt.positions[i * 3u]) / hs;
+        if (yh >= 0.92f && yh <= 1.38f && axh < 0.16f) {
+          z_sum += static_cast<double>(pt.positions[i * 3u + 2u]);
+          ++z_cnt;
+        }
+      }
+    }
+    if (z_cnt > 12u) z_mid = static_cast<float>(z_sum / static_cast<double>(z_cnt));
+  }
 
   for (auto& pt : skel.parts) {
     const bool is_skin_body = (pt.name == "Skin_IntegumentTorso" || pt.name == "Skin_IntegumentLimbs");
@@ -780,6 +818,7 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
     if (nv < 3u) continue;
     const bool has_n = (pt.normals.size() == nv * 3u);
     const bool has_j = (pt.vertex_joint_id.size() == nv);
+    const bool has_ao = is_skin_body && (pt.vertex_ao.size() == nv);
     bool modified = false;
 
     for (size_t i = 0u; i < nv; ++i) {
@@ -794,6 +833,7 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
       const float yn = p.y / hs;
       const float axn = std::fabs(p.x) / hs;
       const float zn = p.z / hs;
+      const float zh_rel = (p.z - z_mid) / hs;
       const float sgn = (p.x >= 0.0f) ? 1.0f : -1.0f;
 
       // Strict 0.0000 mm neck-collar, wrist-cuff & ankle-cuff guard (never moves any open boundary!)
@@ -801,9 +841,10 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
       if (trunk_safe < 1e-4f) continue;
 
       V3 disp{0.0f, 0.0f, 0.0f};
+      float skin_ao_drop = 0.0f;
 
       // A. Volume-conserving female mammary elastic compression + superior Cooper's ligament unloading
-      if (is_female && yn > 1.135f && yn < 1.365f && zn > 0.015f && axn < 0.165f) {
+      if (is_female && bust_comp_k > 0.01f && yn > 1.135f && yn < 1.365f && zn > 0.015f && axn < 0.165f) {
         const float ant_w = smoothstep01(0.015f, 0.058f, zn) * smoothstep01(0.08f, 0.48f, n_out.z) * trunk_safe;
         if (ant_w > 1e-4f) {
           const float dy_b = yn - 1.240f;
@@ -835,34 +876,131 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
         }
       }
 
-      // B. Volume-conserving elastic gluteal support & lower-pole lift under taut swimwear back panel
-      if (glute_comp_k > 0.05f && yn > 0.740f && yn < 0.960f && zn < -0.025f && axn < 0.185f) {
-        const float post_w = smoothstep01(-0.025f, -0.065f, zn) * smoothstep01(0.12f, 0.52f, -n_out.z) * trunk_safe;
+      // B. Volume-conserving elastic gluteal support, diagonal leg-opening elastic indentation trough
+      //    (-2.0..-2.8 mm under the ~8.6 mm binding) & distal bare-cheek soft fullness cushion (+0.8..+1.1 mm)!
+      //    Strictly clothed-only (0.000 mm when bare/nude) and synced 1:1 across Skin + Gluteal SAT!
+      if (glute_comp_k > 0.05f && yn > 0.740f && yn < 0.960f && zh_rel < -0.020f && axn < 0.185f) {
+        const float post_w = smoothstep01(-0.020f, -0.058f, zh_rel) * smoothstep01(0.14f, 0.52f, -n_out.z) * trunk_safe;
         if (post_w > 1e-4f) {
+          const float axh_sm = std::sqrt(axn * axn + 0.008f * 0.008f) - 0.008f;
+          const float u_lb = is_panties ? clamp01((axh_sm - 0.014f) / (0.166f - 0.014f))
+                                        : clamp01((axh_sm - 0.016f) / (0.170f - 0.016f));
+          const float y_leg_b = is_panties
+                                    ? (0.793f + 0.126f * std::pow(u_lb, 1.50f) *
+                                                    (1.0f - 0.025f * smoothstep01(0.80f, 1.00f, u_lb)))
+                                    : (0.790f + 0.132f * std::pow(u_lb, 1.52f) *
+                                                    (1.0f - 0.030f * smoothstep01(0.80f, 1.00f, u_lb)));
+          const float slope_lb = (u_lb > 1e-4f)
+                                     ? ((is_panties ? 1.243f : 1.303f) * std::pow(u_lb, is_panties ? 0.50f : 0.52f))
+                                     : 0.0f;
+          const float inv_hyp_b = 1.0f / std::sqrt(1.0f + slope_lb * slope_lb);
+          const float d_perp_b = (yn - y_leg_b) * inv_hyp_b * hs;
+
+          // Gate broad fabric glute support strictly to cloth-covered region above the leg opening
+          const float cover_w = (is_onepiece_swim || is_panties)
+                                    ? smoothstep01(is_panties ? (0.010f * hs) : (-0.002f * hs),
+                                                   is_panties ? (0.028f * hs) : (0.018f * hs), d_perp_b)
+                                    : 1.0f;
           const float gl_peak = std::exp(-std::pow((axn - 0.088f) / 0.055f, 2.0f)) *
-                                std::exp(-std::pow((yn - 0.858f) / 0.048f, 2.0f)) *
-                                smoothstep01(0.012f, 0.034f, axn) * post_w;
+                                std::exp(-std::pow((yn - 0.864f) / 0.044f, 2.0f)) *
+                                smoothstep01(0.014f, 0.036f, axn) * post_w * cover_w;
           const float gl_low = std::exp(-std::pow((axn - 0.086f) / 0.052f, 2.0f)) *
-                               std::exp(-std::pow((yn - 0.802f) / 0.030f, 2.0f)) *
-                               smoothstep01(0.014f, 0.036f, axn) * post_w;
+                               std::exp(-std::pow((yn - 0.818f) / 0.026f, 2.0f)) *
+                               smoothstep01(0.016f, 0.038f, axn) * post_w * cover_w;
           const float kg = glute_comp_k * comp_scale * hs;
-          disp.z += (0.0018f * gl_peak) * kg;  // +Z compresses posterior glute peak gently anteriorly
-          disp.y += (0.0020f * gl_low) * kg;   // +Y lifts lower gluteal pole smoothly under elastic tension
+          disp.z += (0.0015f * gl_peak) * kg;  // +Z compresses upper/mid glute peak gently anteriorly
+          disp.y += (0.0016f * gl_low) * kg;   // +Y lifts covered lower gluteal pole smoothly
+
+          if (is_onepiece_swim || is_panties) {
+            // Smooth medial cleft taper (0 inside cleft) & lateral hip taper (0 at hip flank)
+            const float band_x_env = smoothstep01(0.026f, 0.058f, axn) *
+                                     (1.0f - smoothstep01(0.132f, 0.162f, axn));
+            const float band_w = band_x_env * smoothstep01(-0.024f, -0.058f, zh_rel) *
+                                 smoothstep01(0.18f, 0.54f, -n_out.z) * trunk_safe;
+            if (band_w > 1e-4f) {
+              // 1. Gaussian inward elastic trough directly beneath the ~8 mm rolled leg binding
+              const float g_trough = std::exp(-std::pow((d_perp_b - 0.0034f * hs) / (0.0066f * hs), 2.0f));
+              // 2. Volume-preserving soft adipose fullness cushion 10-22 mm distal below the elastic edge,
+              //    transitioning organically into the crisp curved infragluteal fold without blunting it!
+              const float y_ig = 0.768f + 0.019f * smoothstep01(0.036f, 0.128f, axn);
+              const float ig_guard = smoothstep01(y_ig - 0.002f, y_ig + 0.014f, yn);
+              const float g_cush = std::exp(-std::pow((d_perp_b + (is_panties ? 0.0155f : 0.0165f) * hs) /
+                                                      ((is_panties ? 0.0086f : 0.0092f) * hs), 2.0f)) * ig_guard;
+              const float kb = band_scale * hs * band_w;
+              const float trough_amp = is_panties ? 0.00222f : 0.00258f;
+              const float cush_amp = is_panties ? 0.00093f : 0.00106f;
+              const float dn_band = (-trough_amp * g_trough + cush_amp * g_cush) * kb;
+              disp = disp + n_out * dn_band;
+              // Soft organic contact shadow right under the outer elastic rim on clothed skin
+              const float ao_rim = std::exp(-std::pow((d_perp_b - 0.0014f * hs) / (0.0056f * hs), 2.0f)) * band_w;
+              skin_ao_drop = std::max(skin_ao_drop, ao_rim * (is_panties ? 15.0f : 18.0f));
+            }
+          }
+        }
+      }
+
+      // C. Subtle anterior inguinal leg-opening elastic hug & soft upper-thigh transition (swimsuit & panties)
+      if ((is_onepiece_swim || is_panties) && yn > 0.760f && yn < 0.955f && zh_rel > 0.016f && axn < 0.175f) {
+        const float ant_leg_w = smoothstep01(0.016f, 0.048f, zh_rel) * smoothstep01(0.16f, 0.52f, n_out.z) *
+                                smoothstep01(0.024f, 0.052f, axn) * (1.0f - smoothstep01(0.130f, 0.160f, axn)) *
+                                trunk_safe;
+        if (ant_leg_w > 1e-4f) {
+          const float axh_sm = std::sqrt(axn * axn + 0.008f * 0.008f) - 0.008f;
+          const float u_lf = is_panties ? clamp01((axh_sm - 0.012f) / (0.166f - 0.012f))
+                                        : clamp01((axh_sm - 0.011f) / (0.168f - 0.011f));
+          const float y_leg_f = is_panties
+                                    ? (0.802f + 0.117f * std::pow(u_lf, 0.76f) *
+                                                    (1.0f - 0.025f * smoothstep01(0.80f, 1.00f, u_lf)))
+                                    : (0.798f + 0.125f * std::pow(u_lf, 0.88f) *
+                                                    (1.0f - 0.032f * smoothstep01(0.78f, 1.00f, u_lf)));
+          const float d_perp_f = (yn - y_leg_f) * 0.76f * hs;
+          const float g_tr_f = std::exp(-std::pow((d_perp_f - 0.0032f * hs) / (0.0062f * hs), 2.0f));
+          const float g_cu_f = std::exp(-std::pow((d_perp_f + 0.0145f * hs) / (0.0084f * hs), 2.0f));
+          const float kf = band_scale * hs * ant_leg_w;
+          const float ant_tr = is_panties ? 0.00105f : 0.00115f;
+          const float ant_cu = is_panties ? 0.00042f : 0.00046f;
+          disp = disp + n_out * ((-ant_tr * g_tr_f + ant_cu * g_cu_f) * kf);
+          skin_ao_drop = std::max(skin_ao_drop, g_tr_f * ant_leg_w * 9.0f);
+        }
+      }
+
+      // D. Low-rise 14 mm flat elastic waistband hug (-1.1..-1.4 mm inward trough + ~+0.4 mm soft cushion above)
+      //    Strictly clothed-only on `HannahWhitePanties` (0.000 mm when bare/nude!).
+      if (is_panties && yn > 0.910f && yn < 1.020f && axn < 0.215f) {
+        const float wf_p = smoothstep01(-0.026f, 0.026f, zh_rel);
+        const float uw_p = smoothstep01(0.025f, 0.155f, axn);
+        const float uw_p2 = uw_p * uw_p;
+        const float y_wp = (0.954f + 0.011f * (0.45f * uw_p + 0.55f * uw_p2)) * wf_p +
+                           (0.961f + 0.004f * uw_p2) * (1.0f - wf_p);
+        const float d_wb = (yn - (y_wp - 0.0070f)) * hs;
+        const float wb_env = trunk_safe * (1.0f - smoothstep01(0.185f, 0.215f, axn));
+        if (wb_env > 1e-4f && std::fabs(d_wb) < 0.038f * hs) {
+          const float g_wb_tr = std::exp(-std::pow(d_wb / (0.0078f * hs), 2.0f));
+          const float g_wb_cu = std::exp(-std::pow((d_wb - 0.0135f * hs) / (0.0092f * hs), 2.0f));
+          const float kw = band_scale * hs * wb_env;
+          disp = disp + n_out * ((-0.00136f * g_wb_tr + 0.00043f * g_wb_cu) * kw);
+          skin_ao_drop = std::max(skin_ao_drop, g_wb_tr * wb_env * 10.5f);
         }
       }
 
       const float d_mm = len3(disp) * 1000.0f;
-      if (d_mm > 0.005f) {
-        pt.positions[i * 3u] += disp.x;
-        pt.positions[i * 3u + 1u] += disp.y;
-        pt.positions[i * 3u + 2u] += disp.z;
-        modified = true;
-        if (is_sat_body) {
-          ++rep.sat_verts_deformed;
-        } else {
-          ++rep.skin_verts_deformed;
-          rep.max_garment_indent_mm = std::max(rep.max_garment_indent_mm, d_mm);
-          rep.max_total_disp_mm = std::max(rep.max_total_disp_mm, d_mm);
+      if (d_mm > 0.005f || skin_ao_drop > 0.5f) {
+        if (d_mm > 0.005f) {
+          pt.positions[i * 3u] += disp.x;
+          pt.positions[i * 3u + 1u] += disp.y;
+          pt.positions[i * 3u + 2u] += disp.z;
+          modified = true;
+          if (is_sat_body) {
+            ++rep.sat_verts_deformed;
+          } else {
+            ++rep.skin_verts_deformed;
+            rep.max_garment_indent_mm = std::max(rep.max_garment_indent_mm, d_mm);
+            rep.max_total_disp_mm = std::max(rep.max_total_disp_mm, d_mm);
+          }
+        }
+        if (has_ao && skin_ao_drop > 0.5f) {
+          const int cur_ao = static_cast<int>(pt.vertex_ao[i]);
+          pt.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao - static_cast<int>(std::lround(skin_ao_drop)), 48, 255));
         }
       }
     }

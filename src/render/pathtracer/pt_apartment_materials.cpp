@@ -235,81 +235,111 @@ SurfaceProps eval_oak_parquet_floor(const HitInfo& hit, const V3& n, float ao) n
   const float open_pore = smoothstep01(0.74f, 0.94f, fiber_mid) * 0.72f + smoothstep01(0.70f, 0.92f, fiber_hi) * 0.28f;
   const float med_ray   = smoothstep01(0.72f, 0.90f, vnoise2(u_m * 46.0f + h_ox, v_m * 26.0f + h_oz, 1409u)) * 0.06f;
 
-  // Scandinavian warm honey-blonde oak palette (linear sRGB).
-  const V3 pale_oak   = lerp3({0.58f, 0.445f, 0.275f}, {0.51f, 0.375f, 0.220f}, h_warm);
-  const V3 honey_oak  = lerp3({0.41f, 0.285f, 0.155f}, {0.35f, 0.235f, 0.125f}, h_warm);
-  const V3 pore_tint  = {0.26f, 0.175f, 0.095f};
-  const V3 knot_tint  = {0.17f, 0.100f, 0.052f};
-  const V3 groove_col = {0.12f, 0.078f, 0.044f};
+  // European oiled oak parquet palette with rich plank-to-plank blonde/honey/amber diversity (linear sRGB).
+  const V3 pale_oak   = lerp3({0.505f, 0.368f, 0.212f}, {0.405f, 0.275f, 0.145f}, h_warm);
+  const V3 honey_oak  = lerp3({0.335f, 0.222f, 0.112f}, {0.252f, 0.158f, 0.076f}, h_warm);
+  const V3 pore_tint  = {0.195f, 0.125f, 0.064f};
+  const V3 knot_tint  = {0.130f, 0.075f, 0.038f};
+  const V3 groove_col = {0.068f, 0.044f, 0.024f};
 
-  const float plank_luma = 0.90f + 0.20f * h_tone;
-  V3 col = lerp3(pale_oak, honey_oak, clamp01(latewood * 0.68f + (fiber_mid - 0.5f) * 0.20f)) * plank_luma;
-  col = lerp3(col, pore_tint, open_pore * 0.30f);
-  col = col + V3{0.08f, 0.065f, 0.045f} * med_ray;
-  col = lerp3(col, knot_tint, knot_core * 0.74f);
-  col = lerp3(col, groove_col, groove * 0.86f) * bev_ao;
-  sp.albedo = clamp_v3(col * (0.74f + 0.26f * ao), 0.03f, 0.84f);
+  const float plank_luma = 0.84f + 0.30f * h_tone;
+  V3 col = lerp3(pale_oak, honey_oak, clamp01(latewood * 0.70f + (fiber_mid - 0.5f) * 0.22f)) * plank_luma;
+  col = lerp3(col, pore_tint, open_pore * 0.32f);
+  col = col + V3{0.062f, 0.050f, 0.034f} * med_ray;
+  col = lerp3(col, knot_tint, knot_core * 0.76f);
+  col = lerp3(col, groove_col, groove * 0.90f) * bev_ao;
+  sp.albedo = clamp_v3(col * (0.68f + 0.32f * ao), 0.02f, 0.74f);
 
-  // Subtle wood-grain pore micro-bump + crisp beveled V-groove edge catchlights!
+  // Directional wood-grain pore micro-bump + crisp beveled V-groove edge catchlights.
   const float eps_u = 0.0018f;
   const float eps_v = 0.0009f;
-  const float h_du = (vnoise2((u_m + eps_u) * 38.0f + h_ox * 2.9f, v_m * 480.0f + h_oz * 3.1f, 1301u) - fiber_hi) * 0.022f;
-  const float h_dv = (vnoise2(u_m * 38.0f + h_ox * 2.9f, (v_m + eps_v) * 480.0f + h_oz * 3.1f, 1301u) - fiber_hi) * 0.048f +
-                     std::cos(ring_coord * kTwoPi) * 0.016f;
-  const float gx_n = bev_u * 0.28f + h_du * (1.0f - groove);
-  const float gy_n = bev_v * 0.28f + h_dv * (1.0f - groove);
+  const float h_du = (vnoise2((u_m + eps_u) * 38.0f + h_ox * 2.9f, v_m * 480.0f + h_oz * 3.1f, 1301u) - fiber_hi) * 0.026f;
+  const float h_dv = (vnoise2(u_m * 38.0f + h_ox * 2.9f, (v_m + eps_v) * 480.0f + h_oz * 3.1f, 1301u) - fiber_hi) * 0.056f +
+                     std::cos(ring_coord * kTwoPi) * 0.020f;
+  const float gx_n = bev_u * 0.34f + h_du * (1.0f - groove);
+  const float gy_n = bev_v * 0.34f + h_dv * (1.0f - groove);
   sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, gx_n, gy_n);
 
-  // Satin lacquer clearcoat (roughness strictly 0.19..0.31 on plank surface, matte inside V-groove).
-  const float plank_rough = std::clamp(0.245f + 0.045f * h_rgh + 0.055f * open_pore + 0.020f * (1.0f - latewood), 0.24f, 0.36f);
-  sp.roughness = mixf(plank_rough, 0.78f, groove);
+  // Oiled satin European oak roughness variation (0.22..0.46 across oiled earlywood vs open matte pores, 0.82 in V-groove).
+  const float plank_rough = std::clamp(
+      0.220f + 0.095f * h_rgh + 0.105f * open_pore + 0.045f * (1.0f - latewood), 0.22f, 0.46f);
+  sp.roughness = mixf(plank_rough, 0.82f, groove);
   sp.ior = 1.50f;
-  sp.spec_weight = mixf(0.56f, 0.14f, groove);
-  sp.clearcoat_weight = 0.42f * (1.0f - groove);
-  sp.clearcoat_rough = 0.16f + 0.06f * h_rgh;
-  // Round-3 warm Scandinavian honey-oak depth, contact AO grounding & satin lacquer sheen (1:1 GPU parity).
-  const float plank_k = clamp01(sp.clearcoat_weight / 0.42f);
-  sp.albedo = clamp_v3(sp.albedo * V3{0.82f, 0.76f, 0.68f} * (0.86f + 0.14f * ao), 0.02f, 0.72f);
-  sp.roughness = mixf(sp.roughness, std::clamp(sp.roughness * 0.84f, 0.19f, 0.31f), plank_k);
-  sp.spec_weight = mixf(sp.spec_weight, 0.68f, plank_k);
-  sp.clearcoat_weight = sp.clearcoat_weight * (0.58f / 0.42f);
-  sp.clearcoat_rough = std::max(0.11f, sp.clearcoat_rough * 0.78f);
+  sp.spec_weight = mixf(0.66f, 0.12f, groove);
+  sp.clearcoat_weight = 0.48f * (1.0f - groove);
+  sp.clearcoat_rough = 0.115f + 0.095f * h_rgh;
   sp.tangent = sf.t;
-  sp.anisotropy = 0.16f * (1.0f - groove);
+  sp.anisotropy = 0.24f * (1.0f - groove);
   return sp;
 }
 
 // ============================================================================
-// 241: Warm Scandinavian Gallery Greige-White Eggshell Architectural Plaster
+// 241: German Fine Matte Mineral Lime Plaster (Interior) & Baunatal Stucco (u >= 2.0)
 // ============================================================================
-SurfaceProps eval_wall_plaster_fine(const HitInfo& hit, const V3& n, float ao) noexcept {
+SurfaceProps eval_wall_plaster_fine(const HitInfo& hit, const V3& n, float ao, float u_uv) noexcept {
   SurfaceProps sp{};
   sp.cls = BsdfClass::DiffuseOpaque;
   const SurfaceFrame sf = make_arch_frame(hit.pos, n);
 
-  const float cloud = fbm3(hit.pos * 0.85f, 2111u) - 0.5f;
-  const float stipple_a = vnoise3(hit.pos * 145.0f, 2203u);
-  const float stipple_b = vnoise3(hit.pos * 310.0f + V3{2.3f, 4.1f, 1.7f}, 2311u);
-  const float stipple = stipple_a * 0.62f + stipple_b * 0.38f;
+  if (u_uv >= 2.0f) {
+    // Exterior Baunatal/Hessian scraped mineral stucco (`Kratzputz`) with 5 warm architectural palettes.
+    const float pt = clamp01(u_uv - 2.0f);
+    V3 stucco{0.75f, 0.71f, 0.62f};
+    if (pt < 0.24f) {
+      stucco = lerp3({0.76f, 0.72f, 0.63f}, {0.73f, 0.63f, 0.48f}, smoothstep01(0.14f, 0.24f, pt));
+    } else if (pt < 0.48f) {
+      stucco = lerp3({0.73f, 0.63f, 0.48f}, {0.64f, 0.61f, 0.56f}, smoothstep01(0.36f, 0.48f, pt));
+    } else if (pt < 0.78f) {
+      stucco = lerp3({0.64f, 0.61f, 0.56f}, {0.71f, 0.58f, 0.50f}, smoothstep01(0.62f, 0.76f, pt));
+    } else {
+      stucco = lerp3({0.71f, 0.58f, 0.50f}, {0.82f, 0.80f, 0.75f}, smoothstep01(0.78f, 0.88f, pt));
+    }
+    const float w_cloud = fbm3(hit.pos * 0.72f, 2111u) - 0.5f;
+    const float rain_str = vnoise3({hit.pos.x * 4.5f, hit.pos.y * 0.65f, hit.pos.z * 4.5f}, 2153u) - 0.5f;
+    const float grit = vnoise3(hit.pos * 44.0f, 2203u) * 0.60f + vnoise3(hit.pos * 115.0f, 2311u) * 0.40f;
+    const V3 ext_c = stucco * (1.0f + w_cloud * 0.085f - std::max(0.0f, rain_str) * 0.075f + (grit - 0.5f) * 0.055f);
+    sp.albedo = clamp_v3(ext_c * (0.70f + 0.30f * ao), 0.12f, 0.90f);
+    const float eps = 0.008f;
+    const float gx = (vnoise3((hit.pos + sf.t * eps) * 44.0f, 2203u) - vnoise3((hit.pos - sf.t * eps) * 44.0f, 2203u)) * 0.072f;
+    const float gy = (vnoise3((hit.pos + sf.b * eps) * 44.0f, 2203u) - vnoise3((hit.pos - sf.b * eps) * 44.0f, 2203u)) * 0.072f;
+    sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, gx, gy);
+    sp.roughness = std::clamp(0.86f + (grit - 0.5f) * 0.06f, 0.80f, 0.92f);
+    sp.ior = 1.46f;
+    sp.spec_weight = 0.14f;
+    return sp;
+  }
 
-  // Subtle architectural vertical warmth: gently warmer bounce near parquet floor, crisp alabaster near ceiling.
-  const float low_warm = 1.0f - smoothstep01(0.05f, 1.35f, hit.pos.y);
+  // Interior matte German mineral lime plaster (`Kalkputz`) with hand-trowel micro-relief & corner contrast.
+  const float cloud = fbm3(hit.pos * 0.92f, 2111u) - 0.5f;
+  const float trowel = fbm3(hit.pos * 2.45f + V3{1.7f, 3.3f, 2.1f}, 2141u) - 0.5f;
+  const float stipple_a = vnoise3(hit.pos * 92.0f, 2203u);
+  const float stipple_b = vnoise3(hit.pos * 225.0f + V3{2.3f, 4.1f, 1.7f}, 2311u);
+  const float stipple = stipple_a * 0.58f + stipple_b * 0.42f;
+
+  // Architectural floor-to-ceiling vertical tonal shift & subtle corner AO grounding.
+  const float low_warm = 1.0f - smoothstep01(0.04f, 1.25f, hit.pos.y);
+  const float hi_crisp = smoothstep01(1.85f, 2.70f, hit.pos.y);
   const float is_ceil  = smoothstep01(-0.55f, -0.88f, n.y);
-  V3 base{0.78f, 0.75f, 0.70f};
-  base = lerp3(base, {0.795f, 0.755f, 0.690f}, low_warm * 0.45f);
-  base = lerp3(base, {0.835f, 0.820f, 0.785f}, is_ceil * 0.65f);
-  base = base * (1.0f + cloud * 0.032f + (stipple - 0.5f) * 0.016f);
-  sp.albedo = clamp_v3(base * (0.72f + 0.28f * ao), 0.12f, 0.90f);
+  V3 base{0.775f, 0.745f, 0.695f};
+  base = lerp3(base, {0.790f, 0.748f, 0.680f}, low_warm * 0.45f);
+  base = lerp3(base, {0.805f, 0.788f, 0.752f}, hi_crisp * 0.30f);
+  base = lerp3(base, {0.838f, 0.824f, 0.792f}, is_ceil * 0.65f);
+  base = base * (1.0f + cloud * 0.042f + trowel * 0.024f + (stipple - 0.5f) * 0.026f);
+  const float ao_k = 0.64f + 0.36f * ao * (0.78f + 0.22f * ao);
+  sp.albedo = clamp_v3(base * ao_k, 0.12f, 0.90f);
 
-  // Ultra-fine gallery eggshell roller micro-stipple normal perturbation.
-  const float eps = 0.0022f;
-  const float gx = (vnoise3((hit.pos + sf.t * eps) * 180.0f, 2203u) - vnoise3((hit.pos - sf.t * eps) * 180.0f, 2203u)) * 0.032f;
-  const float gy = (vnoise3((hit.pos + sf.b * eps) * 180.0f, 2203u) - vnoise3((hit.pos - sf.b * eps) * 180.0f, 2203u)) * 0.032f;
+  // Dual-scale hand-trowel undulation + fine lime-sand mineral micro-bump.
+  const float eps_f = 0.0032f;
+  const float eps_b = 0.045f;
+  const float gx = (vnoise3((hit.pos + sf.t * eps_f) * 115.0f, 2203u) - vnoise3((hit.pos - sf.t * eps_f) * 115.0f, 2203u)) * 0.052f +
+                   (vnoise3((hit.pos + sf.t * eps_b) * 3.6f, 2141u) - vnoise3((hit.pos - sf.t * eps_b) * 3.6f, 2141u)) * 0.036f;
+  const float gy = (vnoise3((hit.pos + sf.b * eps_f) * 115.0f, 2203u) - vnoise3((hit.pos - sf.b * eps_f) * 115.0f, 2203u)) * 0.052f +
+                   (vnoise3((hit.pos + sf.b * eps_b) * 3.6f, 2141u) - vnoise3((hit.pos - sf.b * eps_b) * 3.6f, 2141u)) * 0.036f;
   sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, gx, gy);
 
-  sp.roughness = std::clamp(0.74f + (stipple - 0.5f) * 0.05f, 0.70f, 0.78f);
+  sp.roughness = std::clamp(0.82f + (stipple - 0.5f) * 0.07f - trowel * 0.04f, 0.76f, 0.88f);
   sp.ior = 1.46f;
-  sp.spec_weight = 0.24f;
+  sp.spec_weight = 0.20f;
   return sp;
 }
 
@@ -360,32 +390,32 @@ SurfaceProps eval_limestone_tile(const HitInfo& hit, const V3& n, float ao) noex
   const float vein_ridge = std::pow(clamp01(1.0f - std::fabs(fbm2(ru * 2.2f + bed_n * 1.4f, rv * 1.5f, 3803u) * 2.0f - 1.0f)), 5.5f);
   const float mineral_speck = vnoise2(lu * 64.0f + h_ox, lv * 64.0f + h_oy, 3907u) - 0.5f;
 
-  // Warm dove-grey architectural limestone palette.
-  const V3 stone_dark{0.40f, 0.39f, 0.37f};
+  // Warm dove-grey architectural limestone palette with deep matte mortar grout contrast.
+  const V3 stone_dark{0.38f, 0.37f, 0.35f};
   const V3 stone_lite{0.53f, 0.515f, 0.485f};
   const V3 calcite_vein{0.64f, 0.625f, 0.59f};
-  const V3 grout_col{0.25f, 0.245f, 0.235f};
+  const V3 grout_col{0.21f, 0.205f, 0.195f};
 
-  V3 stone = lerp3(stone_dark, stone_lite, clamp01(bed_n * 0.68f + strata_w * 0.32f)) * (0.94f + 0.12f * h_tone);
-  stone = lerp3(stone, calcite_vein, vein_ridge * 0.34f);
-  stone = stone * (1.0f + mineral_speck * 0.055f);
+  V3 stone = lerp3(stone_dark, stone_lite, clamp01(bed_n * 0.68f + strata_w * 0.32f)) * (0.93f + 0.14f * h_tone);
+  stone = lerp3(stone, calcite_vein, vein_ridge * 0.36f);
+  stone = stone * (1.0f + mineral_speck * 0.060f);
   const V3 final_col = lerp3(stone, grout_col, grout);
-  sp.albedo = clamp_v3(final_col * (0.74f + 0.26f * ao), 0.06f, 0.82f);
+  sp.albedo = clamp_v3(final_col * (0.72f + 0.28f * ao), 0.06f, 0.82f);
 
   // Honed limestone micro-pitting + crisp recessed grout bevel normal.
   const float gr_x = (vnoise2((lu + 0.004f) * 58.0f + h_ox, lv * 58.0f + h_oy, 3907u) -
-                      vnoise2((lu - 0.004f) * 58.0f + h_ox, lv * 58.0f + h_oy, 3907u)) * 0.028f;
+                      vnoise2((lu - 0.004f) * 58.0f + h_ox, lv * 58.0f + h_oy, 3907u)) * 0.032f;
   const float gr_y = (vnoise2(lu * 58.0f + h_ox, (lv + 0.004f) * 58.0f + h_oy, 3907u) -
-                      vnoise2(lu * 58.0f + h_ox, (lv - 0.004f) * 58.0f + h_oy, 3907u)) * 0.028f;
-  sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, bev_u * 0.30f + gr_x * (1.0f - grout), bev_v * 0.30f + gr_y * (1.0f - grout));
+                      vnoise2(lu * 58.0f + h_ox, (lv - 0.004f) * 58.0f + h_oy, 3907u)) * 0.032f;
+  sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, bev_u * 0.32f + gr_x * (1.0f - grout), bev_v * 0.32f + gr_y * (1.0f - grout));
 
-  // Satin-honed specular (roughness 0.30..0.46 on stone, matte mortar in grout).
-  const float honed_r = std::clamp(0.31f + 0.08f * (1.0f - bed_n) + 0.06f * h_rgh - 0.03f * vein_ridge, 0.30f, 0.46f);
-  sp.roughness = mixf(honed_r, 0.88f, grout);
+  // Satin-honed specular (roughness 0.26..0.42 on stone, matte mortar 0.90 in grout).
+  const float honed_r = std::clamp(0.27f + 0.085f * (1.0f - bed_n) + 0.065f * h_rgh - 0.03f * vein_ridge, 0.26f, 0.42f);
+  sp.roughness = mixf(honed_r, 0.90f, grout);
   sp.ior = 1.54f;
-  sp.spec_weight = mixf(0.54f, 0.12f, grout);
-  sp.clearcoat_weight = 0.16f * (1.0f - grout);
-  sp.clearcoat_rough = 0.24f;
+  sp.spec_weight = mixf(0.58f, 0.10f, grout);
+  sp.clearcoat_weight = 0.24f * (1.0f - grout);
+  sp.clearcoat_rough = 0.20f;
   return sp;
 }
 
@@ -408,7 +438,7 @@ SurfaceProps eval_subway_wall_tile(const HitInfo& hit, const V3& n, float ao) no
   const float lu = (sf.u + u_off) - col_f * kTileW;
   const float lv = sf.v - row_f * kTileH;
 
-  // Recessed 2.0 mm matte light-grey mortar grout + glossy cushioned ceramic tile bevel.
+  // Recessed 2.0 mm matte mortar grout + glossy cushioned ceramic tile bevel.
   const float du_lo = lu;
   const float du_hi = kTileW - lu;
   const float dv_lo = lv;
@@ -416,48 +446,102 @@ SurfaceProps eval_subway_wall_tile(const HitInfo& hit, const V3& n, float ao) no
   const float du = std::min(du_lo, du_hi);
   const float dv = std::min(dv_lo, dv_hi);
 
-  const float gr_u = 1.0f - smoothstep01(0.0006f, 0.0015f, du);
-  const float gr_v = 1.0f - smoothstep01(0.0006f, 0.0015f, dv);
+  const float gr_u = 1.0f - smoothstep01(0.0007f, 0.0017f, du);
+  const float gr_v = 1.0f - smoothstep01(0.0007f, 0.0017f, dv);
   const float grout = std::max(gr_u, gr_v);
 
-  const float cushion_u = (1.0f - smoothstep01(0.0010f, 0.0065f, du)) * ((du_lo < du_hi) ? -1.0f : 1.0f);
-  const float cushion_v = (1.0f - smoothstep01(0.0010f, 0.0055f, dv)) * ((dv_lo < dv_hi) ? -1.0f : 1.0f);
+  const float cushion_u = (1.0f - smoothstep01(0.0010f, 0.0070f, du)) * ((du_lo < du_hi) ? -1.0f : 1.0f);
+  const float cushion_v = (1.0f - smoothstep01(0.0010f, 0.0060f, dv)) * ((dv_lo < dv_hi) ? -1.0f : 1.0f);
 
   const float h_tile = hash_i2(col_i, row_i, 4111u);
   const float h_glz  = hash_i2(col_i, row_i, 4217u);
 
-  // Subtle artisanal ceramic glaze undulation for realistic bathroom highlight shimmer.
-  const float wave_x = std::cos(lu * 38.0f + h_glz * kTwoPi) * 0.011f;
-  const float wave_y = std::cos(lv * 54.0f + h_tile * kTwoPi) * 0.011f;
+  // Subtle artisanal ceramic glaze undulation catching crisp bathroom/kitchen light shimmer.
+  const float wave_x = std::cos(lu * 38.0f + h_glz * kTwoPi) * 0.014f;
+  const float wave_y = std::cos(lv * 54.0f + h_tile * kTwoPi) * 0.014f;
   sp.bump_n = safe_perturb_normal(
       n, sf.t, sf.b,
-      cushion_u * 0.24f + wave_x * (1.0f - grout),
-      cushion_v * 0.24f + wave_y * (1.0f - grout));
+      cushion_u * 0.29f + wave_x * (1.0f - grout),
+      cushion_v * 0.29f + wave_y * (1.0f - grout));
 
-  const V3 tile_col = lerp3({0.835f, 0.822f, 0.792f}, {0.875f, 0.862f, 0.835f}, h_tile);
-  const V3 grout_col{0.46f, 0.46f, 0.45f};
-  sp.albedo = clamp_v3(lerp3(tile_col, grout_col, grout) * (0.76f + 0.24f * ao), 0.12f, 0.92f);
+  const V3 tile_col = lerp3({0.835f, 0.822f, 0.792f}, {0.880f, 0.868f, 0.840f}, h_tile);
+  const V3 grout_col{0.37f, 0.37f, 0.36f};
+  sp.albedo = clamp_v3(lerp3(tile_col, grout_col, grout) * (0.74f + 0.26f * ao), 0.10f, 0.92f);
 
-  sp.roughness = mixf(0.11f + (h_glz - 0.5f) * 0.02f, 0.88f, grout);
+  sp.roughness = mixf(0.105f + (h_glz - 0.5f) * 0.025f, 0.90f, grout);
   sp.ior = 1.54f;
-  sp.spec_weight = mixf(0.74f, 0.10f, grout);
-  sp.clearcoat_weight = 0.72f * (1.0f - grout);
-  sp.clearcoat_rough = 0.052f;
+  sp.spec_weight = mixf(0.82f, 0.08f, grout);
+  sp.clearcoat_weight = 0.86f * (1.0f - grout);
+  sp.clearcoat_rough = 0.042f;
   return sp;
 }
 
 // ============================================================================
-// 244: Clean Architectural Clear Frameless Glass (IOR 1.52, roughness 0.02)
+// 244: Architectural Clear Glass, Tempered Shower Enclosure & Smoked Oven Glass
 // ============================================================================
-SurfaceProps eval_clear_arch_glass(const V3& n) noexcept {
+SurfaceProps eval_clear_arch_glass(const HitInfo& hit, const V3& n) noexcept {
   SurfaceProps sp{};
-  sp.cls = BsdfClass::DielectricEye;
-  sp.albedo = {0.96f, 0.99f, 0.97f};
-  sp.ior = 1.52f;
-  sp.roughness = 0.025f;
-  sp.spec_weight = 1.0f;
-  sp.transmission = 0.96f;
   sp.bump_n = n;
+  const V3 p = hit.pos;
+
+  // Built-in kitchen oven smoked dark ceramic glass door (clean low-variance specular, zero speckles).
+  if (p.x > 9.18f && p.x < 9.24f && p.y > 0.20f && p.y < 0.66f && p.z > 1.80f && p.z < 2.36f) {
+    const float dy = (p.y - 0.42f) / 0.18f;
+    const float dz = (p.z - 2.08f) / 0.23f;
+    const float rim_v = smoothstep01(0.55f, 1.05f, std::hypot(dy, dz));
+    sp.cls = BsdfClass::DiffuseOpaque;
+    sp.albedo = lerp3({0.020f, 0.022f, 0.025f}, {0.012f, 0.013f, 0.015f}, rim_v);
+    sp.ior = 1.54f;
+    sp.roughness = 0.14f;
+    sp.spec_weight = 0.66f;
+    sp.clearcoat_weight = 0.44f;
+    sp.clearcoat_rough = 0.075f;
+    return sp;
+  }
+
+  // Bathroom frameless 8 mm tempered shower glass panel & corner shelf with iron-oxide green edges.
+  const bool is_shower_pane = (p.x > 8.68f && p.x < 8.85f && p.z > 6.28f && p.z < 7.38f && p.y < 2.20f);
+  const bool is_shower_shelf = (p.x > 9.50f && p.x < 9.86f && p.z > 7.06f && p.z < 7.38f && p.y > 1.22f && p.y < 1.32f);
+  if (is_shower_pane || is_shower_shelf) {
+    const bool is_cut_edge = (is_shower_pane && std::fabs(n.x) < 0.55f) ||
+                             (is_shower_shelf && std::fabs(n.y) < 0.55f);
+    if (is_cut_edge) {
+      // Polished 8 mm float-glass emerald/jade iron-oxide edge catchlight.
+      sp.cls = BsdfClass::DiffuseOpaque;
+      sp.albedo = {0.14f, 0.40f, 0.31f};
+      sp.ior = 1.52f;
+      sp.roughness = 0.055f;
+      sp.spec_weight = 0.94f;
+      sp.clearcoat_weight = 0.86f;
+      sp.clearcoat_rough = 0.032f;
+      return sp;
+    }
+    // Broad tempered shower face: subtle green-iron float tint + crisp edge-bevel halo & stronger Fresnel.
+    float bevel_tint = 0.0f;
+    if (is_shower_pane) {
+      const float dz_front = std::fabs(p.z - 6.360f);
+      const float dy_top = std::fabs(2.120f - p.y);
+      bevel_tint = std::max(1.0f - smoothstep01(0.002f, 0.020f, dz_front),
+                            1.0f - smoothstep01(0.002f, 0.020f, dy_top));
+    }
+    sp.cls = BsdfClass::DielectricEye;
+    sp.albedo = lerp3({0.885f, 0.955f, 0.925f}, {0.42f, 0.72f, 0.60f}, bevel_tint * 0.65f);
+    sp.ior = 1.52f;
+    sp.roughness = 0.018f;
+    sp.spec_weight = 1.0f;
+    sp.clearcoat_weight = 1.0f;  // Dual-interface thick tempered glass Fresnel marker (`R0 = 0.082`)
+    sp.transmission = 0.92f;
+    return sp;
+  }
+
+  // Optically clear exterior window panes & table glassware.
+  sp.cls = BsdfClass::DielectricEye;
+  sp.albedo = {0.96f, 0.99f, 0.98f};
+  sp.ior = 1.52f;
+  sp.roughness = 0.022f;
+  sp.spec_weight = 1.0f;
+  sp.clearcoat_weight = 0.0f;
+  sp.transmission = 0.96f;
   return sp;
 }
 
@@ -477,9 +561,9 @@ SurfaceProps eval_silvered_mirror(const V3& n) noexcept {
 }
 
 // ============================================================================
-// 246: Woven Scandinavian Oatmeal / Ivory / Blush Linen & Boucle Textile
+// 246: Woven Scandinavian Oatmeal / Ivory / Blush Linen & Sheer Daylight Curtains
 // ============================================================================
-SurfaceProps eval_linen_fabric(const HitInfo& hit, const V3& n, float ao, float u_uv) noexcept {
+SurfaceProps eval_linen_fabric(const HitInfo& hit, const V3& n, const V3& wo, float ao, float u_uv) noexcept {
   SurfaceProps sp{};
   sp.cls = BsdfClass::ClothCharlie;
   const SurfaceFrame sf = make_arch_frame(hit.pos, n);
@@ -488,7 +572,7 @@ SurfaceProps eval_linen_fabric(const HitInfo& hit, const V3& n, float ao, float 
   const V3 flax_stone{0.58f, 0.54f, 0.48f};
   const V3 oatmeal{0.73f, 0.69f, 0.62f};
   const V3 blush_linen{0.76f, 0.55f, 0.53f};
-  const V3 warm_ivory{0.85f, 0.83f, 0.79f};
+  const V3 warm_ivory{0.86f, 0.84f, 0.80f};
 
   V3 base_col = oatmeal;
   if (u_uv < 0.36f) {
@@ -499,7 +583,12 @@ SurfaceProps eval_linen_fabric(const HitInfo& hit, const V3& n, float ao, float 
     base_col = lerp3(blush_linen, warm_ivory, smoothstep01(0.72f, 0.82f, u_uv));
   }
 
-  // Crisp orthogonal warp/weft woven Scandinavian linen + natural flax slub & boucle nubs (zero 45-deg moire!).
+  // Detect pleated sheer linen curtains flanking exterior apartment windows (primary + East Twin Wing).
+  const bool near_win_wall = (hit.pos.x < 0.42f || hit.pos.z < 0.42f ||
+                              (hit.pos.x > 9.52f && hit.pos.x < 10.10f) || hit.pos.x > 16.75f);
+  const bool is_sheer_curtain = (u_uv >= 0.82f && u_uv <= 0.875f && std::fabs(n.y) < 0.50f && near_win_wall);
+
+  // Crisp orthogonal warp/weft woven linen + organic flax slub & boucle nubs.
   const float kFreq = 1150.0f;
   const float su = sf.u * kFreq;
   const float sv = sf.v * kFreq;
@@ -511,19 +600,30 @@ SurfaceProps eval_linen_fabric(const HitInfo& hit, const V3& n, float ao, float 
   const float boucle = vnoise3(hit.pos * 185.0f, 5303u) - 0.5f;
   const float macro_fold = fbm3(hit.pos * 3.8f, 5407u) - 0.5f;
 
-  const float ortho_weave = (warp_crest - 0.5f) * 0.032f + (weft_crest - 0.5f) * 0.032f + yarn_cross * 0.055f;
-  const float thread_mod = 1.0f + ortho_weave + (slub_u + slub_v) * 0.075f + boucle * 0.055f + macro_fold * 0.055f;
-  sp.albedo = clamp_v3(base_col * thread_mod * (0.58f + 0.42f * ao), 0.06f, 0.92f);
+  const float ortho_weave = (warp_crest - 0.5f) * 0.036f + (weft_crest - 0.5f) * 0.036f + yarn_cross * 0.062f;
+  const float thread_mod = 1.0f + ortho_weave + (slub_u + slub_v) * 0.085f + boucle * 0.058f + macro_fold * 0.055f;
 
-  const float gx = std::cos(su) * 0.055f + slub_u * 0.060f + yarn_cross * 0.040f;
-  const float gy = std::cos(sv) * 0.055f + slub_v * 0.060f - yarn_cross * 0.040f;
+  if (is_sheer_curtain) {
+    const float ndv = clamp01(std::fabs(dot3(n, wo)));
+    const float sheer_rim = std::pow(1.0f - ndv, 1.85f);
+    const V3 sheer_ivory = V3{0.905f, 0.885f, 0.835f} * thread_mod + V3{0.085f, 0.078f, 0.062f} * sheer_rim;
+    sp.albedo = clamp_v3(sheer_ivory * (0.72f + 0.28f * ao), 0.14f, 0.94f);
+    sp.roughness = std::clamp(0.79f + boucle * 0.05f, 0.74f, 0.85f);
+    sp.sheen_weight = 0.88f;
+    sp.sheen_tint = {1.00f, 0.97f, 0.90f};
+  } else {
+    sp.albedo = clamp_v3(base_col * thread_mod * (0.60f + 0.40f * ao), 0.06f, 0.92f);
+    sp.roughness = std::clamp(0.84f + boucle * 0.06f, 0.78f, 0.90f);
+    sp.sheen_weight = 0.60f;
+    sp.sheen_tint = lerp3(base_col, {0.96f, 0.94f, 0.90f}, 0.58f);
+  }
+
+  const float gx = std::cos(su) * 0.065f + slub_u * 0.072f + yarn_cross * 0.048f;
+  const float gy = std::cos(sv) * 0.065f + slub_v * 0.072f - yarn_cross * 0.048f;
   sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, gx, gy);
 
-  sp.roughness = std::clamp(0.84f + boucle * 0.06f, 0.78f, 0.90f);
   sp.ior = 1.48f;
   sp.spec_weight = 0.14f;
-  sp.sheen_weight = 0.54f;
-  sp.sheen_tint = lerp3(base_col, {0.96f, 0.94f, 0.90f}, 0.55f);
   return sp;
 }
 
@@ -576,7 +676,7 @@ SurfaceProps eval_woven_rug_towel(const HitInfo& hit, const V3& n, float ao, flo
   sp.roughness = 0.91f;
   sp.ior = 1.46f;
   sp.spec_weight = 0.08f;
-  sp.sheen_weight = 0.62f;
+  sp.sheen_weight = 0.66f;
   return sp;
 }
 
@@ -613,35 +713,35 @@ SurfaceProps eval_brushed_chrome_brass(const HitInfo& hit, const V3& n, float ao
   const float brush = brush_a * 0.65f + brush_b * 0.35f;
 
   V3 metal_col{0.78f, 0.80f, 0.82f};
-  float base_r = 0.195f;
+  float base_r = 0.230f;
   float aniso = 0.56f;
   if (u_uv < 0.35f) {
     // Warm architectural satin brushed brass.
     metal_col = {0.86f, 0.69f, 0.36f};
-    base_r = 0.205f;
+    base_r = 0.225f;
     aniso = 0.52f;
   } else if (u_uv >= 0.72f) {
     // Bright sanitary chrome (faucets, showerhead, towel rail).
     metal_col = {0.88f, 0.90f, 0.92f};
-    base_r = 0.155f;
+    base_r = 0.175f;
     aniso = 0.22f;
   }
 
-  sp.albedo = clamp_v3(metal_col * (0.96f + 0.08f * (brush - 0.5f)) * (0.84f + 0.16f * ao), 0.25f, 0.96f);
+  sp.albedo = clamp_v3(metal_col * (0.97f + 0.06f * (brush - 0.5f)) * (0.84f + 0.16f * ao), 0.25f, 0.96f);
   sp.metallic = 0.92f;
-  sp.roughness = std::clamp(base_r + (brush - 0.5f) * 0.065f, 0.15f, 0.24f);
+  sp.roughness = std::clamp(base_r + (brush - 0.5f) * 0.045f, 0.16f, 0.27f);
   sp.ior = 2.20f;
   sp.spec_weight = 1.0f;
   sp.tangent = sf.t;
   sp.anisotropy = aniso;
 
-  const float bump_s = (u_uv >= 0.72f) ? 0.008f : 0.022f;
+  const float bump_s = (u_uv >= 0.72f) ? 0.006f : 0.011f;
   sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, 0.0f, (brush - 0.5f) * bump_s);
   return sp;
 }
 
 // ============================================================================
-// 250: Matte Powder-Coated Charcoal Metal, Curtain Rods, Induction Glass, TV
+// 250: Smooth Powder-Coated Charcoal Metal, Curtain Rods, Induction Glass, TV
 // ============================================================================
 SurfaceProps eval_dark_anodized_metal(const HitInfo& hit, const V3& n, float ao, float u_uv) noexcept {
   SurfaceProps sp{};
@@ -649,32 +749,32 @@ SurfaceProps eval_dark_anodized_metal(const HitInfo& hit, const V3& n, float ao,
   const SurfaceFrame sf = make_arch_frame(hit.pos, n);
 
   if (u_uv >= 0.78f) {
-    // Glossy obsidian induction cooktop glass / off OLED TV screen (balanced specular sampling & smooth 32-spp sheen).
-    sp.albedo = {0.035f, 0.038f, 0.042f};
-    sp.metallic = 0.08f;
-    sp.roughness = 0.16f;
-    sp.ior = 1.78f;
-    sp.spec_weight = 0.85f;
-    sp.clearcoat_weight = 0.45f;
-    sp.clearcoat_rough = 0.16f;
+    // Smooth glossy obsidian induction cooktop glass / off OLED TV screen (zero firefly speckle variance).
+    sp.albedo = {0.032f, 0.035f, 0.039f};
+    sp.metallic = 0.06f;
+    sp.roughness = 0.18f;
+    sp.ior = 1.56f;
+    sp.spec_weight = 0.68f;
+    sp.clearcoat_weight = 0.34f;
+    sp.clearcoat_rough = 0.14f;
     sp.bump_n = n;
     return sp;
   }
 
-  // Fine matte powder-coated charcoal aluminum / steel fixtures.
-  const float grain = vnoise3(hit.pos * 340.0f, 9103u) - 0.5f;
-  const float macro = fbm3(hit.pos * 6.5f, 9209u) - 0.5f;
+  // Smooth matte powder-coated charcoal aluminum / appliance frame (low-variance satin finish).
+  const float grain = vnoise3(hit.pos * 85.0f, 9103u) - 0.5f;
+  const float macro = fbm3(hit.pos * 5.5f, 9209u) - 0.5f;
   const V3 charcoal{0.044f, 0.046f, 0.050f};
-  sp.albedo = clamp_v3(charcoal * (1.0f + macro * 0.10f + grain * 0.08f) * (0.78f + 0.22f * ao), 0.015f, 0.14f);
-  sp.metallic = 0.45f;
-  sp.roughness = std::clamp(0.295f + grain * 0.075f + macro * 0.04f, 0.20f, 0.35f);
-  sp.ior = 1.68f;
-  sp.spec_weight = 0.78f;
-  sp.clearcoat_weight = 0.18f;
-  sp.clearcoat_rough = 0.26f;
+  sp.albedo = clamp_v3(charcoal * (1.0f + macro * 0.08f + grain * 0.04f) * (0.78f + 0.22f * ao), 0.015f, 0.14f);
+  sp.metallic = 0.30f;
+  sp.roughness = std::clamp(0.36f + grain * 0.035f + macro * 0.025f, 0.32f, 0.42f);
+  sp.ior = 1.56f;
+  sp.spec_weight = 0.48f;
+  sp.clearcoat_weight = 0.08f;
+  sp.clearcoat_rough = 0.28f;
 
-  const float gx = (vnoise3((hit.pos + sf.t * 0.0015f) * 340.0f, 9103u) - vnoise3((hit.pos - sf.t * 0.0015f) * 340.0f, 9103u)) * 0.024f;
-  const float gy = (vnoise3((hit.pos + sf.b * 0.0015f) * 340.0f, 9103u) - vnoise3((hit.pos - sf.b * 0.0015f) * 340.0f, 9103u)) * 0.024f;
+  const float gx = (vnoise3((hit.pos + sf.t * 0.004f) * 85.0f, 9103u) - vnoise3((hit.pos - sf.t * 0.004f) * 85.0f, 9103u)) * 0.006f;
+  const float gy = (vnoise3((hit.pos + sf.b * 0.004f) * 85.0f, 9103u) - vnoise3((hit.pos - sf.b * 0.004f) * 85.0f, 9103u)) * 0.006f;
   sp.bump_n = safe_perturb_normal(n, sf.t, sf.b, gx, gy);
   return sp;
 }
@@ -776,6 +876,23 @@ SurfaceProps eval_botanical_leaf(const HitInfo& hit, const V3& n, const V3& wo, 
   sp.cls = BsdfClass::ClothCharlie;
   const SurfaceFrame sf = make_arch_frame(hit.pos, n);
 
+  if (u_uv >= 2.0f) {
+    // Velvety exterior window-box German geranium blossoms (crimson, scarlet-coral & blush-ivory).
+    const float gt = clamp01(u_uv - 2.0f);
+    const float pn = vnoise3(hit.pos * 48.0f, 12101u) - 0.5f;
+    V3 petal = (gt < 0.55f)
+                   ? lerp3({0.56f, 0.042f, 0.062f}, {0.78f, 0.115f, 0.125f}, gt / 0.55f)
+                   : lerp3({0.78f, 0.115f, 0.125f}, {0.88f, 0.58f, 0.62f}, (gt - 0.55f) / 0.45f);
+    sp.albedo = clamp_v3(petal * (0.94f + 0.14f * pn) * (0.72f + 0.28f * ao), 0.03f, 0.90f);
+    sp.bump_n = n;
+    sp.roughness = 0.58f;
+    sp.ior = 1.46f;
+    sp.spec_weight = 0.26f;
+    sp.sheen_weight = 0.58f;
+    sp.sheen_tint = lerp3(petal, {1.00f, 0.84f, 0.86f}, 0.45f);
+    return sp;
+  }
+
   const float patch = fbm3(hit.pos * 6.5f, 12101u);
   const float fine_cell = vnoise3(hit.pos * 180.0f, 12203u) - 0.5f;
 
@@ -788,9 +905,9 @@ SurfaceProps eval_botanical_leaf(const HitInfo& hit, const V3& n, const V3& wo, 
   const float lat_vein = std::pow(0.5f + 0.5f * std::cos(lat_ph), 6.0f) * (1.0f - smoothstep01(0.36f, 0.50f, rib_d));
   const float vein_mask = clamp01(std::max(midrib * 0.90f, lat_vein * 0.70f));
 
-  // Rich deep-emerald Monstera/Ficus chlorophyll palette (anchored on linear {0.06, 0.19, 0.05}).
-  const float young_leaf = clamp01(0.35f * patch + 0.35f * clamp01(u_uv));
-  const V3 deep_emerald{0.044f, 0.155f, 0.040f};
+  // Deep forest-emerald core foliage (`u_uv < 0.25`) to rich Monstera/summer chlorophyll palette.
+  const float young_leaf = clamp01(0.32f * patch + 0.48f * clamp01(u_uv));
+  const V3 deep_emerald = (u_uv < 0.25f) ? V3{0.026f, 0.105f, 0.026f} : V3{0.044f, 0.155f, 0.040f};
   const V3 rich_emerald{0.078f, 0.228f, 0.060f};
   const V3 vein_green{0.115f, 0.275f, 0.072f};
 
@@ -869,12 +986,12 @@ SurfaceProps eval_pt_apartment_material(const HitInfo& hit, const V3& wo) noexce
 
   switch (hit.mat_id) {
     case kOakParquetFloor:    return eval_oak_parquet_floor(hit, n, ao);
-    case kWallPlasterFine:    return eval_wall_plaster_fine(hit, n, ao);
+    case kWallPlasterFine:    return eval_wall_plaster_fine(hit, n, ao, u_uv);
     case kLimestoneTile:      return eval_limestone_tile(hit, n, ao);
     case kSubwayWallTile:     return eval_subway_wall_tile(hit, n, ao);
-    case kClearArchGlass:     return eval_clear_arch_glass(n);
+    case kClearArchGlass:     return eval_clear_arch_glass(hit, n);
     case kSilveredMirror:     return eval_silvered_mirror(n);
-    case kLinenFabric:        return eval_linen_fabric(hit, n, ao, u_uv);
+    case kLinenFabric:        return eval_linen_fabric(hit, n, wo, ao, u_uv);
     case kWovenRugTowel:      return eval_woven_rug_towel(hit, n, ao, u_uv);
     case kGlazedPorcelain:    return eval_glazed_porcelain(hit, n, ao);
     case kBrushedChromeBrass: return eval_brushed_chrome_brass(hit, n, ao, u_uv);
@@ -909,8 +1026,10 @@ V3 eval_pt_arch_glass_direct(
   const float vdh = std::max(0.0f, dot3(wo, h));
   const float m = clamp01(1.0f - vdh);
   const float m2 = m * m;
-  const float f_thin = std::min(0.68f, 0.04f + 0.96f * (m2 * m2 * m));
-  const float r_eff = std::max(0.025f, sp.roughness);
+  const float f0 = (sp.clearcoat_weight > 0.5f) ? 0.082f : 0.042f;
+  const float fmax = (sp.clearcoat_weight > 0.5f) ? 0.78f : 0.66f;
+  const float f_thin = std::min(fmax, f0 + (1.0f - f0) * (m2 * m2 * m));
+  const float r_eff = std::max(0.018f, sp.roughness);
   const float a = std::max(0.002f, r_eff * r_eff);
   const float a2 = a * a;
   const float denom = ndh * ndh * (a2 - 1.0f) + 1.0f;
@@ -942,12 +1061,14 @@ bool sample_pt_arch_glass_scatter(
   const float ndv = clamp01(std::fabs(dot3(n_ff, wo)));
   const float m = 1.0f - ndv;
   const float m2 = m * m;
-  const float f_thin = std::min(0.68f, 0.04f + 0.96f * (m2 * m2 * m));
+  const float f0 = (sp.clearcoat_weight > 0.5f) ? 0.082f : 0.042f;
+  const float fmax = (sp.clearcoat_weight > 0.5f) ? 0.78f : 0.66f;
+  const float f_thin = std::min(fmax, f0 + (1.0f - f0) * (m2 * m2 * m));
   if (rng.next_f() < f_thin) {
     const V3 rd = norm3(reflect3(neg_wo, n_ff));
     const Onb ro = Onb::from_normal(rd);
     const float ang = kTwoPi * rng.next_f();
-    const float r_eff = std::max(0.025f, sp.roughness);
+    const float r_eff = std::max(0.018f, sp.roughness);
     const float rad = r_eff * 0.45f * std::sqrt(rng.next_f());
     out_wi = norm3(rd + ro.t * (rad * std::cos(ang)) + ro.b * (rad * std::sin(ang)));
     if (dot3(out_wi, ng_ff) <= 0.01f) out_wi = (dot3(rd, ng_ff) > 0.01f) ? rd : ng_ff;

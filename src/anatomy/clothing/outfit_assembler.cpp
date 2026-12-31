@@ -4,6 +4,7 @@
  */
 #include "anatomy/clothing/clothing_common.h"
 #include "anatomy/clothing/cloth_xpbd_solver.h"
+#include "anatomy/clothing/garment_panties.h"
 #include "anatomy/soft_tissue_biomechanics.h"
 
 namespace bs::anatomy {
@@ -59,7 +60,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
   // ============================================================================================
   // 1. `Clothing_BaseLayer` — Inner Shirt / Scrub Top / Knit Sweater / Flannel / Henley / Mid-Layer
   // ============================================================================================
-  if (opt.include_base_layer) {
+  if (opt.include_base_layer && outfit != CharacterOutfitPreset::HannahWhitePanties) {
     base_mesh.fma_id = "BS_CLOTH_BASE";
     base_mesh.name = "Clothing_BaseLayer";
     base_mesh.material = BoneMaterialKind::ClothLayer1Shirt;
@@ -532,6 +533,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       sk.hang_curtain = 0.994f;
       sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
       emit_draped_skirt(low_mesh, sub, sk, h_scale);
+    } else if (outfit == CharacterOutfitPreset::HannahWhitePanties) {
+      // Dedicated SOTA White Cotton-Elastane European-Cut Briefs/Panties (`garment_panties.h`):
+      // low-to-mid-rise waist, 14 mm flat ribbed elastic band, 8 mm flush-seated rolled leg bindings,
+      // bridged gluteal cleft, and double-lined internal cotton gusset (`ClothLayer0Cotton` 188u)!
+      low_mesh.material = BoneMaterialKind::ClothLayer0Cotton;
+      emit_hannah_white_panties(low_mesh, sub, h_scale);
     } else {
       GarmentSpec ls{};
       ls.is_lower_garment = true;
@@ -908,6 +915,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::HannahWhiteSwimsuit:
       case CharacterOutfitPreset::HannahNavySwimsuit:
       case CharacterOutfitPreset::HannahSonnenfestDenim:
+      case CharacterOutfitPreset::HannahWhitePanties:
         emit_outer = false;
         break;
       default:
@@ -1148,7 +1156,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     uint8_t fw_accent = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
     if (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot ||
         outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
-        outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
+        outfit == CharacterOutfitPreset::HannahNavySwimsuit ||
+        outfit == CharacterOutfitPreset::HannahWhitePanties) {
       fw_style = FootwearStyle::Barefoot;
     } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
                outfit == CharacterOutfitPreset::KiraDenimHalter ||
@@ -1278,22 +1287,28 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
 
   // Phase C1: Anisotropic Multi-Layer XPBD Cloth Physics Draping, Contact, Belt Cinching & Boot Stacking!
   if (opt.enable_cloth_xpbd) {
-    ClothXpbdOptions xopt{};
-    xopt.enable_xpbd_draping = true;
-    xopt.subdivide_cloth_4x = opt.subdivide_cloth_4x;
-    xopt.substeps = std::clamp(opt.cloth_xpbd_substeps, 4, 36);
-    xopt.outfit = outfit;
-    const auto xrep = simulate_outfit_cloth_xpbd(skel, genome, xopt);
-    res.xpbd_layers_simulated = xrep.layers_simulated;
-    res.xpbd_max_displacement_mm = xrep.max_displacement_mm;
-    if (xrep.subdivided) {
-      // Refresh exact vertex/triangle totals after 4x Loop-smoothed cloth shell subdivision
-      res.total_vertices_added = 0u;
-      res.total_triangles_added = 0u;
-      for (const auto& p : skel.parts) {
-        if (p.name.rfind("Clothing_", 0) == 0) {
-          res.total_vertices_added += p.positions.size() / 3u;
-          res.total_triangles_added += p.indices.size() / 3u;
+    if (outfit == CharacterOutfitPreset::HannahWhitePanties) {
+      const auto prep = simulate_hannah_panties_xpbd(skel, genome, std::clamp(opt.cloth_xpbd_substeps, 4, 18));
+      res.xpbd_layers_simulated = prep.layers_simulated;
+      res.xpbd_max_displacement_mm = prep.max_displacement_mm;
+    } else {
+      ClothXpbdOptions xopt{};
+      xopt.enable_xpbd_draping = true;
+      xopt.subdivide_cloth_4x = opt.subdivide_cloth_4x;
+      xopt.substeps = std::clamp(opt.cloth_xpbd_substeps, 4, 36);
+      xopt.outfit = outfit;
+      const auto xrep = simulate_outfit_cloth_xpbd(skel, genome, xopt);
+      res.xpbd_layers_simulated = xrep.layers_simulated;
+      res.xpbd_max_displacement_mm = xrep.max_displacement_mm;
+      if (xrep.subdivided) {
+        // Refresh exact vertex/triangle totals after 4x Loop-smoothed cloth shell subdivision
+        res.total_vertices_added = 0u;
+        res.total_triangles_added = 0u;
+        for (const auto& p : skel.parts) {
+          if (p.name.rfind("Clothing_", 0) == 0) {
+            res.total_vertices_added += p.positions.size() / 3u;
+            res.total_triangles_added += p.indices.size() / 3u;
+          }
         }
       }
     }

@@ -40,6 +40,7 @@
 #include "core/biofluid_catalog.h"
 #include "core/invariants.h"
 #include "physics/biofluid_pbf_solver.h"
+#include "physics/urinary_posture_biomechanics.h"
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
 #include "anatomy/reproductive/female_external_perineal_anatomy.h"
@@ -108,6 +109,11 @@ struct UrodynamicConfig {
   uint32_t jet_polyline_max_nodes = 48u;
   uint32_t jet_radial_segments = 16u;
   uint32_t thread_count = 0u;                 // 0=auto parallel, 1=deterministic serial, >1=parallel
+
+  // Optional 6-posture ergonomic bathroom & ballistic toilet-target biomechanics.
+  bool use_posture_biomechanics = false;
+  bool preserve_custom_meatus_pose = false;
+  UrinaryPostureControl posture_control{};
 };
 
 /// Single sampled centerline node along the coherent airborne elliptical urinary jet.
@@ -180,6 +186,19 @@ struct UrodynamicStepState {
   float urine_viscosity_pa_s = 0.00088f;
   float urine_surface_tension_n_m = 0.066f;
   std::array<float, 3> urine_tint_rgb{0.95f, 0.86f, 0.36f};
+
+  // Live ergonomic posture, seat-rim contact & ballistic toilet-target telemetry.
+  UrinaryPostureKind posture_kind = UrinaryPostureKind::DiagnosticWideSquat;
+  float rim_contact_force_n = 0.0f;
+  float rim_clearance_m = 0.0f;
+  float gluteal_flattening_mm = 0.0f;
+  float jet_dispersion_half_angle_deg = 2.5f;
+  float bowl_miss_distance_mm = 0.0f;
+  float splash_radius_mm = 0.0f;
+  float skin_wetting_fraction_01 = 0.0f;
+  float hit_bowl_rate_01 = 0.0f;
+  bool hit_inside_bowl = false;
+  std::array<float, 3> ballistic_hit_pos_m{0.0f, 0.0f, 0.0f};
 };
 
 /// Single time-series sample recorded during a uroflowmetry curve benchmark.
@@ -244,12 +263,38 @@ struct UroflowBenchmarkReport {
     float initial_bladder_ml = 350.0f,
     VoidingPosture posture = VoidingPosture::Standing) noexcept;
 
+/// Builds a calibrated adult config coupled to any of the 6 ergonomic bathroom/urodynamic postures.
+[[nodiscard]] UrodynamicConfig make_posture_urodynamic_config(
+    const UrinaryPostureControl& posture_ctrl,
+    float initial_bladder_ml = 350.0f) noexcept;
+
+/// Maps a 6-posture `UrinaryPostureKind` to its legacy `VoidingPosture` category.
+[[nodiscard]] inline VoidingPosture urinary_posture_to_voiding_posture(UrinaryPostureKind kind) noexcept {
+  if (kind == UrinaryPostureKind::SeatedToiletContact || kind == UrinaryPostureKind::SeatedToiletHover) {
+    return VoidingPosture::Seated;
+  }
+  return (kind == UrinaryPostureKind::StandingForwardAimed) ? VoidingPosture::Standing : VoidingPosture::Squatting;
+}
+
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
 /// Optional FULL-edition helper aligning meatus pose & Coanda anchor to female perineal landmarks.
 void apply_female_perineal_landmarks(
     UrodynamicConfig& cfg,
     const bs::anatomy::PerinealFluidLandmarks& landmarks,
     float floor_y_m = 0.0f) noexcept;
+
+/// FULL-edition helper coupling perineal landmarks + labial-tension/pelvic-tilt steering to config.
+[[nodiscard]] PerinealPostureFsiBridgeState apply_posture_perineal_fsi_steering(
+    UrodynamicConfig& cfg,
+    const UrinaryPostureControl& posture_ctrl,
+    const bs::anatomy::PerinealFluidLandmarks& landmarks,
+    float live_labial_aperture_mm = 7.5f) noexcept;
+#else
+/// Clean zero-geometry CENSORED stub (BS_EDITION_FULL == 0).
+[[nodiscard]] PerinealPostureFsiBridgeState apply_posture_perineal_fsi_steering(
+    UrodynamicConfig& cfg,
+    const UrinaryPostureControl& posture_ctrl,
+    float live_labial_aperture_mm = 7.5f) noexcept;
 #endif
 
 /// Converts an extracted `BioFluidRenderMesh` into a scene-ready `ProceduralBoneMesh`.
@@ -276,12 +321,13 @@ class UrinaryFlowEngine {
   void start_voiding() noexcept;
   void stop_voiding() noexcept;
 
-  /// Dynamically updates abdominal Valsalva assist, meatus exit pose, or urine osmolarity.
+  /// Dynamically updates abdominal Valsalva assist, meatus exit pose, urine osmolarity, or posture.
   void set_abdominal_valsalva(float p_abd_cmh2o) noexcept;
   void set_meatus_pose(
       const std::array<float, 3>& position_m,
       const std::array<float, 3>& direction) noexcept;
   void set_urine_osmolarity(float osmolarity_mosm_kg) noexcept;
+  void set_urinary_posture(const UrinaryPostureControl& posture_ctrl) noexcept;
 
   /// Registers an adjacent anatomical skin surface mesh for Coanda attachment and rivulet flow.
   size_t add_adjacent_skin_surface(
@@ -324,6 +370,9 @@ class UrinaryFlowEngine {
   [[nodiscard]] uint64_t breakup_droplets_spawned() const noexcept { return breakup_droplets_spawned_; }
   [[nodiscard]] uint64_t splash_droplets_spawned() const noexcept { return splash_droplets_spawned_; }
   [[nodiscard]] double coanda_skin_deposited_ml() const noexcept { return coanda_deposited_m3_ * 1.0e6; }
+  [[nodiscard]] const UrinaryPostureSolution& posture_solution() const noexcept { return posture_sol_; }
+  [[nodiscard]] const SeatRimContactState& seat_rim_contact() const noexcept { return posture_sol_.seat_contact; }
+  [[nodiscard]] const BallisticTargetTelemetry& ballistic_telemetry() const noexcept { return live_ballistic_; }
 
  private:
   struct EffectiveAnatomy {
@@ -375,6 +424,7 @@ class UrinaryFlowEngine {
       const ImpactTransfer& xfer,
       float exit_speed_m_s);
   void flush_pending_accumulators(const ImpactTransfer& xfer);
+  void sync_posture_state_telemetry() noexcept;
   void update_conservation_telemetry();
 
   template <typename RangeFn>
@@ -419,6 +469,8 @@ class UrinaryFlowEngine {
 
   std::vector<UrinaryJetNode> jet_nodes_;
   UrodynamicStepState state_{};
+  UrinaryPostureSolution posture_sol_{};
+  BallisticTargetTelemetry live_ballistic_{};
 };
 
 /// Standalone helper running a complete uroflowmetry benchmark for a given `UrodynamicConfig`.

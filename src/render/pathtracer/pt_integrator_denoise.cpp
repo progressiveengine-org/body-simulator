@@ -284,7 +284,7 @@ void trace_single_path(
       const V3 env_tint = (bounce == 0 && opt.env_preset == PtEnvPreset::SkateparkKira) ? V3{0.96f, 1.00f, 1.05f} : V3{1.0f, 1.0f, 1.0f};
       V3 env_c = throughput * env * env_tint * env_scale;
       if (apt_mode && diff_bounce >= 1 && !glass_primary && !mirror_primary) {
-        env_c = apt_soft_clamp(env_c, from_skin_spec ? 1.4f : 2.4f, from_skin_spec ? 2.6f : 4.6f);
+        env_c = apt_soft_clamp(env_c, from_skin_spec ? 0.85f : 2.4f, from_skin_spec ? 1.65f : 4.6f);
       }
       if (started_skin_spec) spec_rad = spec_rad + env_c;
       else rad = rad + env_c;
@@ -322,7 +322,9 @@ void trace_single_path(
       // 90y crepe wrinkles, lip vermilion micro-pillows, eyelash tips & hairline baby strands cleanly!
       const float bump_dev = (sp.cls == BsdfClass::SkinSss) ? len3(sp.bump_n - hit.n_shade) : 0.0f;
       const float skin_n_w = (opt.age_years > 55.0f) ? 0.42f : (0.22f + 0.22f * smoothstep01(0.12f, 0.28f, bump_dev));
-      out_normal = (sp.cls == BsdfClass::SkinSss) ? norm3(lerp3(hit.n_shade, sp.bump_n, skin_n_w)) : sp.bump_n;
+      out_normal = (sp.cls == BsdfClass::SkinSss)
+                       ? (apt_mode ? hit.n_shade : norm3(lerp3(hit.n_shade, sp.bump_n, skin_n_w)))
+                       : sp.bump_n;
       out_depth = hit.t;
       const bool is_env = ((hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat) || is_apt_mat);
       out_hit_mask = (hit.mat_id == 255u || is_env) ? 0.5f : 1.0f;
@@ -332,8 +334,8 @@ void trace_single_path(
       mirror_primary = (hit.mat_id == 245u);
       if (sp.cls == BsdfClass::HairStrand) {
         const bool is_lash_or_baby = (hit.ao < 0.20f || hit.ao > 0.58f);
-        out_detail_edge = is_lash_or_baby ? 1.0f : 0.55f;
-      } else if (sp.cls == BsdfClass::SkinSss) {
+        out_detail_edge = (hit.mat_id == 206u) ? 0.0f : (is_lash_or_baby ? 1.0f : 0.55f);
+      } else if (sp.cls == BsdfClass::SkinSss && !apt_mode) {
         const float rel_k = smoothstep01((opt.age_years > 55.0f) ? 0.07f : 0.13f, 0.26f, bump_dev);
         out_detail_edge = clamp01(rel_k * 0.80f + ((opt.age_years > 55.0f) ? 0.25f : 0.0f));
       }
@@ -347,7 +349,7 @@ void trace_single_path(
       // Crisp silvered architectural mirror (245): transfer deterministic reflected surface AOVs for razor-sharp
       // noise-free mirror reflections!
       out_albedo = sp.albedo;
-      out_normal = sp.bump_n;
+      out_normal = (sp.cls == BsdfClass::SkinSss && apt_mode) ? hit.n_shade : sp.bump_n;
       out_depth = out_depth + hit.t;
       mirror_primary = false;
     } else if (bounce == 1 && prev_was_specular && sp.cls != BsdfClass::DielectricEye &&
@@ -389,8 +391,8 @@ void trace_single_path(
         em_c = throughput * sp.emissive * em_scale;
       }
       if (apt_mode && diff_bounce >= 1) {
-        em_c = apt_soft_clamp(em_c, (from_skin_spec || prev_was_specular) ? 1.6f : 4.2f,
-                              (from_skin_spec || prev_was_specular) ? 3.0f : 7.8f);
+        em_c = apt_soft_clamp(em_c, from_skin_spec ? 0.85f : (prev_was_specular ? 1.6f : 4.2f),
+                              from_skin_spec ? 1.65f : (prev_was_specular ? 3.0f : 7.8f));
       }
       if (started_skin_spec) spec_rad = spec_rad + em_c;
       else rad = rad + em_c;
@@ -416,7 +418,7 @@ void trace_single_path(
         const V3 cool_north = lerp3({0.51f, 0.57f, 0.67f}, {0.54f, 0.55f, 0.58f}, win_f * 0.65f);
         const V3 hemi_fill = lerp3(cool_north, {0.48f, 0.41f, 0.32f}, ceil_t * 0.55f) * (ao_k * dist_k * hemi_w);
         V3 fill_c = clamp_v3(throughput * sp.albedo * hemi_fill, 0.0f, 3.0f);
-        if (from_skin_spec) fill_c = apt_soft_clamp(fill_c, 1.1f, 2.0f);
+        if (from_skin_spec) fill_c = apt_soft_clamp(fill_c, 0.75f, 1.40f);
         if (started_skin_spec) spec_rad = spec_rad + fill_c;
         else rad = rad + fill_c;
       } else if (diff_bounce == 0 && hit.mat_id == 245u) {
@@ -474,9 +476,11 @@ void trace_single_path(
                                 0.0f, nee_cap);
           if (apt_mode && (sp.cls == BsdfClass::SkinSss || diff_bounce >= 1)) {
             const bool is_sk = (sp.cls == BsdfClass::SkinSss || from_skin_spec);
-            contrib = apt_soft_clamp(contrib, is_sk ? 1.3f : 2.6f, is_sk ? 2.5f : 4.8f);
+            contrib = apt_soft_clamp(contrib, is_sk ? 0.85f : 2.6f, is_sk ? 1.55f : 4.8f);
           }
-          if (started_skin_spec || (!apt_mode && bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss)) {
+          const bool skin_spec_nee = apt_mode ? (use_rw_sss && sp.cls == BsdfClass::SkinSss)
+                                              : (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss);
+          if (started_skin_spec || skin_spec_nee) {
             spec_rad = spec_rad + contrib;
           } else {
             rad = rad + contrib;
@@ -501,6 +505,7 @@ void trace_single_path(
         if (!trace_random_walk_sss(scene, hit, sp, rng, exit_hit, sss_w, ray_counter)) {
           break;
         }
+        const V3 th_pre = throughput;
         throughput = throughput * bsdf_w * sss_w;
         // Smooth vertex-interpolated exit normal + shallow-walk 4K/8K micro-relief transfer:
         // eliminates flat triangle faceting on skin AND brings pore/cristae/crease relief into diffuse SSS!
@@ -520,13 +525,17 @@ void trace_single_path(
           const V3 s_tr = eval_shadow_transmittance_bvh(scene, s_ray, hair_shadow_tint, ray_counter);
           if (s_tr.x > 1e-4f || s_tr.y > 1e-4f || s_tr.z > 1e-4f) {
             V3 contrib = clamp_v3(throughput * ks.radiance * s_tr * (exit_ndl * kInvPi / std::max(0.25f, ks.pdf)), 0.0f, 8.0f);
-            if (apt_mode) contrib = apt_soft_clamp(contrib, 3.0f, 5.5f);
+            if (apt_mode) contrib = apt_soft_clamp(contrib, 1.65f, 2.85f);
             rad = rad + contrib;
           }
         }
         // Cool-balanced Scandinavian indoor daylight wrap + sculptural Rembrandt window key on skin
         if (opt.env_preset == PtEnvPreset::ApartmentHannah) {
-          rad = rad + clamp_v3(throughput * apt_skin_indoor_fill(exit_n, exit_hit.ao, opt.light_yaw_deg), 0.0f, 3.0f);
+          const V3 sw_c{std::clamp(sss_w.x, sp.albedo.x * 0.55f, sp.albedo.x * 1.45f + 0.02f),
+                        std::clamp(sss_w.y, sp.albedo.y * 0.55f, sp.albedo.y * 1.45f + 0.02f),
+                        std::clamp(sss_w.z, sp.albedo.z * 0.55f, sp.albedo.z * 1.45f + 0.02f)};
+          rad = rad + clamp_v3(th_pre * bsdf_w * lerp3(sp.albedo, sw_c, 0.30f) *
+                               apt_skin_indoor_fill(exit_n, exit_hit.ao, opt.light_yaw_deg), 0.0f, 3.0f);
         }
         float pdf_out = 1.0f;
         wi = sample_cosine_hemisphere(exit_n, rng.next_f(), rng.next_f(), pdf_out);
@@ -550,13 +559,14 @@ void trace_single_path(
       ++diff_bounce;
     } else {
       throughput = throughput * bsdf_w;
-      // On `SkinSss` with RW-SSS, every non-`enter_sss` bounce IS a GGX/clearcoat epidermal specular reflection!
-      // In `apt_mode`, keep skin indirect specular inside A-Trous-denoised `rad` so indoor lamps/windows never cause fireflies.
+      // On `SkinSss` with RW-SSS, route epidermal specular into bilaterally denoised `spec_rad`
+      // so white grazing specular is never divided by dark skin albedo during A-Trous demodulation!
       if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss) {
-        if (!apt_mode) started_skin_spec = true;
+        started_skin_spec = true;
         from_skin_spec = true;
         prev_skin_spec_pdf = eval_skin_spec_pdf(sp, wo, wi, false);
       } else if (diff_bounce == 0 && sp.cls == BsdfClass::SkinSss) {
+        if (apt_mode && opt.enable_random_walk_sss) started_skin_spec = true;
         from_skin_spec = true;
         prev_skin_spec_pdf = 0.0f;
       } else if (bounce == 0 && opt.env_preset == PtEnvPreset::ClinicHannah && sp.cls == BsdfClass::WetMucosa) {
@@ -639,7 +649,8 @@ void run_atrous_wavelet_denoiser(
     int spp,
     int n_threads,
     float lens_r,
-    float focus_d) {
+    float focus_d,
+    bool apt_mode) {
   const size_t n = static_cast<size_t>(width) * static_cast<size_t>(height);
   std::vector<V3> illum_a(n), illum_b(n);
 
@@ -673,24 +684,47 @@ void run_atrous_wavelet_denoiser(
         for (int x = 1; x + 1 < width; ++x) {
           const size_t ci = static_cast<size_t>(y * width + x);
           if (aov[ci].hit_mask < 0.2f || aov[ci].protect_spec > 0.25f) continue;
-          float nb[8];
-          int nk = 0;
+          float nb[9], nr[9], ng[9], nbl[9];
+          int nk = 0, ns = 0;
+          const float cm = aov[ci].hit_mask;
+          const bool sil_px = apt_mode && ((cm > 0.52f && cm < 0.98f) || (cm > 0.02f && cm < 0.48f));
           for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx) {
               if (dx == 0 && dy == 0) continue;
-              nb[nk++] = luminance3(illum_a[static_cast<size_t>((y + dy) * width + (x + dx))]);
+              const size_t qi = static_cast<size_t>((y + dy) * width + (x + dx));
+              const V3& qv = illum_a[qi];
+              if (nk < 8) nb[nk++] = luminance3(qv);
+              if (ns < 8 && apt_mode && (sil_px || std::fabs(aov[qi].hit_mask - cm) <= 0.35f)) {
+                nr[ns] = qv.x; ng[ns] = qv.y; nbl[ns] = qv.z; ++ns;
+              }
             }
           }
-          std::sort(nb, nb + 8);
-          const float med_l = 0.5f * (nb[3] + nb[4]);
-          const float hi2_l = nb[6];
-          const float cur_l = luminance3(illum_a[ci]);
-          const float hi_mul = (aov[ci].hit_mask > 0.75f) ? 1.65f : 1.75f;
-          const float med_mul = (aov[ci].hit_mask > 0.75f) ? 2.05f : 2.15f;
+          auto sort_f = [](float* a, int m) noexcept { for (int i = 1; i < m; ++i) { float k = a[i]; int j = i - 1; while (j >= 0 && a[j] > k) { a[j + 1] = a[j]; --j; } a[j + 1] = k; } };
+          sort_f(nb, std::min(nk, 8));
+          const float med_l = 0.5f * (nb[3] + nb[4]), hi2_l = nb[6], cur_l = luminance3(illum_a[ci]);
+          const float hi_mul = (cm > 0.75f) ? 1.65f : 1.75f, med_mul = (cm > 0.75f) ? 2.05f : 2.15f;
+          V3 v = illum_a[ci];
           if (cur_l > std::max(0.24f, hi2_l * hi_mul) && cur_l > med_l * med_mul) {
-            const float tgt = std::max(med_l * 1.30f, hi2_l * 1.08f);
-            illum_clean[ci] = illum_a[ci] * (tgt / std::max(1e-5f, cur_l));
+            v = v * (std::max(med_l * 1.30f, hi2_l * 1.08f) / std::max(1e-5f, cur_l));
           }
+          if (const int n_s = std::min(ns, 8); apt_mode && n_s >= 3) {
+            sort_f(nr, n_s); sort_f(ng, n_s); sort_f(nbl, n_s);
+            const int mid = n_s / 2, hi = std::max(mid, n_s - 3), lo = std::min(mid, 1);
+            const V3 med_v{nr[mid], ng[mid], nbl[mid]};
+            auto clamp_ch = [&](float c, float clo, float cmed, float chi) noexcept -> float {
+              if (sil_px) return std::clamp(c, clo * 0.94f, chi * 1.05f + 0.01f);
+              if (c > std::max(0.18f, chi * 1.38f) && c > cmed * 1.60f) return std::max(cmed * 1.18f, chi * 1.05f);
+              return std::clamp(c, clo * 0.88f - 0.03f, chi * 1.12f + 0.03f);
+            };
+            const float cdev = std::fabs(v.x - med_v.x) + std::fabs(v.y - med_v.y) + std::fabs(v.z - med_v.z);
+            if (sil_px || cdev > std::max(0.26f, 0.40f * luminance3(med_v))) {
+              const V3 cv{clamp_ch(v.x, nr[lo], nr[mid], nr[hi]),
+                          clamp_ch(v.y, ng[lo], ng[mid], ng[hi]),
+                          clamp_ch(v.z, nbl[lo], nbl[mid], nbl[hi])};
+              v = sil_px ? cv : lerp3(cv, med_v, 0.45f);
+            }
+          }
+          illum_clean[ci] = v;
         }
       }
     }, 8u);
@@ -701,14 +735,15 @@ void run_atrous_wavelet_denoiser(
   //    High-spp 8K macros (`spp >= 56`) use 3 tight passes to preserve razor-sharp dermal pores, freckles & brow hairs!
   constexpr float kKernel[3] = {0.25f, 0.50f, 0.25f};
   const int steps[5] = {1, 2, 4, 8, 16};
-  const int base_passes = (spp >= 56) ? 3 : ((spp >= 32) ? 4 : 5);
-  const int num_passes = (spp >= 56 && lens_r > 0.002f) ? 4 : base_passes;
+  const int base_passes = apt_mode ? 4 : ((spp >= 56) ? 3 : ((spp >= 32) ? 4 : 5));
+  const int num_passes = (apt_mode || (spp >= 56 && lens_r > 0.002f)) ? (base_passes + 1) : base_passes;
 
   for (int pass = 0; pass < num_passes; ++pass) {
     const int st = steps[pass];
     const bool bg_bokeh_only = (pass >= base_passes);
-    const float lum_sigma = (spp >= 56 ? 0.34f : (spp >= 32 ? 0.44f : 0.68f)) +
-                            (spp >= 56 ? 0.18f : (spp >= 32 ? 0.22f : 0.32f)) * static_cast<float>(pass);
+    const float lum_sigma = apt_mode ? (0.58f + 0.24f * static_cast<float>(pass))
+                                     : ((spp >= 56 ? 0.34f : (spp >= 32 ? 0.44f : 0.68f)) +
+                                        (spp >= 56 ? 0.18f : (spp >= 32 ? 0.22f : 0.32f)) * static_cast<float>(pass));
 
     auto run_rows = [&](int y0, int y1) {
       for (int y = y0; y < y1; ++y) {
@@ -723,14 +758,15 @@ void run_atrous_wavelet_denoiser(
                                     ? (std::fabs(cp.depth - focus_d) / std::max(0.25f, cp.depth))
                                     : 0.0f;
           const float coc_01 = (defoc_m > 0.0f) ? smoothstep01(0.0012f, 0.0045f, lens_r * defoc_m) : 0.0f;
-          if (bg_bokeh_only && coc_01 < 0.15f) {
+          if (bg_bokeh_only && ((apt_mode && cp.hit_mask >= 0.75f) || (!apt_mode && coc_01 < 0.15f))) {
             illum_b[ci] = illum_a[ci];
             continue;
           }
           const V3 c_val = illum_a[ci];
           const float c_lum = luminance3(c_val);
           const float z_scale = 1.0f - 0.44f * cp.detail_edge;
-          const float z_tol = (0.026f * cp.depth + 0.0030f) * z_scale * (1.0f + 12.0f * coc_01);
+          const float z_tol = (apt_mode ? (0.042f * cp.depth + 0.0060f) : (0.026f * cp.depth + 0.0030f)) *
+                              z_scale * (1.0f + 12.0f * coc_01);
           const float c_anchor = (pass >= 2) ? (0.25f + 0.24f * cp.detail_edge * (1.0f - coc_01)) : 0.25f;
 
           V3 acc = c_val * c_anchor;
@@ -749,14 +785,15 @@ void run_atrous_wavelet_denoiser(
               if (std::fabs(np.hit_mask - cp.hit_mask) > 0.35f || np.protect_spec > 0.25f) continue;
 
               const float edge_k = std::max(cp.detail_edge, np.detail_edge);
-              const float n_sig0 = (spp >= 56 ? 42.0f : 38.0f) + 22.0f * edge_k;
-              const float a_sig0 = 16.5f + 10.5f * edge_k;
+              const float n_sig0 = apt_mode ? (14.0f + 10.0f * edge_k) : ((spp >= 56 ? 42.0f : 38.0f) + 22.0f * edge_k);
+              const float a_sig0 = apt_mode ? (9.5f + 6.5f * edge_k) : (16.5f + 10.5f * edge_k);
               const float n_sig = n_sig0 + (4.0f - n_sig0) * coc_01;
               const float a_sig = a_sig0 + (1.8f - a_sig0) * coc_01;
               const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * n_sig);
               const float wz = std::exp(-std::fabs(cp.depth - np.depth) / z_tol);
               const float wa = std::exp(-len3(cp.albedo - np.albedo) * a_sig);
-              const float l_sig = ((cp.hit_mask < 0.75f) ? (lum_sigma * 1.75f) : lum_sigma) * (1.0f + 1.8f * coc_01);
+              const float l_sig = ((cp.hit_mask < 0.75f) ? (lum_sigma * 1.75f) : (apt_mode ? (lum_sigma * 1.45f) : lum_sigma)) *
+                                  (1.0f + 1.8f * coc_01);
               const float wl = std::exp(-std::fabs(c_lum - luminance3(illum_a[ni])) / l_sig);
               const float w = ky * kKernel[dx + 1] * wn * wz * wa * wl;
               acc = acc + illum_a[ni] * w;
@@ -811,55 +848,50 @@ void run_atrous_wavelet_denoiser(
           }
           std::sort(nb_s, nb_s + 8);
           const float med_s = 0.5f * (nb_s[3] + nb_s[4]);
-          const float hi2_s = nb_s[6];
+          const float hi2_s = apt_mode ? nb_s[5] : nb_s[6];
           const float raw_luma = luminance3(sp_c);
-          if (raw_luma > std::max(0.12f, hi2_s * 1.60f) && raw_luma > med_s * 2.05f) {
-            const float tgt_s = std::max(med_s * 1.20f, hi2_s * 1.05f);
+          if (raw_luma > std::max(apt_mode ? 0.06f : 0.12f, hi2_s * (apt_mode ? 1.35f : 1.60f)) &&
+              raw_luma > med_s * (apt_mode ? 1.60f : 2.05f)) {
+            const float tgt_s = std::max(med_s * 1.15f, hi2_s * 1.04f);
             sp_c = sp_c * (tgt_s / std::max(1e-5f, raw_luma));
           }
-          const float nb_cap = std::max(med_s * 2.20f + 0.025f, hi2_s * 1.25f + 0.020f);
+          const float nb_cap = apt_mode ? std::max(med_s * 1.75f + 0.020f, hi2_s * 1.18f + 0.015f)
+                                        : std::max(med_s * 2.20f + 0.025f, hi2_s * 1.25f + 0.020f);
           const V3 nc = aov[i].normal;
           const float dc = aov[i].depth;
+          const float sp_nk = apt_mode ? 14.0f : 22.0f;
+          const float sp_dk = apt_mode ? (18.0f / std::max(1.0f, dc)) : 28.0f;
+          const float sp_ak = apt_mode ? 9.0f : 12.0f;
           V3 bsum = sp_c * 0.75f;
           float wsum = 0.75f;
+          auto add_sp_tap = [&](int qx, int qy, float bw, float nk, float dk, float ak) noexcept {
+            const size_t qi = static_cast<size_t>(qy * width + qx);
+            V3 sq = aov[qi].direct_spec;
+            const float ql = luminance3(sq);
+            if (ql > nb_cap) sq = sq * (nb_cap / std::max(1e-5f, ql));
+            const float wn = std::exp(-(1.0f - clamp01(dot3(nc, aov[qi].normal))) * nk);
+            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * dk);
+            const float wa_s = std::exp(-len3(aov[i].albedo - aov[qi].albedo) * ak);
+            const float wq = bw * wn * wd * wa_s;
+            bsum = bsum + sq * wq;
+            wsum += wq;
+          };
           for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx) {
-              if (dx == 0 && dy == 0) continue;
-              const size_t qi = static_cast<size_t>((y + dy) * width + (x + dx));
-              V3 sq = aov[qi].direct_spec;
-              const float ql = luminance3(sq);
-              if (ql > nb_cap) sq = sq * (nb_cap / std::max(1e-5f, ql));
-              const float nd = clamp01(dot3(nc, aov[qi].normal));
-              const float wn = std::exp(-(1.0f - nd) * 22.0f);
-              const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 28.0f);
-              const float wa_s = std::exp(-len3(aov[i].albedo - aov[qi].albedo) * 12.0f);
-              const float wq = ((dx == 0 || dy == 0) ? 0.55f : 0.30f) * wn * wd * wa_s;
-              bsum = bsum + sq * wq;
-              wsum += wq;
+              if (dx != 0 || dy != 0) add_sp_tap(x + dx, y + dy, (dx == 0 || dy == 0) ? 0.55f : 0.30f, sp_nk, sp_dk, sp_ak);
             }
           }
           for (int dy = -2; dy <= 2; dy += 2) {
             for (int dx = -2; dx <= 2; dx += 2) {
-              if (dx == 0 && dy == 0) continue;
-              const size_t qi = static_cast<size_t>((y + dy) * width + (x + dx));
-              V3 sq = aov[qi].direct_spec;
-              const float ql = luminance3(sq);
-              if (ql > nb_cap) sq = sq * (nb_cap / std::max(1e-5f, ql));
-              const float nd = clamp01(dot3(nc, aov[qi].normal));
-              const float wn = std::exp(-(1.0f - nd) * 26.0f);
-              const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 32.0f);
-              const float wa_s = std::exp(-len3(aov[i].albedo - aov[qi].albedo) * 14.0f);
-              const float wq = 0.20f * wn * wd * wa_s;
-              bsum = bsum + sq * wq;
-              wsum += wq;
+              if (dx != 0 || dy != 0) add_sp_tap(x + dx, y + dy, 0.20f, sp_nk + 4.0f, sp_dk * 1.15f, sp_ak + (apt_mode ? 1.0f : 2.0f));
             }
           }
           const float n_luma = luminance3(nsum * 0.125f);
           const float s_luma = luminance3(sp_c);
-          const float cap = n_luma * 1.42f + 0.020f;
+          const float cap = apt_mode ? (med_s * 1.55f + 0.022f) : (n_luma * 1.42f + 0.020f);
           if (s_luma > cap) sp_c = sp_c * (cap / std::max(1e-5f, s_luma));
           const V3 sp_bil = bsum * (1.0f / std::max(1e-4f, wsum));
-          const float sp_mix = (s_luma > n_luma * 1.25f + 0.015f) ? 0.85f : (0.58f - 0.18f * aov[i].detail_edge);
+          const float sp_mix = (s_luma > n_luma * 1.25f + 0.015f) ? 0.88f : (apt_mode ? 0.85f : (0.58f - 0.18f * aov[i].detail_edge));
           sp_c = lerp3(sp_c, sp_bil, sp_mix);
         }
         V3 out_px = diff_out + sp_c;
@@ -888,6 +920,33 @@ void run_atrous_wavelet_denoiser(
       }
     }
   }, 8u);
+
+  // 4. Convex-hull silhouette firefly clamp in indoor apartment mode (zero dotted arm-edge halos).
+  if (apt_mode && width > 2 && height > 2) {
+    for (size_t i = 0u; i < n; ++i) illum_b[i] = aov[i].radiance;
+    run_range(1u, static_cast<size_t>(height - 1), [&](size_t y0, size_t y1) {
+      for (int y = static_cast<int>(y0); y < static_cast<int>(y1); ++y) {
+        for (int x = 1; x + 1 < width; ++x) {
+          const size_t i = static_cast<size_t>(y * width + x);
+          const float hm = aov[i].hit_mask;
+          if (aov[i].protect_spec > 0.25f || !((hm > 0.52f && hm < 0.98f) || (hm > 0.02f && hm < 0.48f))) continue;
+          V3 lo{1e9f, 1e9f, 1e9f}, hi{0.0f, 0.0f, 0.0f};
+          for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+              if (dx == 0 && dy == 0) continue;
+              const V3& q = illum_b[static_cast<size_t>((y + dy) * width + (x + dx))];
+              lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+              hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+            }
+          }
+          const V3& c = illum_b[i];
+          aov[i].radiance = {std::clamp(c.x, lo.x * 0.94f, hi.x * 1.03f + 0.008f),
+                             std::clamp(c.y, lo.y * 0.94f, hi.y * 1.03f + 0.008f),
+                             std::clamp(c.z, lo.z * 0.94f, hi.z * 1.03f + 0.008f)};
+        }
+      }
+    }, 8u);
+  }
 }
 
 /// Phase L&H-4.8 Physical Separable Optical Lens Highlight Bloom / Veiling Glare:
@@ -934,30 +993,22 @@ void apply_optical_highlight_bloom(
     static constexpr float kW[4] = {0.26f, 0.21f, 0.11f, 0.05f};
     for (int iter = 0; iter < passes; ++iter) {
       bs::parallel_for_range(0u, static_cast<size_t>(h), [&](size_t y0, size_t y1) {
-        for (int y = static_cast<int>(y0); y < static_cast<int>(y1); ++y) {
+        for (int y = static_cast<int>(y0); y < static_cast<int>(y1); ++y)
           for (int x = 0; x < w; ++x) {
             V3 s = a[static_cast<size_t>(y * w + x)] * kW[0];
-            for (int k = 1; k <= 3; ++k) {
-              const int xm = std::max(0, x - k);
-              const int xp = std::min(w - 1, x + k);
-              s = s + (a[static_cast<size_t>(y * w + xm)] + a[static_cast<size_t>(y * w + xp)]) * kW[k];
-            }
+            for (int k = 1; k <= 3; ++k)
+              s = s + (a[static_cast<size_t>(y * w + std::max(0, x - k))] + a[static_cast<size_t>(y * w + std::min(w - 1, x + k))]) * kW[k];
             b[static_cast<size_t>(y * w + x)] = s;
           }
-        }
       }, 8u);
       bs::parallel_for_range(0u, static_cast<size_t>(h), [&](size_t y0, size_t y1) {
-        for (int y = static_cast<int>(y0); y < static_cast<int>(y1); ++y) {
+        for (int y = static_cast<int>(y0); y < static_cast<int>(y1); ++y)
           for (int x = 0; x < w; ++x) {
             V3 s = b[static_cast<size_t>(y * w + x)] * kW[0];
-            for (int k = 1; k <= 3; ++k) {
-              const int ym = std::max(0, y - k);
-              const int yp = std::min(h - 1, y + k);
-              s = s + (b[static_cast<size_t>(ym * w + x)] + b[static_cast<size_t>(yp * w + x)]) * kW[k];
-            }
+            for (int k = 1; k <= 3; ++k)
+              s = s + (b[static_cast<size_t>(std::max(0, y - k) * w + x)] + b[static_cast<size_t>(std::min(h - 1, y + k) * w + x)]) * kW[k];
             a[static_cast<size_t>(y * w + x)] = s;
           }
-        }
       }, 8u);
     }
   };
@@ -1253,14 +1304,11 @@ bool render_pathtraced_frame(
   std::vector<PtAovPixel> pub_aov(num_px);
   bs::parallel_for_range(0u, num_px, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
-      pub_aov[i].radiance = {aov[i].radiance.x, aov[i].radiance.y, aov[i].radiance.z};
-      pub_aov[i].direct_spec = {aov[i].direct_spec.x, aov[i].direct_spec.y, aov[i].direct_spec.z};
-      pub_aov[i].albedo = {aov[i].albedo.x, aov[i].albedo.y, aov[i].albedo.z};
-      pub_aov[i].normal = {aov[i].normal.x, aov[i].normal.y, aov[i].normal.z};
-      pub_aov[i].depth = aov[i].depth;
-      pub_aov[i].hit_mask = aov[i].hit_mask;
-      pub_aov[i].protect_spec = aov[i].protect_spec;
-      pub_aov[i].detail_edge = aov[i].detail_edge;
+      pub_aov[i] = {{aov[i].radiance.x, aov[i].radiance.y, aov[i].radiance.z},
+                    {aov[i].direct_spec.x, aov[i].direct_spec.y, aov[i].direct_spec.z},
+                    {aov[i].albedo.x, aov[i].albedo.y, aov[i].albedo.z},
+                    {aov[i].normal.x, aov[i].normal.y, aov[i].normal.z},
+                    aov[i].depth, aov[i].hit_mask, aov[i].protect_spec, aov[i].detail_edge};
     }
   }, 4096u);
   return finalize_pathtraced_aovs(pub_aov, cam, opt, out_rgba, out_stats);
@@ -1285,20 +1333,15 @@ bool finalize_pathtraced_aovs(
   std::vector<PixelAov> aov(num_px);
   bs::parallel_for_range(0u, num_px, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
-      aov[i].radiance = to_v3(aov_in[i].radiance);
-      aov[i].direct_spec = to_v3(aov_in[i].direct_spec);
-      aov[i].albedo = to_v3(aov_in[i].albedo);
-      aov[i].normal = to_v3(aov_in[i].normal);
-      aov[i].depth = aov_in[i].depth;
-      aov[i].hit_mask = aov_in[i].hit_mask;
-      aov[i].protect_spec = aov_in[i].protect_spec;
-      aov[i].detail_edge = aov_in[i].detail_edge;
+      aov[i] = {to_v3(aov_in[i].radiance), to_v3(aov_in[i].direct_spec), to_v3(aov_in[i].albedo), to_v3(aov_in[i].normal),
+                aov_in[i].depth, aov_in[i].hit_mask, aov_in[i].protect_spec, aov_in[i].detail_edge};
     }
   }, 4096u);
 
+  const bool apt_mode = (opt.env_preset == PtEnvPreset::ApartmentHannah || opt.hdri == PtHdriPreset::ApartmentDaylight);
   const float focus_d = (cam.focus_dist_m > 0.05f) ? cam.focus_dist_m : std::max(0.15f, len3(to_v3(cam.target) - to_v3(cam.eye)));
   if (opt.enable_denoiser) {
-    run_atrous_wavelet_denoiser(aov, W, H, opt.spp, n_threads, lens_r, focus_d);
+    run_atrous_wavelet_denoiser(aov, W, H, opt.spp, n_threads, lens_r, focus_d, apt_mode);
   } else {
     bs::parallel_for_range(0u, num_px, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) aov[i].radiance = aov[i].radiance + aov[i].direct_spec;
@@ -1314,17 +1357,18 @@ bool finalize_pathtraced_aovs(
     bs::parallel_for_range(0u, num_px, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) luma_buf[i] = luminance3(aov[i].radiance);
     }, 4096u);
+    const float hm_min = apt_mode ? 0.96f : 0.80f;
     bs::parallel_for_range(1u, static_cast<size_t>(H - 1), [&](size_t y0, size_t y1) {
       for (int y = static_cast<int>(y0); y < static_cast<int>(y1); ++y) {
         for (int x = 1; x + 1 < W; ++x) {
           const size_t ci = static_cast<size_t>(y * W + x);
-          if (aov[ci].hit_mask < 0.80f || aov[ci].protect_spec > 0.25f) continue;
+          if (aov[ci].hit_mask < hm_min || aov[ci].protect_spec > 0.25f) continue;
           const float c_l = luma_buf[ci];
           if (c_l < 1e-4f) continue;
           const float blur_l = 0.25f * (luma_buf[ci - 1u] + luma_buf[ci + 1u] +
                                         luma_buf[ci - static_cast<size_t>(W)] + luma_buf[ci + static_cast<size_t>(W)]);
           const float detail = std::clamp((c_l - blur_l) / std::max(0.05f, c_l), -0.35f, 0.35f);
-          const float sharp_k = (opt.spp >= 56) ? 0.020f : 0.028f;
+          const float sharp_k = apt_mode ? 0.012f : ((opt.spp >= 56) ? 0.020f : 0.028f);
           const float gain = 1.0f + detail * sharp_k;
           aov[ci].radiance = aov[ci].radiance * gain;
         }

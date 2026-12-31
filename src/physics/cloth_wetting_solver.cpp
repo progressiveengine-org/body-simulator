@@ -1344,11 +1344,62 @@ bool ClothWettingSolver::apply_wet_cloth_visual_attributes(bs::anatomy::Procedur
   m.vertex_ao.resize(nv_);
   const bool fill_f = m.vertex_fiber_oct.empty();
   if (fill_f) m.vertex_fiber_oct.resize(nv_ * 2u);
+
+  auto classify_fluid_tint = [](const ClothLiquidOpticsProps& lopt) noexcept -> float {
+    const float r = clamp01(lopt.tint_rgb[0]);
+    const float g = clamp01(lopt.tint_rgb[1]);
+    const float b = clamp01(lopt.tint_rgb[2]);
+    if (r > std::max(g, b) * 2.2f && g < 0.24f && b < 0.24f) return 1.0f;
+    const float yel = std::min(r, g) - b;
+    if (yel > 0.12f) return -clampf((yel - 0.12f) / 0.42f, 0.25f, 1.0f);
+    return 0.0f;
+  };
+
+  bool any_wet = false;
+  std::vector<float> tint_a(nv_, 0.0f);
+  std::vector<uint8_t> has_tint(nv_, 0u);
+  double tint_wsum = 0.0, tint_vsum = 0.0;
   for (size_t i = 0u; i < nv_; ++i) {
     m.vertex_ao[i] = to_u8((static_cast<float>(base_vertex_ao_[i]) / 255.0f) * wet_albedo_scale_[i]);
     if (fill_f) {
       const auto enc = bs::anatomy::encode_oct_fiber_i8(warp_dirs_[i][0], warp_dirs_[i][1], warp_dirs_[i][2]);
       m.vertex_fiber_oct[i * 2u] = enc[0]; m.vertex_fiber_oct[i * 2u + 1u] = enc[1];
+    }
+    const float sat = clamp01(saturation_01_[i]);
+    if (sat > 1e-4f) {
+      any_wet = true;
+      const uint32_t sp = (absorbed_species_id_[i] != 0u) ? absorbed_species_id_[i] : 1u;
+      const float tc = classify_fluid_tint(get_liquid_optics(sp));
+      tint_a[i] = tc;
+      has_tint[i] = 1u;
+      tint_vsum += static_cast<double>(tc) * static_cast<double>(sat);
+      tint_wsum += static_cast<double>(sat);
+    }
+  }
+  if (any_wet) {
+    // Propagate dominant fluid tint across dry border rings so triangle barycentric interpolation
+    // of uv.x = 2.0 + sat never crosses neutral/amber hue artifacts along a blood-stain perimeter.
+    std::vector<float> tint_b = tint_a;
+    std::vector<uint8_t> has_b = has_tint;
+    for (int pass = 0; pass < 3; ++pass) {
+      for (size_t i = 0u; i < nv_; ++i) {
+        if (has_tint[i] != 0u) continue;
+        float acc = 0.0f;
+        uint32_t cnt = 0u;
+        for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) {
+          const uint32_t nb = adj_neighbors_[sl];
+          if (has_tint[nb] != 0u) { acc += tint_a[nb]; ++cnt; }
+        }
+        if (cnt > 0u) { tint_b[i] = acc / static_cast<float>(cnt); has_b[i] = 1u; }
+      }
+      tint_a.swap(tint_b);
+      has_tint.swap(has_b);
+    }
+    const float dom_tint = (tint_wsum > 1e-9) ? static_cast<float>(tint_vsum / tint_wsum) : 0.0f;
+    m.vertex_uv.resize(nv_ * 2u);
+    for (size_t i = 0u; i < nv_; ++i) {
+      m.vertex_uv[i * 2u + 0u] = 2.0f + clamp01(saturation_01_[i]);
+      m.vertex_uv[i * 2u + 1u] = (has_tint[i] != 0u) ? tint_a[i] : dom_tint;
     }
   }
   if (m.normals.size() == nv_ * 3u) {

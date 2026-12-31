@@ -191,9 +191,9 @@ void apply_hannah_1to1_vertex_sculpt(
   hannah_spec.occiput_fwd_mm    = 25.0f;   // Balanced compact rounded occiput over upright cervical column
 
   hannah_spec.temple_dx_mm      = -1.6f;   // Balanced upper temples matching HEAD_3D + BODY_3D lateral forehead
-  hannah_spec.zygoma_dx_mm      = -2.0f;
-  hannah_spec.midcheek_dx_mm    = -2.6f;   // Gentle sub-zygomatic taper into heart-oval lower face
-  hannah_spec.jaw_dx_mm         = -3.8f;   // Smooth tapering feminine gonion (zero boxy square shelf)
+  hannah_spec.zygoma_dx_mm      = -1.4f;   // Dual-3D lateral zygomatic arch balance (+0.6 mm vs v2, locks ICP scale)
+  hannah_spec.midcheek_dx_mm    = -2.0f;   // Gentle sub-zygomatic taper balanced against HEAD_3D + BODY_3D cheeks
+  hannah_spec.jaw_dx_mm         = -3.5f;   // Smooth tapering feminine mandibular body balanced to dual-3D consensus
   hannah_spec.chin_dx_mm        = -4.5f;   // Graceful oval lower chin / parasymphysis fullness (avoid sharp V-pinch)
 
   hannah_spec.nose_dy_mm        =  3.9f;   // Refined nasal tip height (+0.81 mm upward consensus vs 2D refs & HEAD_3D)
@@ -412,7 +412,7 @@ void apply_hannah_1to1_vertex_sculpt(
     const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0042f * h_scale), 2.0f)) *
                             std::exp(-std::pow((ax - 0.0285f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
     p.z += ((0.00105f * up_lip_3d + 0.00058f * bow_peaks + 0.00046f * up_tub +
-             0.00130f * lo_lip_3d + 0.00060f * lo_ctr_plump + 0.00048f * phil_cols) * youth_w -
+             0.00072f * lo_lip_3d + 0.00042f * lo_ctr_plump + 0.00048f * phil_cols) * youth_w -
             0.00042f * comm_pkt) * h_scale;
     p.y += ((0.00072f * bow_peaks - 0.00038f * bow_dip - 0.00058f * lo_ctr_plump) * youth_w +
             0.00045f * comm_pkt * youth_w) * h_scale;

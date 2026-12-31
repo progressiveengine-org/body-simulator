@@ -6,6 +6,7 @@
 
 #include "anatomy/skeleton_rig.h"
 #include "core/parallel_for.h"
+#include "render/hannah_skin_detail.h"
 
 #include <algorithm>
 #include <array>
@@ -464,7 +465,8 @@ void refine_auricle_pinna_micro_shading(bs::anatomy::ProceduralBoneMesh& head) {
 void apply_body_and_limb_skin_atlas_and_relief(
     bs::anatomy::ProceduralSkeleton& skel,
     float head_collar_y,
-    float age_years) {
+    float age_years,
+    bool is_male_skin) {
   using J = bs::anatomy::RigJointId;
   using M = bs::anatomy::BoneMaterialKind;
   const float age_01 = clamp01((age_years - 20.0f) / 60.0f);
@@ -480,18 +482,47 @@ void apply_body_and_limb_skin_atlas_and_relief(
     if (part.vertex_ao.size() != nv) part.vertex_ao.assign(nv, 234u);
 
     float y_lo = 1e9f, y_hi = -1e9f;
-    double sx = 0.0, sz = 0.0;
+    double sx = 0.0, sy = 0.0, sz = 0.0;
+    Vec3 c_pel{}, c_thx{}, c_crv{};
+    size_t n_pel = 0u, n_thx = 0u, n_crv = 0u;
+    const bool has_tj = (part.vertex_joint_id.size() == nv);
+    const bool has_tjb = (part.vertex_joint_id_b.size() == nv), has_twa = (part.vertex_joint_w_a.size() == nv);
     for (size_t i = 0u; i < nv; ++i) {
       const Vec3 p = read_pos(part, i);
-      y_lo = std::min(y_lo, p.y);
-      y_hi = std::max(y_hi, p.y);
-      sx += p.x;
-      sz += p.z;
+      y_lo = std::min(y_lo, p.y); y_hi = std::max(y_hi, p.y);
+      sx += p.x; sy += p.y; sz += p.z;
+      if (has_tj) {
+        const uint8_t ja = part.vertex_joint_id[i], jb = has_tjb ? part.vertex_joint_id_b[i] : ja;
+        const uint8_t dj = (has_tjb && has_twa && part.vertex_joint_w_a[i] < 0.5f) ? jb : ja;
+        if (dj == static_cast<uint8_t>(J::PelvisRoot)) { c_pel = c_pel + p; ++n_pel; }
+        else if (dj == static_cast<uint8_t>(J::Thorax)) { c_thx = c_thx + p; ++n_thx; }
+        else if (dj == static_cast<uint8_t>(J::Cervical)) { c_crv = c_crv + p; ++n_crv; }
+      }
     }
     const float cx = static_cast<float>(sx / static_cast<double>(nv));
+    const float cy = static_cast<float>(sy / static_cast<double>(nv));
     const float cz = static_cast<float>(sz / static_cast<double>(nv));
+    const Vec3 c_tor{cx, cy, cz};
+    Vec3 ax_up{0.0f, 1.0f, 0.0f};
+    if (n_pel >= 8u && (n_crv >= 8u || n_thx >= 8u)) {
+      const Vec3 p_lo = c_pel * (1.0f / static_cast<float>(n_pel));
+      const Vec3 p_hi = (n_crv >= 8u) ? (c_crv * (1.0f / static_cast<float>(n_crv))) : (c_thx * (1.0f / static_cast<float>(n_thx)));
+      if (vlen(p_hi - p_lo) > 0.12f * hs) ax_up = vnorm(p_hi - p_lo, {0.0f, 1.0f, 0.0f});
+    }
+    // Preserve bit-exact world-Y in upright poses; use live Pelvis->Cervical axis in inverted/folded poses!
+    const bool torso_upright = (ax_up.y > 0.70f);
+    const Vec3 ref_r = (std::fabs(ax_up.x) < 0.85f) ? Vec3{1.0f, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, 1.0f};
+    const Vec3 ax_right = torso_upright ? Vec3{1.0f, 0.0f, 0.0f} : vnorm(ref_r - ax_up * vdot(ref_r, ax_up), {1.0f, 0.0f, 0.0f});
+    const Vec3 ax_fwd = torso_upright ? Vec3{0.0f, 0.0f, 1.0f} : vnorm(vcross(ax_right, ax_up), {0.0f, 0.0f, 1.0f});
+    float s_lo = 1e9f, s_hi = -1e9f;
+    if (!torso_upright) {
+      for (size_t i = 0u; i < nv; ++i) {
+        const float sv = vdot(read_pos(part, i) - c_tor, ax_up);
+        s_lo = std::min(s_lo, sv); s_hi = std::max(s_hi, sv);
+      }
+    }
     const float y_top = (head_collar_y < 1e8f) ? std::min(y_hi, head_collar_y + 0.025f * hs) : y_hi;
-    const float y_span = std::max(0.25f, y_top - y_lo);
+    const float y_span = torso_upright ? std::max(0.25f, y_top - y_lo) : std::max(0.25f, (s_hi - 0.020f * hs) - s_lo);
 
     part.vertex_uv.resize(nv * 2u, 0.0f);
     std::vector<float> raw_tu(nv, 0.5f);
@@ -500,19 +531,21 @@ void apply_body_and_limb_skin_atlas_and_relief(
     bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
     bool loc_disp = false;
     for (size_t i = b; i < e; ++i) {
-      const Vec3 p = read_pos(part, i);
-      const Vec3 n = read_nrm(part, i);
-      const float v_n = clamp01((p.y - y_lo) / y_span);
-      const float th = std::atan2(p.x - cx, p.z - cz);
+      const Vec3 p = read_pos(part, i), n = read_nrm(part, i), rel_t = p - c_tor;
+      const float v_n = torso_upright ? clamp01((p.y - y_lo) / y_span) : clamp01((vdot(rel_t, ax_up) - s_lo) / y_span);
+      const float dx_loc = torso_upright ? (p.x - cx) : vdot(rel_t, ax_right);
+      const float dz_loc = torso_upright ? (p.z - cz) : vdot(rel_t, ax_fwd);
+      const float nz_loc = torso_upright ? n.z : vdot(n, ax_fwd);
+      const float th = std::atan2(dx_loc, dz_loc);
       const float t_u = clamp01(0.5f + th / (2.0f * kPiMd));
       raw_tu[i] = t_u;
       part.vertex_uv[i * 2u + 0u] = std::clamp(kTileTorso.u0 + t_u * kTileTorso.uW, kTileTorso.u_a, kTileTorso.u_b);
       part.vertex_uv[i * 2u + 1u] = kTileTorso.v0 + v_n * kTileTorso.vH;
 
       // Subtle posterior spinal erector-spinae midline furrow & scapular border AO (strictly below neck collar!)
-      if (v_n > 0.20f && v_n < 0.86f && n.z < -0.25f) {
-        const float back_w = smoothstep01(-0.25f, -0.72f, n.z);
-        const float dx_m = std::fabs(p.x - cx) / hs;
+      if (v_n > 0.20f && v_n < 0.86f && nz_loc < -0.25f) {
+        const float back_w = smoothstep01(-0.25f, -0.72f, nz_loc);
+        const float dx_m = std::fabs(dx_loc) / hs;
         const float spine_ao = std::exp(-std::pow(dx_m / 0.022f, 2.0f)) * smoothstep01(0.22f, 0.36f, v_n) *
                                (1.0f - smoothstep01(0.74f, 0.86f, v_n)) * back_w;
         const float scap_ao = std::exp(-std::pow((dx_m - 0.088f) / 0.028f, 2.0f)) *
@@ -526,8 +559,8 @@ void apply_body_and_limb_skin_atlas_and_relief(
       if (ger_90 > 0.0f && !tor_locked[i] && v_n > 0.08f && v_n < 0.89f) {
         const float cth = std::cos(th);
         const float sth = std::sin(th);
-        const float front_w = smoothstep01(0.15f, 0.65f, n.z);
-        const float back_w = smoothstep01(0.15f, 0.65f, -n.z);
+        const float front_w = smoothstep01(0.15f, 0.65f, nz_loc);
+        const float back_w = smoothstep01(0.15f, 0.65f, -nz_loc);
         const float decol_e = smoothstep01(0.56f, 0.64f, v_n) * (1.0f - smoothstep01(0.80f, 0.86f, v_n)) * front_w;
         const float decol_w = std::sin(std::fabs(sth) * 110.0f + v_n * 85.0f) * decol_e;
         const float abd_e = smoothstep01(0.16f, 0.24f, v_n) * (1.0f - smoothstep01(0.44f, 0.50f, v_n)) *
@@ -559,6 +592,7 @@ void apply_body_and_limb_skin_atlas_and_relief(
     if (tor_disp.load(std::memory_order_relaxed)) recompute_interior_normals(part, tor_locked);
     const std::vector<uint8_t> all_active(part.indices.size() / 3u, 1u);
     unwrap_periodic_tile_seams(part, kTileTorso, raw_tu, all_active);
+    hannah_skin_detail::sculpt_female_nac_on_torso(skel, part, age_years, hs, is_male_skin);
   }
 
   // 2. Limbs (`Skin_IntegumentLimbs` -> Tile 1 Legs + Tile 2 Arms)
@@ -570,6 +604,7 @@ void apply_body_and_limb_skin_atlas_and_relief(
     if (part.vertex_ao.size() != nv) part.vertex_ao.assign(nv, 234u);
     const bool has_j = (part.vertex_joint_id.size() == nv);
     const bool has_jb = (part.vertex_joint_id_b.size() == nv);
+    const bool has_wa = (part.vertex_joint_w_a.size() == nv);
     const std::vector<uint8_t> locked = collect_open_boundary_lock(part);
 
     // 4 anatomical limb slots: 0=ArmL, 1=ArmR, 2=LegL, 3=LegR
@@ -586,8 +621,11 @@ void apply_body_and_limb_skin_atlas_and_relief(
       uint8_t slot = (p.x >= 0.0f) ? 2u : 3u;
       bool is_up_seg = true, is_blend = false, classified = false;
       if (has_j) {
-        const uint8_t ja = part.vertex_joint_id[i];
-        const uint8_t jb = has_jb ? part.vertex_joint_id_b[i] : ja;
+        const uint8_t ja_raw = part.vertex_joint_id[i];
+        const uint8_t jb_raw = has_jb ? part.vertex_joint_id_b[i] : ja_raw;
+        const bool swap_dom = (has_jb && has_wa && part.vertex_joint_w_a[i] < 0.5f && jb_raw != ja_raw);
+        const uint8_t ja = swap_dom ? jb_raw : ja_raw;
+        const uint8_t jb = swap_dom ? ja_raw : jb_raw;
         const bool a_ul = (ja == static_cast<uint8_t>(J::UpperArmL) || ja == static_cast<uint8_t>(J::ShoulderL)) ||
                           (ja == static_cast<uint8_t>(J::Thorax) &&
                            (jb == static_cast<uint8_t>(J::ShoulderL) || jb == static_cast<uint8_t>(J::UpperArmL)));
@@ -618,7 +656,9 @@ void apply_body_and_limb_skin_atlas_and_relief(
                      (ja == static_cast<uint8_t>(J::LowerLegR) && jb == static_cast<uint8_t>(J::ThighR));
         } else if (ja == static_cast<uint8_t>(J::PelvisRoot) || ja == static_cast<uint8_t>(J::Lumbar)) {
           // Upper-hip / trochanteric limb cuff vertices weighted to Pelvis ALWAYS belong to Legs, never Arms!
-          slot = (p.x >= 0.0f) ? 2u : 3u;
+          if (jb == static_cast<uint8_t>(J::ThighL)) slot = 2u;
+          else if (jb == static_cast<uint8_t>(J::ThighR)) slot = 3u;
+          else slot = (p.x >= 0.0f) ? 2u : 3u;
           is_up_seg = true;
           classified = true;
         }
@@ -1196,9 +1236,11 @@ MicroDisplacementReport apply_head_micro_displacement(
         const float lip_mask  = ch[3];
         const float cav_occ   = mi[2];
 
-        // 1. Sculpted 3D Cupid's-bow vermilion white-roll border ridge (+0.36 mm catchlight ridge!)
+        // 1. Sculpted 3D Cupid's-bow vermilion white-roll border ridge strictly along upper lip Cupid's bow
+        //    (eliminates protruding lower-lip chalk ring while keeping authentic delicate upper bow highlight!)
         const float lip_border = 4.0f * lip_mask * (1.0f - lip_mask);
-        float disp_m = 0.00036f * lip_border;
+        const float upper_bow = smoothstep01(0.354f, 0.366f, v) * (1.0f - smoothstep01(0.022f, 0.036f, adu));
+        float disp_m = 0.00022f * lip_border * upper_bow;
 
         // 2. Real 3D geometric furrows inside deep wrinkles, pores, nasolabial & glabellar grooves!
         if (cav_occ < 0.90f) {
@@ -1396,7 +1438,14 @@ MicroDisplacementReport apply_head_micro_displacement(
           }
         }
         }, 512u);
-        // Wide Neighborhood-Max Hidden Upper-Neck Recess (`32 mm` XZ max + `>15 mm` above rim)
+        // Wide Neighborhood-Max Hidden Upper-Neck Recess (`32 mm` XZ max + `>15 mm` above rim; upright torso only!)
+        bool torso_neck_upright = true;
+        if (live_torso->vertex_joint_id.size() == tnv) {
+          double y_pel_s = 0.0; size_t pel_c = 0u;
+          for (size_t j = 0u; j < tnv; ++j) if (live_torso->vertex_joint_id[j] == 0u) { y_pel_s += live_torso->positions[j * 3u + 1u]; ++pel_c; }
+          if (pel_c >= 8u && (y_pel_s / static_cast<double>(pel_c)) > static_cast<double>(neck_y_lo) - 0.12) torso_neck_upright = false;
+        }
+        if (torso_neck_upright) {
         bs::parallel_for_range(0u, tnv, [&](size_t b, size_t e) {
         for (size_t j = b; j < e; ++j) {
           const Vec3 tp = rtp(static_cast<uint32_t>(j));
@@ -1419,6 +1468,7 @@ MicroDisplacementReport apply_head_micro_displacement(
           }
         }
         }, 256u);
+        }
       }
     }
 
@@ -1428,7 +1478,8 @@ MicroDisplacementReport apply_head_micro_displacement(
     rep.tris_after = p.indices.size() / 3u;
     rep.executed = true;
   }
-  apply_body_and_limb_skin_atlas_and_relief(skel, head_collar_y, opt.age_years);
+  const bool is_male_skin = (maps.face_chromo_rgba.size() >= 4u && maps.face_chromo_rgba[2] > 128u);
+  apply_body_and_limb_skin_atlas_and_relief(skel, head_collar_y, opt.age_years, is_male_skin);
   return rep;
 }
 

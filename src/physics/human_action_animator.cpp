@@ -42,12 +42,12 @@ constexpr std::array<JointRom, kJoints> kRomDeg{{
     {{-145.f,  -85.f,   -8.f}, {  0.f,  85.f,   8.f}},  // 11 ForearmR
     {{ -75.f,  -20.f,  -30.f}, { 70.f,  20.f,  25.f}},  // 12 HandL
     {{ -75.f,  -20.f,  -25.f}, { 70.f,  20.f,  30.f}},  // 13 HandR
-    {{-130.f,  -45.f,  -20.f}, { 60.f,  45.f,  60.f}},  // 14 ThighL
-    {{-130.f,  -45.f,  -60.f}, { 60.f,  45.f,  20.f}},  // 15 ThighR
+    {{-135.f,  -45.f,  -20.f}, { 60.f,  45.f,  60.f}},  // 14 ThighL (deep squat hip flexion)
+    {{-135.f,  -45.f,  -60.f}, { 60.f,  45.f,  20.f}},  // 15 ThighR
     {{   0.f,  -15.f,   -4.f}, {145.f,  15.f,   4.f}},  // 16 LowerLegL
     {{   0.f,  -15.f,   -4.f}, {145.f,  15.f,   4.f}},  // 17 LowerLegR
-    {{ -25.f,  -20.f,  -25.f}, { 50.f,  20.f,  25.f}},  // 18 FootL
-    {{ -25.f,  -20.f,  -25.f}, { 50.f,  20.f,  25.f}},  // 19 FootR
+    {{ -38.f,  -20.f,  -25.f}, { 50.f,  20.f,  25.f}},  // 18 FootL (deep squat dorsiflexion)
+    {{ -38.f,  -20.f,  -25.f}, { 50.f,  20.f,  25.f}},  // 19 FootR
 }};
 
 using Cat = HumanActionCategory;
@@ -119,6 +119,10 @@ constexpr std::array<ActionMetadata, kHumanActionCount> kActionCatalog{{
     {Aid::InspectForearmWound, "inspect_forearm_wound", "Inspect Forearm Wound", Cat::ClinicalBioFluid, "Ctrl+3", false, 3.0f, true},
     {Aid::TamponadePressWound, "tamponade_press_wound", "Tamponade Press Wound", Cat::ClinicalBioFluid, "Ctrl+4", true, 3.2f, true},
     {Aid::SalivaSwallow, "saliva_swallow", "Saliva Swallow", Cat::ClinicalBioFluid, "Ctrl+5", false, 1.6f, true},
+    {Aid::UrinationSeatedContact, "urination_seated_contact", "Urination Seated Contact", Cat::ClinicalBioFluid, "Ctrl+Shift+1", true, 4.0f, false},
+    {Aid::UrinationSeatedHover, "urination_seated_hover", "Urination Seated Hover", Cat::ClinicalBioFluid, "Ctrl+Shift+2", true, 4.0f, false},
+    {Aid::UrinationDeepSquat, "urination_deep_squat", "Urination Deep Squat", Cat::ClinicalBioFluid, "Ctrl+Shift+3", true, 4.0f, false},
+    {Aid::UrinationRimPerchSquat, "urination_rim_perch_squat", "Urination Rim Perch Squat", Cat::ClinicalBioFluid, "Ctrl+Shift+4", true, 4.0f, false},
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
     {Aid::AutonomicArousalBreath, "autonomic_arousal_breath", "Autonomic Arousal Breath", Cat::ClinicalBioFluid, "Ctrl+8", true, 3.2f, true},
     {Aid::PerinealSelfCheck, "perineal_self_check", "Perineal Self Check", Cat::ClinicalBioFluid, "Ctrl+9", true, 3.8f, false},
@@ -144,6 +148,8 @@ constexpr ActionHotkeyBinding kHotkeyBindings[] = {
     {Aid::GarmentPeelRemove, "7", ModAlt, "Alt+7"}, {Aid::HairFlipSlow, "8", ModAlt, "Alt+8"},
     {Aid::HipSway, "9", ModAlt, "Alt+9"},
     {Aid::UrinationSquat, "1", ModCtrl, "Ctrl+1"}, {Aid::UrinationStand, "2", ModCtrl, "Ctrl+2"},
+    {Aid::UrinationSeatedContact, "1", ModCtrl | ModShift, "Ctrl+Shift+1"}, {Aid::UrinationSeatedHover, "2", ModCtrl | ModShift, "Ctrl+Shift+2"},
+    {Aid::UrinationDeepSquat, "3", ModCtrl | ModShift, "Ctrl+Shift+3"}, {Aid::UrinationRimPerchSquat, "4", ModCtrl | ModShift, "Ctrl+Shift+4"},
     {Aid::InspectForearmWound, "3", ModCtrl, "Ctrl+3"}, {Aid::TamponadePressWound, "4", ModCtrl, "Ctrl+4"},
     {Aid::SalivaSwallow, "5", ModCtrl, "Ctrl+5"}, {Aid::DeepBreath, "6", ModCtrl, "Ctrl+6"},
     {Aid::ShiverCold, "7", ModCtrl, "Ctrl+7"},
@@ -185,7 +191,10 @@ constexpr SlugAlias kSlugAliases[] = {
     {"carry_garment", Aid::GarmentHoldCarry}, {"hold_garment", Aid::GarmentHoldCarry},
     {"drop_garment", Aid::GarmentDropToss}, {"toss_garment", Aid::GarmentDropToss},
     {"put_on_garment", Aid::GarmentPutOnWear}, {"dress", Aid::GarmentPutOnWear},
-    {"inspect_garment", Aid::GarmentInspectHeld},
+    {"inspect_garment", Aid::GarmentInspectHeld}, {"diagnostic_wide_squat", Aid::UrinationSquat},
+    {"seated_toilet_contact", Aid::UrinationSeatedContact}, {"seated_toilet_hover", Aid::UrinationSeatedHover},
+    {"deep_floor_squat", Aid::UrinationDeepSquat}, {"toilet_rim_perch_squat", Aid::UrinationRimPerchSquat},
+    {"standing_forward_aimed", Aid::UrinationStand},
 };
 
 enum class UpperMaskKind : uint8_t { BothArmsAndTorso = 0u, RightArmAndHead, RightArmOnly, LeftArmAndHead, HeadOnly };
@@ -193,7 +202,7 @@ enum class UpperMaskKind : uint8_t { BothArmsAndTorso = 0u, RightArmAndHead, Rig
 struct EvalSample {
   std::array<std::array<float, 3>, kJoints> j{};
   std::array<float, 3> root_rot{0.0f, 0.0f, 0.0f};
-  float pelvis_y = 0.0f, airborne_y = 0.0f, spin_yaw_rad = 0.0f;
+  float pelvis_y = 0.0f, airborne_y = 0.0f, spin_yaw_rad = 0.0f, foot_support_y = kPostureFloorSurfaceY;
   float breath_override = -1.0f, blink_override = -1.0f, micro_life_scale = 1.0f;
   bool left_grounded = true, right_grounded = true;
   GarmentLifecycleStage garment_stage = GarmentLifecycleStage::None;
@@ -378,9 +387,23 @@ float joint_upper_mask_weight(UpperMaskKind mask, size_t j) noexcept {
   return 0.0f;
 }
 
+EvalSample eval_urinary_posture_sample(
+    UrinaryPostureKind kind, const UrinaryPostureControl* opt_ctrl, float time_s) noexcept {
+  UrinaryPostureControl c = (opt_ctrl != nullptr) ? *opt_ctrl : UrinaryPostureControl{};
+  c.kind = kind;
+  const UrinaryPostureSolution sol = evaluate_urinary_posture_biomechanics(c);
+  EvalSample s{};
+  s.j = sol.rig_pose.joint_euler_deg; s.root_rot = sol.rig_pose.root_rot_deg;
+  s.pelvis_y = sol.rig_pose.pelvis_y_offset_m; s.foot_support_y = sol.rig_pose.foot_support_y_m;
+  s.left_grounded = sol.rig_pose.left_foot_grounded; s.right_grounded = sol.rig_pose.right_foot_grounded;
+  if (kind != UrinaryPostureKind::DiagnosticWideSquat) s.j[kThorax][0] += 0.6f * std::sin(time_s * 1.15f);
+  return s;
+}
+
 EvalSample eval_action_sample(
     HumanActionId action, float time_s, float dur_s,
-    float ext_gait_phase_rad, bool use_ext_gait_phase) noexcept {
+    float ext_gait_phase_rad, bool use_ext_gait_phase,
+    const UrinaryPostureControl* opt_urinary_ctrl = nullptr) noexcept {
   const float d = std::max(0.25f, dur_s);
   const auto& meta = human_action_metadata(action);
   const float t_mod = meta.looping ? std::fmod(std::max(0.0f, time_s), d) : std::clamp(time_s, 0.0f, d);
@@ -804,13 +827,17 @@ EvalSample eval_action_sample(
       set_j(s, kUpperArmR, -68.f * sw, -16.f * sw, -32.f * sw); set_j(s, kForearmR, -92.f * sw, 18.f * sw, 0.f); return s;
     }
 
-    // 8. Clinical & BioFluid-Coupled Actions (5 baseline + 2 FULL)
+    // 8. Clinical & BioFluid-Coupled Actions (9 baseline + 2 FULL)
     case Aid::UrinationSquat:
       s.pelvis_y = -0.44f; s.root_rot = {22.f, 0.f, 0.f}; set_spine_x(s, 16.f, 10.f, -8.f, -4.f);
       set_arms_sym(s, -42.f, -18.f, 16.f, -56.f); set_legs_sym(s, -98.f, 20.f, 28.f, 110.f, -22.f); return s;
     case Aid::UrinationStand:
+      if (opt_urinary_ctrl != nullptr) return eval_urinary_posture_sample(UrinaryPostureKind::StandingForwardAimed, opt_urinary_ctrl, time_s);
       s.root_rot = {-3.f, 0.f, 0.f}; set_spine_x(s, -2.f, 2.f, 14.f, 10.f);
       set_arms_sym(s, -14.f, -26.f, 6.f, -42.f); set_legs_sym(s, -2.f, 6.f, 10.f, 4.f, 0.f); return s;
+    case Aid::UrinationSeatedContact: case Aid::UrinationSeatedHover:
+    case Aid::UrinationDeepSquat: case Aid::UrinationRimPerchSquat:
+      return eval_urinary_posture_sample(*action_id_to_urinary_posture(action), opt_urinary_ctrl, time_s);
     case Aid::InspectForearmWound: {
       const float e = hold_env(u, 0.22f, 0.78f), rot = std::sin(u * 2.f * kTwoPi) * 16.f * e;
       set_j(s, kThorax, 6.f * e, -6.f * e, 0.f); set_j(s, kCervical, 20.f * e, 14.f * e, -4.f * e); set_j(s, kCranium, 16.f * e, 12.f * e, -4.f * e);
@@ -1007,9 +1034,22 @@ HumanActionFrame evaluate_human_action_pose(
   f.left_foot_grounded = s.left_grounded;
   f.right_foot_grounded = s.right_grounded;
   f.active_base_action = action;
-  f.garment_stage = s.garment_stage;
-  f.garment_progress_01 = s.garment_progress_01;
+  f.garment_stage = s.garment_stage; f.garment_progress_01 = s.garment_progress_01;
+  f.foot_support_y_m = s.foot_support_y; f.active_urinary_posture = action_id_to_urinary_posture(action);
   if (meta.upper_body_layerable) { f.active_upper_action = action; f.upper_layer_weight_01 = 1.0f; }
+  return f;
+}
+
+HumanActionFrame evaluate_urinary_posture_pose(
+    UrinaryPostureKind posture, const UrinaryPostureControl& ctrl, float time_s) noexcept {
+  const float safe_t = std::isfinite(time_s) ? std::max(0.0f, time_s) : 0.0f;
+  EvalSample s = eval_urinary_posture_sample(posture, &ctrl, safe_t);
+  clamp_human_pose_to_rom(s.j); s.j[kPelvis] = {0.0f, 0.0f, 0.0f};
+  HumanActionFrame f{};
+  f.joint_euler_deg = s.j; f.root_rot_deg = s.root_rot; f.pelvis_y_offset_m = s.pelvis_y;
+  f.foot_support_y_m = s.foot_support_y; f.left_foot_grounded = s.left_grounded; f.right_foot_grounded = s.right_grounded;
+  f.breath_01 = clamp01(0.5f - 0.5f * std::cos(safe_t * 1.5f)); f.blink_01 = compute_blink_01(std::fmod(safe_t, 3.8f));
+  f.active_base_action = urinary_posture_to_action_id(posture); f.active_urinary_posture = posture;
   return f;
 }
 
@@ -1041,6 +1081,7 @@ void HumanActionController::reset(const std::array<float, 3>& world_pos_m, float
   has_click_gaze_target_ = false; click_gaze_target_m_ = {0.f, 0.f, 0.f};
   has_prev_output_ = false; prev_raw_ = PoseState{}; prev_out_ = PoseState{};
   out_vel_ = PoseState{}; offset_x_ = PoseState{}; offset_v_ = PoseState{};
+  has_custom_urinary_ctrl_ = false; urinary_posture_ctrl_ = UrinaryPostureControl{};
   current_frame_ = evaluate_human_action_pose(Aid::IdleBreathe, 0.0f);
   current_frame_.world_pos_m = world_pos_m_;
   current_frame_.world_yaw_rad = world_yaw_rad_;
@@ -1063,7 +1104,7 @@ void HumanActionController::trigger_action(HumanActionId action, bool force_rest
 void HumanActionController::cancel_actions() noexcept {
   locked_base_action_.reset(); active_upper_action_.reset();
   base_action_time_s_ = 0.0f; upper_action_time_s_ = 0.0f; prev_spin_angle_rad_ = 0.0f;
-  has_click_gaze_target_ = false;
+  has_click_gaze_target_ = false; has_custom_urinary_ctrl_ = false;
 }
 
 void HumanActionController::absorb_transition_offset(const PoseState& next_raw) noexcept {
@@ -1260,7 +1301,8 @@ HumanActionFrame HumanActionController::step(float dt_s, const RealtimeInputStat
   EvalSample base{};
   if (locked_base_action_.has_value()) {
     const auto& meta = human_action_metadata(*locked_base_action_);
-    base = eval_action_sample(*locked_base_action_, base_action_time_s_, meta.default_duration_s, gait_phase_rad_, manual_loco);
+    const UrinaryPostureControl* uptr = has_custom_urinary_ctrl_ ? &urinary_posture_ctrl_ : nullptr;
+    base = eval_action_sample(*locked_base_action_, base_action_time_s_, meta.default_duration_s, gait_phase_rad_, manual_loco, uptr);
     if (*locked_base_action_ == Aid::JumpAndLand) jump_y_m_ = base.airborne_y;
     if (*locked_base_action_ == Aid::SpinPirouette) {
       world_yaw_rad_ += (base.spin_yaw_rad - prev_spin_angle_rad_);
@@ -1418,6 +1460,8 @@ HumanActionFrame HumanActionController::step(float dt_s, const RealtimeInputStat
   f.active_base_action = active_base_action_; f.active_upper_action = active_upper_action_;
   f.upper_layer_weight_01 = upper_blend_01_;
   f.garment_stage = base.garment_stage; f.garment_progress_01 = base.garment_progress_01;
+  f.foot_support_y_m = base.foot_support_y;
+  f.active_urinary_posture = action_id_to_urinary_posture(active_base_action_);
   current_frame_ = f;
   return f;
 }

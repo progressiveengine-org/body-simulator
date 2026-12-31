@@ -364,9 +364,10 @@ enum class WardrobeItemId : uint8_t {
   TailoredDenimJeans = 17u,
   SilkLoungeRobe = 18u,
   PlushTerryBathTowel = 19u,
-  // Accessory (1)
+  // Accessory (1) & Everyday Underwear (1)
   GymWristWraps = 20u,
-  Count = 21u,
+  WhiteCottonPanties = 21u,
+  Count = 22u,
 };
 
 inline constexpr size_t kWardrobeItemCount = static_cast<size_t>(WardrobeItemId::Count);
@@ -384,7 +385,8 @@ enum class WardrobeOutfitId : uint8_t {
   EverydayDenimCasual = 9u,
   HomeLoungeMorning = 10u,
   PostShowerWrap = 11u,
-  Count = 12u,
+  WhitePantiesBarefoot = 12u,
+  Count = 13u,
 };
 
 inline constexpr size_t kWardrobeOutfitCount = static_cast<size_t>(WardrobeOutfitId::Count);

@@ -454,6 +454,99 @@ int main() {
 #endif
   }
 
+  // 8. Six Ergonomic Bathroom & Urodynamic Postures + Smooth Transitions
+  {
+    const UrinaryPostureKind all_postures[] = {
+        UrinaryPostureKind::DiagnosticWideSquat,
+        UrinaryPostureKind::SeatedToiletContact,
+        UrinaryPostureKind::SeatedToiletHover,
+        UrinaryPostureKind::DeepFloorSquat,
+        UrinaryPostureKind::ToiletRimPerchSquat,
+        UrinaryPostureKind::StandingForwardAimed,
+    };
+    for (UrinaryPostureKind pk : all_postures) {
+      const HumanActionId aid = urinary_posture_to_action_id(pk);
+      const auto rev = action_id_to_urinary_posture(aid);
+      require(rev.has_value() && *rev == pk, "bijective posture <-> HumanActionId mapping");
+      const auto f = evaluate_urinary_posture_pose(pk, UrinaryPostureControl{}, 0.5f);
+      check_frame_finite_and_in_rom(f, urinary_posture_slug(pk));
+      require(f.active_urinary_posture == pk, "active_urinary_posture matches");
+    }
+
+    // 8a. Preserve existing DiagnosticWideSquat (UrinationSquat) 100% intact.
+    const auto f_diag = evaluate_human_action_pose(HumanActionId::UrinationSquat, 0.0f);
+    require(std::fabs(f_diag.pelvis_y_offset_m - (-0.44f)) < 1e-4f, "DiagnosticWideSquat pelvis_y preserved");
+    require(std::fabs(f_diag.root_rot_deg[0] - 22.0f) < 1e-3f, "DiagnosticWideSquat root_rot_x preserved");
+    require(std::fabs(f_diag.joint_euler_deg[14][0] - (-98.0f)) < 1e-3f, "DiagnosticWideSquat hip preserved");
+    require(std::fabs(f_diag.joint_euler_deg[16][0] - 110.0f) < 1e-3f, "DiagnosticWideSquat knee preserved");
+    require(std::fabs(f_diag.joint_euler_deg[18][0] - (-22.0f)) < 1e-3f, "DiagnosticWideSquat ankle preserved");
+
+    // 8b. SeatedToiletContact vs SeatedToiletHover clearance & knee/hip biomechanics.
+    const auto f_seat = evaluate_urinary_posture_pose(UrinaryPostureKind::SeatedToiletContact);
+    UrinaryPostureControl hov_c{};
+    hov_c.hover_clearance_m = 0.050f;
+    const auto f_hov = evaluate_urinary_posture_pose(UrinaryPostureKind::SeatedToiletHover, hov_c);
+    require(std::fabs(f_seat.joint_euler_deg[14][0] - (-92.0f)) < 2.0f &&
+                std::fabs(f_seat.joint_euler_deg[16][0] - 92.0f) < 2.0f,
+            "SeatedToiletContact hip/knee ~92 deg");
+    require(std::fabs(f_seat.foot_support_y_m - 0.004f) < 1e-4f, "SeatedToiletContact floor y=0.004 m");
+    require(f_hov.pelvis_y_offset_m > f_seat.pelvis_y_offset_m + 0.040f,
+            "SeatedToiletHover holds pelvis cleanly above seated rim height");
+    require(f_hov.root_rot_deg[0] > f_seat.root_rot_deg[0] + 6.0f,
+            "SeatedToiletHover leans pelvis/trunk further forward for CoM balance");
+
+    // 8c. DeepFloorSquat & ToiletRimPerchSquat full-flexion joint angles and foot elevations.
+    const auto f_deep = evaluate_urinary_posture_pose(UrinaryPostureKind::DeepFloorSquat);
+    const auto f_perch = evaluate_urinary_posture_pose(UrinaryPostureKind::ToiletRimPerchSquat);
+    for (const auto* sq : {&f_deep, &f_perch}) {
+      const float hip_f = -sq->joint_euler_deg[14][0];
+      const float knee_f = sq->joint_euler_deg[16][0];
+      const float ank_d = -sq->joint_euler_deg[18][0];
+      require(hip_f >= 118.0f && hip_f <= 132.0f, "deep squat hip flexion in [118, 132] deg");
+      require(knee_f >= 128.0f && knee_f <= 142.0f, "deep squat knee flexion in [128, 142] deg");
+      require(ank_d >= 28.0f && ank_d <= 36.0f, "deep squat ankle dorsiflexion in [28, 36] deg");
+    }
+    require(std::fabs(f_deep.foot_support_y_m - 0.004f) < 1e-4f, "DeepFloorSquat foot_y == 0.004 m");
+    require(std::fabs(f_perch.foot_support_y_m - 0.420f) < 1e-4f, "ToiletRimPerchSquat foot_y == 0.42 m");
+
+    // 8d. StandingForwardAimed steering response + smooth controller transitions across all 6 postures.
+    UrinaryPostureControl st_aim{};
+    st_aim.kind = UrinaryPostureKind::StandingForwardAimed;
+    st_aim.pelvic_anterior_tilt_deg = 16.0f;
+    st_aim.labial_tension_alignment_01 = 0.95f;
+    st_aim.manual_skill_01 = 0.95f;
+    const auto f_un = evaluate_urinary_posture_pose(UrinaryPostureKind::StandingForwardAimed, UrinaryPostureControl{});
+    const auto f_aim = evaluate_urinary_posture_pose(UrinaryPostureKind::StandingForwardAimed, st_aim);
+    require(f_aim.root_rot_deg[0] > f_un.root_rot_deg[0] + 6.0f,
+            "StandingForwardAimed anterior pelvic tilt pitches pelvis root forward");
+
+    require(parse_hotkey_chord("Ctrl+Shift+1") == HumanActionId::UrinationSeatedContact, "Ctrl+Shift+1 chord");
+    require(parse_hotkey_chord("Ctrl+Shift+2") == HumanActionId::UrinationSeatedHover, "Ctrl+Shift+2 chord");
+    require(parse_hotkey_chord("Ctrl+Shift+3") == HumanActionId::UrinationDeepSquat, "Ctrl+Shift+3 chord");
+    require(parse_hotkey_chord("Ctrl+Shift+4") == HumanActionId::UrinationRimPerchSquat, "Ctrl+Shift+4 chord");
+    require(parse_human_action("seated_toilet_contact") == HumanActionId::UrinationSeatedContact, "seated alias");
+    require(parse_human_action("toilet_rim_perch_squat") == HumanActionId::UrinationRimPerchSquat, "rim perch alias");
+
+    HumanActionController ctrl{};
+    constexpr float kDt = 1.0f / 60.0f;
+    HumanActionFrame prev = ctrl.step(kDt, RealtimeInputState{});
+    float worst_posture_delta = 0.0f;
+    for (UrinaryPostureKind pk : all_postures) {
+      UrinaryPostureControl pc = (pk == UrinaryPostureKind::StandingForwardAimed) ? st_aim : UrinaryPostureControl{};
+      ctrl.trigger_urinary_posture(pk, pc, true);
+      for (int i = 0; i < 60; ++i) {
+        const auto cur = ctrl.step(kDt, RealtimeInputState{});
+        check_frame_finite_and_in_rom(cur, "urinary_posture_transition");
+        worst_posture_delta = std::max(worst_posture_delta, max_frame_angle_delta(prev, cur));
+        prev = cur;
+      }
+      require(ctrl.active_urinary_posture() == pk, "controller settled in requested urinary posture");
+    }
+    require(worst_posture_delta < 14.0f, "6-posture transition sequence smoothly bounded (< 14 deg/frame)");
+    std::printf("[PASS] 8. Six ergonomic bathroom/urodynamic postures & smooth transitions (worst delta = %.2f deg).\n",
+                static_cast<double>(worst_posture_delta));
+  }
+
   std::printf("=== ALL HUMAN ACTION ANIMATOR TESTS PASSED ===\n");
   return 0;
 }

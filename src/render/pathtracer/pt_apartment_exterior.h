@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Photorealistic Exterior Balcony, Sunlit European Trees & Courtyard Neighborhood Backdrop
- * for Hannah's 1:1 Metric Modern Scandinavian Apartment (`10.0 x 7.5 x 2.80 m`).
+ * Photorealistic Baunatal Neighborhood Exterior, Sunlit Summer Trees & Balcony
+ * for Hannah's 1:1 Metric Modern Apartment (`10.0 x 7.5 x 2.80 m` + East Twin Wing `x <= 17.2 m`).
  *
- * All geometry sits strictly OUTSIDE the canonical apartment envelope
- * `[0.0..10.0] x [0.0..2.80] x [0.0..7.5]` (translated by `origin_x, floor_y, origin_z`),
- * preserving open direct morning sunlight corridors through West, North, and East windows:
+ * All geometry sits strictly OUTSIDE the merged apartment envelope
+ * `[0.0..18.5] x [0.0..2.80] x [0.0..7.5]` (translated by `origin_x, floor_y, origin_z`),
+ * preserving unobstructed direct sunlight corridors across West, North, and East windows:
  *   1. West private Scandinavian slatted-oak balcony (`x in [-1.55, -0.05]`, `z in [0.60, 6.90]`)
- *      with matte-charcoal steel guardrail, pickets, wooden bench, bistro table, and herb planters.
- *   2. Six multi-branching sunlit European silver-birch & linden trees (`x < -2.8`, `z < -2.8`,
- *      `x > 12.2`) rising from courtyard ground (`y = floor_y - 3.20 m`) into window-level canopies.
- *   3. Sunlit German/Scandinavian courtyard paving, garden lawns, ground-floor building skirt,
- *      and 10 distant 2-story stucco townhouses with pitched terracotta clay roofs.
+ *      with matte-charcoal steel guardrail, pickets, oak bench, bistro table, and herb planters.
+ *   2. Fifteen dense, multi-canopy summer European trees (silver birch, summer linden, and
+ *      broad Hessian oak) strictly outside `x < -2.6`, `z < -3.0`, `x > 19.6`, with deep shaded
+ *      interior foliage cores and warm sunlit outer leaf sprays across both wings.
+ *   3. Sunlit Baunatal courtyard paving, garden lawns, curbs, ground-floor building skirt, and
+ *      eighteen varied 2-story German mineral-plaster townhouses with 18 cm deep recessed windows,
+ *      terracotta geranium flower boxes, overhanging rafter eaves, zinc gutters/downspouts,
+ *      interlocking terracotta & anthracite roofs, ridge cap tiles, dormers, and flashed chimneys.
  *
  * Strictly English ASCII only; no unary vector negation.
  */
@@ -145,36 +148,39 @@ inline void add_herb_planter(
                  r_top + 0.012f, r_top + 0.014f, 10, kTerracottaRoof, 0.55f, 0.94f, true);
   b.add_cylinder({cx, y_base + pot_h - 0.030f, cz}, {cx, y_base + pot_h - 0.018f, cz},
                  r_top * 0.88f, r_top * 0.88f, 8, kTurnedOakWood, 0.14f, 0.52f, true);
-  std::array<F3, 5> stem_base{}, stem_tip{};
-  for (int st = 0; st < 5; ++st) {
-    const float ang = static_cast<float>(st) * 1.256637f + ext_rand(s) * 0.45f;
-    const float sp = r_top * (0.45f + 0.50f * ext_rand(s));
-    const float sh = shrub_h * (0.64f + 0.36f * ext_rand(s));
+  std::array<F3, 6> stem_base{}, stem_tip{};
+  for (int st = 0; st < 6; ++st) {
+    const float ang = static_cast<float>(st) * 1.047198f + ext_rand(s) * 0.42f;
+    const float sp = r_top * (0.42f + 0.54f * ext_rand(s));
+    const float sh = shrub_h * (0.60f + 0.40f * ext_rand(s));
     stem_base[static_cast<size_t>(st)] = {cx + std::cos(ang) * r_top * 0.18f, y_base + pot_h - 0.02f, cz + std::sin(ang) * r_top * 0.18f};
     stem_tip[static_cast<size_t>(st)]  = {cx + std::cos(ang) * sp, y_base + pot_h + sh, cz + std::sin(ang) * sp};
     b.add_cylinder(stem_base[static_cast<size_t>(st)], stem_tip[static_cast<size_t>(st)], 0.008f, 0.004f, 4, kClinicWoodTrim, 0.35f, 0.78f);
   }
   for (int k = 0; k < leaf_count; ++k) {
-    const size_t si = static_cast<size_t>(k % 5);
-    const float t = 0.32f + 0.68f * ext_rand(s);
+    const size_t si = static_cast<size_t>(k % 6);
+    const float t = 0.28f + 0.72f * ext_rand(s);
     const F3 anchor{stem_base[si][0] + (stem_tip[si][0] - stem_base[si][0]) * t,
                     stem_base[si][1] + (stem_tip[si][1] - stem_base[si][1]) * t,
                     stem_base[si][2] + (stem_tip[si][2] - stem_base[si][2]) * t};
     const float th = ext_rand(s) * 6.2831853f;
-    const float off = 0.014f + 0.045f * ext_rand(s);
+    const float off = 0.014f + 0.052f * ext_rand(s);
     const float lx = anchor[0] + std::cos(th) * off;
-    const float ly = anchor[1] + (ext_rand(s) - 0.35f) * 0.045f;
+    const float ly = anchor[1] + (ext_rand(s) - 0.35f) * 0.048f;
     const float lz = anchor[2] + std::sin(th) * off;
-    const float sz = 0.018f + 0.015f * ext_rand(s);
+    const float sz = 0.020f + 0.016f * ext_rand(s);
     const float yaw = th + (ext_rand(s) - 0.5f) * 0.8f, pit = (ext_rand(s) - 0.25f) * 1.10f;
     const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pit), sp = std::sin(pit);
-    const F3 rt{cy * sz * 0.56f, sp * sz * 0.26f, sy * sz * 0.56f};
+    const F3 rt{cy * sz * 0.58f, sp * sz * 0.26f, sy * sz * 0.58f};
     const F3 up{(0.0f - sy) * sp * sz * 1.25f, cp * sz * 1.25f, cy * sp * sz * 1.25f};
-    const bool tip = (t > 0.72f && (k % 3 == 0));
+    const bool bloom = (t > 0.76f && (k % 9 == 0));
+    const bool tip = (!bloom && t > 0.68f && (k % 3 == 0));
+    const uint8_t mat_l = bloom ? kBotanicalLeaf : (tip ? kBirchFoliage : kBotanicalLeaf);
+    const float u_l = bloom ? (2.15f + 0.65f * ext_rand(s))
+                            : (tip ? (0.42f + 0.38f * ext_rand(s)) : (0.28f + 0.45f * ext_rand(s)));
     b.add_quad({lx - rt[0], ly - rt[1], lz - rt[2]}, {lx + up[0], ly + up[1], lz + up[2]},
                {lx + rt[0], ly + rt[1], lz + rt[2]}, {lx - up[0], ly - up[1], lz - up[2]},
-               tip ? kBirchFoliage : kBotanicalLeaf,
-               tip ? (0.42f + 0.38f * ext_rand(s)) : (0.30f + 0.45f * ext_rand(s)), 1.0f, 0.90f);
+               mat_l, u_l, 1.0f, 0.88f);
   }
 }
 
@@ -248,161 +254,199 @@ inline void build_west_balcony(const ExtBuilder& b) {
   b.add_box(-1.42f, 0.43f, 0.92f, -1.10f, 0.46f, 1.24f, kDarkAnodizedMetal, 0.28f, 0.90f);
   b.add_box(-1.38f, -0.016f, 5.46f, -0.94f, 0.22f, 5.90f, kTurnedOakWood, 0.26f, 0.90f, zg);
 
-  add_herb_planter(b, -1.26f, 0.46f,   1.08f, 0.11f, 0.15f, 0.26f, 0.34f, 26, 0xA101u);  // W1 north herb pot
-  add_herb_planter(b, -1.18f, -0.016f, 2.98f, 0.14f, 0.20f, 0.36f, 0.54f, 34, 0xA202u);  // W1 south rosemary pot
-  add_herb_planter(b, -1.16f, 0.22f,   5.68f, 0.14f, 0.21f, 0.42f, 0.72f, 40, 0xA303u);  // W2 bedroom olive pot
-  add_herb_planter(b, -1.22f, -0.016f, 6.42f, 0.13f, 0.18f, 0.36f, 0.62f, 30, 0xA404u);  // W2 south herb pot
+  add_herb_planter(b, -1.26f, 0.46f,   1.08f, 0.11f, 0.15f, 0.26f, 0.36f, 36, 0xA101u);  // W1 north herb pot
+  add_herb_planter(b, -1.18f, -0.016f, 2.98f, 0.14f, 0.20f, 0.36f, 0.56f, 44, 0xA202u);  // W1 south rosemary pot
+  add_herb_planter(b, -1.16f, 0.22f,   5.68f, 0.14f, 0.21f, 0.42f, 0.74f, 52, 0xA303u);  // W2 bedroom olive pot
+  add_herb_planter(b, -1.22f, -0.016f, 6.42f, 0.13f, 0.18f, 0.36f, 0.64f, 40, 0xA404u);  // W2 south herb pot
 }
 
-// 2. Multi-Branching Sunlit European Silver-Birch & Linden Courtyard Trees
+// 2. Dense Multi-Canopy Summer German Courtyard Trees (0 = Silver Birch, 1 = Linden, 2 = Oak)
 inline void add_courtyard_tree(
     const ExtBuilder& b, float cx, float ground_y, float cz,
-    float height_m, float crown_rad, bool is_birch, int leaf_cards, uint32_t seed) {
+    float height_m, float crown_rad, int species, int leaf_cards, uint32_t seed) {
   using namespace pt_env_mat;
   using namespace pt_apt_mat;
   uint32_t s = seed;
+  const bool is_birch = (species == 0);
+  const bool is_oak = (species == 2);
   const uint8_t bark_mat = is_birch ? kBirchBark : kClinicWoodTrim;
-  const uint8_t twig_mat = kClinicWoodTrim;  // Fine dark-brown birch/linden outer shoots
-  const float bark_ao = is_birch ? 0.90f : 0.78f;  // Strictly < 0.945 for natural linden brown bark
-  const float lean_x = (ext_rand(s) - 0.5f) * 0.22f, lean_z = (ext_rand(s) - 0.5f) * 0.22f;
+  const uint8_t twig_mat = kClinicWoodTrim;
+  const float bark_ao = is_birch ? 0.90f : (is_oak ? 0.70f : 0.76f);
+  const float lean_x = (ext_rand(s) - 0.5f) * 0.26f, lean_z = (ext_rand(s) - 0.5f) * 0.26f;
+
   const F3 p0{cx, ground_y, cz};
-  const F3 p1{cx + lean_x * 0.35f, ground_y + height_m * 0.34f, cz + lean_z * 0.35f};
-  const F3 p2{cx + lean_x * 0.75f, ground_y + height_m * 0.66f, cz + lean_z * 0.75f};
-  const F3 p3{cx + lean_x,         ground_y + height_m * 0.92f, cz + lean_z};
-  const float rb = is_birch ? 0.112f : 0.162f;
-  b.add_cylinder(p0, p1, rb, rb * 0.78f, 6, bark_mat, 0.50f, bark_ao);
-  b.add_cylinder(p1, p2, rb * 0.78f, rb * 0.48f, 6, bark_mat, 0.50f, bark_ao);
+  const F3 p1{cx + lean_x * 0.34f, ground_y + height_m * 0.32f, cz + lean_z * 0.34f};
+  const F3 p2{cx + lean_x * 0.72f, ground_y + height_m * 0.62f, cz + lean_z * 0.72f};
+  const F3 p3{cx + lean_x,         ground_y + height_m * 0.89f, cz + lean_z};
+  const float rb = is_birch ? 0.125f : (is_oak ? 0.210f : 0.172f);
+  b.add_cylinder(p0, p1, rb * 1.15f, rb * 0.80f, 6, bark_mat, 0.50f, bark_ao);
+  b.add_cylinder(p1, p2, rb * 0.80f, rb * 0.48f, 6, bark_mat, 0.50f, bark_ao);
   b.add_cylinder(p2, p3, rb * 0.48f, rb * 0.16f, 5, bark_mat, 0.50f, bark_ao);
 
   auto clamp_crown = [&](F3 pt) noexcept -> F3 {
     const float dx = pt[0] - cx, dz = pt[2] - cz, d_xz = std::sqrt(dx * dx + dz * dz);
-    if (d_xz > crown_rad * 0.96f) {
-      const float sc = (crown_rad * 0.96f) / d_xz;
+    if (d_xz > crown_rad * 0.98f) {
+      const float sc = (crown_rad * 0.98f) / d_xz;
       pt[0] = cx + dx * sc;
       pt[2] = cz + dz * sc;
     }
     return pt;
   };
 
-  struct TwigSeg { F3 a, b; float rad; };
-  std::vector<TwigSeg> twigs;
-  const int n_boughs = is_birch ? 11 : 15;
+  struct FoliageLobe { F3 center; float rx, ry, rz; };
+  std::vector<FoliageLobe> lobes;
+  const int n_boughs = is_birch ? 13 : (is_oak ? 15 : 14);
   const int n_subs = is_birch ? 3 : 4;
-  twigs.reserve(static_cast<size_t>(n_boughs * (1 + 2 * n_subs) + 10));
+  lobes.reserve(static_cast<size_t>(n_boughs * (1 + n_subs) + 12));
+
   for (int i = 0; i < n_boughs; ++i) {
-    const float frac = (is_birch ? 0.45f : 0.40f) + (is_birch ? 0.040f : 0.034f) * static_cast<float>(i);
-    const float ang = static_cast<float>(i) * 2.399963f + ext_rand(s) * 0.35f;
-    const float reach = crown_rad * (0.52f + 0.28f * ext_rand(s)) * (1.06f - 0.24f * (frac - 0.42f));
+    const float frac = (is_birch ? 0.40f : 0.36f) + (is_birch ? 0.038f : 0.035f) * static_cast<float>(i);
+    const float ang = static_cast<float>(i) * 2.399963f + ext_rand(s) * 0.36f;
+    const float env_r = 1.08f - 0.30f * std::max(0.0f, frac - 0.42f);
+    const float reach = crown_rad * (0.50f + 0.34f * ext_rand(s)) * env_r;
     const F3 b0{cx + lean_x * frac, ground_y + height_m * frac, cz + lean_z * frac};
-    const F3 b1 = clamp_crown({b0[0] + std::cos(ang) * reach, b0[1] + reach * (0.24f + 0.20f * ext_rand(s)),
+    const F3 b1 = clamp_crown({b0[0] + std::cos(ang) * reach,
+                               b0[1] + reach * (is_oak ? (0.14f + 0.22f * ext_rand(s)) : (0.24f + 0.20f * ext_rand(s))),
                                b0[2] + std::sin(ang) * reach});
-    b.add_cylinder(b0, b1, rb * 0.27f, rb * 0.11f, 5, bark_mat, 0.50f, bark_ao);
-    const F3 bm{b0[0] + (b1[0] - b0[0]) * 0.36f, b0[1] + (b1[1] - b0[1]) * 0.36f, b0[2] + (b1[2] - b0[2]) * 0.36f};
-    twigs.push_back({bm, b1, is_birch ? 0.12f : 0.15f});
+    b.add_cylinder(b0, b1, rb * 0.28f, rb * 0.11f, 5, bark_mat, 0.50f, bark_ao);
+    // Inner canopy massing lobe along mid-bough for natural shaded foliage core
+    const F3 mid_b{b0[0] + (b1[0] - b0[0]) * 0.56f, b0[1] + (b1[1] - b0[1]) * 0.56f, b0[2] + (b1[2] - b0[2]) * 0.56f};
+    const float base_lr = crown_rad * (is_birch ? 0.25f : (is_oak ? 0.34f : 0.30f));
+    lobes.push_back({mid_b, base_lr * 0.95f, base_lr * 0.72f, base_lr * 0.95f});
+
     for (int sub = 0; sub < n_subs; ++sub) {
-      const float t_b = 0.28f + 0.68f * (static_cast<float>(sub) / static_cast<float>(std::max(1, n_subs - 1)));
+      const float t_b = 0.26f + 0.70f * (static_cast<float>(sub) / static_cast<float>(std::max(1, n_subs - 1)));
       const F3 s0{b0[0] + (b1[0] - b0[0]) * t_b, b0[1] + (b1[1] - b0[1]) * t_b, b0[2] + (b1[2] - b0[2]) * t_b};
-      const float sa = ang + ((static_cast<float>(sub) - 0.5f * static_cast<float>(n_subs - 1)) * 0.54f) +
-                       (ext_rand(s) - 0.5f) * 0.32f;
-      const float sl = reach * (0.44f + 0.24f * ext_rand(s));
-      const float rise = is_birch ? (sl * (0.04f + 0.18f * ext_rand(s))) : (sl * (0.14f + 0.20f * ext_rand(s)));
+      const float sa = ang + ((static_cast<float>(sub) - 0.5f * static_cast<float>(n_subs - 1)) * 0.58f) +
+                       (ext_rand(s) - 0.5f) * 0.30f;
+      const float sl = reach * (0.42f + 0.24f * ext_rand(s));
+      const float rise = is_birch ? (sl * (0.04f + 0.18f * ext_rand(s))) : (sl * (0.12f + 0.22f * ext_rand(s)));
       const F3 s1 = clamp_crown({s0[0] + std::cos(sa) * sl, s0[1] + rise, s0[2] + std::sin(sa) * sl});
-      b.add_cylinder(s0, s1, rb * 0.11f, 0.0065f, 4, twig_mat, 0.38f, 0.78f);
-      twigs.push_back({s0, s1, is_birch ? 0.13f : 0.16f});
-      // Delicate birch weeping outer shoot or forked linden terminal twig
-      const float ta = sa + ((sub % 2 == 0) ? 0.40f : -0.40f);
-      const float tl = sl * 0.68f;
-      const float trise = is_birch ? (-tl * (0.34f + 0.30f * ext_rand(s))) : (tl * (0.08f + 0.16f * ext_rand(s)));
+      b.add_cylinder(s0, s1, rb * 0.10f, 0.0065f, 4, twig_mat, 0.36f, 0.76f);
+
+      // Outer terminal shoot (weeping graceful arch on silver birch, spreading boughlet on oak/linden)
+      const float ta = sa + ((sub % 2 == 0) ? 0.42f : -0.42f);
+      const float tl = sl * 0.62f;
+      const float trise = is_birch ? (-tl * (0.36f + 0.32f * ext_rand(s))) : (tl * (0.06f + 0.18f * ext_rand(s)));
       const F3 s2 = clamp_crown({s1[0] + std::cos(ta) * tl, s1[1] + trise, s1[2] + std::sin(ta) * tl});
-      b.add_cylinder(s1, s2, 0.0065f, 0.0035f, 3, twig_mat, 0.36f, 0.76f);
-      twigs.push_back({s1, s2, is_birch ? 0.12f : 0.15f});
+      b.add_cylinder(s1, s2, 0.0065f, 0.0035f, 3, twig_mat, 0.34f, 0.74f);
+
+      const F3 lc{0.48f * s1[0] + 0.52f * s2[0], 0.48f * s1[1] + 0.52f * s2[1], 0.48f * s1[2] + 0.52f * s2[2]};
+      const float lr = base_lr * (0.68f + 0.42f * ext_rand(s));
+      lobes.push_back({lc, lr, is_birch ? (lr * 1.12f) : (lr * 0.78f), lr});
     }
   }
-  // Crown leader apex twigs around p3 so top silhouette stays lushly feathered
-  const int n_apex = is_birch ? 4 : 6;
+
+  // Crown apex billowing sub-crowns so treetop silhouettes stay full, feathered, and organic
+  const int n_apex = is_birch ? 5 : 7;
   for (int ap = 0; ap < n_apex; ++ap) {
     const float aa = static_cast<float>(ap) * (6.2831853f / static_cast<float>(n_apex)) + ext_rand(s) * 0.45f;
-    const F3 s0{p2[0] + (p3[0] - p2[0]) * 0.60f, p2[1] + (p3[1] - p2[1]) * 0.60f, p2[2] + (p3[2] - p2[2]) * 0.60f};
-    const F3 s1 = clamp_crown({p3[0] + std::cos(aa) * crown_rad * 0.42f, p3[1] + height_m * 0.07f,
-                               p3[2] + std::sin(aa) * crown_rad * 0.42f});
-    b.add_cylinder(s0, s1, rb * 0.10f, 0.0045f, 3, twig_mat, 0.36f, 0.78f);
-    twigs.push_back({s0, s1, 0.13f});
+    const F3 s0{p2[0] + (p3[0] - p2[0]) * 0.55f, p2[1] + (p3[1] - p2[1]) * 0.55f, p2[2] + (p3[2] - p2[2]) * 0.55f};
+    const F3 s1 = clamp_crown({p3[0] + std::cos(aa) * crown_rad * 0.44f, p3[1] + height_m * 0.07f,
+                               p3[2] + std::sin(aa) * crown_rad * 0.44f});
+    b.add_cylinder(s0, s1, rb * 0.09f, 0.0045f, 3, twig_mat, 0.34f, 0.76f);
+    const float ar = crown_rad * (is_birch ? 0.28f : 0.34f);
+    lobes.push_back({s1, ar, ar * 0.88f, ar});
   }
+  lobes.push_back({{p3[0], p3[1] + height_m * 0.06f, p3[2]}, crown_rad * 0.32f, crown_rad * 0.28f, crown_rad * 0.32f});
 
-  // Lush full-summer twig-clinging botanical leaf sprays (4-leaf birch / 6-leaf lush summer linden, diag <= 0.124 m)
-  const int n_twigs = static_cast<int>(twigs.size());
-  const int spray_sz = is_birch ? 4 : 6;
+  // Dense multi-layered clumped summer leaf sprays with dark shaded canopy core & sunlit outer tips
+  const int n_lobes = static_cast<int>(lobes.size());
+  const int spray_sz = is_birch ? 6 : 8;
   const float inv_cr = 1.0f / std::max(0.5f, crown_rad);
-  F3 spray_ctr{cx, ground_y + height_m * 0.65f, cz};
+  F3 spray_ctr{cx, ground_y + height_m * 0.62f, cz};
   float spray_az = 0.0f;
+
   for (int k = 0; k < leaf_cards; ++k) {
     const int in_spray = k % spray_sz;
     if (in_spray == 0) {
-      const auto& tw = twigs[static_cast<size_t>((k / spray_sz) % n_twigs)];
-      const float along = 0.04f + 0.96f * ext_rand(s);
-      const float a1 = ext_rand(s) * 6.2831853f, a2 = (ext_rand(s) - 0.5f) * 3.1415926f;
-      const float off = tw.rad * (0.10f + 0.85f * std::sqrt(ext_rand(s)));
-      spray_ctr = clamp_crown({tw.a[0] + (tw.b[0] - tw.a[0]) * along + std::cos(a1) * std::cos(a2) * off,
-                               tw.a[1] + (tw.b[1] - tw.a[1]) * along + std::sin(a2) * off * 0.80f,
-                               tw.a[2] + (tw.b[2] - tw.a[2]) * along + std::sin(a1) * std::cos(a2) * off});
+      const auto& lb = lobes[static_cast<size_t>((k / spray_sz) % n_lobes)];
+      const float a1 = ext_rand(s) * 6.2831853f;
+      const float cz_u = 2.0f * ext_rand(s) - 1.0f;
+      const float st_u = std::sqrt(std::max(0.0f, 1.0f - cz_u * cz_u));
+      const float rr = std::cbrt(ext_rand(s));
+      spray_ctr = clamp_crown({lb.center[0] + std::cos(a1) * st_u * rr * lb.rx,
+                               lb.center[1] + cz_u * rr * lb.ry,
+                               lb.center[2] + std::sin(a1) * st_u * rr * lb.rz});
       spray_az = a1;
     }
     const float sub_a = spray_az + static_cast<float>(in_spray) * (6.2831853f / static_cast<float>(spray_sz)) +
-                        (ext_rand(s) - 0.5f) * 0.58f;
-    const float sub_r = (in_spray == 0) ? (0.015f * ext_rand(s)) : (0.032f + 0.056f * ext_rand(s));
+                        (ext_rand(s) - 0.5f) * 0.62f;
+    const float sub_r = (in_spray == 0) ? (0.018f * ext_rand(s)) : (0.042f + 0.078f * ext_rand(s));
     const F3 lp = clamp_crown({spray_ctr[0] + std::cos(sub_a) * sub_r,
-                               spray_ctr[1] + (ext_rand(s) - 0.48f) * 0.068f,
+                               spray_ctr[1] + (ext_rand(s) - 0.46f) * 0.095f,
                                spray_ctr[2] + std::sin(sub_a) * sub_r});
-    const float w_lf = (is_birch ? 0.047f : 0.050f) + 0.0065f * ext_rand(s);
-    const float l_lf = std::min(0.0615f, w_lf * (1.13f + 0.11f * ext_rand(s)));
-    const float yaw = sub_a + (ext_rand(s) - 0.5f) * 1.25f;
-    const float pit = (ext_rand(s) - 0.42f) * 1.35f;
+
+    const float w_lf = (is_birch ? 0.048f : (is_oak ? 0.064f : 0.058f)) + 0.013f * ext_rand(s);
+    const float l_lf = w_lf * (is_birch ? (1.20f + 0.14f * ext_rand(s)) : (1.14f + 0.14f * ext_rand(s)));
+    const float yaw = sub_a + (ext_rand(s) - 0.5f) * 1.45f;
+    const float pit = (ext_rand(s) - 0.40f) * 1.42f;
     const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pit), sp = std::sin(pit);
-    const F3 ax_u{cy * w_lf, sp * 0.28f * w_lf, sy * w_lf};
+    const F3 ax_u{cy * w_lf, sp * 0.30f * w_lf, sy * w_lf};
     const F3 ax_v{(0.0f - sy) * cp * l_lf, sp * l_lf, cy * cp * l_lf};
-    const float sh = std::clamp((lp[1] - (ground_y + height_m * 0.36f)) / std::max(1.0f, height_m * 0.60f), 0.0f, 1.0f);
+
+    const float sh = std::clamp((lp[1] - (ground_y + height_m * 0.34f)) / std::max(1.0f, height_m * 0.62f), 0.0f, 1.0f);
     const float r_frac = std::clamp(std::hypot(lp[0] - cx, lp[2] - cz) * inv_cr, 0.0f, 1.0f);
-    const float sun_exp = std::clamp(0.55f * r_frac + 0.45f * sh, 0.0f, 1.0f);
-    const bool deep = (!is_birch && (sun_exp < 0.60f || (k % 3 != 0))) ||
-                      (is_birch && (sun_exp < 0.42f || (r_frac < 0.48f && in_spray == 0) || (k % 5 == 0)));
+    const float sun_exp = std::clamp(0.50f * r_frac + 0.50f * sh, 0.0f, 1.0f);
+    const bool core_shade = (sun_exp < 0.46f) || (r_frac < 0.42f && sh < 0.68f);
+    const bool sunlit_tip = (!core_shade) && ((is_birch && (sun_exp > 0.58f || (k % 3 == 0))) ||
+                                              (!is_birch && (sun_exp > 0.68f && (k % 3 != 0))));
+
+    const uint8_t lmat = sunlit_tip ? kBirchFoliage : kBotanicalLeaf;
+    const float lu = sunlit_tip ? (0.30f + 0.56f * sun_exp)
+                                : (core_shade ? (0.08f + 0.22f * sun_exp) : (0.34f + 0.46f * sun_exp));
+    const float lao = sunlit_tip ? (0.86f + 0.10f * sun_exp)
+                                 : (core_shade ? (0.54f + 0.18f * sun_exp) : (0.76f + 0.14f * sun_exp));
+
     b.add_quad({lp[0] - ax_v[0], lp[1] - ax_v[1], lp[2] - ax_v[2]},
                {lp[0] + ax_u[0], lp[1] + ax_u[1], lp[2] + ax_u[2]},
                {lp[0] + ax_v[0], lp[1] + ax_v[1], lp[2] + ax_v[2]},
                {lp[0] - ax_u[0], lp[1] - ax_u[1], lp[2] - ax_u[2]},
-               deep ? kBotanicalLeaf : kBirchFoliage,
-               deep ? (0.26f + 0.46f * sun_exp) : (0.26f + 0.64f * sun_exp),
-               1.0f, deep ? (0.74f + 0.16f * sun_exp) : (0.82f + 0.14f * sun_exp));
+               lmat, lu, 1.0f, lao);
   }
 }
 
 inline void build_courtyard_trees(const ExtBuilder& b, float ground_y) {
-  // Ten full-summer trees strictly outside `x < -2.8`, `z < -2.8`, `x > 12.2`, preserving
-  // 100% direct morning sun corridors across all 5 windows while framing every vista richly.
-  add_courtyard_tree(b,  -4.85f, ground_y,   3.85f, 6.50f, 1.72f, true,  1440, 0x3111u);  // West Silver Birch
-  add_courtyard_tree(b,  -5.25f, ground_y,  -0.35f, 6.55f, 1.68f, true,  1320, 0x3222u);  // NW Silver Birch
-  add_courtyard_tree(b,  -5.55f, ground_y,   7.65f, 6.95f, 1.95f, false, 5400, 0x3333u);  // SW Bedroom Lush Linden
-  add_courtyard_tree(b,   1.10f, ground_y,  -4.95f, 6.65f, 1.68f, true,  1400, 0x3444u);  // North Silver Birch
-  add_courtyard_tree(b,   6.45f, ground_y,  -5.35f, 6.75f, 1.72f, false, 2160, 0x3555u);  // NE Linden
-  add_courtyard_tree(b,  14.40f, ground_y,   3.95f, 6.65f, 1.65f, true,  1120, 0x3666u);  // East Silver Birch
-  // Mid-ground NW courtyard park tree cluster & NE corner birch closing horizon depth cleanly
-  add_courtyard_tree(b,  -8.80f, ground_y,  -8.50f, 6.90f, 1.88f, false, 3240, 0x3777u);  // NW Park Linden
-  add_courtyard_tree(b, -12.20f, ground_y, -11.40f, 7.05f, 1.88f, true,  2160, 0x3888u);  // NW Park Silver Birch
-  add_courtyard_tree(b, -11.40f, ground_y,  -5.80f, 6.80f, 1.82f, false, 2880, 0x3999u);  // NW Courtyard Linden
-  add_courtyard_tree(b,  15.60f, ground_y,  -6.20f, 6.70f, 1.72f, true,  1440, 0x3AAAu);  // NE Park Silver Birch
+  // Fifteen lush multi-canopy trees strictly outside the merged apartment + East Twin Wing
+  // envelope (`x < -2.6`, `z < -3.0`, `x > 19.6`), preserving direct sunbeams through every window.
+  // West & South-West garden courtyard (framing Living W1, Portrait 06 & Bedroom W2)
+  add_courtyard_tree(b,  -4.80f, ground_y,   3.75f, 6.75f, 1.88f, 0, 2400, 0x3111u);  // West Silver Birch
+  add_courtyard_tree(b,  -5.15f, ground_y,  -0.45f, 6.85f, 1.86f, 0, 2280, 0x3222u);  // NW Silver Birch
+  add_courtyard_tree(b,  -5.40f, ground_y,   7.55f, 7.15f, 2.02f, 1, 3520, 0x3333u);  // SW Bedroom Summer Linden
+  add_courtyard_tree(b,  -8.45f, ground_y,   1.65f, 7.35f, 2.10f, 2, 2400, 0x3399u);  // West Mid-Courtyard Oak
+
+  // North courtyard (framing Living North, Kitchen North & East Twin Wing North window `x=11.4..15.8`)
+  add_courtyard_tree(b,   1.05f, ground_y,  -5.05f, 6.95f, 1.92f, 0, 2520, 0x3444u);  // North Living Silver Birch
+  add_courtyard_tree(b,   6.30f, ground_y,  -5.30f, 7.05f, 1.96f, 1, 2880, 0x3555u);  // North Kitchen Summer Linden
+  add_courtyard_tree(b,  10.85f, ground_y,  -5.45f, 7.20f, 2.00f, 2, 2640, 0x35A5u);  // Twin-Wing NW Hessian Oak
+  add_courtyard_tree(b,  14.95f, ground_y,  -5.10f, 6.90f, 1.88f, 0, 2400, 0x35E5u);  // Twin-Wing North Silver Birch
+  add_courtyard_tree(b,  19.25f, ground_y,  -5.65f, 7.25f, 2.02f, 1, 2400, 0x3615u);  // Far-NE Courtyard Linden
+
+  // East garden courtyard (strictly `x >= 20.6 m`, clearing Twin Wing `x = 17.2..18.5 m` cleanly!)
+  add_courtyard_tree(b,  20.85f, ground_y,   3.45f, 7.05f, 1.86f, 0, 2040, 0x3666u);  // East Silver Birch
+  add_courtyard_tree(b,  20.60f, ground_y,   7.15f, 7.45f, 1.92f, 1, 2400, 0x36B6u);  // East Bath/Wing Summer Linden
+
+  // Mid-ground NW / North / NE park backdrop trees closing every oblique horizon depth
+  add_courtyard_tree(b,  -8.90f, ground_y,  -8.60f, 7.35f, 2.05f, 2, 2240, 0x3777u);  // NW Park Oak
+  add_courtyard_tree(b, -12.20f, ground_y, -11.40f, 7.25f, 1.98f, 0, 1800, 0x3888u);  // NW Park Silver Birch
+  add_courtyard_tree(b, -11.40f, ground_y,  -5.75f, 7.15f, 2.00f, 1, 2160, 0x3999u);  // NW Courtyard Linden
+  add_courtyard_tree(b,  16.90f, ground_y,  -9.10f, 7.30f, 2.02f, 2, 1920, 0x3AAAu);  // NE Park Oak
 }
 
-// 3. Courtyard Ground, Lower Building Skirt & Distant European Townhouses
+// 3. Courtyard Ground, Building Skirt & Detailed German Baunatal Neighborhood Townhouses
 inline void add_townhouse(
     const ExtBuilder& b, float front_cx, float ground_y, float front_cz,
     float fwd_x, float fwd_z, float width, float wall_h, float depth, float roof_h,
-    uint8_t stucco_mat, bool add_chimney, float stucco_u = 0.90f) {
+    float plaster_u, float roof_u, bool add_chimney, bool add_dormer, bool add_shutters, uint32_t seed) {
   using namespace pt_env_mat;
   using namespace pt_apt_mat;
+  uint32_t s = seed;
   const float rx = fwd_z, rz = 0.0f - fwd_x;
   auto pt = [&](float r, float y, float f) noexcept -> F3 {
     return {front_cx + rx * r + fwd_x * f, ground_y + y, front_cz + rz * r + fwd_z * f};
   };
   auto obox = [&](float r0, float y0, float f0, float r1, float y1, float f1, uint8_t m, float u, float ao) {
+    if (r1 <= r0 + 1e-4f || y1 <= y0 + 1e-4f || f1 <= f0 + 1e-4f) return;
     b.add_quad(pt(r0, y0, f1), pt(r1, y0, f1), pt(r1, y1, f1), pt(r0, y1, f1), m, u, 1.0f, ao);
     b.add_quad(pt(r1, y0, f0), pt(r0, y0, f0), pt(r0, y1, f0), pt(r1, y1, f0), m, u, 1.0f, ao);
     b.add_quad(pt(r0, y0, f0), pt(r0, y0, f1), pt(r0, y1, f1), pt(r0, y1, f0), m, u, 1.0f, ao);
@@ -410,130 +454,260 @@ inline void add_townhouse(
     b.add_quad(pt(r0, y1, f1), pt(r1, y1, f1), pt(r1, y1, f0), pt(r0, y1, f0), m, u, 1.0f, ao);
     b.add_quad(pt(r0, y0, f0), pt(r1, y0, f0), pt(r1, y0, f1), pt(r0, y0, f1), m, u, 1.0f, ao);
   };
+
   const float hw = 0.5f * width, f_mid = -0.5f * depth;
-  const float y_eave = wall_h - 0.06f, y_ridge = wall_h + roof_h;
+  const float ov_f = 0.48f, ov_r = 0.34f;
+  const float slope_drop = roof_h * (ov_f / std::max(0.5f, 0.5f * depth));
+  const float y_eave = wall_h - std::min(0.24f, slope_drop * 0.72f);
+  const float y_ridge = wall_h + roof_h;
 
-  // 2-story warm stucco body, stone plinth, mid-story cornice & pitched terracotta clay roof
-  obox(-hw, 0.0f, -depth, hw, wall_h, 0.0f, stucco_mat, stucco_u, 0.92f);
-  obox(-hw - 0.03f, 0.0f, -depth - 0.03f, hw + 0.03f, 0.48f, 0.04f, kConcreteFacade, 0.62f, 0.84f);
-  obox(-hw - 0.04f, wall_h * 0.49f, -depth - 0.03f, hw + 0.04f, wall_h * 0.49f + 0.14f, 0.06f,
-       kWallPlasterFine, 0.94f, 0.94f);
-  b.add_quad(pt(-hw - 0.28f, y_eave, 0.32f), pt(hw + 0.28f, y_eave, 0.32f),
-             pt(hw + 0.28f, y_ridge, f_mid), pt(-hw - 0.28f, y_ridge, f_mid), kTerracottaRoof, 3.0f, 2.0f, 0.94f);
-  b.add_quad(pt(hw + 0.28f, y_eave, -depth - 0.32f), pt(-hw - 0.28f, y_eave, -depth - 0.32f),
-             pt(-hw - 0.28f, y_ridge, f_mid), pt(hw + 0.28f, y_ridge, f_mid), kTerracottaRoof, 3.0f, 2.0f, 0.90f);
-  obox(-hw - 0.28f, y_eave - 0.10f, 0.24f, hw + 0.28f, y_eave + 0.02f, 0.34f, kDarkAnodizedMetal, 0.26f, 0.84f);
-  b.add_tri(pt(-hw, wall_h, -depth), pt(-hw, wall_h, 0.0f), pt(-hw, y_ridge, f_mid),
-            stucco_mat, {stucco_u, 0.0f}, {stucco_u, 0.0f}, {stucco_u, 1.0f}, 0.90f);
-  b.add_tri(pt(hw, wall_h, 0.0f), pt(hw, wall_h, -depth), pt(hw, y_ridge, f_mid),
-            stucco_mat, {stucco_u, 0.0f}, {stucco_u, 0.0f}, {stucco_u, 1.0f}, 0.90f);
+  // Main structural rear house mass (recessed 18 cm behind front facade face for true window cavities!)
+  obox(-hw, 0.0f, -depth, hw, wall_h, -0.18f, kWallPlasterFine, plaster_u, 0.90f);
+  // Textured weathered stone base plinth (`y = 0..0.54 m`)
+  obox(-hw - 0.03f, 0.0f, -depth - 0.03f, hw + 0.03f, 0.54f, 0.04f, kConcreteFacade, 0.48f, 0.84f);
 
-  // Two rows of recessed reflective European casement windows (mullions, lintels & upper planter boxes)
+  // True 18 cm deep recessed front masonry facade wall (`f = -0.18..0.00`) built around 2 x 3 window openings
+  const float wy0_0 = 1.02f, wy1_0 = 2.40f;
+  const float wy0_1 = wall_h * 0.54f + 0.22f;
+  const float wy1_1 = std::min(wall_h - 0.38f, wy0_1 + 1.42f);
+  const float whw = 0.45f;
+  const std::array<float, 3> w_cols{-(width * 0.305f), 0.0f, width * 0.305f};
+
+  obox(-hw, 0.54f, -0.18f, hw, wy0_0, 0.0f, kWallPlasterFine, plaster_u, 0.92f);
+  obox(-hw, wy1_0, -0.18f, hw, wy0_1, 0.0f, kWallPlasterFine, plaster_u, 0.92f);
+  obox(-hw, wy1_1, -0.18f, hw, wall_h, 0.0f, kWallPlasterFine, plaster_u, 0.90f);
+  // Subtle architectural mid-story plaster stringcourse cornice + upper under-eave frieze shadow band
+  obox(-hw - 0.04f, wall_h * 0.495f, -depth - 0.02f, hw + 0.04f, wall_h * 0.495f + 0.11f, 0.055f,
+       kWallPlasterFine, 2.88f, 0.90f);
+
   for (int fl = 0; fl < 2; ++fl) {
-    const float wy0 = (fl == 0) ? 0.96f : (wall_h * 0.54f + 0.24f), wy1 = wy0 + 1.48f;
-    const float wy_tr = wy0 + 0.96f;
-    for (int col = -1; col <= 1; ++col) {
-      const float wr = static_cast<float>(col) * (width * 0.30f);
-      b.add_quad(pt(wr - 0.44f, wy0, 0.03f), pt(wr + 0.44f, wy0, 0.03f),
-                 pt(wr + 0.44f, wy1, 0.03f), pt(wr - 0.44f, wy1, 0.03f), kDarkAnodizedMetal, 0.26f, 1.0f, 0.82f);
-      b.add_quad(pt(wr - 0.37f, wy0 + 0.07f, 0.05f), pt(wr + 0.37f, wy0 + 0.07f, 0.05f),
-                 pt(wr + 0.37f, wy1 - 0.07f, 0.05f), pt(wr - 0.37f, wy1 - 0.07f, 0.05f),
-                 kFacadeWindowGlass, 1.0f, 1.0f, 0.86f);
-      // Crisp white European casement center mullion + upper transom muntin + plaster lintel & sill
-      b.add_quad(pt(wr - 0.026f, wy0 + 0.06f, 0.068f), pt(wr + 0.026f, wy0 + 0.06f, 0.068f),
-                 pt(wr + 0.026f, wy1 - 0.06f, 0.068f), pt(wr - 0.026f, wy1 - 0.06f, 0.068f),
-                 kClinicWhiteCabinet, 0.90f, 1.0f, 0.92f);
-      b.add_quad(pt(wr - 0.38f, wy_tr - 0.022f, 0.068f), pt(wr + 0.38f, wy_tr - 0.022f, 0.068f),
-                 pt(wr + 0.38f, wy_tr + 0.022f, 0.068f), pt(wr - 0.38f, wy_tr + 0.022f, 0.068f),
-                 kClinicWhiteCabinet, 0.90f, 1.0f, 0.92f);
-      obox(wr - 0.48f, wy0 - 0.07f, 0.0f, wr + 0.48f, wy0, 0.11f, kWallPlasterFine, 0.94f, 0.92f);
-      b.add_quad(pt(wr - 0.49f, wy1, 0.07f), pt(wr + 0.49f, wy1, 0.07f),
-                 pt(wr + 0.49f, wy1 + 0.07f, 0.07f), pt(wr - 0.49f, wy1 + 0.07f, 0.07f),
-                 kWallPlasterFine, 0.94f, 1.0f, 0.92f);
-      if (fl == 1) {
-        // Upper-floor terracotta windowsill planter box with compact summer greenery tufts
-        obox(wr - 0.38f, wy0, 0.05f, wr + 0.38f, wy0 + 0.15f, 0.22f, kTerracottaRoof, 0.52f, 0.88f);
-        uint32_t ps = static_cast<uint32_t>(col + 5) * 0x45d9f3bu ^ static_cast<uint32_t>(front_cx * 17.0f + front_cz * 31.0f);
-        for (int g = 0; g < 6; ++g) {
-          const float gr = wr - 0.30f + static_cast<float>(g) * 0.12f + (ext_rand(ps) - 0.5f) * 0.04f;
-          const float gy = wy0 + 0.18f + 0.08f * ext_rand(ps);
-          const float gf = 0.15f + 0.08f * ext_rand(ps);
-          const float hs = 0.036f + 0.014f * ext_rand(ps);
-          const bool lit = (g % 2 == 0);
-          b.add_quad(pt(gr - hs, gy - hs * 0.7f, gf), pt(gr + hs, gy - hs * 0.5f, gf + 0.02f),
-                     pt(gr + hs * 0.8f, gy + hs * 0.9f, gf + 0.01f), pt(gr - hs * 0.9f, gy + hs * 0.8f, gf - 0.02f),
-                     lit ? kBirchFoliage : kBotanicalLeaf, lit ? 0.54f : 0.44f, 1.0f, 0.86f);
+    const float wy0 = (fl == 0) ? wy0_0 : wy0_1;
+    const float wy1 = (fl == 0) ? wy1_0 : wy1_1;
+    float cur_r = -hw;
+    for (int ci = 0; ci < 3; ++ci) {
+      const float wl = w_cols[static_cast<size_t>(ci)] - whw;
+      const float wr = w_cols[static_cast<size_t>(ci)] + whw;
+      obox(cur_r, wy0, -0.18f, wl, wy1, 0.0f, kWallPlasterFine, plaster_u, 0.92f);
+      cur_r = wr;
+    }
+    obox(cur_r, wy0, -0.18f, hw, wy1, 0.0f, kWallPlasterFine, plaster_u, 0.92f);
+  }
+
+  // Deep recessed German casement windows, sloped stone sills, dark mullions & lush geranium boxes
+  const uint8_t shut_mat = (seed % 3u == 0u) ? kClinicWoodTrim : kDarkAnodizedMetal;
+  const float shut_u = (seed % 3u == 0u) ? 0.36f : 0.24f;
+  for (int fl = 0; fl < 2; ++fl) {
+    const float wy0 = (fl == 0) ? wy0_0 : wy0_1;
+    const float wy1 = (fl == 0) ? wy1_0 : wy1_1;
+    const float wy_tr = wy0 + (wy1 - wy0) * 0.67f;
+    for (int ci = 0; ci < 3; ++ci) {
+      const float wc = w_cols[static_cast<size_t>(ci)];
+      const float win_u = 2.05f + 0.90f * ext_rand(s);
+      // Recessed double-glazed glass pane (`f = -0.145 m`) with unique per-window interior depth & curtain drape
+      b.add_quad(pt(wc - whw + 0.03f, wy0 + 0.03f, -0.145f), pt(wc + whw - 0.03f, wy0 + 0.03f, -0.145f),
+                 pt(wc + whw - 0.03f, wy1 - 0.03f, -0.145f), pt(wc - whw + 0.03f, wy1 - 0.03f, -0.145f),
+                 kFacadeWindowGlass, win_u, 1.0f, 0.88f);
+      // Slim architectural dark charcoal perimeter casement frame, center mullion & upper transom
+      obox(wc - whw, wy0, -0.155f, wc + whw, wy0 + 0.048f, -0.105f, kDarkAnodizedMetal, 0.24f, 0.82f);
+      obox(wc - whw, wy1 - 0.048f, -0.155f, wc + whw, wy1, -0.105f, kDarkAnodizedMetal, 0.24f, 0.80f);
+      obox(wc - whw, wy0 + 0.048f, -0.155f, wc - whw + 0.048f, wy1 - 0.048f, -0.105f, kDarkAnodizedMetal, 0.24f, 0.82f);
+      obox(wc + whw - 0.048f, wy0 + 0.048f, -0.155f, wc + whw, wy1 - 0.048f, -0.105f, kDarkAnodizedMetal, 0.24f, 0.82f);
+      obox(wc - 0.017f, wy0 + 0.045f, -0.142f, wc + 0.017f, wy1 - 0.045f, -0.100f, kDarkAnodizedMetal, 0.26f, 0.84f);
+      obox(wc - whw + 0.045f, wy_tr - 0.014f, -0.142f, wc + whw - 0.045f, wy_tr + 0.014f, -0.100f, kDarkAnodizedMetal, 0.26f, 0.84f);
+
+      // Projected limestone/zinc windowsill with recessed under-sill shadow lip & subtle masonry lintel
+      obox(wc - whw - 0.05f, wy0 - 0.058f, -0.15f, wc + whw + 0.05f, wy0, 0.085f, kConcreteFacade, 0.72f, 0.88f);
+      obox(wc - whw - 0.04f, wy1, -0.02f, wc + whw + 0.04f, wy1 + 0.075f, 0.032f, kWallPlasterFine, 2.88f, 0.88f);
+
+      // Optional traditional German side shutters flanking outer window jambs
+      if (add_shutters) {
+        obox(wc - whw - 0.24f, wy0 + 0.02f, 0.004f, wc - whw - 0.01f, wy1 - 0.02f, 0.034f, shut_mat, shut_u, 0.86f);
+        obox(wc + whw + 0.01f, wy0 + 0.02f, 0.004f, wc + whw + 0.24f, wy1 - 0.02f, 0.034f, shut_mat, shut_u, 0.86f);
+      }
+
+      // Lush overflowing terracotta windowsill flower boxes with green leaves & crimson/coral geraniums
+      const bool has_box = (fl == 1) || ((seed + static_cast<uint32_t>(ci)) % 3u == 0u);
+      if (has_box) {
+        obox(wc - 0.36f, wy0 + 0.002f, -0.03f, wc + 0.36f, wy0 + 0.155f, 0.16f, kTerracottaRoof, 0.52f, 0.86f);
+        obox(wc - 0.37f, wy0 + 0.135f, -0.04f, wc + 0.37f, wy0 + 0.162f, 0.17f, kTerracottaRoof, 0.58f, 0.90f);
+        const float bloom_base = (ci % 2 == 0) ? 2.15f : 2.52f;
+        for (int g = 0; g < 16; ++g) {
+          const float gr = wc - 0.34f + static_cast<float>(g) * 0.045f + (ext_rand(s) - 0.5f) * 0.04f;
+          const float gy = wy0 + 0.16f + 0.13f * ext_rand(s);
+          const float gf = 0.06f + 0.14f * ext_rand(s);
+          const float hs = 0.038f + 0.020f * ext_rand(s);
+          const bool is_flower = (g % 3 == 0 && gy > wy0 + 0.21f);
+          const bool is_lit_leaf = (!is_flower && (g % 2 == 0));
+          const uint8_t fm = is_flower ? kBotanicalLeaf : (is_lit_leaf ? kBirchFoliage : kBotanicalLeaf);
+          const float fu = is_flower ? (bloom_base + 0.28f * ext_rand(s)) : (is_lit_leaf ? 0.46f : 0.26f);
+          b.add_quad(pt(gr - hs, gy - hs * 0.72f, gf), pt(gr + hs, gy - hs * 0.50f, gf + 0.025f),
+                     pt(gr + hs * 0.82f, gy + hs * 0.92f, gf + 0.015f), pt(gr - hs * 0.88f, gy + hs * 0.82f, gf - 0.02f),
+                     fm, fu, 1.0f, is_flower ? 0.90f : 0.80f);
         }
       }
     }
   }
-  if (add_chimney) {
-    obox(hw * 0.32f, wall_h + roof_h * 0.55f, f_mid - 0.28f,
-         hw * 0.32f + 0.56f, y_ridge + 0.72f, f_mid + 0.28f, kWallPlasterFine, 0.90f, 0.90f);
-    obox(hw * 0.32f - 0.05f, y_ridge + 0.72f, f_mid - 0.33f,
-         hw * 0.32f + 0.61f, y_ridge + 0.82f, f_mid + 0.33f, kTerracottaRoof, 0.55f, 0.92f);
+
+  // Pitched interlocking terracotta / anthracite roof slopes with generous eaves overhang
+  b.add_quad(pt(-hw - ov_r, y_eave, ov_f), pt(hw + ov_r, y_eave, ov_f),
+             pt(hw + ov_r, y_ridge, f_mid), pt(-hw - ov_r, y_ridge, f_mid), kTerracottaRoof, roof_u, 2.0f, 0.94f);
+  b.add_quad(pt(hw + ov_r, y_eave, -depth - ov_f), pt(-hw - ov_r, y_eave, -depth - ov_f),
+             pt(-hw - ov_r, y_ridge, f_mid), pt(hw + ov_r, y_ridge, f_mid), kTerracottaRoof, roof_u, 2.0f, 0.88f);
+  // Shaded timber eaves soffit casting a real shadow onto upper facade + exposed rafter tails + zinc gutter
+  obox(-hw - ov_r, y_eave - 0.06f, 0.0f, hw + ov_r, y_eave + 0.01f, ov_f - 0.02f, kClinicWoodTrim, 0.32f, 0.58f);
+  for (float rr = -hw - 0.16f; rr <= hw + 0.18f; rr += 0.76f) {
+    obox(rr - 0.032f, y_eave - 0.11f, 0.02f, rr + 0.032f, y_eave - 0.03f, ov_f - 0.03f, kClinicWoodTrim, 0.34f, 0.64f);
   }
-  obox(-hw + 0.15f, 0.0f, 0.12f, hw - 0.15f, 0.78f, 0.78f, kBotanicalLeaf, 0.42f, 0.84f);
+  obox(-hw - ov_r, y_eave - 0.09f, ov_f - 0.01f, hw + ov_r, y_eave + 0.02f, ov_f + 0.08f, kDarkAnodizedMetal, 0.30f, 0.82f);
+
+  // Vertical matte zinc rain downspout (`Fallrohr`) hugging right facade corner with eave elbow
+  const float dp_r = hw - 0.12f;
+  b.add_cylinder(pt(dp_r, 0.08f, 0.055f), pt(dp_r, y_eave - 0.16f, 0.055f), 0.038f, 0.038f, 6, kDarkAnodizedMetal, 0.32f, 0.84f);
+  b.add_cylinder(pt(dp_r, y_eave - 0.16f, 0.055f), pt(dp_r, y_eave - 0.05f, ov_f + 0.03f), 0.038f, 0.038f, 6, kDarkAnodizedMetal, 0.32f, 0.84f);
+
+  // Segmented 3D rounded terracotta / anthracite ridge cap tiles (`Firstziegel`) along roof crest
+  const int n_rcap = std::max(8, static_cast<int>(std::round((width + 2.0f * ov_r) / 0.38f)));
+  const float r_step = (width + 2.0f * ov_r) / static_cast<float>(n_rcap);
+  for (int rc = 0; rc < n_rcap; ++rc) {
+    const float rr0 = -hw - ov_r + static_cast<float>(rc) * r_step;
+    const float rr1 = rr0 + r_step * 0.94f;
+    obox(rr0, y_ridge - 0.04f, f_mid - 0.13f, rr1, y_ridge + 0.11f, f_mid + 0.13f,
+         kTerracottaRoof, (roof_u > 4.0f) ? 4.85f : 0.62f, 0.94f);
+  }
+
+  // Gable wall triangles + dark timber gable verge bargeboards (`Ortgang`)
+  b.add_tri(pt(-hw, wall_h, -depth), pt(-hw, wall_h, 0.0f), pt(-hw, y_ridge, f_mid),
+            kWallPlasterFine, {plaster_u, 0.0f}, {plaster_u, 0.0f}, {plaster_u, 1.0f}, 0.90f);
+  b.add_tri(pt(hw, wall_h, 0.0f), pt(hw, wall_h, -depth), pt(hw, y_ridge, f_mid),
+            kWallPlasterFine, {plaster_u, 0.0f}, {plaster_u, 0.0f}, {plaster_u, 1.0f}, 0.90f);
+  for (float sg : {-1.0f, 1.0f}) {
+    const float gx = sg * (hw + ov_r);
+    b.add_cylinder(pt(gx, y_eave, ov_f), pt(gx, y_ridge + 0.02f, f_mid), 0.065f, 0.065f, 4, kDarkAnodizedMetal, 0.26f, 0.80f);
+    b.add_cylinder(pt(gx, y_eave, -depth - ov_f), pt(gx, y_ridge + 0.02f, f_mid), 0.065f, 0.065f, 4, kDarkAnodizedMetal, 0.26f, 0.78f);
+  }
+
+  // Optional German pitched attic dormer (`Gaube`) breaking uniform roof planes naturally
+  if (add_dormer) {
+    const float dr = ((seed % 2u) == 0u) ? 0.0f : (hw * 0.24f);
+    const float dw = 0.64f, dy0 = wall_h + roof_h * 0.14f, dy1 = dy0 + 1.04f;
+    const float df_back = f_mid * 0.85f, df_front = -0.34f;
+    obox(dr - dw, dy0, df_back, dr + dw, dy1, df_front, kWallPlasterFine, plaster_u, 0.90f);
+    b.add_quad(pt(dr - 0.36f, dy0 + 0.16f, df_front + 0.015f), pt(dr + 0.36f, dy0 + 0.16f, df_front + 0.015f),
+               pt(dr + 0.36f, dy1 - 0.14f, df_front + 0.015f), pt(dr - 0.36f, dy1 - 0.14f, df_front + 0.015f),
+               kFacadeWindowGlass, 2.08f + 0.82f * ext_rand(s), 1.0f, 0.86f);
+    obox(dr - 0.38f, dy0 + 0.14f, df_front, dr + 0.38f, dy0 + 0.18f, df_front + 0.05f, kDarkAnodizedMetal, 0.24f, 0.82f);
+    obox(dr - 0.016f, dy0 + 0.16f, df_front + 0.005f, dr + 0.016f, dy1 - 0.14f, df_front + 0.04f, kDarkAnodizedMetal, 0.24f, 0.84f);
+    // Miniature pitched dormer roof + ridge (outward/upward winding)
+    const float dry = dy1 + 0.42f;
+    b.add_quad(pt(dr - dw - 0.16f, dy1 - 0.04f, df_front + 0.16f), pt(dr, dry, df_front + 0.16f),
+               pt(dr, dry, df_back), pt(dr - dw - 0.16f, dy1 - 0.04f, df_back), kTerracottaRoof, roof_u, 1.5f, 0.92f);
+    b.add_quad(pt(dr + dw + 0.16f, dy1 - 0.04f, df_back), pt(dr, dry, df_back),
+               pt(dr, dry, df_front + 0.16f), pt(dr + dw + 0.16f, dy1 - 0.04f, df_front + 0.16f), kTerracottaRoof, roof_u, 1.5f, 0.90f);
+    b.add_tri(pt(dr - dw, dy1, df_front), pt(dr + dw, dy1, df_front), pt(dr, dry, df_front),
+              kWallPlasterFine, {plaster_u, 0.0f}, {plaster_u, 0.0f}, {plaster_u, 1.0f}, 0.90f);
+  }
+
+  // Authentic weathered brick/slate chimney stack with dark lead flashing apron & twin terracotta flue pots
+  if (add_chimney) {
+    const float cr = hw * 0.34f;
+    const float cy_base = wall_h + roof_h * 0.56f;
+    // Stepped dark lead/zinc flashing collar seated onto roof pitch
+    obox(cr - 0.07f, cy_base - 0.08f, f_mid - 0.35f, cr + 0.65f, cy_base + 0.24f, f_mid + 0.35f,
+         kDarkAnodizedMetal, 0.28f, 0.78f);
+    // Textured weathered brick/mineral chimney stack
+    const uint8_t ch_mat = ((seed % 2u) == 0u) ? kTerracottaRoof : kConcreteFacade;
+    const float ch_u = ((seed % 2u) == 0u) ? 0.44f : 0.36f;
+    obox(cr, cy_base + 0.12f, f_mid - 0.29f, cr + 0.58f, y_ridge + 0.78f, f_mid + 0.29f, ch_mat, ch_u, 0.88f);
+    // Overhanging stone/zinc chimney crown slab & twin clay flue pots
+    obox(cr - 0.05f, y_ridge + 0.78f, f_mid - 0.34f, cr + 0.63f, y_ridge + 0.87f, f_mid + 0.34f,
+         kDarkAnodizedMetal, 0.28f, 0.86f);
+    b.add_cylinder(pt(cr + 0.17f, y_ridge + 0.87f, f_mid), pt(cr + 0.17f, y_ridge + 1.08f, f_mid),
+                   0.082f, 0.072f, 8, kTerracottaRoof, 0.50f, 0.90f);
+    b.add_cylinder(pt(cr + 0.41f, y_ridge + 0.87f, f_mid), pt(cr + 0.41f, y_ridge + 1.08f, f_mid),
+                   0.082f, 0.072f, 8, kTerracottaRoof, 0.50f, 0.90f);
+  }
+
+  // Organic front garden privet hedgerow along building plinth (varied foliage blocks instead of one slab)
+  for (int hg = 0; hg < 4; ++hg) {
+    const float hr0 = -hw + 0.14f + static_cast<float>(hg) * ((width - 0.28f) * 0.25f);
+    const float hr1 = hr0 + (width - 0.28f) * 0.24f;
+    const float hh = 0.66f + 0.22f * ext_rand(s);
+    obox(hr0, 0.0f, 0.12f, hr1, hh, 0.76f, kBotanicalLeaf, 0.24f + 0.26f * ext_rand(s), 0.78f);
+  }
 }
 
 inline void build_courtyard_neighborhood(const ExtBuilder& b, float ground_y) {
   using namespace pt_env_mat;
   using namespace pt_apt_mat;
-  // Courtyard stone paving (`y = -3.20 m`), sunlit park lawns (`ao = 0.70`), and garden curbs
-  b.add_quad({-28.0f, ground_y,  26.0f}, {34.0f, ground_y,  26.0f},
-             { 34.0f, ground_y, -28.0f}, {-28.0f, ground_y, -28.0f}, kConcretePlaza, 28.0f, 28.0f, 0.92f);
+  // Wide Baunatal courtyard stone paving (`y = -3.20 m`) & lush park lawns covering primary + Twin Wing (`x <= 42 m`)
+  b.add_quad({-28.0f, ground_y,  26.0f}, {44.0f, ground_y,  26.0f},
+             { 44.0f, ground_y, -30.0f}, {-28.0f, ground_y, -30.0f}, kConcretePlaza, 36.0f, 28.0f, 0.92f);
   b.add_quad({-11.8f, ground_y + 0.015f,  11.8f}, {-2.2f, ground_y + 0.015f,  11.8f},
-             { -2.2f, ground_y + 0.015f,  -5.5f}, {-11.8f, ground_y + 0.015f, -5.5f}, kBirchFoliage, 0.36f, 1.0f, 0.70f);
-  b.add_quad({ -5.5f, ground_y + 0.015f,  -2.2f}, {15.5f, ground_y + 0.015f,  -2.2f},
-             { 15.5f, ground_y + 0.015f, -11.6f}, { -5.5f, ground_y + 0.015f, -11.6f}, kBirchFoliage, 0.38f, 1.0f, 0.70f);
+             { -2.2f, ground_y + 0.015f,  -5.5f}, {-11.8f, ground_y + 0.015f, -5.5f}, kBirchFoliage, 0.36f, 1.0f, 0.68f);
+  b.add_quad({ -5.5f, ground_y + 0.015f,  -2.2f}, {25.5f, ground_y + 0.015f,  -2.2f},
+             { 25.5f, ground_y + 0.015f, -11.8f}, { -5.5f, ground_y + 0.015f, -11.8f}, kBirchFoliage, 0.38f, 1.0f, 0.68f);
   b.add_quad({-18.8f, ground_y + 0.015f,  -5.2f}, {-5.4f, ground_y + 0.015f,  -5.2f},
-             { -5.4f, ground_y + 0.015f, -17.6f}, {-18.8f, ground_y + 0.015f, -17.6f}, kBirchFoliage, 0.35f, 1.0f, 0.70f);
-  b.add_quad({ 12.0f, ground_y + 0.015f,  11.5f}, {21.5f, ground_y + 0.015f,  11.5f},
-             { 21.5f, ground_y + 0.015f,  -4.0f}, {12.0f, ground_y + 0.015f,  -4.0f}, kBirchFoliage, 0.34f, 1.0f, 0.70f);
+             { -5.4f, ground_y + 0.015f, -17.6f}, {-18.8f, ground_y + 0.015f, -17.6f}, kBirchFoliage, 0.35f, 1.0f, 0.68f);
+  b.add_quad({ 18.8f, ground_y + 0.015f,  12.0f}, {26.5f, ground_y + 0.015f,  12.0f},
+             { 26.5f, ground_y + 0.015f,  -4.0f}, {18.8f, ground_y + 0.015f,  -4.0f}, kBirchFoliage, 0.34f, 1.0f, 0.68f);
   b.add_box(-2.22f, ground_y, -2.22f, -2.10f, ground_y + 0.09f, 11.80f, kConcreteFacade, 0.68f, 0.88f);
-  b.add_box(-2.22f, ground_y, -2.22f, 12.12f, ground_y + 0.09f, -2.10f, kConcreteFacade, 0.68f, 0.88f);
-  b.add_box(12.00f, ground_y, -2.22f, 12.12f, ground_y + 0.09f, 11.50f, kConcreteFacade, 0.68f, 0.88f);
+  b.add_box(-2.22f, ground_y, -2.22f, 25.50f, ground_y + 0.09f, -2.10f, kConcreteFacade, 0.68f, 0.88f);
+  b.add_box(18.72f, ground_y, -2.22f, 18.84f, ground_y + 0.09f, 12.00f, kConcreteFacade, 0.68f, 0.88f);
 
-  // Ground-floor building skirt strictly below `y = -0.04 m` supporting Hannah's 2nd-floor apartment
-  b.add_box(0.02f, ground_y, 0.02f, 9.98f, -0.04f, 7.48f, kWallPlasterFine, 0.88f, 0.90f);
-  b.add_box(-0.01f, ground_y, -0.01f, 10.01f, ground_y + 0.45f, 7.51f, kConcreteFacade, 0.56f, 0.82f);
+  // Ground-floor building skirt strictly below `y = -0.04 m` supporting primary apartment + East Twin Wing
+  b.add_box(0.02f, ground_y, 0.02f, 17.18f, -0.04f, 7.48f, kWallPlasterFine, 2.14f, 0.90f);
+  b.add_box(-0.01f, ground_y, -0.01f, 17.21f, ground_y + 0.48f, 7.51f, kConcreteFacade, 0.56f, 0.82f);
 
-  // Fourteen 2-story European townhouses (10 primary + 4 recessed NW/NE mid-ground corner vistas)
-  struct HouseSpec { float cx, cz, fx, fz, w, h, rh; uint8_t mat; bool ch; float u; };
-  const std::array<HouseSpec, 14> houses{{
-      {-13.6f,  -1.6f,  1.0f,    0.0f,    5.8f, 5.65f, 1.75f, kClinicWallPlaster, true,  0.90f},
-      {-13.0f,   4.2f,  1.0f,    0.0f,    5.8f, 5.85f, 1.85f, kWallPlasterFine,   false, 0.90f},
-      {-13.8f,  10.0f,  1.0f,    0.0f,    5.8f, 5.55f, 1.70f, kClinicWallPlaster, true,  0.90f},
-      { -6.3f, -13.2f,  0.0f,    1.0f,    6.0f, 5.55f, 1.70f, kWallPlasterFine,   false, 0.90f},
-      { -0.2f, -12.8f,  0.0f,    1.0f,    6.0f, 5.80f, 1.85f, kClinicWallPlaster, true,  0.90f},
-      {  5.8f, -13.4f,  0.0f,    1.0f,    6.0f, 5.60f, 1.75f, kWallPlasterFine,   false, 0.90f},
-      { 11.9f, -12.7f,  0.0f,    1.0f,    6.0f, 5.90f, 1.85f, kClinicWallPlaster, true,  0.90f},
-      { 23.4f,  -0.5f, -1.0f,    0.0f,    6.0f, 5.65f, 1.75f, kWallPlasterFine,   false, 0.90f},
-      { 22.8f,   5.7f, -1.0f,    0.0f,    6.0f, 5.85f, 1.90f, kClinicWallPlaster, true,  0.90f},
-      { 23.5f,  11.7f, -1.0f,    0.0f,    5.8f, 5.50f, 1.70f, kWallPlasterFine,   false, 0.90f},
-      // Recessed mid-ground NW courtyard streetscape (sage & pale-ochre stucco + pitched terracotta roofs)
-      {-13.0f, -16.8f,  0.0f,    1.0f,    7.0f, 6.00f, 1.90f, kWovenRugTowel,     true,  0.24f},
-      {-19.2f, -14.8f,  0.7071f, 0.7071f, 6.8f, 6.15f, 1.95f, kClinicWallPlaster, true,  0.90f},
-      {-17.6f,  -8.1f,  1.0f,    0.0f,    6.4f, 5.90f, 1.85f, kWallPlasterFine,   false, 0.90f},
-      // Recessed mid-ground NE corner closure for oblique Living/Gym window vistas
-      { 18.4f, -11.6f, -0.6200f, 0.7846f, 8.2f, 5.85f, 1.85f, kWovenRugTowel,     true,  0.24f},
+  // Eighteen varied 2-story Baunatal German mineral-plaster townhouses (varied stucco tones,
+  // classic Hessian terracotta + weathered anthracite clay roofs, dormers, shutters & chimneys).
+  // `plaster_u in [2.05..2.95]` selects Hessian plaster palette; `roof_u` 3.0 = terracotta, 5.0 = anthracite.
+  struct HouseSpec {
+    float cx, cz, fx, fz, w, h, rh, plaster_u, roof_u;
+    bool ch, dorm, shut;
+    uint32_t seed;
+  };
+  const std::array<HouseSpec, 18> houses{{
+      // West row (visible through Living W1, Portrait 06 & Bedroom W2)
+      {-13.6f,  -1.8f,  1.0f,    0.0f,    6.0f, 5.65f, 1.95f, 2.12f, 3.0f, true,  true,  false, 0xB101u},
+      {-12.9f,   4.2f,  1.0f,    0.0f,    5.9f, 5.95f, 2.10f, 2.34f, 5.0f, true,  false, true,  0xB102u},
+      {-13.7f,  10.2f,  1.0f,    0.0f,    6.0f, 5.60f, 1.90f, 2.72f, 3.0f, true,  true,  false, 0xB103u},
+      // Continuous North streetscape (`x = -6.4 .. +24.8`, covering Living, Kitchen & Twin Wing North window!)
+      { -6.4f, -13.3f,  0.0f,    1.0f,    6.1f, 5.60f, 1.95f, 2.52f, 3.0f, false, true,  true,  0xB201u},
+      { -0.2f, -12.7f,  0.0f,    1.0f,    6.1f, 5.95f, 2.15f, 2.10f, 3.0f, true,  false, false, 0xB202u},
+      {  6.0f, -13.5f,  0.0f,    1.0f,    6.0f, 5.70f, 2.00f, 2.36f, 5.0f, true,  true,  true,  0xB203u},
+      { 12.2f, -12.8f,  0.0f,    1.0f,    6.1f, 6.00f, 2.15f, 2.76f, 3.0f, true,  false, false, 0xB204u},
+      { 18.4f, -13.4f,  0.0f,    1.0f,    6.1f, 5.75f, 2.05f, 2.18f, 3.0f, true,  true,  true,  0xB205u},
+      { 24.6f, -12.7f,  0.0f,    1.0f,    6.0f, 5.90f, 2.10f, 2.54f, 5.0f, false, false, false, 0xB206u},
+      // East row (`x = 26.2..27.2`, framing Bathroom Shot 4 clerestory & East Twin Wing windows!)
+      { 27.0f,  -1.2f, -1.0f,    0.0f,    6.0f, 5.85f, 2.10f, 2.32f, 5.0f, false, true,  false, 0xB301u},
+      { 26.2f,   5.6f, -1.0f,    0.0f,    6.2f, 6.15f, 2.35f, 2.14f, 3.0f, true,  true,  true,  0xB302u},
+      { 27.1f,  12.0f, -1.0f,    0.0f,    6.0f, 5.75f, 2.00f, 2.70f, 3.0f, true,  false, false, 0xB303u},
+      // Recessed mid-ground NW courtyard streetscape closing diagonal West/North vistas
+      {-13.1f, -17.0f,  0.0f,    1.0f,    7.0f, 6.10f, 2.10f, 2.56f, 3.0f, true,  true,  false, 0xB401u},
+      {-19.3f, -14.8f,  0.7071f, 0.7071f, 6.8f, 6.20f, 2.15f, 2.12f, 5.0f, true,  false, true,  0xB402u},
+      {-17.7f,  -8.2f,  1.0f,    0.0f,    6.4f, 5.95f, 2.05f, 2.38f, 3.0f, false, true,  false, 0xB403u},
+      // Recessed mid-ground NE & Far-East corner closures for oblique Living & Twin Wing vistas
+      { 29.8f,  -9.8f, -0.6200f, 0.7846f, 7.6f, 6.00f, 2.15f, 2.74f, 3.0f, true,  true,  false, 0xB501u},
+      { 15.2f, -19.8f,  0.0f,    1.0f,    7.4f, 6.35f, 2.25f, 2.16f, 5.0f, true,  false, false, 0xB502u},
+      {  2.8f, -19.6f,  0.0f,    1.0f,    7.4f, 6.25f, 2.20f, 2.50f, 3.0f, true,  true,  false, 0xB503u},
   }};
   for (const auto& h : houses) {
-    add_townhouse(b, h.cx, ground_y, h.cz, h.fx, h.fz, h.w, h.h, 4.8f, h.rh, h.mat, h.ch, h.u);
+    add_townhouse(b, h.cx, ground_y, h.cz, h.fx, h.fz, h.w, h.h, 5.0f, h.rh,
+                  h.plaster_u, h.roof_u, h.ch, h.dorm, h.shut, h.seed);
   }
 }
 
 }  // namespace pt_apt_ext_detail
 
-/// Appends the photorealistic exterior balcony, sunlit European silver-birch & linden trees,
-/// and distant German/Scandinavian courtyard neighborhood outside Hannah's `10.0 x 7.5 x 2.80 m`
-/// apartment anchored at `(origin_x, floor_y, origin_z)`.
+/// Appends the photorealistic Baunatal exterior balcony, fifteen dense sunlit summer birch,
+/// linden & oak trees, and eighteen detailed German neighborhood townhouses outside Hannah's
+/// apartment + East Twin Wing anchored at `(origin_x, floor_y, origin_z)`.
 inline void append_apartment_exterior_backdrop(
     float origin_x,
     float floor_y,
     float origin_z,
     std::vector<PtTriangle>& out) {
-  out.reserve(out.size() + 62000u);
+  out.reserve(out.size() + 125000u);
   const pt_apt_ext_detail::ExtBuilder builder{out, origin_x, floor_y, origin_z};
   constexpr float kCourtyardGroundRelY = -3.20f;
   pt_apt_ext_detail::build_west_balcony(builder);

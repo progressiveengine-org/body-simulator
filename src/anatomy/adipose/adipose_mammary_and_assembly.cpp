@@ -933,8 +933,15 @@ void refine_hannah_upper_body_sat(
           const float imf_tuck = std::exp(-sqf((yn - y_imf) / 0.017f)) *
                                  smoothstep01(0.034f, 0.062f, axn) * (1.0f - smoothstep01(0.112f, 0.140f, axn)) *
                                  bust_z_w;
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+          // Subtle C2 subareolar fullness dome (+1.5 mm centered on athletic breast meridian; inside swimsuit margin)
+          const float subar_mound = std::exp(-sqf((axn - 0.077f) / 0.024f)) *
+                                    std::exp(-sqf((yn - 1.216f) / 0.024f)) * bust_z_w;
+#else
+          const float subar_mound = 0.0f;
+#endif
 
-          dz += (0.0156f * bust_dome + 0.0044f * bust_low - 0.0038f * stern_cleft -
+          dz += (0.0156f * bust_dome + 0.0044f * bust_low + 0.0015f * subar_mound - 0.0038f * stern_cleft -
                  0.0026f * imf_tuck + 0.0038f * bust_lat) * st_scale;
           dx += (sgn * 0.0024f * bust_lat) * st_scale;
           dy += (-0.0030f * bust_dome * smoothstep01(1.245f, 1.185f, yn) - 0.0018f * bust_low) * st_scale;
@@ -998,9 +1005,106 @@ void refine_hannah_upper_body_sat(
     }
   }, 1024u);
 
-  // 3. Localized 3-pass C2 polish strictly over the anterior breast-perimeter transition
+  // 3. Erase stranded legacy BENV0002 lateral pale nipple star via automatic high-density vertex-star
+  //    detection (zero hardcoded height offsets!) + 3-term linear plane fit over the tight clean outer
+  //    annulus (`r in [11..22 mm]`) in local lateral-wall normal frame `(t_u, t_v, n_w)` -> 0 double-bump!
+  {
+    const float r_in = 0.0110f * st_scale, r_out = 0.0235f * st_scale, r_erase = 0.0145f * st_scale;
+    const float r_dens = 0.0085f * st_scale;
+    std::vector<uint32_t> ant_b;
+    ant_b.reserve(640u);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (pr_clean[i] != 0u || is_cuff[i]) continue;
+      const float ax = std::fabs(pts_sat[i].x), y = pts_sat[i].y, z = pts_sat[i].z;
+      if (ax > 0.055f * st_scale && ax < 0.145f * st_scale &&
+          y > 1.12f * st_scale && y < 1.32f * st_scale && z > 0.065f * st_scale) {
+        ant_b.push_back(static_cast<uint32_t>(i));
+      }
+    }
+    for (int si = 0; si < 2; ++si) {
+      const float sgn = (si == 0) ? 1.0f : -1.0f;
+      // Auto-locate the 188-vertex dense BENV0002 lateral nipple star (strictly outside x > 0.080*st_scale!)
+      V3 p0{0.0f, 0.0f, 0.0f};
+      int best_d = 0;
+      for (uint32_t vi : ant_b) {
+        const V3 pi = pts_sat[vi];
+        if (pi.x * sgn < 0.082f * st_scale || pi.x * sgn > 0.120f * st_scale || pi.z < 0.095f * st_scale) continue;
+        int dcnt = 0;
+        for (uint32_t vj : ant_b) {
+          if (pts_sat[vj].x * sgn <= 0.0f) continue;
+          if (len3(pts_sat[vj] - pi) < r_dens) ++dcnt;
+        }
+        if (dcnt > best_d) { best_d = dcnt; p0 = pi; }
+      }
+      if (best_d < 20) continue;
+      // Refine p0 to centroid of the ultra-dense core (within 6 mm of peak density)
+      {
+        V3 sc{0.0f, 0.0f, 0.0f}; int cc = 0;
+        for (uint32_t vj : ant_b) {
+          if (pts_sat[vj].x * sgn <= 0.0f) continue;
+          if (len3(pts_sat[vj] - p0) < 0.0065f * st_scale) { sc = sc + pts_sat[vj]; ++cc; }
+        }
+        if (cc > 0) p0 = sc * (1.0f / static_cast<float>(cc));
+      }
+      const V3 n_w = norm3({sgn * 0.58f, 0.0f, 0.815f});
+      const V3 t_u = norm3({sgn * 0.815f, 0.0f, -0.58f});
+      const V3 t_v{0.0f, 1.0f, 0.0f};
+      double A[3][4]{};
+      int cnt = 0;
+      for (uint32_t vi : ant_b) {
+        if (pts_sat[vi].x * sgn <= 0.0f) continue;
+        const V3 dp = pts_sat[vi] - p0;
+        const float u = dot3(dp, t_u), v = dot3(dp, t_v), h = dot3(dp, n_w);
+        const float r = std::hypot(u, v);
+        if (r < r_in || r > r_out || std::fabs(h) > 0.024f * st_scale) continue;
+        const double b[3] = {1.0, u, v};
+        const double dr = static_cast<double>(r - 0.015f * st_scale);
+        const double w = std::exp(-(dr * dr) / (0.0065 * 0.0065));
+        for (int r0 = 0; r0 < 3; ++r0) {
+          for (int c0 = 0; c0 < 3; ++c0) A[r0][c0] += w * b[r0] * b[c0];
+          A[r0][3] += w * b[r0] * static_cast<double>(h);
+        }
+        ++cnt;
+      }
+      if (cnt < 8) continue;
+      for (int k = 0; k < 3; ++k) A[k][k] += 1e-8;
+      bool ok = true;
+      for (int col = 0; col < 3; ++col) {
+        int piv = col;
+        for (int r0 = col + 1; r0 < 3; ++r0) if (std::fabs(A[r0][col]) > std::fabs(A[piv][col])) piv = r0;
+        if (std::fabs(A[piv][col]) < 1e-12) { ok = false; break; }
+        if (piv != col) for (int c0 = col; c0 <= 3; ++c0) std::swap(A[col][c0], A[piv][c0]);
+        for (int r0 = col + 1; r0 < 3; ++r0) {
+          const double f = A[r0][col] / A[col][col];
+          for (int c0 = col; c0 <= 3; ++c0) A[r0][c0] -= f * A[col][c0];
+        }
+      }
+      if (!ok) continue;
+      double cf[3]{};
+      for (int r0 = 2; r0 >= 0; --r0) {
+        double s = A[r0][3];
+        for (int c0 = r0 + 1; c0 < 3; ++c0) s -= A[r0][c0] * cf[c0];
+        cf[r0] = s / A[r0][r0];
+      }
+      for (uint32_t vi : ant_b) {
+        if (pts_sat[vi].x * sgn <= 0.0f) continue;
+        const V3 dp = pts_sat[vi] - p0;
+        const float u = dot3(dp, t_u), v = dot3(dp, t_v), h = dot3(dp, n_w);
+        const float r = std::hypot(u, v);
+        if (r >= r_erase || std::fabs(h) > 0.020f * st_scale) continue;
+        const float rn = clamp01(r / r_erase);
+        const float h_fit = static_cast<float>(cf[0] + cf[1] * u + cf[2] * v) +
+                            0.00085f * (1.0f - rn * rn) * st_scale;
+        const float w = 1.0f - smoothstep01(0.0095f * st_scale, r_erase, r);
+        pts_sat[vi] = pts_sat[vi] + n_w * ((h_fit - h) * w);
+        breast_polish_w[vi] = std::max(breast_polish_w[vi], w);
+      }
+    }
+  }
+
+  // 4. Localized 4-pass C2 polish strictly over the anterior breast-perimeter transition
   //    to remove residual base-atlas papilla/IMF facets while preserving smooth feminine fullness.
-  for (int pass = 0; pass < 3; ++pass) {
+  for (int pass = 0; pass < 4; ++pass) {
     std::vector<V3> nxt = pts_sat;
     bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) {
@@ -1008,7 +1112,7 @@ void refine_hannah_upper_body_sat(
         V3 avg{0.0f, 0.0f, 0.0f};
         for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
         avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-        nxt[i] = pts_sat[i] + (avg - pts_sat[i]) * (0.22f * breast_polish_w[i]);
+        nxt[i] = pts_sat[i] + (avg - pts_sat[i]) * (0.24f * breast_polish_w[i]);
       }
     }, 1024u);
     pts_sat.swap(nxt);
@@ -1343,15 +1447,21 @@ GeriatricStandingSculptReport apply_geriatric_grade4_standing_sculpt(
     if (conformed > 0u) recompute_mesh_normals_inplace(*deep_fascia);
   }
 
+  // Match adipose_torso_sat top-4.5mm centroid apex so Cooper hub & stripped NAC align <= 1.0 mm across 26-95y!
   float best_z = -1e9f, ax_l = 0.090f * hs, ay_l = 1.100f * hs, min_y = 1e9f;
   for (size_t i = 0u; i < nv; ++i) {
-    if (fair_w[i] < 0.20f) continue;
     const V3 p = get_p(torso_sat, i);
-    if (p.x > 0.032f * hs && p.x < 0.155f * hs) {
-      min_y = std::min(min_y, p.y);
-      if (p.z > best_z) { best_z = p.z; ax_l = p.x; ay_l = p.y; }
+    if (fair_w[i] >= 0.20f && p.x > 0.032f * hs && p.x < 0.155f * hs) min_y = std::min(min_y, p.y);
+    if (p.x > 0.042f * hs && p.x < 0.150f * hs && p.y > 1.04f * hs && p.y < 1.33f * hs && p.z > best_z) best_z = p.z;
+  }
+  double sx_a = 0.0, sy_a = 0.0; int cnt_a = 0;
+  for (size_t i = 0u; i < nv; ++i) {
+    const V3 p = get_p(torso_sat, i);
+    if (p.x > 0.042f * hs && p.x < 0.150f * hs && p.y > 1.04f * hs && p.y < 1.33f * hs && p.z >= best_z - 0.0045f * hs) {
+      sx_a += p.x; sy_a += p.y; ++cnt_a;
     }
   }
+  if (cnt_a > 0) { ax_l = static_cast<float>(sx_a / cnt_a); ay_l = static_cast<float>(sy_a / cnt_a); }
   rep.applied = (rep.torso_verts_sculpted > 0u);
   if (best_z > -1e5f) {
     rep.live_apex_x_m = ax_l; rep.live_apex_y_m = ay_l; rep.live_apex_z_m = best_z;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "physics/spine_and_contact_solver.h"
 #include "physics/geriatric_90y_poses.h"
+#include "physics/vertical_split_balance.h"
 #include "anatomy/muscle_system.h"
 #include "core/parallel_for.h"
 
@@ -733,18 +734,18 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_vertical_split" || preset_name == "vertical_split") {
-    // 3-view reference-locked vertical split (squared 0-deg yaw pelvis, sleek pike, comfortable uncrushed neck,
-    // plumb 180-deg straight legs with raised R patella/dorsal facing -Z and plantar sole/heel facing +Z).
-    out_root_rot_deg  = {138.00f,   0.00f,  -2.00f};
-    out_euler_deg[1]  = { 18.00f,   0.00f,   1.20f}; out_euler_deg[2]  = {-44.00f,   0.00f,   0.80f};
-    out_euler_deg[3]  = {-64.00f,   0.00f,   0.00f}; out_euler_deg[4]  = {-16.00f,   0.00f,   0.00f};
-    out_euler_deg[6]  = {  4.00f,   8.00f,   4.00f}; out_euler_deg[7]  = {  4.00f, -10.00f,  -4.00f};
-    out_euler_deg[8]  = {-64.00f, -26.00f,  46.00f}; out_euler_deg[9]  = {-70.00f,  32.00f, -66.00f};
-    out_euler_deg[10] = {-26.00f,  32.00f,   0.00f}; out_euler_deg[11] = {-28.00f, -22.00f,   0.00f};
-    out_euler_deg[12] = { 24.00f,  18.00f,   4.00f}; out_euler_deg[13] = { 48.00f, -18.00f, -32.00f};
-    out_euler_deg[14] = {-138.00f,  0.00f,  -2.20f}; out_euler_deg[15] = { 42.00f, -10.00f,  -4.20f};
+    // CoM-balanced single-leg vertical split: organic trunk fold (~16 mm chest clearance), distributed cervical
+    // extension, level sole (0 deg tilt), flush ankle grasp, and graceful moderated-hinge en-pointe foot.
+    out_root_rot_deg  = {143.66f,   0.00f,  -1.50f};
+    out_euler_deg[1]  = {  3.00f,   0.00f,  -0.80f}; out_euler_deg[2]  = {-22.53f,   0.00f,  -1.02f};
+    out_euler_deg[3]  = {-57.69f,   0.00f,   0.82f}; out_euler_deg[4]  = {-22.44f,   0.00f,   0.54f};
+    out_euler_deg[6]  = { -4.00f,  10.00f,   4.00f}; out_euler_deg[7]  = { -4.00f, -10.00f,  -4.00f};
+    out_euler_deg[8]  = {-54.90f, -23.50f,  -7.10f}; out_euler_deg[9]  = {-51.30f,  25.00f,  11.20f};
+    out_euler_deg[10] = {-34.40f,  -2.60f,   0.00f}; out_euler_deg[11] = {-39.40f,  -6.00f,   0.00f};
+    out_euler_deg[12] = { 23.80f,  -0.20f,   6.30f}; out_euler_deg[13] = { 23.10f,   1.30f, -14.30f};
+    out_euler_deg[14] = {-148.46f, -3.96f,   5.05f}; out_euler_deg[15] = { 34.52f,  -8.45f,  -0.58f};
     out_euler_deg[17] = {  0.00f,   0.00f,   0.00f};
-    out_euler_deg[18] = {  0.00f,   0.00f,   0.20f}; out_euler_deg[19] = { 56.00f,   0.00f,   0.00f};
+    out_euler_deg[18] = {  6.46f,  -0.72f,   6.36f}; out_euler_deg[19] = { 46.00f,   0.00f,   0.00f};
     return true;
   }
   if (preset_name == "squat" || preset_name == "ergonomic_squat") {
@@ -1277,9 +1278,14 @@ void apply_posed_kinematics_to_skeleton(
                                  part.name == "Ligaments_SpineAxial" || is_sternum_cc);
     const uint8_t def_jid = static_cast<uint8_t>(anatomy::classify_bone_joint(part.name));
 
+    const bool is_soft_part = (part.name.rfind("Skin_", 0) == 0 || part.name.rfind("Adipose_", 0) == 0 ||
+                               part.name.rfind("Muscles_", 0) == 0 || part.name.rfind("Clothing_", 0) == 0);
     auto mat_for_joint = [&](uint8_t jid, const V3& pt) -> Mat4 {
       const uint8_t cj = std::min<uint8_t>(jid, anatomy::kRigJointCount - 1u);
       if (cj >= 1u && cj <= 3u) return sample_spine_mat_by_y(pt.y, pt.z, cj == 2u);
+      if (is_soft_part && (cj == 10u || cj == 11u) && std::fabs(e[cj][1]) > 0.5f) {
+        return eval_progressive_forearm_mat(rig, jmats, e, cj, {pt.x, pt.y, pt.z});
+      }
       return jmats[cj];
     };
 
@@ -1464,6 +1470,7 @@ void apply_posed_kinematics_to_skeleton(
   // Systemic pose-aware crease fairing & anti-self-fold unfolding across exterior skin, synchronized SAT,
   // extremities, neck collar, AND Muscles_HipThigh before internal muscle-vs-bone clearance!
   anatomy::apply_post_pose_joint_crease_fairing(skel, rig, e, jmats, floor_shift_y);
+  apply_deep_pose_cervical_shoulder_pointe_fairing(skel, rig, e, jmats, floor_shift_y);
   if (need_hair_drape && (!rest_scalp_snap.hair_curves.empty() || !rest_scalp_snap.positions.empty())) {
     anatomy::apply_posed_hair_gravity_drape(skel, rest_scalp_snap, rig, jmats, floor_shift_y);
   }

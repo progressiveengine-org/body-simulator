@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "anatomy/geriatric_ptosis_physics.h"
+#include "anatomy/hip_crease_deform.h"
 #include "anatomy/skeleton_rig.h"
 #include "core/parallel_for.h"
 
@@ -533,6 +534,8 @@ void apply_post_pose_joint_crease_fairing(
         }
       }
     }
+    (void)apply_inguinal_hip_flexion_crease_fairing(
+        skin_parts[0], skin_parts[1], sat_tor, sat_lmb, cloth_base, rig, jmats, floor_shift_y);
     // Pose-general anterior-cervical platysma tautness under deep neck extension (> 55 deg; 0 mm in upright/normal poses!):
     const float ext_nk = smoothstep01(55.0f, 115.0f, -(e[3][0] + e[4][0]));
     if (ext_nk > 1e-3f && (skin_parts[0] || skin_parts[4])) {

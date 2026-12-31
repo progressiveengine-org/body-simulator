@@ -91,7 +91,7 @@ MeshAuditStats audit_mesh(const bs::anatomy::ProceduralBoneMesh& m, bool check_w
     const float py = m.positions[i * 3u + 1u];
     const float pz = m.positions[i * 3u + 2u];
     require(std::isfinite(px) && std::isfinite(py) && std::isfinite(pz), "non-finite vertex position");
-    require(px >= -1e-4f && px <= kApartmentWidthX + 1e-4f, "vertex X out of [0..10.0] envelope");
+    require(px >= -1e-4f && px <= kTwinApartmentMaxX + 1e-4f, "vertex X out of [0..17.2] twin envelope");
     require(py >= -1e-4f && py <= kApartmentCeilingY + 1e-4f, "vertex Y out of [0..2.80] envelope");
     require(pz >= -1e-4f && pz <= kApartmentDepthZ + 1e-4f, "vertex Z out of [0..7.5] envelope");
 
@@ -228,9 +228,9 @@ void test_mesh_integrity_and_scale(const ApartmentWorld& world) {
     total_tris += st.triangles;
   }
 
-  // Verify 1:1 architectural shell spans the exact 10.0 m x 7.5 m x 2.80 m envelope
+  // Verify 1:1 architectural shell spans the merged 17.2 m x 7.5 m x 2.80 m Baunatal twin envelope
   const MeshAuditStats shell = audit_mesh(world.meshes[kMeshIdxFloorAndWalls], false);
-  require(shell.min_x <= 0.01 && shell.max_x >= 9.99, "apartment X span must be 10.0 m");
+  require(shell.min_x <= 0.01 && shell.max_x >= kTwinApartmentMaxX - 0.01, "merged twin apartment X span must be 17.2 m");
   require(shell.min_y <= 0.01 && shell.max_y >= 2.79, "apartment Y span must be 2.80 m");
   require(shell.min_z <= 0.01 && shell.max_z >= 7.49, "apartment Z span must be 7.5 m");
   require(kApartmentDoorWidthM >= 0.90f && kApartmentDoorHeightM >= 2.10f, "doorways must be >= 0.90 x 2.10 m");
@@ -277,7 +277,10 @@ void test_walkability_collision_and_pathfinding(ApartmentWorld& world) {
   require(classify_room_at(3.00f, 6.00f) == ApartmentRoomId::Bedroom, "Bedroom center must be Bedroom");
   require(classify_room_at(7.20f, 6.00f) == ApartmentRoomId::Bathroom, "Bathroom center must be Bathroom");
   require(classify_room_at(-0.5f, 2.0f) == ApartmentRoomId::Outside, "negative X must be Outside");
-  require(classify_room_at(10.5f, 2.0f) == ApartmentRoomId::Outside, "X > 10 must be Outside");
+  require(classify_room_at(10.5f, 2.0f) == ApartmentRoomId::TwinStudyArchive, "Twin North Wing must be TwinStudyArchive");
+  require(classify_room_at(14.0f, 6.0f) == ApartmentRoomId::TwinGuestPantry, "Twin South Wing must be TwinGuestPantry");
+  require(classify_room_at(11.2f, 6.0f) == ApartmentRoomId::Outside, "Open-sky Lichthof courtyard must be Outside");
+  require(classify_room_at(17.5f, 2.0f) == ApartmentRoomId::Outside, "X > 17.2 must be Outside");
   require(classify_room_at(5.0f, 7.9f) == ApartmentRoomId::Outside, "Z > 7.5 must be Outside");
 
   // Exterior wall containment (even with huge single-frame velocity / teleport attempts)
@@ -347,8 +350,27 @@ void test_walkability_collision_and_pathfinding(ApartmentWorld& world) {
   const auto reopened_path = world.plan_walk_path(p_living, p_toilet);
   verify_path_collision_free(world, reopened_path, p_toilet, "reopened bathroom door must restore path");
 
-  std::printf("[PASS] Test 2: Walkability, Sliding Collision & 4-Room Pathfinding (paths: %zu, %zu, %zu, %zu, %zu wps)\n",
-              path_lk.size(), path_kb.size(), path_bt.size(), path_lt.size(), path_ts.size());
+  // Verify clean walkable transit through the East party-wall Wanddurchbruch (x = 10.0, z = 3.60)
+  // into the adjoining Baunatal Twin Wing (Study/Archive & South Guest/Pantry Suite)
+  require(is_walkable_point_2d(world.obstacles, 10.0f, 3.60f, r),
+          "Wanddurchbruch archway center (10.0, 3.6) must be unobstructed");
+  const auto thru_arch = world.resolve_walk_collision({9.60f, 3.60f}, {11.40f, 3.60f}, r);
+  require(!thru_arch.collided && thru_arch.resolved_xz[0] >= 11.35f &&
+              thru_arch.room == ApartmentRoomId::TwinStudyArchive,
+          "must walk cleanly through x = 10.0, z = 3.6 Wanddurchbruch into TwinStudyArchive");
+  const auto hit_lichthof = world.resolve_walk_collision({11.40f, 3.60f}, {11.40f, 5.80f}, r);
+  require(hit_lichthof.collided && hit_lichthof.resolved_xz[1] <= 4.44f - r + 1e-3f,
+          "must not walk south into the open-sky Lichthof courtyard");
+  const std::array<float, 2> p_twin_study{13.65f, 2.60f};
+  const std::array<float, 2> p_twin_south{14.80f, 5.80f};
+  const auto path_twin_n = world.plan_walk_path(p_living, p_twin_study);
+  verify_path_collision_free(world, path_twin_n, p_twin_study, "Living -> TwinStudyArchive path failed");
+  const auto path_twin_s = world.plan_walk_path(p_twin_study, p_twin_south);
+  verify_path_collision_free(world, path_twin_s, p_twin_south, "TwinStudyArchive -> TwinGuestPantry path failed");
+
+  std::printf("[PASS] Test 2: Walkability, Sliding Collision & 6-Room Twin Pathfinding (paths: %zu, %zu, %zu, %zu, %zu, %zu, %zu wps)\n",
+              path_lk.size(), path_kb.size(), path_bt.size(), path_lt.size(), path_ts.size(),
+              path_twin_n.size(), path_twin_s.size());
 }
 
 void test_smart_objects_and_selection(const ApartmentWorld& world) {

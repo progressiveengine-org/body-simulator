@@ -18,6 +18,11 @@
   } = CAT;
   const FLOOR_RADIUS_LIMIT_M = 3.2;
 
+  function isHandLayerActive() {
+    return Boolean(typeof window !== "undefined" && window.bsHandFingerController &&
+      typeof window.bsHandFingerController.isActive === "function" && window.bsHandFingerController.isActive());
+  }
+
   function getAptWorld() {
     return (typeof window !== "undefined" && window.bsApartmentWorld && typeof window.bsApartmentWorld.isEnabled === "function")
       ? window.bsApartmentWorld : null;
@@ -275,12 +280,14 @@
         }
 
         // 2. WASD + Q/E + Shift/Ctrl/Alt + autonomous walk-to-point
+        const handLayerOn = isHandLayerActive();
         const kW = rt.keys.has("KeyW") ? 1 : 0, kS = rt.keys.has("KeyS") ? 1 : 0;
         const kA = rt.keys.has("KeyA") ? 1 : 0, kD = rt.keys.has("KeyD") ? 1 : 0;
-        const kQ = rt.keys.has("KeyQ") ? 1 : 0, kE = rt.keys.has("KeyE") ? 1 : 0;
+        const kQ = (!handLayerOn && rt.keys.has("KeyQ")) ? 1 : 0;
+        const kE = (!handLayerOn && rt.keys.has("KeyE")) ? 1 : 0;
         const sprinting = rt.keys.has("ShiftLeft") || rt.keys.has("ShiftRight");
         const altSlow = rt.keys.has("AltLeft") || rt.keys.has("AltRight");
-        const crouching = rt.crouchToggled || rt.crouchHeld;
+        const crouching = rt.crouchToggled || (!handLayerOn && rt.crouchHeld);
 
         const aptW = getAptWorld();
         const aptEnabled = Boolean(aptW && aptW.isEnabled());
@@ -809,8 +816,9 @@
       sec("Movement & Mouse", [["Walk / Turn","W A S D"],["Sprint / Jog","Shift + WASD"],["Crouch Sneak","Ctrl+WASD / C"],["Catwalk Tiptoe","Alt + WASD"],["Jump / High Leap","Space / Shift+Spc"],["Strafe / Interact","Q / E"],["Head Gaze + Orbit","Mouse / R-Drag"],["Pick Floor Garment","L-Click Garment"],["Walk To Floor Point","Shift + L-Click"]]) +
       sec("Postures (1..0)", [["Sit / Cross-Leg","1 / 2"],["Kneel / Squat","3 / 4"],["Supine / Prone","5 / 6"],["Lie Side","7"],["Vertical / Front Split","8 / 9"],["Backbend Bridge","0"]]) +
       sec("Athletics & Dance (Shift+1..0)", [["Overhead / Fold","Shift+1 / 2"],["Pushups / Lunge","Shift+3 / 4"],["Yoga Tree / Jacks","Shift+5 / 6"],["Hip Sway / Dance","Shift+7 / 8 (M)"],["Pirouette / Hair Flip","Shift+9 (R) / 0 (T)"]]) +
-      sec("World-Space Garment (Alt+1..9)", [["Undress -> Floor","Alt+1 / O"],["Pick Up -> Hand","Alt+2 / U / E"],["Put Garment On","Alt+3"],["Drop -> Floor","Alt+4 / G"],["Inspect Held","Alt+5"],["Straps / Drink","Alt+6 / 7"],["Eat / Brush Hair","Alt+8 / 9 (B)"]]) +
+      sec("World-Space Garment (Alt+1..9)", [["Undress -> Floor","Alt+1 / O"],["Pick Up -> Hand","Alt+2 / U / E"],["Put Garment On","Alt+3"],["Drop -> Floor","Alt+4"],["Inspect Held","Alt+5"],["Straps / Drink","Alt+6 / 7"],["Eat / Brush Hair","Alt+8 / 9 (B)"]]) +
       sec("Physiology & Reflex (Ctrl+1..9)", [["Deep Breath / Yawn","Ctrl+1 / 2"],["Cough / Sneeze","Ctrl+3 (X) / 4 (Z)"],["Shiver / Laugh","Ctrl+5 (V) / 6"],["Saliva Swallow","Ctrl+7"],["Urination Squat","Ctrl+8"],["Wound / Tamponade","Ctrl+9"]]) +
+      sec("Hands & 10-Finger Biomech [G]", [["Toggle Hand Layer","G"],["Select Finger (Mirror/Lin)","1..0"],["Multi-Select / Hand","Ctrl+1..0 / Shift+L,R"],["Uniform Power Curl","Mouse Wheel"],["Hook / Power / Intrinsic","LMB Drag Up/Down"],["Spread / Thumb CMC Opp","LMB Drag Left/Right"],["Wrist Flex / Pron / Dev","RMB Drag (+Shift)"],["3D Reach L/R + Swivel","Q/E + Mouse / Whl / Alt+Whl"],["Pin / Unpin Hand","F / Middle-Click"],["Presets (Rel/Fist/Pin/Pt/Flat)","Z / X / C / V / B"]]) +
       sec("Gestures & Camera Tools", [["Wave / Clap / Shrug","H / J / K"],["Cross Arms / Point","L / F"],["Nod Yes / Shake No","Y / N"],["Camera Presets","F1..F6 / Tab"],["Speed - / +","- / ="],["Cycle Pose / Keys","[ ] / /"]]) +
       "</div>";
   }
@@ -981,7 +989,7 @@
     const anchor = document.getElementById("rt-action-hud");
     if (!anchor) return;
     anchor.innerHTML =
-      '<div class="rt-pill" id="rt-pill"><span class="rt-dot" id="rt-dot"></span><span class="rt-stat"><strong>WASD</strong></span><span class="rt-sep"></span><span class="rt-stat"><strong id="rt-spd">0.0 m/s</strong></span><span class="rt-sep"></span><span class="rt-stat">Base: <strong id="rt-base">Idle Breathe</strong></span><span class="rt-stat upper" id="rt-upper-wrap" style="display:none"> | Up: <strong id="rt-upper"></strong> <button class="rt-pbtn" id="rt-clear-up">x</button></span><span class="rt-sep"></span><span class="rt-stat garm">Suit: <strong id="rt-garm">WORN</strong></span><span class="rt-sep"></span><button class="rt-pbtn on" id="rt-cam-btn">Follow [Tab]</button><button class="rt-pbtn" id="rt-reset-pos-pill">Origin</button><button class="rt-pbtn" id="rt-cheat-btn">Keys [/]</button><button class="rt-pbtn" id="rt-open-drawer">Actions</button><button class="rt-pbtn exit" id="rt-exit-wasd">Off [P]</button></div>' +
+      '<div class="rt-pill" id="rt-pill"><span class="rt-dot" id="rt-dot"></span><span class="rt-stat"><strong>WASD</strong></span><span class="rt-sep"></span><span class="rt-stat"><strong id="rt-spd">0.0 m/s</strong></span><span class="rt-sep"></span><span class="rt-stat">Base: <strong id="rt-base">Idle Breathe</strong></span><span class="rt-stat upper" id="rt-upper-wrap" style="display:none"> | Up: <strong id="rt-upper"></strong> <button class="rt-pbtn" id="rt-clear-up">x</button></span><span class="rt-sep"></span><span class="rt-stat garm">Suit: <strong id="rt-garm">WORN</strong></span><span class="rt-sep"></span><button class="rt-pbtn" id="rt-hands-btn" title="Toggle 10-Finger Biomechanical Hand Control Layer (Hotkey: G)">Hands [G]</button><button class="rt-pbtn on" id="rt-cam-btn">Follow [Tab]</button><button class="rt-pbtn" id="rt-reset-pos-pill">Origin</button><button class="rt-pbtn" id="rt-cheat-btn">Keys [/]</button><button class="rt-pbtn" id="rt-open-drawer">Actions</button><button class="rt-pbtn exit" id="rt-exit-wasd">Off [P]</button></div>' +
       '<div class="rt-drawer" id="rt-drawer"><div class="rt-dhdr"><div class="rt-dtitle">Human Actions <span>' + BS_HUMAN_ACTIONS.length + '</span></div><div style="display:flex;gap:4px"><button class="rt-pbtn on" id="rt-play-btn">Pause</button><button class="rt-pbtn" id="rt-close-drawer">Close</button></div></div><div class="rt-dctrls"><span>Speed</span><input type="range" id="rt-speed-sl" min="0.25" max="2.0" step="0.05" value="1.0" /><strong id="rt-speed-val" style="min-width:34px;color:#e6edf7">1.00x</strong><button class="rt-pbtn" id="rt-garm-vis" style="margin-left:auto">Suit: On</button></div><div class="rt-dsearch"><input id="rt-search" type="text" placeholder="Search ' + BS_HUMAN_ACTIONS.length + ' actions or hotkey..." /></div><div class="rt-cats" id="rt-cats">' +
       BS_ACTION_CATEGORIES.map(c => '<button class="rt-cat' + (c.id === "all" ? " active" : "") + '" data-cat="' + c.id + '">' + c.label + "</button>").join("") +
       '</div><div class="rt-grid" id="rt-grid"></div><div class="rt-foot"><div><strong>WASD</strong> Move | <strong>Shift</strong> Run | <strong>Alt+RClick</strong> Wheel | <strong>O</strong> Undress | <strong>U</strong> PickUp | <strong>/</strong> Keys</div><div class="rt-foot-row"><button class="rt-pbtn" id="rt-btn-idle">Idle</button><button class="rt-pbtn" id="rt-btn-reset">Origin</button><button class="rt-pbtn" id="rt-btn-cam">Cam [Tab]</button><button class="rt-pbtn" id="rt-btn-cheat">Keys [/]</button></div></div></div>' +
@@ -1021,6 +1029,7 @@
     on("rt-clear-up", () => { runtime.clearUpper(); updatePillDom(true); refreshGridHighlights(); });
     on("rt-btn-idle", () => { if (!runtime.active) toggleWasdMode(true); runtime.returnToIdle(); updatePillDom(true); refreshGridHighlights(); });
     on("rt-reset-pos-pill", doReset); on("rt-btn-reset", doReset); on("rt-cam-btn", doCam); on("rt-btn-cam", doCam);
+    on("rt-hands-btn", () => { if (window.bsHandFingerController && typeof window.bsHandFingerController.toggleActive === "function") window.bsHandFingerController.toggleActive(); });
     on("rt-play-btn", () => { runtime.paused = !runtime.paused; updatePillDom(true); });
     on("rt-garm-vis", e => {
       runtime.garment.enabled = !runtime.garment.enabled;
@@ -1075,8 +1084,14 @@
         e.preventDefault(); e.stopImmediatePropagation(); toggleRadialWheel(); return;
       }
       if (["ShiftLeft", "ShiftRight", "AltLeft", "AltRight"].includes(e.code)) { runtime.keys.add(e.code); return; }
-      if (e.code === "ControlLeft" || e.code === "ControlRight") { runtime.crouchHeld = true; updatePillDom(true); return; }
+      const handOn = isHandLayerActive();
+      if (e.code === "KeyG" && !e.ctrlKey && !e.altKey && !e.shiftKey) return;
+      if (e.code === "ControlLeft" || e.code === "ControlRight") {
+        if (!handOn) { runtime.crouchHeld = true; updatePillDom(true); }
+        return;
+      }
       if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(e.code)) {
+        if (handOn && (e.code === "KeyQ" || e.code === "KeyE")) return;
         if (e.code === "KeyE" && !e.repeat && !e.ctrlKey && !e.altKey && runtime.triggerContextInteract()) {
           e.preventDefault(); e.stopImmediatePropagation(); updatePillDom(true); refreshGridHighlights(); return;
         }
@@ -1130,6 +1145,8 @@
     let downX = 0, downY = 0, downBtn = -1, downShift = false;
     window.addEventListener("mousemove", e => {
       if (!runtime.active || typeof state === "undefined") return;
+      if (isHandLayerActive() && window.bsHandFingerController &&
+          (window.bsHandFingerController.dragMode !== "none" || window.bsHandFingerController.reachHeldSide >= 0)) return;
       const cv = document.getElementById("glcanvas"); if (!cv) return;
       const rect = cv.getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
@@ -1157,10 +1174,12 @@
         return;
       }
       if (!runtime.active || e.target !== document.getElementById("glcanvas")) return;
+      if (isHandLayerActive() && !e.altKey) return;
       downX = e.clientX; downY = e.clientY; downBtn = e.button; downShift = e.shiftKey;
     }, true);
     window.addEventListener("mouseup", e => {
       if (!runtime.active || downBtn !== 0) { downBtn = -1; return; }
+      if (isHandLayerActive() && !e.altKey) { downBtn = -1; return; }
       downBtn = -1;
       if (e.target !== document.getElementById("glcanvas") || Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
       const hit = raycastFloorMeters(e.clientX, e.clientY); if (!hit) return;

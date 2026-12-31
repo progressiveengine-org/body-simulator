@@ -242,13 +242,16 @@ struct HairFullLengthBsdfEval {
   }
   out.strand_silver_01 = clamp01(silver_01);
 
-  // 3. Natural root depth (u < 0.16): fresh follicular melanin richness & soft scalp-proximity shading
+  // 3. Natural root depth (u < 0.16): fresh follicular melanin richness & soft scalp-proximity shading.
+  //    Calibrated blonde root easing keeps Northern-German ash-blonde scalp roots authentic medium ash-blonde
+  //    rather than dark espresso brown while preserving smooth natural root-to-tip gradation.
   const float root_prox = 1.0f - smoothstep01(0.0f, 0.16f, u);
-  const float root_mel_add = root_prox * (0.045f + 0.035f * hair_len) *
+  const float blonde_root_ease = 1.0f - 0.44f * (1.0f - smoothstep01(0.06f, 0.34f, base_eum));
+  const float root_mel_add = root_prox * (0.036f + 0.024f * hair_len) * blonde_root_ease *
                              (1.0f - 0.65f * base_eum) * (1.0f - silver_01);
-  out.root_depth_factor = 1.0f - root_prox * (0.14f - 0.05f * silver_01);
-  const float soft_scalp_base = 1.0f - root_prox * (0.14f - 0.05f * (1.0f - base_eum));
-  out.scalp_soft_ao = clamp01(soft_scalp_base * (0.86f + 0.14f * scalp_ao_in));
+  out.root_depth_factor = 1.0f - root_prox * (0.118f - 0.035f * silver_01);
+  const float soft_scalp_base = 1.0f - root_prox * (0.125f - 0.045f * (1.0f - base_eum));
+  out.scalp_soft_ao = clamp01(soft_scalp_base * (0.88f + 0.12f * scalp_ao_in));
 
   // 4. Distal UV photo-oxidation & sun-kissed tip lightening (accelerates for u > 0.55, stronger on long hair)
   const float mid_sun = smoothstep01(0.16f, 0.85f, u) * 0.18f;
@@ -269,10 +272,11 @@ struct HairFullLengthBsdfEval {
       base_pheo * (1.0f + 0.24f * clump_warm + 0.15f * strand_tone) +
       0.038f * std::max(0.0f, clump_warm) * (1.0f - 0.70f * base_eum));
 
-  // Eumelanin photodegrades faster than pheomelanin under solar UV, with natural photoprotection on dense dark hair
-  const float eum_uv_loss = (0.38f - 0.16f * base_eum) * uv_bleach;
+  // Eumelanin photodegrades faster than pheomelanin under solar UV, retaining warm honey-ash pigment
+  // on distal blonde lengths instead of chalky-white over-bleaching under window backlight.
+  const float eum_uv_loss = (0.31f - 0.11f * base_eum) * uv_bleach;
   const float eum_pig = clamp01((eum_toned + root_mel_add) * (1.0f - eum_uv_loss));
-  const float pheo_pig = clamp01(pheo_toned * (1.0f - 0.14f * uv_bleach));
+  const float pheo_pig = clamp01(pheo_toned * (1.0f - 0.09f * uv_bleach));
   out.eff_eumelanin = eum_pig * (1.0f - silver_01);
   out.eff_pheomelanin = pheo_pig * (1.0f - silver_01);
 
@@ -338,14 +342,17 @@ struct HairFullLengthBsdfEval {
   out.tt_transmission_boost = 1.0f + (0.28f * smoothstep01(0.52f, 1.0f, u) + 0.14f * porosity) *
                                          (0.45f + 0.55f * hair_len);
 
-  // Beer-Lambert cortical absorption sigma_a and derived TT/TRT chromatic tints
+  // Beer-Lambert cortical absorption sigma_a and derived TT/TRT chromatic tints.
+  // Maintain a warm honey-ash minimum optical chord on backlit TT transmission so sunlit
+  // blonde ponytails glow warmly instead of blowing out to chalky white under window backlight.
   out.sigma_a = eval_sigma_a_from_albedo(out.albedo, beta_n);
-  const float tt_chord = 1.35f / out.tt_transmission_boost;
+  const float tt_chord = std::max(1.16f, 1.50f / out.tt_transmission_boost);
+  const float tt_warm_b = 1.0f + 0.14f * (1.0f - silver_01) * (1.0f - smoothstep01(0.18f, 0.55f, base_eum));
   const float trt_chord = 2.45f;
   out.tt_tint = {
       std::exp(-out.sigma_a.x * tt_chord),
-      std::exp(-out.sigma_a.y * tt_chord),
-      std::exp(-out.sigma_a.z * tt_chord),
+      std::exp(-out.sigma_a.y * tt_chord * (0.5f + 0.5f * tt_warm_b)),
+      std::exp(-out.sigma_a.z * tt_chord * tt_warm_b),
   };
   out.trt_tint = {
       std::exp(-out.sigma_a.x * trt_chord),

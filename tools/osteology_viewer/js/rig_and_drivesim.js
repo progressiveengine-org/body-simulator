@@ -1063,6 +1063,9 @@ function tickRealtimeRigPose(dt) {
   if (typeof window !== "undefined" && typeof window.bsRealtimeActionTick === "function") {
     window.bsRealtimeActionTick(dt);
   }
+  if (typeof window !== "undefined" && window.bsHandFingerController && typeof window.bsHandFingerController.tick === "function") {
+    window.bsHandFingerController.tick(dt);
+  }
 }
 
 // Forward kinematics for the 20-joint C++26 CT rig with interpolated Sex & Age joint pivots,
@@ -1653,6 +1656,16 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
     driveCtx = { c, inp, gripL, gripR, basisL, basisR, hdL, hdR, primL, primR, rTubeL, rTubeR, sphereL, sphereR, xover };
   }
 
+  // Dual-Hand 3D Reach IK & World-Space Pin/Hold Multitasking (yields to DriveSim when driving)
+  const handCtrl = (!isDriveSim && m.key === "FullSkeleton206" && typeof window !== "undefined" && window.bsHandFingerController)
+    ? window.bsHandFingerController : null;
+  if (handCtrl && typeof handCtrl.applyArmIkToRig === "function") {
+    const rtXf = (rtActive && typeof window.bsRealtimeActionTransform === "function")
+      ? window.bsRealtimeActionTransform()
+      : { x: 0.0, z: 0.0, yawDeg: 0.0 };
+    hier = handCtrl.applyArmIkToRig(hier, evalHierarchy, pivots, effEuler, rtXf);
+  }
+
   // Real-time 3D Anatomical Capsule Self-Collision & Jacobian-Transpose Kinematic Deflection Solver
   // (mirrors C++26 resolve_rig_self_collisions!). Smoothly parts arms around Cranium when lifting overhead,
   // and prevents arm-through-thigh/knee/thorax clipping in Ergonomic Squat, Sitting, and custom poses!
@@ -1850,6 +1863,11 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
       mh[12] += dHandW[0]; mh[13] += dHandW[1]; mh[14] += dHandW[2];
       hier.outM[jWr] = mh;
     }
+  } else if (handCtrl && typeof handCtrl.isPoseActive === "function" && handCtrl.isPoseActive() &&
+             typeof handCtrl.applyWristAndPronation === "function") {
+    const mw = handCtrl.applyWristAndPronation(hier, pivots, effEuler, floorSnapY);
+    radMatL = mw.radMatL;
+    radMatR = mw.radMatR;
   }
 
   for (let i = 0; i < NUM_JOINTS; ++i) {
@@ -1893,6 +1911,9 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
       palmErrL: pErrL, palmErrR: pErrR, xover: driveCtx.xover,
       gripL: driveCtx.hdL.label, gripR: driveCtx.hdR.label,
     };
+  } else if (handCtrl && typeof handCtrl.isPoseActive === "function" && handCtrl.isPoseActive() &&
+             typeof handCtrl.buildFingerMats === "function") {
+    fingerMats = handCtrl.buildFingerMats(m, sexMorph, hier.outM[12], hier.outM[13], radMatL, radMatR);
   }
 
   // Biomechanical Patellofemoral Tracking (PMID:42573721): during knee flexion (0..145 deg),

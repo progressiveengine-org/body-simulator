@@ -11,6 +11,7 @@
  *     ordering, waist-belt/strap compression, live boot-top trouser stacking & 3D self-collision
  *   - Locked trim/flange/button/pocket/lapel/collar attachment transfer + crease cavity AO baking
  */
+#include "anatomy/clothing/cloth_split_seam_guard.h"
 #include "anatomy/clothing/cloth_xpbd_internal.h"
 #include "core/parallel_for.h"
 
@@ -523,42 +524,6 @@ void simulate_single_garment_layer(
     }
   }
 
-  // Bind every non-shell trim/hardware/flange/pocket/collar vertex to its closest shell vertex BEFORE XPBD!
-  std::vector<TrimAttachment> trim_binds;
-  {
-    const float cell_h = 0.028f * h_scale, inv_h = 1.0f / cell_h;
-    std::unordered_map<int64_t, std::vector<uint32_t>> shell_hash;
-    shell_hash.reserve(shell_vert_cnt / 2u);
-    for (size_t i = 0u; i < nv; ++i) {
-      if (!part.vert_is_shell[i]) continue;
-      shell_hash[grid_cell_key(static_cast<int>(std::floor(p_init[i].x * inv_h)),
-                               static_cast<int>(std::floor(p_init[i].y * inv_h)),
-                               static_cast<int>(std::floor(p_init[i].z * inv_h)))].push_back(static_cast<uint32_t>(i));
-    }
-    const float max_bind_r = 0.042f * h_scale, max_bind_r2 = max_bind_r * max_bind_r;
-    for (size_t i = 0u; i < nv; ++i) {
-      if (part.vert_is_shell[i]) continue;
-      const int cx = static_cast<int>(std::floor(p_init[i].x * inv_h));
-      const int cy = static_cast<int>(std::floor(p_init[i].y * inv_h));
-      const int cz = static_cast<int>(std::floor(p_init[i].z * inv_h));
-      float best_d2 = max_bind_r2; uint32_t best_s = 0u; bool found = false;
-      for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
-        const auto it = shell_hash.find(grid_cell_key(cx + dx, cy + dy, cz + dz));
-        if (it == shell_hash.end()) continue;
-        for (uint32_t si : it->second) {
-          const float d2 = len2_3(p_init[si] - p_init[i]);
-          if (d2 < best_d2) { best_d2 = d2; best_s = si; found = true; }
-        }
-      }
-      if (found) {
-        const float w = (deep_fold_swim_w > 0.01f && is_swim_trim[i])
-                            ? 1.0f
-                            : std::max(0.25f, 1.0f - smoothstep01(0.012f * h_scale, max_bind_r, std::sqrt(best_d2)));
-        trim_binds.push_back({static_cast<uint32_t>(i), best_s, w});
-      }
-    }
-  }
-
   // Build shell topology (unique edges, boundary flags, dihedral hinges & areal vertex masses!)
   struct EdgeAdj { uint32_t c = 0u, d = 0u; uint8_t count = 0u; };
   std::unordered_map<uint64_t, EdgeAdj> edge_map; edge_map.reserve(nt * 2u);
@@ -580,6 +545,83 @@ void simulate_single_garment_layer(
   for (const auto& [k, adj] : edge_map) {
     edge_lookup.emplace(k, 1u);
     if (adj.count == 1u) { is_boundary[static_cast<uint32_t>(k >> 32)] = 1u; is_boundary[static_cast<uint32_t>(k & 0xFFFFFFFFu)] = 1u; }
+  }
+
+  // Bind every non-shell trim/hardware/flange/pocket/collar vertex to its closest shell vertex BEFORE XPBD!
+  // On deep-fold swimwear (`deep_fold_swim_w > 0.01`), enforce normal & hip-joint affinity so folded elastic
+  // binding ribbons never cross-bind across the 180-deg folded groin/glute crease!
+  std::vector<TrimAttachment> trim_binds;
+  {
+    const float cell_h = 0.028f * h_scale, inv_h = 1.0f / cell_h;
+    std::unordered_map<int64_t, std::vector<uint32_t>> shell_hash;
+    shell_hash.reserve(shell_vert_cnt / 2u);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!part.vert_is_shell[i]) continue;
+      shell_hash[grid_cell_key(static_cast<int>(std::floor(p_init[i].x * inv_h)),
+                               static_cast<int>(std::floor(p_init[i].y * inv_h)),
+                               static_cast<int>(std::floor(p_init[i].z * inv_h)))].push_back(static_cast<uint32_t>(i));
+    }
+    const float max_bind_r = 0.042f * h_scale, max_bind_r2 = max_bind_r * max_bind_r;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (part.vert_is_shell[i]) continue;
+      const bool swim_fold_trim = (deep_fold_swim_w > 0.01f && is_swim_trim[i] != 0u);
+      const uint8_t j_ia = has_j ? mesh.vertex_joint_id[i] : 0u;
+      const uint8_t j_ib = has_jb ? mesh.vertex_joint_id_b[i] : j_ia;
+      const float j_wa = has_jb ? mesh.vertex_joint_w_a[i] : 1.0f;
+      const bool trim_on_lhip = (j_ia == 14u || (j_ib == 14u && j_wa < 0.85f));
+      const bool trim_on_rhip = (j_ia == 15u || (j_ib == 15u && j_wa < 0.85f));
+      const int cx = static_cast<int>(std::floor(p_init[i].x * inv_h));
+      const int cy = static_cast<int>(std::floor(p_init[i].y * inv_h));
+      const int cz = static_cast<int>(std::floor(p_init[i].z * inv_h));
+      const float j_pen2 = (0.014f * h_scale) * (0.014f * h_scale);
+      const float exact_j_pen2 = (0.0055f * h_scale) * (0.0055f * h_scale);
+      const float near_shingle_r2 = (0.0075f * h_scale) * (0.0075f * h_scale);
+      const float interior_pen2 = (0.0020f * h_scale) * (0.0020f * h_scale);
+      float best_score = max_bind_r2 + j_pen2 * 3.0f, best_d2 = max_bind_r2;
+      uint32_t best_s = 0u; bool found = false;
+      for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+        const auto it = shell_hash.find(grid_cell_key(cx + dx, cy + dy, cz + dz));
+        if (it == shell_hash.end()) continue;
+        for (uint32_t si : it->second) {
+          const float d2 = len2_3(p_init[si] - p_init[i]);
+          if (d2 >= max_bind_r2) continue;
+          float score = d2;
+          if (swim_fold_trim) {
+            const uint8_t s_ja = has_j ? mesh.vertex_joint_id[si] : 0u;
+            const uint8_t s_jb = has_jb ? mesh.vertex_joint_id_b[si] : s_ja;
+            const float s_wa = has_jb ? mesh.vertex_joint_w_a[si] : 1.0f;
+            const bool exact_j = (!has_j) || (s_ja == j_ia && s_jb == j_ib && std::fabs(s_wa - j_wa) < 0.03f);
+            // Allow 7-station inward-facing inner shingle (`s=0..2`, dot < -0.25) to bind to its exact parent
+            // shell boundary within 7.5 mm; still reject opposite normals across distant folded creases!
+            if (dot3(n_init[si], n_init[i]) < -0.25f && (d2 > near_shingle_r2 || !exact_j)) continue;
+            if (has_j) {
+              const bool sh_on_lhip = (s_ja == 14u || (s_jb == 14u && s_wa < 0.85f));
+              const bool sh_on_rhip = (s_ja == 15u || (s_jb == 15u && s_wa < 0.85f));
+              if (trim_on_lhip != sh_on_lhip || trim_on_rhip != sh_on_rhip) score += j_pen2;
+              if (!exact_j) score += exact_j_pen2;
+            }
+            if (!is_boundary[si] && d2 > (0.0014f * h_scale) * (0.0014f * h_scale)) score += interior_pen2;
+          }
+          if (score < best_score) { best_score = score; best_d2 = d2; best_s = si; found = true; }
+        }
+      }
+      if (!found && swim_fold_trim) {
+        for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+          const auto it = shell_hash.find(grid_cell_key(cx + dx, cy + dy, cz + dz));
+          if (it == shell_hash.end()) continue;
+          for (uint32_t si : it->second) {
+            const float d2 = len2_3(p_init[si] - p_init[i]);
+            if (d2 < best_d2) { best_d2 = d2; best_s = si; found = true; }
+          }
+        }
+      }
+      if (found) {
+        const float w = swim_fold_trim
+                            ? 1.0f
+                            : std::max(0.25f, 1.0f - smoothstep01(0.012f * h_scale, max_bind_r, std::sqrt(best_d2)));
+        trim_binds.push_back({static_cast<uint32_t>(i), best_s, w});
+      }
+    }
   }
 
   // Detect whether this upper garment has an open-front lapel split
@@ -1079,221 +1121,9 @@ void simulate_single_garment_layer(
     }
     const float deep_seat_w = is_onepiece_swim ? deep_fold_swim_w : 0.0f;
     if (deep_seat_w > 0.01f && collider.nx > 0 && collider.ny > 0 && collider.nz > 0) {
-      // Exact two-tier closest-point-on-triangle second-skin Lycra projection (0.000 mm no-op in upright poses!).
-      // Normal-aligned Tier 1 accepts all non-arm skin (regions 0/3/4) seamlessly across the hip/glute seam
-      // while rejecting opposite-facing colliding thigh triangles across the belly-thigh pinch!
-      auto query_skin = [&](const V3& qp, const V3& nh, const V3& n0, int max_rad, float max_r, V3& oq, V3& on, float& od) -> bool {
-        const int ix = static_cast<int>(std::floor((qp.x - collider.bmin.x) * collider.inv_cell));
-        const int iy = static_cast<int>(std::floor((qp.y - collider.bmin.y) * collider.inv_cell));
-        const int iz = static_cast<int>(std::floor((qp.z - collider.bmin.z) * collider.inv_cell));
-        const float r2_max = max_r * max_r;
-        const float fast_ok2 = (0.022f * h_scale) * (0.022f * h_scale);
-        const float mid_ok2 = (0.048f * h_scale) * (0.048f * h_scale);
-        float bd1 = r2_max, bd2 = std::min(r2_max, (0.032f * h_scale) * (0.032f * h_scale));
-        V3 q1{}, n1{}, q2{}, n2{}; bool ok1 = false, ok2 = false;
-        for (int rad = 0; rad <= max_rad; ++rad) {
-          for (int dz = -rad; dz <= rad; ++dz) for (int dy = -rad; dy <= rad; ++dy) for (int dx = -rad; dx <= rad; ++dx) {
-            if (rad > 0 && std::max({std::abs(dx), std::abs(dy), std::abs(dz)}) != rad) continue;
-            const int cx = ix + dx, cy = iy + dy, cz = iz + dz;
-            if (cx < 0 || cx >= collider.nx || cy < 0 || cy >= collider.ny || cz < 0 || cz >= collider.nz) continue;
-            const size_t ci = (static_cast<size_t>(cz) * collider.ny + cy) * collider.nx + cx;
-            for (uint32_t k = collider.cell_offsets[ci]; k < collider.cell_offsets[ci + 1u]; ++k) {
-              const auto& tr = collider.tris[collider.cell_tris[k]];
-              if (tr.layer != 0u || tr.region == 1u || tr.region == 2u) continue;
-              const float lim2 = std::max(bd1, bd2);
-              if (len2_3(qp - tr.ctr) > 2.05f * (lim2 + tr.aabb_r2)) continue;
-              const V3 q = closest_pt_tri_s(qp, tr.a, tr.b, tr.c);
-              const float d2 = len2_3(qp - q);
-              if (dot3(nh, tr.n) >= 0.16f && dot3(n0, tr.n) >= 0.10f) {
-                if (d2 < bd1) { bd1 = d2; q1 = q; n1 = tr.n; ok1 = true; }
-              } else if (d2 < bd2 && dot3(qp - q, tr.n) > -0.014f * h_scale) {
-                bd2 = d2; q2 = q; n2 = tr.n; ok2 = true;
-              }
-            }
-          }
-          if (rad == 0 && ok1 && bd1 <= fast_ok2) break;
-          if (rad == 1 && (ok1 || ok2) && std::min(bd1, bd2) <= mid_ok2) break;
-        }
-        if (ok1 && (!ok2 || bd1 <= (0.036f * h_scale) * (0.036f * h_scale) || bd1 <= bd2 * 2.5f)) {
-          oq = q1; on = n1; od = std::sqrt(bd1); return true;
-        }
-        if (ok2) { oq = q2; on = n2; od = std::sqrt(bd2); return true; }
-        return false;
-      };
-      const float seat_h = 0.0026f * h_scale, max_lift = 0.135f * h_scale, max_anchor = 0.048f * h_scale;
-      auto clamp_anchor = [&](const V3& cand, size_t idx, float lim) -> V3 {
-        const V3 da = cand - p_init[idx]; const float l = len3(da);
-        return (l > lim) ? (p_init[idx] + da * (lim / l)) : cand;
-      };
-      // Unilateral any-skin overlap barrier: pushes outer swimsuit vertices strictly along skin normal (never sideways!).
-      auto push_out_skin = [&](V3& qp, float req_h, float blend) {
-        const int ix = static_cast<int>(std::floor((qp.x - collider.bmin.x) * collider.inv_cell));
-        const int iy = static_cast<int>(std::floor((qp.y - collider.bmin.y) * collider.inv_cell));
-        const int iz = static_cast<int>(std::floor((qp.z - collider.bmin.z) * collider.inv_cell));
-        if (ix < 0 || ix >= collider.nx || iy < 0 || iy >= collider.ny || iz < 0 || iz >= collider.nz) return;
-        const size_t ci = (static_cast<size_t>(iz) * collider.ny + iy) * collider.nx + ix;
-        float bd2 = (0.009f * h_scale) * (0.009f * h_scale);
-        V3 bq{}, bn{}; bool ok = false;
-        for (uint32_t k = collider.cell_offsets[ci]; k < collider.cell_offsets[ci + 1u]; ++k) {
-          const auto& tr = collider.tris[collider.cell_tris[k]];
-          if (tr.layer != 0u || tr.region == 1u || tr.region == 2u) continue;
-          if (len2_3(qp - tr.ctr) > 2.05f * (bd2 + tr.aabb_r2)) continue;
-          const V3 q = closest_pt_tri_s(qp, tr.a, tr.b, tr.c); const float d2 = len2_3(qp - q);
-          if (d2 < bd2) { bd2 = d2; bq = q; bn = tr.n; ok = true; }
-        }
-        if (!ok) return;
-        const float sh = dot3(qp - bq, bn);
-        if (sh < req_h && sh > -0.007f * h_scale) qp = qp + bn * (std::min(req_h - sh, 0.007f * h_scale) * blend);
-      };
-      for (int sit = 0; sit < 4; ++sit) {
-        bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
-          for (size_t i = b; i < e; ++i) {
-            if (!part.vert_is_shell[i]) continue;
-            V3 bq{}, bn{}; float bd = 0.0f;
-            if (!query_skin(sw_p[i], sw_n[i], n_init[i], (sit < 2) ? 2 : 1, max_lift, bq, bn, bd)) continue;
-            const float bh = dot3(sw_p[i] - bq, bn);
-            const V3 tgt = clamp_anchor(bq + bn * seat_h, i, max_anchor);
-            const float w = (bh < seat_h) ? deep_seat_w : ((sit == 3 ? 0.94f : 0.82f) * deep_seat_w);
-            sw_p[i] = sw_p[i] * (1.0f - w) + tgt * w;
-          }
-        }, 64u);
-        for (int fp = 0; fp < ((sit == 3) ? 6 : 2); ++fp) {
-          auto nxt = sw_p;
-          for (size_t i = 0u; i < nv; ++i) {
-            if (!part.vert_is_shell[i] || sw_adj[i].empty()) continue;
-            if (is_boundary[i]) {
-              V3 bavg{}; int bc = 0;
-              for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb] && is_boundary[nb]) { bavg = bavg + sw_p[nb]; ++bc; }
-              if (bc >= 2) nxt[i] = sw_p[i] * 0.50f + bavg * (0.50f / static_cast<float>(bc));
-            } else {
-              V3 avg{}; int ac = 0;
-              for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb]) { avg = avg + sw_p[nb]; ++ac; }
-              if (ac >= 3) {
-                avg = avg * (1.0f / static_cast<float>(ac));
-                const float wl = (len3(sw_p[i] - avg) > 0.0036f * h_scale) ? 0.72f : (0.40f * deep_seat_w);
-                nxt[i] = sw_p[i] * (1.0f - wl) + avg * wl;
-              }
-            }
-          }
-          sw_p.swap(nxt);
-          bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
-            for (size_t i = b; i < e; ++i) {
-              if (!part.vert_is_shell[i]) continue;
-              V3 bq{}, bn{}; float bd = 0.0f;
-              if (query_skin(sw_p[i], sw_n[i], n_init[i], 0, 0.042f * h_scale, bq, bn, bd)) {
-                const float bh = dot3(sw_p[i] - bq, bn);
-                if (bh < seat_h) sw_p[i] = clamp_anchor(bq + bn * seat_h, i, max_anchor);
-                else if (bd > seat_h + 0.0014f * h_scale) sw_p[i] = clamp_anchor(sw_p[i] * 0.28f + (bq + bn * seat_h) * 0.72f, i, max_anchor);
-              }
-              push_out_skin(sw_p[i], 0.0018f * h_scale, 0.85f);
-            }
-          }, 64u);
-        }
-      }
-      // Transfer seated shell displacement onto bound ribbons & gusset; fair ribbons gently without flattening cross-section.
-      for (const auto& tb : trim_binds) sw_p[tb.vert_idx] = p_init[tb.vert_idx] + (sw_p[tb.shell_idx] - p_init[tb.shell_idx]) * tb.weight;
-      for (int tp = 0; tp < 5; ++tp) {
-        auto nxt = sw_p;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (!is_swim_trim[i] || sw_adj[i].empty()) continue;
-          V3 avg{}; int ac = 0;
-          for (uint32_t nb : sw_adj[i]) if (is_swim_trim[nb]) { avg = avg + sw_p[nb]; ++ac; }
-          if (ac >= 2) nxt[i] = sw_p[i] * 0.68f + avg * (0.32f / static_cast<float>(ac));
-        }
-        sw_p.swap(nxt);
-        bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
-          for (size_t i = b; i < e; ++i) {
-            if (!is_swim_trim[i]) continue;
-            V3 bq{}, bn{}; float bd = 0.0f;
-            if (query_skin(sw_p[i], sw_n[i], n_init[i], 0, 0.042f * h_scale, bq, bn, bd)) {
-              const float bh = dot3(sw_p[i] - bq, bn);
-              if (bh < 0.0018f * h_scale) sw_p[i] = clamp_anchor(bq + bn * (0.0019f * h_scale), i, max_anchor);
-              else if (bd > 0.0046f * h_scale) sw_p[i] = clamp_anchor(sw_p[i] * 0.35f + (bq + bn * (0.0032f * h_scale)) * 0.65f, i, max_anchor);
-            }
-            push_out_skin(sw_p[i], 0.0015f * h_scale, 0.80f);
-          }
-        }, 64u);
-      }
-      // Final 16-pass anti-crumple, anti-inversion, anti-spike & standoff-cap polish on shell & outer binding ribbons!
-      std::vector<std::array<uint32_t, 3>> sw_tris; sw_tris.reserve(nt);
-      std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> sw_emap; sw_emap.reserve(nt * 2u);
-      for (size_t t = 0u; t < nt; ++t) {
-        const uint32_t a = mesh.indices[t * 3u], b = mesh.indices[t * 3u + 1u], c = mesh.indices[t * 3u + 2u];
-        if (a >= nv || b >= nv || c >= nv) continue;
-        if (!((part.vert_is_shell[a] && part.vert_is_shell[b] && part.vert_is_shell[c]) ||
-              (is_swim_trim[a] && is_swim_trim[b] && is_swim_trim[c]))) continue;
-        const uint32_t ti = static_cast<uint32_t>(sw_tris.size()); sw_tris.push_back({a, b, c});
-        const uint32_t tv[3] = {a, b, c};
-        for (int e = 0; e < 3; ++e) {
-          const uint64_t ek = edge_key(tv[e], tv[(e + 1) % 3]);
-          auto it = sw_emap.find(ek);
-          if (it == sw_emap.end()) sw_emap.emplace(ek, std::pair{ti, 0xFFFFFFFFu});
-          else if (it->second.second == 0xFFFFFFFFu) it->second.second = ti;
-        }
-      }
-      std::vector<V3> st_n(sw_tris.size()), st_nb(sw_tris.size());
-      std::vector<uint8_t> st_cnt(sw_tris.size()), bad_v(nv);
-      for (int gp = 0; gp < 16; ++gp) {
-        std::fill(st_nb.begin(), st_nb.end(), V3{0.0f, 0.0f, 0.0f});
-        std::fill(st_cnt.begin(), st_cnt.end(), 0u); std::fill(bad_v.begin(), bad_v.end(), 0u);
-        for (size_t ti = 0u; ti < sw_tris.size(); ++ti) {
-          const auto& tr = sw_tris[ti]; st_n[ti] = norm3(cross3(sw_p[tr[1]] - sw_p[tr[0]], sw_p[tr[2]] - sw_p[tr[0]]));
-        }
-        for (const auto& [ek, pr] : sw_emap) {
-          if (pr.second == 0xFFFFFFFFu) continue;
-          st_nb[pr.first] = st_nb[pr.first] + st_n[pr.second]; ++st_cnt[pr.first];
-          st_nb[pr.second] = st_nb[pr.second] + st_n[pr.first]; ++st_cnt[pr.second];
-          if (dot3(st_n[pr.first], st_n[pr.second]) < 0.45f) bad_v[static_cast<uint32_t>(ek >> 32)] = bad_v[static_cast<uint32_t>(ek & 0xFFFFFFFFu)] = 2u;
-        }
-        for (size_t ti = 0u; ti < sw_tris.size(); ++ti) {
-          if (st_cnt[ti] >= 2u && dot3(st_n[ti], norm3(st_nb[ti])) < 0.15f)
-            bad_v[sw_tris[ti][0]] = bad_v[sw_tris[ti][1]] = bad_v[sw_tris[ti][2]] = 2u;
-        }
-        for (size_t i = 0u; i < nv; ++i) {
-          if ((!part.vert_is_shell[i] && !is_swim_trim[i]) || sw_adj[i].empty()) continue;
-          V3 avg{}; int ac = 0;
-          for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb] == part.vert_is_shell[i] && is_swim_trim[nb] == is_swim_trim[i]) { avg = avg + sw_p[nb]; ++ac; }
-          if (ac >= 2 && len3(sw_p[i] - avg * (1.0f / static_cast<float>(ac))) > 0.0028f * h_scale) bad_v[i] = 2u;
-        }
-        for (size_t i = 0u; i < nv; ++i) if (bad_v[i] == 2u) for (uint32_t nb : sw_adj[i]) if (bad_v[nb] == 0u && part.vert_is_shell[nb] == part.vert_is_shell[i] && is_swim_trim[nb] == is_swim_trim[i]) bad_v[nb] = 1u;
-        auto nxt = sw_p; bool any_bad = false;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (bad_v[i] == 0u || (!part.vert_is_shell[i] && !is_swim_trim[i]) || sw_adj[i].empty()) continue;
-          V3 avg{}; int ac = 0;
-          if (part.vert_is_shell[i] && is_boundary[i]) {
-            for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb] && is_boundary[nb]) { avg = avg + sw_p[nb]; ++ac; }
-          }
-          if (ac < 2) {
-            avg = {}; ac = 0;
-            for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb] == part.vert_is_shell[i] && is_swim_trim[nb] == is_swim_trim[i]) { avg = avg + sw_p[nb]; ++ac; }
-          }
-          if (ac < 2) continue;
-          const float lam = (bad_v[i] == 2u) ? 0.68f : 0.28f;
-          nxt[i] = sw_p[i] * (1.0f - lam) + avg * (lam / static_cast<float>(ac));
-          any_bad = true;
-        }
-        sw_p.swap(nxt);
-        if (!any_bad) break;
-        if (gp < 14) {
-          bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
-            for (size_t i = b; i < e; ++i) {
-              if (!part.vert_is_shell[i] && !is_swim_trim[i]) continue;
-              const float req = is_swim_trim[i] ? (0.0020f * h_scale) : seat_h;
-              V3 bq{}, bn{}; float bd = 0.0f;
-              if (query_skin(sw_p[i], sw_n[i], n_init[i], 0, 0.036f * h_scale, bq, bn, bd)) {
-                const float bh = dot3(sw_p[i] - bq, bn);
-                V3 step{0.0f, 0.0f, 0.0f};
-                if (gp < 9 && bh < req) step = (bq + bn * req - sw_p[i]) * 0.70f;
-                else if (bd > (gp < 9 ? 0.0044f : 0.0048f) * h_scale) step = (bq + bn * req - sw_p[i]) * (gp < 9 ? 0.65f : 0.45f);
-                const float sl = len3(step), sl_cap = (gp < 9 ? 0.0045f : 0.0022f) * h_scale;
-                if (sl > sl_cap) step = step * (sl_cap / sl);
-                sw_p[i] = sw_p[i] + step;
-              }
-              if (gp < 8) push_out_skin(sw_p[i], 0.0014f * h_scale, 0.65f);
-            }
-          }, 64u);
-        }
-      }
+      run_deep_fold_swim_seam_guard(
+          mesh, part, collider, joint_warp_axes, trim_binds, p_init, n_init,
+          is_boundary, is_swim_trim, sw_adj, sw_p, sw_n, deep_seat_w, h_scale);
     } else {
       // Standard upright dynamic swimwear smooth-rim + unilateral skin clearance (0.000 mm unchanged!)
       for (int bp = 0; bp < 3; ++bp) {
@@ -1334,19 +1164,12 @@ void simulate_single_garment_layer(
       mesh.positions[i * 3u] = sw_p[i].x; mesh.positions[i * 3u + 1u] = sw_p[i].y; mesh.positions[i * 3u + 2u] = sw_p[i].z;
       p[i] = sw_p[i];
     }
-    recompute_shell_normals(mesh, all_verts);
     if (deep_seat_w > 0.01f && mesh.normals.size() == nv * 3u) {
-      for (size_t i = 0u; i < nv; ++i) sw_n[i] = norm3({mesh.normals[i * 3u], mesh.normals[i * 3u + 1u], mesh.normals[i * 3u + 2u]});
-      for (int np = 0; np < 2; ++np) {
-        auto nxt_n = sw_n;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (sw_adj[i].empty()) continue;
-          V3 s = sw_n[i] * 2.0f; for (uint32_t nb : sw_adj[i]) s = s + sw_n[nb];
-          nxt_n[i] = norm3(s);
-        }
-        sw_n.swap(nxt_n);
+      for (size_t i = 0u; i < nv; ++i) {
+        mesh.normals[i * 3u] = sw_n[i].x; mesh.normals[i * 3u + 1u] = sw_n[i].y; mesh.normals[i * 3u + 2u] = sw_n[i].z;
       }
-      for (size_t i = 0u; i < nv; ++i) { mesh.normals[i * 3u] = sw_n[i].x; mesh.normals[i * 3u + 1u] = sw_n[i].y; mesh.normals[i * 3u + 2u] = sw_n[i].z; }
+    } else {
+      recompute_shell_normals(mesh, all_verts);
     }
   } else {
     recompute_shell_normals(mesh, part.vert_is_shell);
@@ -1377,6 +1200,9 @@ ClothXpbdReport simulate_outfit_cloth_xpbd(
     ProceduralSkeleton& skel, const BodyGenome& genome, const ClothXpbdOptions& opt) {
   ClothXpbdReport rep{};
   if (!opt.enable_xpbd_draping) return rep;
+  // Fitted cotton-elastane panties (`HannahWhitePanties`) run their dedicated elastic XPBD solver
+  // in `garment_panties.h` and stay cleanly LBS-skinned to pelvis/hips without loose-trouser sag.
+  if (opt.outfit == CharacterOutfitPreset::HannahWhitePanties) return rep;
   ProceduralBoneMesh *base_layer = nullptr, *lower_layer = nullptr, *outer_layer = nullptr;
   for (auto& p : skel.parts) {
     if (p.name == "Clothing_BaseLayer" && !p.positions.empty()) base_layer = &p;

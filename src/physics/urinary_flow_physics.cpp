@@ -222,21 +222,54 @@ UrodynamicConfig make_bph_elderly_male_urodynamic_config(
   return cfg;
 }
 
+UrodynamicConfig make_posture_urodynamic_config(
+    const UrinaryPostureControl& posture_ctrl, float initial_bladder_ml) noexcept {
+  const VoidingPosture vp = urinary_posture_to_voiding_posture(posture_ctrl.kind);
+  UrodynamicConfig cfg = (posture_ctrl.sex == bs::BiologicalSex::Male)
+                             ? make_healthy_male_urodynamic_config(posture_ctrl.age_years, initial_bladder_ml, vp)
+                             : make_healthy_female_urodynamic_config(posture_ctrl.age_years, initial_bladder_ml, vp);
+  cfg.use_posture_biomechanics = true;
+  cfg.posture_control = posture_ctrl;
+  cfg.posture_control.age_years = cfg.age_years;
+  const UrinaryPostureSolution sol = evaluate_urinary_posture_biomechanics(cfg.posture_control);
+  cfg.meatus_position_m = sol.ballistic.meatus_position_m;
+  cfg.meatus_direction = sol.ballistic.meatus_direction;
+  cfg.meatus_major_axis_hint = sol.meatus_major_axis_hint;
+  cfg.floor_y_m = sol.target_floor_y_m;
+  return cfg;
+}
+
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
 void apply_female_perineal_landmarks(
-    UrodynamicConfig& cfg,
-    const bs::anatomy::PerinealFluidLandmarks& landmarks,
-    float floor_y_m) noexcept {
+    UrodynamicConfig& cfg, const bs::anatomy::PerinealFluidLandmarks& landmarks, float floor_y_m) noexcept {
   cfg.sex = bs::BiologicalSex::Female;
   cfg.floor_y_m = std::isfinite(floor_y_m) ? floor_y_m : 0.0f;
   if (!landmarks.valid) return;
   const V3 pos = to_v3(landmarks.skene_urethral_pos);
-  const V3 nrm = safe_norm3(to_v3(landmarks.skene_urethral_normal), {0.0f, -0.94f, 0.34f});
-  if (is_fin3(pos)) {
-    cfg.meatus_position_m = to_a3(pos);
-  }
-  cfg.meatus_direction = to_a3(nrm);
+  if (is_fin3(pos)) cfg.meatus_position_m = to_a3(pos);
+  cfg.meatus_direction = to_a3(safe_norm3(to_v3(landmarks.skene_urethral_normal), {0.0f, -0.94f, 0.34f}));
   cfg.meatus_major_axis_hint = {0.0f, 0.0f, 1.0f};
+}
+
+PerinealPostureFsiBridgeState apply_posture_perineal_fsi_steering(
+    UrodynamicConfig& cfg, const UrinaryPostureControl& posture_ctrl,
+    const bs::anatomy::PerinealFluidLandmarks& landmarks, float live_labial_aperture_mm) noexcept {
+  const PerinealPostureFsiBridgeState br = evaluate_perineal_posture_fsi_bridge(posture_ctrl, landmarks, live_labial_aperture_mm);
+  cfg.sex = bs::BiologicalSex::Female; cfg.use_posture_biomechanics = true;
+  cfg.posture_control = posture_ctrl; cfg.posture_control.sex = bs::BiologicalSex::Female;
+  if (br.applied) {
+    if (is_fin3(to_v3(br.aligned_meatus_pos_m))) cfg.meatus_position_m = br.aligned_meatus_pos_m;
+    cfg.meatus_direction = br.steered_meatus_dir;
+    cfg.preserve_custom_meatus_pose = true;
+    cfg.coanda_geometry_coupling_01 = clamp01(0.90f - 0.80f * br.fsi_coanda_reduction_01);
+  }
+  return br;
+}
+#else
+PerinealPostureFsiBridgeState apply_posture_perineal_fsi_steering(
+    UrodynamicConfig& cfg, const UrinaryPostureControl& posture_ctrl, float live_labial_aperture_mm) noexcept {
+  cfg.use_posture_biomechanics = true; cfg.posture_control = posture_ctrl;
+  return evaluate_perineal_posture_fsi_bridge(posture_ctrl, live_labial_aperture_mm);
 }
 #endif
 
@@ -382,6 +415,32 @@ void UrinaryFlowEngine::sanitize_and_calibrate() {
     const float posture_mod = (config_.posture == VoidingPosture::Supine) ? 0.15f : 0.0f;
     anat_.coanda_coupling_01 = clamp01(base_c + posture_mod);
   }
+
+  if (config_.use_posture_biomechanics) {
+    config_.posture_control.sex = config_.sex;
+    config_.posture_control.age_years = config_.age_years;
+    config_.posture = urinary_posture_to_voiding_posture(config_.posture_control.kind);
+    posture_sol_ = evaluate_urinary_posture_biomechanics(config_.posture_control);
+    if (!config_.preserve_custom_meatus_pose) {
+      config_.meatus_position_m = posture_sol_.ballistic.meatus_position_m;
+      config_.meatus_direction = posture_sol_.ballistic.meatus_direction;
+      config_.meatus_major_axis_hint = posture_sol_.meatus_major_axis_hint;
+    }
+    config_.floor_y_m = posture_sol_.target_floor_y_m;
+    anat_.p_muo_base_cmh2o = std::max(2.0f, anat_.p_muo_base_cmh2o + posture_sol_.p_muo_posture_delta_cmh2o);
+    if (config_.coanda_geometry_coupling_01 < 0.0f) {
+      anat_.coanda_coupling_01 = posture_sol_.ballistic.coanda_coupling_01;
+    }
+    // Couple physical labial finger-traction opening aperture directly into exit Coanda suppression.
+    if (posture_sol_.finger_traction.active && config_.coanda_geometry_coupling_01 < 0.0f) {
+      const float ap_clear = clamp01((posture_sol_.finger_traction.labial_opening_aperture_mm - 5.2f) / 11.5f);
+      anat_.coanda_coupling_01 = clampf(anat_.coanda_coupling_01 * (1.0f - 0.35f * ap_clear), 0.05f, 0.95f);
+    }
+    live_ballistic_ = posture_sol_.ballistic;
+  } else {
+    posture_sol_ = UrinaryPostureSolution{};
+    live_ballistic_ = BallisticTargetTelemetry{};
+  }
 }
 
 void UrinaryFlowEngine::refresh_urine_material_and_rheology() {
@@ -395,6 +454,7 @@ void UrinaryFlowEngine::refresh_urine_material_and_rheology() {
   state_.urine_viscosity_pa_s = urine_mat_.zero_shear_viscosity_pa_s;
   state_.urine_surface_tension_n_m = urine_mat_.surface_tension_n_m;
   state_.urine_tint_rgb = urine_mat_.base_tint_rgb;
+  sync_posture_state_telemetry();
 }
 
 void UrinaryFlowEngine::reset_internal_dynamics() {
@@ -432,6 +492,7 @@ void UrinaryFlowEngine::reset_internal_dynamics() {
   state_.urine_viscosity_pa_s = urine_mat_.zero_shear_viscosity_pa_s;
   state_.urine_surface_tension_n_m = urine_mat_.surface_tension_n_m;
   state_.urine_tint_rgb = urine_mat_.base_tint_rgb;
+  sync_posture_state_telemetry();
 }
 
 void UrinaryFlowEngine::reset(const UrodynamicConfig& config) {
@@ -505,6 +566,18 @@ void UrinaryFlowEngine::set_meatus_pose(
 void UrinaryFlowEngine::set_urine_osmolarity(float osmolarity_mosm_kg) noexcept {
   config_.urine_osmolarity_mosm_kg = clampf(osmolarity_mosm_kg, 80.0f, 1200.0f);
   refresh_urine_material_and_rheology();
+}
+
+void UrinaryFlowEngine::set_urinary_posture(const UrinaryPostureControl& posture_ctrl) noexcept {
+  config_.use_posture_biomechanics = true;
+  config_.preserve_custom_meatus_pose = false;
+  config_.posture_control = posture_ctrl;
+  config_.sex = posture_ctrl.sex;
+  config_.age_years = clamp_adult_age(posture_ctrl.age_years);
+  sanitize_and_calibrate();
+  BioFluidSolverConfig scfg = solver_.config();
+  scfg.floor_y_m = config_.floor_y_m;
+  solver_.set_config(scfg);
 }
 
 size_t UrinaryFlowEngine::add_adjacent_skin_surface(
@@ -859,7 +932,11 @@ void UrinaryFlowEngine::emit_breakup_and_splash(
 
     const float ang = static_cast<float>(seq) * kGoldenAngleRad;
     const float radial_off = 0.45f * xfer.end_eq_radius_m * (0.25f + 0.75f * deterministic_hash01(seq + 7u));
-    const float v_pert = clampf(0.035f * std::max(exit_speed_m_s, 0.4f), 0.015f, 0.09f);
+    float v_pert = clampf(0.035f * std::max(exit_speed_m_s, 0.4f), 0.015f, 0.09f);
+    if (config_.use_posture_biomechanics) {
+      const float disp_tan = std::tan(posture_sol_.ballistic.jet_dispersion_half_angle_deg * (kPi / 180.0f));
+      v_pert = std::max(v_pert, clampf(0.45f * disp_tan * exit_speed_m_s, 0.015f, 0.48f));
+    }
     const V3 radial_dir = u_d * std::cos(ang) + v_d * std::sin(ang);
     V3 drop_pos = end_p + radial_dir * radial_off;
     drop_pos.y = std::max(drop_pos.y, config_.floor_y_m + 0.005f);
@@ -888,6 +965,21 @@ void UrinaryFlowEngine::flush_pending_accumulators(const ImpactTransfer& xfer) {
     solver_.add_particle(pos, {0.0f, -3.5f, 0.0f}, static_cast<float>(dv), kUrinarySpeciesId);
     dispatched_to_solver_m3_ += dv;
   }
+}
+
+void UrinaryFlowEngine::sync_posture_state_telemetry() noexcept {
+  if (!config_.use_posture_biomechanics) return;
+  state_.posture_kind = posture_sol_.kind;
+  state_.rim_contact_force_n = posture_sol_.seat_contact.rim_contact_force_n;
+  state_.rim_clearance_m = posture_sol_.seat_contact.rim_clearance_m;
+  state_.gluteal_flattening_mm = posture_sol_.seat_contact.gluteal_flattening_mm;
+  state_.jet_dispersion_half_angle_deg = live_ballistic_.jet_dispersion_half_angle_deg;
+  state_.bowl_miss_distance_mm = live_ballistic_.bowl_miss_distance_mm;
+  state_.splash_radius_mm = live_ballistic_.splash_radius_mm;
+  state_.skin_wetting_fraction_01 = live_ballistic_.skin_wetting_fraction_01;
+  state_.hit_bowl_rate_01 = live_ballistic_.hit_bowl_rate_01;
+  state_.hit_inside_bowl = live_ballistic_.hit_inside_bowl;
+  state_.ballistic_hit_pos_m = live_ballistic_.hit_pos_m;
 }
 
 void UrinaryFlowEngine::update_conservation_telemetry() {
@@ -1051,7 +1143,10 @@ UrodynamicStepState UrinaryFlowEngine::step(float dt_s) {
   const float q_coanda_ml_s = static_cast<float>((dv_coanda_m3 / static_cast<double>(dt)) * kM3ToMl);
 
   // 6. Trace coherent elliptical parabolic jet and apply exact integral column mass conservation.
-  const ImpactTransfer xfer = trace_coherent_jet(q_jet_m3_s, v_exit, d_exit, breakup_len_m);
+  const float v_jet_eff = config_.use_posture_biomechanics
+                              ? (v_exit * posture_sol_.ballistic.exit_speed_retention_01)
+                              : v_exit;
+  const ImpactTransfer xfer = trace_coherent_jet(q_jet_m3_s, v_jet_eff, d_exit, breakup_len_m);
   const double v_col_target_m3 =
       (q_jet_m3_s > 1e-10f)
           ? (static_cast<double>(q_jet_m3_s) * static_cast<double>(xfer.coherent_flight_s))
@@ -1060,7 +1155,7 @@ UrodynamicStepState UrinaryFlowEngine::step(float dt_s) {
   const double dv_out_m3 = std::clamp(avail_col_m3 - v_col_target_m3, 0.0, avail_col_m3);
   coherent_column_m3_ = std::max(0.0, avail_col_m3 - dv_out_m3);
 
-  emit_breakup_and_splash(dv_out_m3, xfer, v_exit);
+  emit_breakup_and_splash(dv_out_m3, xfer, v_jet_eff);
 
   if (q_jet_m3_s <= 1e-10f && coherent_column_m3_ <= 1e-12) {
     flush_pending_accumulators(xfer);
@@ -1112,6 +1207,16 @@ UrodynamicStepState UrinaryFlowEngine::step(float dt_s) {
     state_.regime = JetFlowRegime::CapillaryBraided;
   } else {
     state_.regime = JetFlowRegime::LaminarCoherent;
+  }
+
+  if (config_.use_posture_biomechanics) {
+    live_ballistic_ = evaluate_ballistic_target_telemetry(
+        config_.posture_control.toilet, posture_sol_.ballistic.uses_toilet_target,
+        config_.meatus_position_m, config_.meatus_direction, v_jet_eff,
+        posture_sol_.ballistic.jet_dispersion_half_angle_deg, anat_.coanda_coupling_01,
+        posture_sol_.ballistic.exit_speed_retention_01, posture_sol_.ballistic.labial_deflection_deg,
+        coanda_frac, config_.enable_air_drag);
+    sync_posture_state_telemetry();
   }
 
   update_conservation_telemetry();

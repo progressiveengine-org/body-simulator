@@ -13,6 +13,7 @@
  */
 #include "scene/apartment_world.h"
 #include "scene/apartment_decor_details.h"
+#include "scene/apartment_twin_wing.h"
 
 #include <algorithm>
 #include <array>
@@ -266,8 +267,8 @@ void append_architectural_shell_details(ApartmentMeshBuilder& mb, const Apartmen
   add_recessed_ceiling_cove(mb, 6.40f, 4.96f, 8.60f, 5.14f, cy);
   add_recessed_ceiling_cove(mb, 9.00f, 6.56f, 9.56f, 7.14f, cy);
 
-  // Sculpted woven dining pendant lamp hanging over oak dining table (9.02, 3.65)
-  const float px = 9.02f, pz = 3.65f;
+  // Sculpted woven dining pendant lamp hanging over oak dining table (8.42, 3.65)
+  const float px = 8.42f, pz = 3.65f;
   mb.add_vertical_frustum(px, pz, cy - 0.028f, cy, 0.062f, 0.062f, 16, apartment_mat::kDarkAnodizedMetal, 0.28f, 232u);
   mb.add_vertical_frustum(px, pz, 1.98f, cy - 0.028f, 0.005f, 0.005f, 8, apartment_mat::kDarkAnodizedMetal, 0.28f, 230u);
   mb.add_vertical_frustum(px, pz, 1.95f, 2.01f, 0.036f, 0.022f, 14, apartment_mat::kTurnedOakWood, 0.64f, 238u);
@@ -304,7 +305,11 @@ void append_architectural_shell_details(ApartmentMeshBuilder& mb, const Apartmen
   add_recessed_window_x(mb, 5.10f, 6.70f, 0.84f, 2.44f, 0.0f, wt, 1, true);
   mb.add_box(0.0f, fy, 6.70f, wt, cy, 7.50f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
 
-  mb.add_box(10.0f - wt, fy, wt, 10.0f, cy, 5.40f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  // East party wall with clean framed Wanddurchbruch opening (`z = 2.80..4.40, y = fy..2.20`)
+  mb.add_box(10.0f - wt, fy, wt, 10.0f, cy, kWanddurchbruchZMin, apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(10.0f - wt, kWanddurchbruchHeightY, kWanddurchbruchZMin, 10.0f, cy, kWanddurchbruchZMax,
+             apartment_mat::kWallPlasterFine, 0.88f, 232u);
+  mb.add_box(10.0f - wt, fy, kWanddurchbruchZMax, 10.0f, cy, 5.40f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   mb.add_box(10.0f - wt, fy, 5.40f, 10.0f, 1.72f, 6.60f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   mb.add_box(10.0f - wt, 2.42f, 5.40f, 10.0f, cy, 6.60f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   add_recessed_window_x(mb, 5.40f, 6.60f, 1.72f, 2.42f, 10.0f - wt, 10.0f, 1, false);
@@ -370,7 +375,7 @@ void append_architectural_shell_details(ApartmentMeshBuilder& mb, const Apartmen
   add_profiled_baseboard_z(mb, wt, kBedDoorMinX - 0.03f, fy, 4.44f, false);
   add_profiled_baseboard_z(mb, kBedDoorMaxX + 0.03f, kBathDoorMinX - 0.03f, fy, 4.44f, false);
   add_profiled_baseboard_z(mb, kBathDoorMaxX + 0.03f, 10.0f - wt, fy, 4.44f, false);
-  add_profiled_baseboard_x(mb, 2.60f, 4.44f, fy, 10.0f - wt, false);
+  add_profiled_baseboard_x(mb, 2.60f, kWanddurchbruchZMin - 0.044f, fy, 10.0f - wt, false);
   add_profiled_baseboard_z(mb, wt, kBedDoorMinX - 0.03f, fy, 4.56f, true);
   add_profiled_baseboard_z(mb, kBedDoorMaxX + 0.03f, 5.34f, fy, 4.56f, true);
   add_profiled_baseboard_x(mb, 4.56f, 7.50f - wt, fy, wt, true);
@@ -402,6 +407,9 @@ void append_architectural_shell_details(ApartmentMeshBuilder& mb, const Apartmen
     mb.add_vertical_frustum(kBathDoorMinX - 0.018f, 4.565f, fy + hy - 0.035f, fy + hy + 0.035f,
                             0.008f, 0.008f, 8, apartment_mat::kBrushedChromeBrass, 0.72f, 240u);
   }
+
+  // 9. Canonical Wanddurchbruch Oak Framing, Adjoining Twin Wing Shell, Radiators & Switches
+  twin::append_wanddurchbruch_and_twin_shell(mb);
 }
 
 // ============================================================================
@@ -481,26 +489,10 @@ void append_bathroom_shower_vanity_details(ApartmentMeshBuilder& mb) {
                      apartment_mat::kLimestoneTile, 0.62f, 240u);
   mb.add_rounded_box(8.79f, fy, 6.32f, 9.852f, 0.048f, 6.39f, 0.010f, 0.004f, 2,
                      apartment_mat::kLimestoneTile, 0.62f, 240u);
-  // Linear brushed-chrome slot drain near east shower wall
-  mb.add_box(9.64f, fy + 0.012f, 6.48f, 9.72f, fy + 0.018f, 7.24f,
-             apartment_mat::kBrushedChromeBrass, 0.58f, 230u);
-
   // Clean single-sheet 8 mm frameless clear architectural glass (`kClearArchGlass = 244`, ZERO Z-fighting!)
   mb.add_box(8.752f, 0.052f, 6.360f, 8.760f, 2.120f, 7.342f, apartment_mat::kClearArchGlass, 0.50f, 250u);
-  // Discrete chrome wall clamps & bottom curb clamps (strictly outside glass bounds, zero coplanar faces!)
-  for (float cy_clamp : {0.36f, 1.78f}) {
-    mb.add_box(8.738f, cy_clamp - 0.025f, 7.342f, 8.774f, cy_clamp + 0.025f, 7.354f,
-               apartment_mat::kBrushedChromeBrass, 0.68f, 242u);
-  }
-  for (float cz_clamp : {6.52f, 7.18f}) {
-    mb.add_box(8.738f, 0.046f, cz_clamp - 0.022f, 8.751f, 0.072f, cz_clamp + 0.022f,
-               apartment_mat::kBrushedChromeBrass, 0.68f, 242u);
-    mb.add_box(8.761f, 0.046f, cz_clamp - 0.022f, 8.774f, 0.072f, cz_clamp + 0.022f,
-               apartment_mat::kBrushedChromeBrass, 0.68f, 242u);
-  }
-  // Overhead brushed-chrome glass stabilizer bar & collar
-  mb.add_tube_path({{8.762f, 2.10f, 6.42f}, {9.852f, 2.10f, 6.42f}}, 0.010f, 10,
-                   apartment_mat::kBrushedChromeBrass, 0.68f, 244u);
+  // Crisp chrome wall & curb U-channels, stabilizer bar, slotted drain grate & South heated towel rail
+  twin::append_bathroom_hardware_upgrades(mb);
 
   // Overhead sanitary chrome rain showerhead (`u >= 0.72`), mixer valve, handheld wand & hose
   mb.add_tube_path({{9.852f, 2.21f, 6.86f}, {9.32f, 2.21f, 6.86f}, {9.32f, kShowerRainHeadHeightM + 0.018f, 6.86f}},
@@ -734,6 +726,7 @@ bs::anatomy::ProceduralBoneMesh build_living_furniture_mesh() {
   ApartmentMeshBuilder mb;
   mb.init("APT:LIVING_STUDIO", "Apt_LivingFurniture", MatKind::ClothLayer0Cotton, 120.0f);
   append_living_studio_furniture_details(mb);
+  twin::append_twin_wing_furniture(mb);
   return std::move(mb.mesh);
 }
 
@@ -921,6 +914,8 @@ const char* apartment_room_name(ApartmentRoomId room) noexcept {
     case ApartmentRoomId::Bedroom: return "Bedroom";
     case ApartmentRoomId::Bathroom: return "Bathroom";
     case ApartmentRoomId::Outside: return "Outside";
+    case ApartmentRoomId::TwinStudyArchive: return "TwinStudyArchive";
+    case ApartmentRoomId::TwinGuestPantry: return "TwinGuestPantry";
   }
   return "Outside";
 }
@@ -949,11 +944,15 @@ const char* smart_object_kind_name(SmartObjectKind kind) noexcept {
 }
 
 ApartmentRoomId classify_room_at(float x, float z) noexcept {
-  if (!std::isfinite(x) || !std::isfinite(z) || x < 0.0f || x > kApartmentWidthX || z < 0.0f || z > kApartmentDepthZ) {
+  if (!std::isfinite(x) || !std::isfinite(z) || x < 0.0f || x > kTwinApartmentMaxX || z < 0.0f || z > kApartmentDepthZ) {
     return ApartmentRoomId::Outside;
   }
-  if (z < 4.50f) return (x < 6.60f) ? ApartmentRoomId::LivingStudio : ApartmentRoomId::Kitchenette;
-  return (x < 5.40f) ? ApartmentRoomId::Bedroom : ApartmentRoomId::Bathroom;
+  if (x <= kApartmentWidthX) {
+    if (z < 4.50f) return (x < 6.60f) ? ApartmentRoomId::LivingStudio : ApartmentRoomId::Kitchenette;
+    return (x < 5.40f) ? ApartmentRoomId::Bedroom : ApartmentRoomId::Bathroom;
+  }
+  if (z < 4.50f) return ApartmentRoomId::TwinStudyArchive;
+  return (x >= kTwinLichthofMaxX) ? ApartmentRoomId::TwinGuestPantry : ApartmentRoomId::Outside;
 }
 
 // ============================================================================
@@ -982,8 +981,8 @@ std::vector<WalkObstacle2D> build_apartment_walk_obstacles(float bathroom_door_o
       {"Kitchen_Fridge", 6.72f, 0.14f, 7.46f, 0.84f, 1.98f, false, true},
       {"Kitchen_CounterNorth", 7.46f, 0.14f, 9.86f, 0.78f, kKitchenCounterHeightM, false, true},
       {"Kitchen_CounterEast", 9.22f, 0.76f, 9.86f, 2.60f, kKitchenCounterHeightM, false, true},
-      {"Kitchen_DiningTable", 8.44f, 3.24f, 9.62f, 4.06f, 0.75f, false, true},
-      {"Kitchen_DiningStool", 8.94f, 2.90f, 9.38f, 3.24f, 0.78f, false, true},
+      {"Kitchen_DiningTable", 7.84f, 3.24f, 9.02f, 4.06f, 0.75f, false, true},
+      {"Kitchen_DiningStool", 8.10f, 2.90f, 8.54f, 3.24f, 0.78f, false, true},
       {"Bedroom_Bed", 0.14f, 5.18f, 2.26f, 6.82f, 1.16f, false, true},
       {"Bedroom_Nightstand", 0.14f, 4.60f, 0.72f, 5.12f, 0.90f, false, true},
       {"Bedroom_SouthNightstand", 0.14f, 6.86f, 0.72f, 7.36f, 0.90f, false, true},
@@ -994,6 +993,22 @@ std::vector<WalkObstacle2D> build_apartment_walk_obstacles(float bathroom_door_o
       {"Bathroom_ShowerGlass", 8.72f, 6.36f, 8.78f, 7.36f, 2.12f, false, true},
       {"Bathroom_SpaStool", 9.38f, 5.45f, 9.72f, 5.79f, 0.48f, false, true},
       {"Bathroom_TowelBar", 5.46f, 5.94f, 5.60f, 6.56f, 1.62f, false, true},
+      {"Wall_PartyEast_North", 9.86f, 0.14f, 10.00f, kWanddurchbruchZMin + 0.036f, kApartmentCeilingY, true, true},
+      {"Wall_PartyEast_South", 9.86f, kWanddurchbruchZMax - 0.036f, 10.00f, 7.36f, kApartmentCeilingY, true, true},
+      {"Wall_TwinLichthof_North", 10.00f, 4.44f, kTwinLichthofMaxX + 0.14f, 4.58f, kApartmentCeilingY, true, true},
+      {"Wall_TwinLichthof_Void", 10.00f, 4.58f, kTwinLichthofMaxX + 0.14f, 7.50f, kApartmentCeilingY, true, true},
+      {"Wall_TwinPartition_West", kTwinLichthofMaxX, 4.44f, kTwinSouthDoorMinX, 4.56f, kApartmentCeilingY, true, true},
+      {"Wall_TwinPartition_East", kTwinSouthDoorMaxX, 4.44f, kTwinApartmentMaxX - 0.14f, 4.56f, kApartmentCeilingY, true, true},
+      {"Twin_StudyDesk", 12.18f, 0.43f, 15.22f, 1.22f, 0.76f, false, true},
+      {"Twin_StudyChair", 13.38f, 1.32f, 13.92f, 1.82f, 0.80f, false, true},
+      {"Twin_BookcaseEast", 16.66f, 0.22f, 17.06f, 4.28f, 2.52f, false, true},
+      {"Twin_ReadingChair", 10.72f, 0.68f, 11.58f, 1.54f, 0.82f, false, true},
+      {"Twin_SideTable", 11.66f, 0.56f, 12.10f, 1.00f, 0.53f, false, true},
+      {"Twin_FloorLamp", 10.34f, 0.44f, 10.70f, 0.80f, 1.72f, false, true},
+      {"Twin_PantryShelving", 14.12f, 4.56f, 16.28f, 5.06f, 2.18f, false, true},
+      {"Twin_LinenChest", 13.02f, 6.66f, 14.58f, 7.26f, 0.78f, false, true},
+      {"Twin_YogaRack", 16.48f, 6.70f, 17.06f, 7.34f, 1.40f, false, true},
+      {"Twin_CornerPlant", 16.32f, 5.96f, 16.78f, 6.44f, 1.25f, false, true},
   };
 }
 
@@ -1001,7 +1016,7 @@ bool is_walkable_point_2d(const std::vector<WalkObstacle2D>& obstacles, float x,
   if (!std::isfinite(x) || !std::isfinite(z)) return false;
   const float r = sanitize_float(char_radius_m, 0.05f, 0.45f, kApartmentDefaultCharRadiusM);
   const float lo = kApartmentExteriorWallThick + r;
-  if (x < lo - 1e-4f || x > kApartmentWidthX - lo + 1e-4f || z < lo - 1e-4f || z > kApartmentDepthZ - lo + 1e-4f) {
+  if (x < lo - 1e-4f || x > kTwinApartmentMaxX - lo + 1e-4f || z < lo - 1e-4f || z > kApartmentDepthZ - lo + 1e-4f) {
     return false;
   }
   const float r2 = (r - 1e-4f) * (r - 1e-4f);
@@ -1017,7 +1032,7 @@ WalkCollisionResult resolve_apartment_walk_collision(
     const std::vector<WalkObstacle2D>& obstacles, const std::array<float, 2>& prev_xz,
     const std::array<float, 2>& desired_xz, float char_radius_m) noexcept {
   const float r = sanitize_float(char_radius_m, 0.05f, 0.45f, kApartmentDefaultCharRadiusM);
-  const float min_x = kApartmentExteriorWallThick + r, max_x = kApartmentWidthX - min_x;
+  const float min_x = kApartmentExteriorWallThick + r, max_x = kTwinApartmentMaxX - min_x;
   const float min_z = kApartmentExteriorWallThick + r, max_z = kApartmentDepthZ - min_z;
   float px = sanitize_float(prev_xz[0], min_x, max_x, 4.35f), pz = sanitize_float(prev_xz[1], min_z, max_z, 2.25f);
   const float tx = sanitize_float(desired_xz[0], -100.0f, 100.0f, px), tz = sanitize_float(desired_xz[1], -100.0f, 100.0f, pz);
@@ -1067,8 +1082,8 @@ std::vector<std::array<float, 2>> plan_apartment_walk_path(
     const std::vector<WalkObstacle2D>& obstacles, const std::array<float, 2>& from_xz,
     const std::array<float, 2>& to_xz, float char_radius_m) {
   const float r = sanitize_float(char_radius_m, 0.05f, 0.45f, kApartmentDefaultCharRadiusM);
-  const F2 start{sanitize_float(from_xz[0], 0.0f, kApartmentWidthX, 4.35f), sanitize_float(from_xz[1], 0.0f, kApartmentDepthZ, 2.25f)};
-  const F2 goal{sanitize_float(to_xz[0], 0.0f, kApartmentWidthX, 4.35f), sanitize_float(to_xz[1], 0.0f, kApartmentDepthZ, 2.25f)};
+  const F2 start{sanitize_float(from_xz[0], 0.0f, kTwinApartmentMaxX, 4.35f), sanitize_float(from_xz[1], 0.0f, kApartmentDepthZ, 2.25f)};
+  const F2 goal{sanitize_float(to_xz[0], 0.0f, kTwinApartmentMaxX, 4.35f), sanitize_float(to_xz[1], 0.0f, kApartmentDepthZ, 2.25f)};
   if (is_walkable_point_2d(obstacles, start[0], start[1], r) &&
       is_walkable_point_2d(obstacles, goal[0], goal[1], r) &&
       segment_is_walkable(obstacles, start, goal, r)) {
@@ -1076,7 +1091,7 @@ std::vector<std::array<float, 2>> plan_apartment_walk_path(
   }
 
   constexpr float kCell = 0.10f;
-  constexpr int kNx = 100, kNz = 75, kTotal = kNx * kNz;
+  constexpr int kNx = 172, kNz = 75, kTotal = kNx * kNz;
   auto cc = [](int ix, int iz) noexcept -> F2 { return {(static_cast<float>(ix) + 0.5f) * kCell, (static_cast<float>(iz) + 0.5f) * kCell}; };
   auto idx_of = [](int ix, int iz) noexcept -> int { return iz * kNx + ix; };
 
@@ -1176,7 +1191,7 @@ std::vector<ApartmentSmartObject> build_apartment_smart_objects() {
       {SmartObjectKind::KitchenFaucet, "kitchen_faucet", "Kitchen Sink & Swan-Neck Faucet", ApartmentRoomId::Kitchenette,
        {8.15f, kKitchenCounterHeightM, 0.46f}, {8.15f, 0.0f, 1.24f}, kPi, kKitchenCounterHeightM, 1.30f, {"reach_grab", "drink_cup"}},
       {SmartObjectKind::FoodPlate, "food_plate", "Ceramic Meal Plate", ApartmentRoomId::Kitchenette,
-       {8.85f, 0.75f, 3.65f}, {8.25f, 0.0f, 2.86f}, 0.65f, 0.75f, 1.35f, {"eat_bite", "sit_chair", "reach_grab"}},
+       {8.25f, 0.75f, 3.65f}, {7.75f, 0.0f, 2.86f}, 0.56f, 0.75f, 1.35f, {"eat_bite", "sit_chair", "reach_grab"}},
       {SmartObjectKind::Shower, "shower", "Walk-In Rain Shower", ApartmentRoomId::Bathroom,
        {9.32f, kShowerRainHeadHeightM, 6.86f}, {9.32f, 0.0f, 6.86f}, kHalfPi, 0.016f, 1.25f, {"idle_breathe", "overhead_stretch", "garment_peel_remove"}},
       {SmartObjectKind::BathroomSink, "bathroom_sink", "Bathroom Vanity Sink", ApartmentRoomId::Bathroom,

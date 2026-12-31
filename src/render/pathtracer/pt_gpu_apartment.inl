@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// GLSL ES 3.20 apartment architectural material suite (IDs 240..254) + clear glass & silvered mirror scatter.
-// Included directly by `pt_gpu_compute.cpp` to maintain CPU/GPU path tracer parity on Mesa Intel Iris Xe.
+// GLSL ES 3.20 apartment architectural material suite (IDs 240..254), Baunatal exterior PBR parity (IDs 220..236),
+// clear/tempered/smoked glass scatter, silvered mirror scatter, and harmonized indoor light-field.
+// Included directly by `pt_gpu_compute.cpp` to maintain strict 1:1 CPU/GPU path tracer parity on Mesa Intel Iris Xe.
 constexpr const char* kGlslApartment = R"GLSL(
 uint apt_hash_u32(uint x) {
   x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u; return x;
@@ -85,25 +86,46 @@ void eval_apartment_mat(HitInfo hit, vec3 wo, inout SurfProps sp) {
     float fh = apt_vnoise2(um * 38.0 + h_ox * 2.9, vm * 520.0 + h_oz * 3.1, 1301u);
     float op = ss01(0.74, 0.94, fm) * 0.72 + ss01(0.70, 0.92, fh) * 0.28;
     float mr = ss01(0.72, 0.90, apt_vnoise2(um * 46.0 + h_ox, vm * 26.0 + h_oz, 1409u)) * 0.06;
-    vec3 col = mix(mix(vec3(0.58, 0.445, 0.275), vec3(0.51, 0.375, 0.220), h_w),
-                   mix(vec3(0.41, 0.285, 0.155), vec3(0.35, 0.235, 0.125), h_w), clamp01(lw * 0.68 + (fm - 0.5) * 0.20)) * (0.90 + 0.20 * h_t);
-    col = mix(col, vec3(0.26, 0.175, 0.095), op * 0.30) + vec3(0.08, 0.065, 0.045) * mr;
-    col = mix(mix(col, vec3(0.17, 0.100, 0.052), kc * 0.74), vec3(0.12, 0.078, 0.044), grv * 0.86) * (1.0 - 0.14 * max(abs(bv), abs(bu)));
-    sp.albedo = clamp(col * (0.74 + 0.26 * ao), vec3(0.03), vec3(0.84));
-    float hdu = (apt_vnoise2((um + 0.0018) * 38.0 + h_ox * 2.9, vm * 480.0 + h_oz * 3.1, 1301u) - fh) * 0.022;
-    float hdv = (apt_vnoise2(um * 38.0 + h_ox * 2.9, (vm + 0.0009) * 480.0 + h_oz * 3.1, 1301u) - fh) * 0.048 + cos(rc * kTwoPi) * 0.016;
-    sp.bump_n = apt_bump(n, st, sb, bu * 0.28 + hdu * (1.0 - grv), bv * 0.28 + hdv * (1.0 - grv));
-    sp.roughness = mix(clamp(0.245 + 0.045 * h_rg + 0.055 * op + 0.020 * (1.0 - lw), 0.24, 0.36), 0.78, grv);
-    sp.ior = 1.50; sp.spec_weight = mix(0.56, 0.14, grv); sp.cc_weight = 0.42 * (1.0 - grv); sp.cc_rough = 0.16 + 0.06 * h_rg;
+    vec3 col = mix(mix(vec3(0.505, 0.368, 0.212), vec3(0.405, 0.275, 0.145), h_w),
+                   mix(vec3(0.335, 0.222, 0.112), vec3(0.252, 0.158, 0.076), h_w), clamp01(lw * 0.70 + (fm - 0.5) * 0.22)) * (0.84 + 0.30 * h_t);
+    col = mix(col, vec3(0.195, 0.125, 0.064), op * 0.32) + vec3(0.062, 0.050, 0.034) * mr;
+    col = mix(mix(col, vec3(0.130, 0.075, 0.038), kc * 0.76), vec3(0.068, 0.044, 0.024), grv * 0.90) * (1.0 - 0.14 * max(abs(bv), abs(bu)));
+    sp.albedo = clamp(col * (0.68 + 0.32 * ao), vec3(0.02), vec3(0.74));
+    float hdu = (apt_vnoise2((um + 0.0018) * 38.0 + h_ox * 2.9, vm * 480.0 + h_oz * 3.1, 1301u) - fh) * 0.026;
+    float hdv = (apt_vnoise2(um * 38.0 + h_ox * 2.9, (vm + 0.0009) * 480.0 + h_oz * 3.1, 1301u) - fh) * 0.056 + cos(rc * kTwoPi) * 0.020;
+    sp.bump_n = apt_bump(n, st, sb, bu * 0.34 + hdu * (1.0 - grv), bv * 0.34 + hdv * (1.0 - grv));
+    sp.roughness = mix(clamp(0.220 + 0.095 * h_rg + 0.105 * op + 0.045 * (1.0 - lw), 0.22, 0.46), 0.82, grv);
+    sp.ior = 1.50; sp.spec_weight = mix(0.66, 0.12, grv); sp.cc_weight = 0.48 * (1.0 - grv); sp.cc_rough = 0.115 + 0.095 * h_rg;
   } else if (m == 241u) {
-    float cl = apt_fbm3(hit.pos * 0.85, 2111u) - 0.5;
-    float stp = apt_vnoise3(hit.pos * 145.0, 2203u) * 0.62 + apt_vnoise3(hit.pos * 310.0 + vec3(2.3, 4.1, 1.7), 2311u) * 0.38;
-    vec3 bc = mix(vec3(0.78, 0.75, 0.70), vec3(0.795, 0.755, 0.690), (1.0 - ss01(0.05, 1.35, hit.pos.y)) * 0.45);
-    bc = mix(bc, vec3(0.835, 0.820, 0.785), ss01(-0.55, -0.88, n.y) * 0.65) * (1.0 + cl * 0.032 + (stp - 0.5) * 0.016);
-    sp.albedo = clamp(bc * (0.72 + 0.28 * ao), vec3(0.12), vec3(0.90));
-    float gx = (apt_vnoise3((hit.pos + st * 0.0022) * 180.0, 2203u) - apt_vnoise3((hit.pos - st * 0.0022) * 180.0, 2203u)) * 0.032;
-    float gy = (apt_vnoise3((hit.pos + sb * 0.0022) * 180.0, 2203u) - apt_vnoise3((hit.pos - sb * 0.0022) * 180.0, 2203u)) * 0.032;
-    sp.bump_n = apt_bump(n, st, sb, gx, gy); sp.roughness = clamp(0.74 + (stp - 0.5) * 0.05, 0.70, 0.78); sp.ior = 1.46; sp.spec_weight = 0.24;
+    if (u_uv >= 2.0) {
+      float pt = clamp01(u_uv - 2.0);
+      vec3 sc = vec3(0.75, 0.71, 0.62);
+      if (pt < 0.24) sc = mix(vec3(0.76, 0.72, 0.63), vec3(0.73, 0.63, 0.48), ss01(0.14, 0.24, pt));
+      else if (pt < 0.48) sc = mix(vec3(0.73, 0.63, 0.48), vec3(0.64, 0.61, 0.56), ss01(0.36, 0.48, pt));
+      else if (pt < 0.78) sc = mix(vec3(0.64, 0.61, 0.56), vec3(0.71, 0.58, 0.50), ss01(0.62, 0.76, pt));
+      else sc = mix(vec3(0.71, 0.58, 0.50), vec3(0.82, 0.80, 0.75), ss01(0.78, 0.88, pt));
+      float wc = apt_fbm3(hit.pos * 0.72, 2111u) - 0.5;
+      float rs = apt_vnoise3(vec3(hit.pos.x * 4.5, hit.pos.y * 0.65, hit.pos.z * 4.5), 2153u) - 0.5;
+      float grt = apt_vnoise3(hit.pos * 44.0, 2203u) * 0.60 + apt_vnoise3(hit.pos * 115.0, 2311u) * 0.40;
+      sp.albedo = clamp(sc * (1.0 + wc * 0.085 - max(0.0, rs) * 0.075 + (grt - 0.5) * 0.055) * (0.70 + 0.30 * ao), vec3(0.12), vec3(0.90));
+      float gx = (apt_vnoise3((hit.pos + st * 0.008) * 44.0, 2203u) - apt_vnoise3((hit.pos - st * 0.008) * 44.0, 2203u)) * 0.072;
+      float gy = (apt_vnoise3((hit.pos + sb * 0.008) * 44.0, 2203u) - apt_vnoise3((hit.pos - sb * 0.008) * 44.0, 2203u)) * 0.072;
+      sp.bump_n = apt_bump(n, st, sb, gx, gy); sp.roughness = clamp(0.86 + (grt - 0.5) * 0.06, 0.80, 0.92); sp.ior = 1.46; sp.spec_weight = 0.14;
+    } else {
+      float cl = apt_fbm3(hit.pos * 0.92, 2111u) - 0.5;
+      float tw = apt_fbm3(hit.pos * 2.45 + vec3(1.7, 3.3, 2.1), 2141u) - 0.5;
+      float stp = apt_vnoise3(hit.pos * 92.0, 2203u) * 0.58 + apt_vnoise3(hit.pos * 225.0 + vec3(2.3, 4.1, 1.7), 2311u) * 0.42;
+      vec3 bc = mix(vec3(0.775, 0.745, 0.695), vec3(0.790, 0.748, 0.680), (1.0 - ss01(0.04, 1.25, hit.pos.y)) * 0.45);
+      bc = mix(bc, vec3(0.805, 0.788, 0.752), ss01(1.85, 2.70, hit.pos.y) * 0.30);
+      bc = mix(bc, vec3(0.838, 0.824, 0.792), ss01(-0.55, -0.88, n.y) * 0.65) * (1.0 + cl * 0.042 + tw * 0.024 + (stp - 0.5) * 0.026);
+      float aok = 0.64 + 0.36 * ao * (0.78 + 0.22 * ao);
+      sp.albedo = clamp(bc * aok, vec3(0.12), vec3(0.90));
+      float gx = (apt_vnoise3((hit.pos + st * 0.0032) * 115.0, 2203u) - apt_vnoise3((hit.pos - st * 0.0032) * 115.0, 2203u)) * 0.052 +
+                 (apt_vnoise3((hit.pos + st * 0.045) * 3.6, 2141u) - apt_vnoise3((hit.pos - st * 0.045) * 3.6, 2141u)) * 0.036;
+      float gy = (apt_vnoise3((hit.pos + sb * 0.0032) * 115.0, 2203u) - apt_vnoise3((hit.pos - sb * 0.0032) * 115.0, 2203u)) * 0.052 +
+                 (apt_vnoise3((hit.pos + sb * 0.045) * 3.6, 2141u) - apt_vnoise3((hit.pos - sb * 0.045) * 3.6, 2141u)) * 0.036;
+      sp.bump_n = apt_bump(n, st, sb, gx, gy); sp.roughness = clamp(0.82 + (stp - 0.5) * 0.07 - tw * 0.04, 0.76, 0.88); sp.ior = 1.46; sp.spec_weight = 0.20;
+    }
   } else if (m == 242u) {
     float ts = 0.60, fi = floor(su / ts), fj = floor(sv / ts); int ti = int(fi), tj = int(fj);
     float lu = su - fi * ts, lv = sv - fj * ts, du = min(lu, ts - lu), dv = min(lv, ts - lv);
@@ -116,45 +138,74 @@ void eval_apartment_mat(HitInfo hit, vec3 wo, inout SurfProps sp) {
     float sw = apt_fbm2(ru * 1.4, rv * 0.65, 3607u), bn = apt_fbm2(ru * 0.85 + sw * 1.15, rv * 2.6 - sw * 0.55, 3701u);
     float vn = pow(max(1e-6, clamp01(1.0 - abs(apt_fbm2(ru * 2.2 + bn * 1.4, rv * 1.5, 3803u) * 2.0 - 1.0))), 5.5);
     float spk = apt_vnoise2(lu * 64.0 + ox, lv * 64.0 + oy, 3907u) - 0.5;
-    vec3 stc = mix(vec3(0.40, 0.39, 0.37), vec3(0.53, 0.515, 0.485), clamp01(bn * 0.68 + sw * 0.32)) * (0.94 + 0.12 * ht);
-    stc = mix(stc, vec3(0.64, 0.625, 0.59), vn * 0.34) * (1.0 + spk * 0.055);
-    sp.albedo = clamp(mix(stc, vec3(0.25, 0.245, 0.235), gr) * (0.74 + 0.26 * ao), vec3(0.06), vec3(0.82));
-    float gx = (apt_vnoise2((lu + 0.004) * 58.0 + ox, lv * 58.0 + oy, 3907u) - apt_vnoise2((lu - 0.004) * 58.0 + ox, lv * 58.0 + oy, 3907u)) * 0.028;
-    float gy = (apt_vnoise2(lu * 58.0 + ox, (lv + 0.004) * 58.0 + oy, 3907u) - apt_vnoise2(lu * 58.0 + ox, (lv - 0.004) * 58.0 + oy, 3907u)) * 0.028;
-    sp.bump_n = apt_bump(n, st, sb, bu * 0.30 + gx * (1.0 - gr), bv * 0.30 + gy * (1.0 - gr));
-    sp.roughness = mix(clamp(0.31 + 0.08 * (1.0 - bn) + 0.06 * hrg - 0.03 * vn, 0.30, 0.46), 0.88, gr);
-    sp.ior = 1.54; sp.spec_weight = mix(0.54, 0.12, gr); sp.cc_weight = 0.16 * (1.0 - gr); sp.cc_rough = 0.24;
+    vec3 stc = mix(vec3(0.38, 0.37, 0.35), vec3(0.53, 0.515, 0.485), clamp01(bn * 0.68 + sw * 0.32)) * (0.93 + 0.14 * ht);
+    stc = mix(stc, vec3(0.64, 0.625, 0.59), vn * 0.36) * (1.0 + spk * 0.060);
+    sp.albedo = clamp(mix(stc, vec3(0.21, 0.205, 0.195), gr) * (0.72 + 0.28 * ao), vec3(0.06), vec3(0.82));
+    float gx = (apt_vnoise2((lu + 0.004) * 58.0 + ox, lv * 58.0 + oy, 3907u) - apt_vnoise2((lu - 0.004) * 58.0 + ox, lv * 58.0 + oy, 3907u)) * 0.032;
+    float gy = (apt_vnoise2(lu * 58.0 + ox, (lv + 0.004) * 58.0 + oy, 3907u) - apt_vnoise2(lu * 58.0 + ox, (lv - 0.004) * 58.0 + oy, 3907u)) * 0.032;
+    sp.bump_n = apt_bump(n, st, sb, bu * 0.32 + gx * (1.0 - gr), bv * 0.32 + gy * (1.0 - gr));
+    sp.roughness = mix(clamp(0.27 + 0.085 * (1.0 - bn) + 0.065 * hrg - 0.03 * vn, 0.26, 0.42), 0.90, gr);
+    sp.ior = 1.54; sp.spec_weight = mix(0.58, 0.10, gr); sp.cc_weight = 0.24 * (1.0 - gr); sp.cc_rough = 0.20;
   } else if (m == 243u) {
     float tw = 0.220, th = 0.075, rf = floor(sv / th); int ri = int(rf);
     float uo = ((ri & 1) != 0) ? (0.5 * tw) : 0.0, cf = floor((su + uo) / tw); int ci = int(cf);
     float lu = (su + uo) - cf * tw, lv = sv - rf * th, du = min(lu, tw - lu), dv = min(lv, th - lv);
-    float gr = max(1.0 - ss01(0.0006, 0.0015, du), 1.0 - ss01(0.0006, 0.0015, dv));
-    float cu = (1.0 - ss01(0.0010, 0.0065, du)) * ((lu < tw - lu) ? -1.0 : 1.0);
-    float cv = (1.0 - ss01(0.0010, 0.0055, dv)) * ((lv < th - lv) ? -1.0 : 1.0);
+    float gr = max(1.0 - ss01(0.0007, 0.0017, du), 1.0 - ss01(0.0007, 0.0017, dv));
+    float cu = (1.0 - ss01(0.0010, 0.0070, du)) * ((lu < tw - lu) ? -1.0 : 1.0);
+    float cv = (1.0 - ss01(0.0010, 0.0060, dv)) * ((lv < th - lv) ? -1.0 : 1.0);
     float ht = apt_hash_i2(ci, ri, 4111u), hg = apt_hash_i2(ci, ri, 4217u);
-    sp.bump_n = apt_bump(n, st, sb, cu * 0.24 + cos(lu * 38.0 + hg * kTwoPi) * 0.011 * (1.0 - gr),
-                         cv * 0.24 + cos(lv * 54.0 + ht * kTwoPi) * 0.011 * (1.0 - gr));
-    vec3 tc = mix(vec3(0.835, 0.822, 0.792), vec3(0.875, 0.862, 0.835), ht);
-    sp.albedo = clamp(mix(tc, vec3(0.46, 0.46, 0.45), gr) * (0.76 + 0.24 * ao), vec3(0.12), vec3(0.92));
-    sp.roughness = mix(0.11 + (hg - 0.5) * 0.02, 0.88, gr); sp.ior = 1.54; sp.spec_weight = mix(0.74, 0.10, gr);
-    sp.cc_weight = 0.72 * (1.0 - gr); sp.cc_rough = 0.052;
+    sp.bump_n = apt_bump(n, st, sb, cu * 0.29 + cos(lu * 38.0 + hg * kTwoPi) * 0.014 * (1.0 - gr),
+                         cv * 0.29 + cos(lv * 54.0 + ht * kTwoPi) * 0.014 * (1.0 - gr));
+    vec3 tc = mix(vec3(0.835, 0.822, 0.792), vec3(0.880, 0.868, 0.840), ht);
+    sp.albedo = clamp(mix(tc, vec3(0.37, 0.37, 0.36), gr) * (0.74 + 0.26 * ao), vec3(0.10), vec3(0.92));
+    sp.roughness = mix(0.105 + (hg - 0.5) * 0.025, 0.90, gr); sp.ior = 1.54; sp.spec_weight = mix(0.82, 0.08, gr);
+    sp.cc_weight = 0.86 * (1.0 - gr); sp.cc_rough = 0.042;
   } else if (m == 244u) {
-    sp.cls = 2; sp.albedo = vec3(0.96, 0.99, 0.97); sp.ior = 1.52; sp.roughness = 0.025; sp.spec_weight = 1.0;
+    vec3 p = hit.pos;
+    if (p.x > 9.18 && p.x < 9.24 && p.y > 0.20 && p.y < 0.66 && p.z > 1.80 && p.z < 2.36) {
+      float rv = ss01(0.55, 1.05, length(vec2((p.y - 0.42) / 0.18, (p.z - 2.08) / 0.23)));
+      sp.cls = 0; sp.albedo = mix(vec3(0.020, 0.022, 0.025), vec3(0.012, 0.013, 0.015), rv);
+      sp.ior = 1.54; sp.roughness = 0.14; sp.spec_weight = 0.66; sp.cc_weight = 0.44; sp.cc_rough = 0.075;
+    } else {
+      bool sh_pane = (p.x > 8.68 && p.x < 8.85 && p.z > 6.28 && p.z < 7.38 && p.y < 2.20);
+      bool sh_shelf = (p.x > 9.50 && p.x < 9.86 && p.z > 7.06 && p.z < 7.38 && p.y > 1.22 && p.y < 1.32);
+      if (sh_pane || sh_shelf) {
+        bool cut_edge = (sh_pane && abs(n.x) < 0.55) || (sh_shelf && abs(n.y) < 0.55);
+        if (cut_edge) {
+          sp.cls = 0; sp.albedo = vec3(0.14, 0.40, 0.31); sp.ior = 1.52; sp.roughness = 0.055;
+          sp.spec_weight = 0.94; sp.cc_weight = 0.86; sp.cc_rough = 0.032;
+        } else {
+          float bev = sh_pane ? max(1.0 - ss01(0.002, 0.020, abs(p.z - 6.360)), 1.0 - ss01(0.002, 0.020, abs(2.120 - p.y))) : 0.0;
+          sp.cls = 2; sp.albedo = mix(vec3(0.885, 0.955, 0.925), vec3(0.42, 0.72, 0.60), bev * 0.65);
+          sp.ior = 1.52; sp.roughness = 0.018; sp.spec_weight = 1.0; sp.cc_weight = 1.0;
+        }
+      } else {
+        sp.cls = 2; sp.albedo = vec3(0.96, 0.99, 0.98); sp.ior = 1.52; sp.roughness = 0.022; sp.spec_weight = 1.0; sp.cc_weight = 0.0;
+      }
+    }
   } else if (m == 245u) {
     sp.cls = 5; sp.albedo = vec3(0.93, 0.95, 0.94); sp.roughness = 0.014; sp.ior = 1.52; sp.spec_weight = 1.0;
   } else if (m == 246u) {
     sp.cls = 4; vec3 bc = vec3(0.73, 0.69, 0.62);
     if (u_uv < 0.36) bc = mix(vec3(0.58, 0.54, 0.48), bc, ss01(0.16, 0.36, u_uv));
     else if (u_uv < 0.68) bc = mix(bc, vec3(0.76, 0.55, 0.53), ss01(0.56, 0.65, u_uv));
-    else bc = mix(vec3(0.76, 0.55, 0.53), vec3(0.85, 0.83, 0.79), ss01(0.72, 0.82, u_uv));
+    else bc = mix(vec3(0.76, 0.55, 0.53), vec3(0.86, 0.84, 0.80), ss01(0.72, 0.82, u_uv));
+    bool near_w = (hit.pos.x < 0.42 || hit.pos.z < 0.42 || (hit.pos.x > 9.52 && hit.pos.x < 10.10) || hit.pos.x > 16.75);
+    bool sheer_c = (u_uv >= 0.82 && u_uv <= 0.875 && abs(n.y) < 0.50 && near_w);
     float wu = su * 1150.0, wv = sv * 1150.0;
     float slu = apt_vnoise2(su * 14.0, sv * 145.0, 5101u) - 0.5, slv = apt_vnoise2(su * 145.0, sv * 14.0, 5209u) - 0.5;
     float yc = apt_vnoise2(su * 290.0, sv * 290.0, 5261u) - 0.5, bcl = apt_vnoise3(hit.pos * 185.0, 5303u) - 0.5;
-    float tm = 1.0 + 0.016 * sin(wu) + 0.016 * sin(wv) + yc * 0.055 + (slu + slv) * 0.075 + bcl * 0.055 + (apt_fbm3(hit.pos * 3.8, 5407u) - 0.5) * 0.055;
-    sp.albedo = clamp(bc * tm * (0.58 + 0.42 * ao), vec3(0.06), vec3(0.92));
-    sp.bump_n = apt_bump(n, st, sb, cos(wu) * 0.055 + slu * 0.060 + yc * 0.040, cos(wv) * 0.055 + slv * 0.060 - yc * 0.040);
-    sp.roughness = clamp(0.84 + bcl * 0.06, 0.78, 0.90); sp.ior = 1.48; sp.spec_weight = 0.14;
-    sp.sheen_weight = 0.54; sp.sheen_tint = mix(bc, vec3(0.96, 0.94, 0.90), 0.55);
+    float tm = 1.0 + 0.018 * sin(wu) + 0.018 * sin(wv) + yc * 0.062 + (slu + slv) * 0.085 + bcl * 0.058 + (apt_fbm3(hit.pos * 3.8, 5407u) - 0.5) * 0.055;
+    if (sheer_c) {
+      float rim = pow(max(1e-6, 1.0 - clamp01(abs(dot(n, wo)))), 1.85);
+      sp.albedo = clamp((vec3(0.905, 0.885, 0.835) * tm + vec3(0.085, 0.078, 0.062) * rim) * (0.72 + 0.28 * ao), vec3(0.14), vec3(0.94));
+      sp.roughness = clamp(0.79 + bcl * 0.05, 0.74, 0.85); sp.sheen_weight = 0.88; sp.sheen_tint = vec3(1.00, 0.97, 0.90);
+    } else {
+      sp.albedo = clamp(bc * tm * (0.60 + 0.40 * ao), vec3(0.06), vec3(0.92));
+      sp.roughness = clamp(0.84 + bcl * 0.06, 0.78, 0.90); sp.sheen_weight = 0.60; sp.sheen_tint = mix(bc, vec3(0.96, 0.94, 0.90), 0.58);
+    }
+    sp.bump_n = apt_bump(n, st, sb, cos(wu) * 0.065 + slu * 0.072 + yc * 0.048, cos(wv) * 0.065 + slv * 0.072 - yc * 0.048);
+    sp.ior = 1.48; sp.spec_weight = 0.14;
   } else if (m == 247u) {
     sp.cls = 4;
     if (abs(n.y) < 0.62 || u_uv > 0.72) {
@@ -173,7 +224,7 @@ void eval_apartment_mat(HitInfo hit, vec3 wo, inout SurfProps sp) {
       sp.bump_n = apt_bump(n, st, sb, cos(bph) * 0.11 + wp * 0.07, cos(rph) * 0.13 + bs * cos(bph) * 0.06);
       sp.sheen_tint = mix(vec3(0.66, 0.61, 0.53), vec3(0.94, 0.91, 0.85), 0.45);
     }
-    sp.roughness = 0.91; sp.ior = 1.46; sp.spec_weight = 0.08; sp.sheen_weight = 0.62;
+    sp.roughness = 0.91; sp.ior = 1.46; sp.spec_weight = 0.08; sp.sheen_weight = 0.66;
   } else if (m == 248u) {
     float gr = (apt_vnoise3(hit.pos * 18.0, 7103u) - 0.5) * 0.008;
     sp.albedo = clamp(vec3(0.88, 0.89, 0.88) * (0.78 + 0.22 * ao) * (1.0 + gr), vec3(0.20), vec3(0.94));
@@ -182,19 +233,19 @@ void eval_apartment_mat(HitInfo hit, vec3 wo, inout SurfProps sp) {
   } else if (m == 249u) {
     sp.cls = 5; float br = apt_vnoise2(su * 22.0, sv * 460.0, 8101u) * 0.65 + apt_vnoise2(su * 48.0, sv * 980.0, 8209u) * 0.35;
     vec3 mc = (u_uv < 0.35) ? vec3(0.86, 0.69, 0.36) : ((u_uv >= 0.72) ? vec3(0.88, 0.90, 0.92) : vec3(0.78, 0.80, 0.82));
-    float brg = (u_uv < 0.35) ? 0.205 : ((u_uv >= 0.72) ? 0.155 : 0.195);
-    sp.albedo = clamp(mc * (0.96 + 0.08 * (br - 0.5)) * (0.84 + 0.16 * ao), vec3(0.25), vec3(0.96));
-    sp.roughness = clamp(brg + (br - 0.5) * 0.065, 0.15, 0.24); sp.ior = 2.20; sp.spec_weight = 1.0;
-    sp.bump_n = apt_bump(n, st, sb, 0.0, (br - 0.5) * ((u_uv >= 0.72) ? 0.008 : 0.022));
+    float brg = (u_uv < 0.35) ? 0.225 : ((u_uv >= 0.72) ? 0.175 : 0.230);
+    sp.albedo = clamp(mc * (0.97 + 0.06 * (br - 0.5)) * (0.84 + 0.16 * ao), vec3(0.25), vec3(0.96));
+    sp.roughness = clamp(brg + (br - 0.5) * 0.045, 0.16, 0.27); sp.ior = 2.20; sp.spec_weight = 1.0;
+    sp.bump_n = apt_bump(n, st, sb, 0.0, (br - 0.5) * ((u_uv >= 0.72) ? 0.006 : 0.011));
   } else if (m == 250u) {
     if (u_uv >= 0.78) {
-      sp.albedo = vec3(0.035, 0.038, 0.042); sp.roughness = 0.16; sp.ior = 1.78; sp.spec_weight = 0.85; sp.cc_weight = 0.45; sp.cc_rough = 0.16;
+      sp.albedo = vec3(0.032, 0.035, 0.039); sp.roughness = 0.18; sp.ior = 1.56; sp.spec_weight = 0.68; sp.cc_weight = 0.34; sp.cc_rough = 0.14;
     } else {
-      float gn = apt_vnoise3(hit.pos * 340.0, 9103u) - 0.5, mc = apt_fbm3(hit.pos * 6.5, 9209u) - 0.5;
-      sp.albedo = clamp(vec3(0.044, 0.046, 0.050) * (1.0 + mc * 0.10 + gn * 0.08) * (0.78 + 0.22 * ao), vec3(0.015), vec3(0.14));
-      sp.roughness = clamp(0.295 + gn * 0.075 + mc * 0.04, 0.20, 0.35); sp.ior = 1.95; sp.spec_weight = 0.82; sp.cc_weight = 0.20; sp.cc_rough = 0.24;
-      float gx = (apt_vnoise3((hit.pos + st * 0.0015) * 340.0, 9103u) - apt_vnoise3((hit.pos - st * 0.0015) * 340.0, 9103u)) * 0.024;
-      float gy = (apt_vnoise3((hit.pos + sb * 0.0015) * 340.0, 9103u) - apt_vnoise3((hit.pos - sb * 0.0015) * 340.0, 9103u)) * 0.024;
+      float gn = apt_vnoise3(hit.pos * 85.0, 9103u) - 0.5, mc = apt_fbm3(hit.pos * 5.5, 9209u) - 0.5;
+      sp.albedo = clamp(vec3(0.044, 0.046, 0.050) * (1.0 + mc * 0.08 + gn * 0.04) * (0.78 + 0.22 * ao), vec3(0.015), vec3(0.14));
+      sp.roughness = clamp(0.36 + gn * 0.035 + mc * 0.025, 0.32, 0.42); sp.ior = 1.56; sp.spec_weight = 0.48; sp.cc_weight = 0.08; sp.cc_rough = 0.28;
+      float gx = (apt_vnoise3((hit.pos + st * 0.004) * 85.0, 9103u) - apt_vnoise3((hit.pos - st * 0.004) * 85.0, 9103u)) * 0.006;
+      float gy = (apt_vnoise3((hit.pos + sb * 0.004) * 85.0, 9103u) - apt_vnoise3((hit.pos - sb * 0.004) * 85.0, 9103u)) * 0.006;
       sp.bump_n = apt_bump(n, st, sb, gx, gy);
     }
   } else if (m == 251u) {
@@ -220,17 +271,27 @@ void eval_apartment_mat(HitInfo hit, vec3 wo, inout SurfProps sp) {
     sp.bump_n = apt_bump(n, ga, ca, gx, gy); sp.roughness = clamp(0.32 + pr * 0.05 - rg * 0.02, 0.28, 0.38);
     sp.ior = 1.50; sp.spec_weight = 0.50; sp.cc_weight = 0.26; sp.cc_rough = 0.20;
   } else if (m == 253u) {
-    sp.cls = 4; float pt = apt_fbm3(hit.pos * 6.5, 12101u), fc = apt_vnoise3(hit.pos * 180.0, 12203u) - 0.5;
-    float rd = abs(fract(abs(su) * 5.5 + 0.5) - 0.5 + (pt - 0.5) * 0.08);
-    float lph = (rd * 8.5 - sv * 5.5 * 3.8 + (pt - 0.5) * 0.45) * kTwoPi;
-    float vm = clamp01(max(exp(-rd * rd * 520.0) * 0.90, pow(max(1e-6, 0.5 + 0.5 * cos(lph)), 6.0) * (1.0 - ss01(0.36, 0.50, rd)) * 0.70));
-    vec3 lf = mix(vec3(0.044, 0.155, 0.040), vec3(0.078, 0.228, 0.060), clamp01(0.35 * pt + 0.35 * clamp01(u_uv)));
-    lf = mix(lf, vec3(0.115, 0.275, 0.072), vm * 0.32) * (1.0 + fc * 0.06);
-    lf += vec3(0.045, 0.085, 0.012) * (pow(max(1e-6, 1.0 - clamp01(dot(n, wo))), 2.2) * 0.35);
-    sp.albedo = clamp(lf * (0.68 + 0.32 * ao), vec3(0.018), vec3(0.42));
-    sp.bump_n = apt_bump(n, st, sb, sin(lph) * 0.055 + fc * 0.018, -sin(lph) * 0.040 + fc * 0.018);
-    sp.roughness = clamp(0.32 + vm * 0.04 - fc * 0.02, 0.28, 0.38); sp.ior = 1.48; sp.spec_weight = 0.58;
-    sp.cc_weight = 0.44; sp.cc_rough = 0.17; sp.sheen_weight = 0.48; sp.sheen_tint = vec3(0.22, 0.46, 0.085);
+    sp.cls = 4;
+    if (u_uv >= 2.0) {
+      float gt = clamp01(u_uv - 2.0), pn = apt_vnoise3(hit.pos * 48.0, 12101u) - 0.5;
+      vec3 pet = (gt < 0.55) ? mix(vec3(0.56, 0.042, 0.062), vec3(0.78, 0.115, 0.125), gt / 0.55)
+                             : mix(vec3(0.78, 0.115, 0.125), vec3(0.88, 0.58, 0.62), (gt - 0.55) / 0.45);
+      sp.albedo = clamp(pet * (0.94 + 0.14 * pn) * (0.72 + 0.28 * ao), vec3(0.03), vec3(0.90));
+      sp.roughness = 0.58; sp.ior = 1.46; sp.spec_weight = 0.26; sp.sheen_weight = 0.58; sp.sheen_tint = mix(pet, vec3(1.00, 0.84, 0.86), 0.45);
+    } else {
+      float pt = apt_fbm3(hit.pos * 6.5, 12101u), fc = apt_vnoise3(hit.pos * 180.0, 12203u) - 0.5;
+      float rd = abs(fract(abs(su) * 5.5 + 0.5) - 0.5 + (pt - 0.5) * 0.08);
+      float lph = (rd * 8.5 - sv * 5.5 * 3.8 + (pt - 0.5) * 0.45) * kTwoPi;
+      float vm = clamp01(max(exp(-rd * rd * 520.0) * 0.90, pow(max(1e-6, 0.5 + 0.5 * cos(lph)), 6.0) * (1.0 - ss01(0.36, 0.50, rd)) * 0.70));
+      vec3 de = (u_uv < 0.25) ? vec3(0.026, 0.105, 0.026) : vec3(0.044, 0.155, 0.040);
+      vec3 lf = mix(de, vec3(0.078, 0.228, 0.060), clamp01(0.32 * pt + 0.48 * clamp01(u_uv)));
+      lf = mix(lf, vec3(0.115, 0.275, 0.072), vm * 0.32) * (1.0 + fc * 0.06);
+      lf += vec3(0.045, 0.085, 0.012) * (pow(max(1e-6, 1.0 - clamp01(dot(n, wo))), 2.2) * 0.35);
+      sp.albedo = clamp(lf * (0.68 + 0.32 * ao), vec3(0.016), vec3(0.42));
+      sp.bump_n = apt_bump(n, st, sb, sin(lph) * 0.055 + fc * 0.018, -sin(lph) * 0.040 + fc * 0.018);
+      sp.roughness = clamp(0.32 + vm * 0.04 - fc * 0.02, 0.28, 0.38); sp.ior = 1.48; sp.spec_weight = 0.58;
+      sp.cc_weight = 0.44; sp.cc_rough = 0.17; sp.sheen_weight = 0.48; sp.sheen_tint = vec3(0.22, 0.46, 0.085);
+    }
   } else if (m == 254u) {
     vec3 bc = (u_uv >= 0.58) ? vec3(0.74, 0.365, 0.405) : ((u_uv >= 0.26 && u_uv <= 0.44) ? vec3(0.23, 0.255, 0.285) : vec3(0.20, 0.34, 0.47));
     float pb = sqrt(clamp01(apt_vnoise3(hit.pos * 340.0, 13103u) * 0.72 + apt_vnoise3(hit.pos * 680.0 + vec3(3.7, 1.9, 5.3), 13217u) * 0.28));
@@ -240,14 +301,99 @@ void eval_apartment_mat(HitInfo hit, vec3 wo, inout SurfProps sp) {
     sp.roughness = clamp(0.44 + (0.65 - pb) * 0.07, 0.40, 0.50); sp.ior = 1.49; sp.spec_weight = 0.46; sp.cc_weight = 0.10; sp.cc_rough = 0.34;
   }
 }
+void eval_apt_env_mat_gpu(HitInfo hit, inout SurfProps sp) {
+  uint m = hit.mat_id;
+  vec3 n = safe_norm(hit.n_shade);
+  float ao = clamp01(hit.ao), u_uv = hit.uv.x;
+  float n1 = apt_fbm3(hit.pos * 1.4, 14107u), n2 = apt_vnoise3(hit.pos * 14.0, 14207u);
+  if (m == 236u) {
+    if (u_uv >= 1.5) {
+      vec3 su_raw = vec3(0.0, 1.0, 0.0) - n * n.y;
+      vec3 slope_up = (dot(su_raw, su_raw) > 0.0025) ? safe_norm(su_raw) : vec3(0.0, 0.0, 1.0);
+      vec3 along_r = safe_norm(cross(slope_up, n));
+      float ur = dot(hit.pos, along_r), vr = dot(hit.pos, slope_up);
+      float cf = floor(ur / 0.26), rf = floor(vr / 0.34);
+      int ci = int(cf), ri = int(rf);
+      float ul = (ur / 0.26) - cf, vl = (vr / 0.34) - rf;
+      float th = apt_hash_i2(ci, ri, 15101u), tw = apt_hash_i2(ci + 13, ri * 2, 15217u);
+      float pan_ph = ul * kTwoPi, pan_c = 0.5 + 0.5 * cos(pan_ph);
+      float step_ao = 0.42 + 0.58 * ss01(0.0, 0.16, vl), step_lip = 1.0 - ss01(0.02, 0.14, vl);
+      float moss = ss01(0.56, 0.86, apt_fbm3(hit.pos * 1.65, 15307u)) * (1.0 - pan_c * 0.65);
+      bool anth = (u_uv >= 4.5);
+      vec3 clay = anth ? mix(vec3(0.072, 0.078, 0.088), vec3(0.148, 0.155, 0.168), th * 0.62 + n1 * 0.38)
+                       : mix(vec3(0.30, 0.108, 0.062), vec3(0.53, 0.205, 0.108), th * 0.58 + n1 * 0.42);
+      clay = clay * (0.86 + 0.22 * pan_c) * (0.90 + 0.18 * tw) * step_ao;
+      clay = mix(clay, anth ? vec3(0.12, 0.135, 0.10) : vec3(0.18, 0.195, 0.12), moss * 0.48);
+      sp.albedo = clamp(clay * (0.76 + 0.24 * ao), vec3(0.02), vec3(0.85));
+      sp.bump_n = apt_bump(n, along_r, slope_up, sin(pan_ph) * 0.34 + (n2 - 0.5) * 0.04, -step_lip * 0.28 + (n2 - 0.5) * 0.04);
+      sp.roughness = clamp((anth ? 0.56 : 0.66) + moss * 0.22 + (1.0 - pan_c) * 0.08, 0.52, 0.88);
+      sp.ior = 1.50; sp.spec_weight = anth ? 0.36 : 0.26;
+    } else if (u_uv < 0.46) {
+      float by = hit.pos.y * 12.5, ri = floor(by), stag = ((int(ri) & 1) != 0) ? 0.5 : 0.0;
+      float bx = (hit.pos.x + hit.pos.z) * 4.4 + stag, fx = fract(bx), fy = fract(by);
+      float mrt = max(1.0 - ss01(0.03, 0.08, min(fx, 1.0 - fx)), 1.0 - ss01(0.06, 0.14, min(fy, 1.0 - fy)));
+      float bh = apt_hash_i2(int(floor(bx)), int(ri), 15401u);
+      vec3 brk = mix(vec3(0.26, 0.095, 0.065), vec3(0.42, 0.175, 0.115), bh * 0.65 + n1 * 0.35);
+      sp.albedo = mix(brk, vec3(0.44, 0.42, 0.38), mrt * 0.85) * (0.76 + 0.24 * ao);
+      sp.roughness = 0.84; sp.spec_weight = 0.14;
+    } else {
+      sp.albedo = mix(vec3(0.36, 0.145, 0.082), vec3(0.54, 0.230, 0.128), n1 * 0.6 + n2 * 0.4) * (0.76 + 0.24 * ao);
+      sp.roughness = 0.78; sp.spec_weight = 0.18;
+    }
+  } else if (m == 223u && u_uv > 1.5) {
+    float ws = fract(u_uv);
+    float hc = (abs(n.x) > abs(n.z)) ? hit.pos.z : hit.pos.x;
+    float pu = abs(fract(abs(hc) * 1.12 + ws * 3.7) - 0.5) * 2.0;
+    float ce = 0.58 + 0.28 * ws, cf = 0.5 + 0.5 * sin(hc * 46.0 + ws * 12.0);
+    float cm = ss01(ce - 0.16, ce + 0.12, pu) * (0.68 + 0.32 * cf);
+    vec3 rd = mix(vec3(0.018, 0.022, 0.028), vec3(0.052, 0.048, 0.042), ws * 0.65 + ss01(0.25, 2.25, hit.pos.y) * 0.35);
+    vec3 sc = mix(vec3(0.46, 0.44, 0.40), vec3(0.62, 0.60, 0.55), cf * 0.6 + n1 * 0.4);
+    sp.albedo = mix(rd, sc, cm * (0.35 + 0.45 * (1.0 - ws * 0.5)));
+    vec3 ot, ob; build_onb(n, ot, ob);
+    sp.bump_n = apt_bump(n, ot, ob, sin(hc * 3.6 + ws * kTwoPi) * 0.010, sin(hit.pos.y * 2.8 + ws * 4.1) * 0.010);
+    sp.roughness = 0.042; sp.ior = 1.52; sp.spec_weight = 0.96; sp.cc_weight = 0.92; sp.cc_rough = 0.024;
+  } else if (m == 224u) {
+    float lt = ss01(0.66, 0.85, apt_vnoise3(vec3(hit.pos.x * 5.0, hit.pos.y * 38.0, hit.pos.z * 5.0), 16103u));
+    float pl = apt_vnoise3(vec3(hit.pos.x * 8.0, hit.pos.y * 22.0, hit.pos.z * 8.0), 16207u) - 0.5;
+    sp.albedo = mix(vec3(0.80, 0.78, 0.73), vec3(0.10, 0.09, 0.08), lt * 0.85) * (0.94 + 0.12 * pl) * ao;
+    vec3 ot, ob; build_onb(n, ot, ob); sp.bump_n = apt_bump(n, ot, ob, 0.0, lt * 0.09 + pl * 0.04);
+    sp.roughness = 0.78; sp.spec_weight = 0.15;
+  } else if (m == 225u) {
+    sp.cls = 4; float h = clamp01(u_uv);
+    if (ao < 0.72) {
+      float cn = apt_fbm3(hit.pos * 0.42, 16301u);
+      sp.albedo = mix(vec3(0.036, 0.078, 0.026), vec3(0.145, 0.235, 0.056), clamp01(cn * 0.62 + h * 0.38)) * (0.86 + 0.24 * n2);
+      sp.roughness = 0.86; sp.spec_weight = 0.10; sp.sheen_weight = 0.18; sp.sheen_tint = vec3(0.16, 0.24, 0.08);
+    } else {
+      sp.albedo = mix(vec3(0.095, 0.230, 0.046), vec3(0.35, 0.50, 0.115), h) * (0.88 + 0.24 * n2);
+      sp.roughness = 0.48; sp.spec_weight = 0.32; sp.sheen_weight = 0.54; sp.sheen_tint = vec3(0.58, 0.72, 0.18);
+    }
+  } else if (m == 232u) {
+    float br = apt_vnoise3(vec3(hit.pos.x * 16.0, hit.pos.y * 180.0, hit.pos.z * 16.0), 16411u) - 0.5;
+    sp.cls = 5; sp.albedo = vec3(0.74, 0.76, 0.78) * (1.0 + br * 0.04);
+    sp.roughness = clamp(0.24 + br * 0.03, 0.20, 0.28);
+  } else if (m == 220u) {
+    float tz = hit.pos.z * 6.4, bz = floor(tz), rs = ((int(bz) & 1) != 0) ? 0.5 : 0.0;
+    float tx = hit.pos.x * 3.2 + rs, bx = floor(tx), fx = tx - bx, fz = tz - bz;
+    float th = apt_hash_i2(int(bx), int(bz), 16507u);
+    float jn = max(1.0 - ss01(0.018, 0.052, min(fx, 1.0 - fx)), 1.0 - ss01(0.032, 0.085, min(fz, 1.0 - fz)));
+    sp.albedo = mix(vec3(0.28, 0.28, 0.27), vec3(0.44, 0.42, 0.39), th * 0.48 + n1 * 0.32 + n2 * 0.20) * (1.0 - 0.40 * jn) * ao;
+    sp.roughness = 0.84; sp.spec_weight = 0.14;
+  } else if (m == 221u) {
+    float gr = apt_vnoise3(hit.pos * 36.0, 16603u) - 0.5;
+    vec3 bc = mix(vec3(0.26, 0.25, 0.24), vec3(0.76, 0.73, 0.66), clamp01(u_uv * 0.84 + n1 * 0.16));
+    sp.albedo = bc * (0.92 + 0.16 * gr) * ao; sp.roughness = 0.86; sp.spec_weight = 0.12;
+  }
+}
 vec3 eval_arch_glass_direct(SurfProps sp, HitInfo hit, vec3 wo, vec3 wi) {
   if (!hit.front_face) return vec3(0.0);
   vec3 n = (dot(sp.bump_n, wo) >= 0.0) ? sp.bump_n : -sp.bump_n;
   float ndl = dot(n, wi); if (ndl <= 0.0) return vec3(0.0);
   float ndv = max(1e-4, dot(n, wo)); vec3 h = safe_norm(wo + wi);
   float m = clamp01(1.0 - max(0.0, dot(wo, h))), m2 = m * m;
-  float f_thin = min(0.68, 0.04 + 0.96 * (m2 * m2 * m));
-  float re = max(0.025, sp.roughness), a = max(0.002, re * re);
+  float f0 = (sp.cc_weight > 0.5) ? 0.082 : 0.042, fmax = (sp.cc_weight > 0.5) ? 0.78 : 0.66;
+  float f_thin = min(fmax, f0 + (1.0 - f0) * (m2 * m2 * m));
+  float re = max(0.018, sp.roughness), a = max(0.002, re * re);
   return vec3(f_thin * min(14.0, ggx_d(max(0.0, dot(n, h)), a) * smith_g(ndv, ndl, a)) * ndl);
 }
 bool sample_arch_glass_scatter(SurfProps sp, HitInfo hit, vec3 wo, inout uint rng, out vec3 out_wi, out vec3 out_w, out bool out_spec) {
@@ -255,10 +401,11 @@ bool sample_arch_glass_scatter(SurfProps sp, HitInfo hit, vec3 wo, inout uint rn
   vec3 n = (dot(sp.bump_n, wo) >= 0.0) ? sp.bump_n : -sp.bump_n;
   vec3 ng = (dot(hit.n_geom, wo) >= 0.0) ? hit.n_geom : -hit.n_geom;
   float ndv = clamp01(abs(dot(n, wo))), m = 1.0 - ndv, m2 = m * m;
-  float f_thin = min(0.68, 0.04 + 0.96 * (m2 * m2 * m));
+  float f0 = (sp.cc_weight > 0.5) ? 0.082 : 0.042, fmax = (sp.cc_weight > 0.5) ? 0.78 : 0.66;
+  float f_thin = min(fmax, f0 + (1.0 - f0) * (m2 * m2 * m));
   if (rng_f(rng) < f_thin) {
     vec3 rd = safe_norm(reflect(-wo, n)), rt, rb; build_onb(rd, rt, rb);
-    float ang = kTwoPi * rng_f(rng), rad = max(0.025, sp.roughness) * 0.45 * sqrt(rng_f(rng));
+    float ang = kTwoPi * rng_f(rng), rad = max(0.018, sp.roughness) * 0.45 * sqrt(rng_f(rng));
     out_wi = safe_norm(rd + rt * (rad * cos(ang)) + rb * (rad * sin(ang)));
     if (dot(out_wi, ng) <= 0.01) out_wi = (dot(rd, ng) > 0.01) ? rd : ng;
     out_w = vec3(1.0); out_spec = true;
@@ -286,42 +433,222 @@ vec3 apt_soft_clamp(vec3 c, float knee, float cap) {
   return c * (l_out / max(1e-5, l));
 }
 vec3 g_apt_wt = vec3(0.0, 0.0, 0.75);
+vec2 g_apt_sb = vec2(0.0);
+vec3 g_apt_skin_pos = vec3(3.5, 1.2, 2.0);
+vec3 g_apt_skin_wo = vec3(0.0, 0.0, 1.0);
+float apt_interior_mask(vec3 p) {
+  float mx = ss01(-0.35, 0.02, p.x) * (1.0 - ss01(17.30, 17.75, p.x));
+  float mz = ss01(-0.35, 0.02, p.z) * (1.0 - ss01(7.55, 7.95, p.z));
+  float my = ss01(-0.18, 0.00, p.y) * (1.0 - ss01(2.82, 3.15, p.y));
+  return mx * mz * my;
+}
+void apt_window_field(vec3 p, out vec3 out_dir, out float out_prox) {
+  // Compact 3-portal analytic daylight estimator covering both Primary (0..10m) & East Twin Wing (10..17.2m).
+  vec3 q_n = vec3(clamp(p.x, 1.80, 15.80), 1.65, 0.06) - p;
+  float d2_n = dot(q_n, q_n); float id_n = inversesqrt(max(0.0025, d2_n)); float w_n = 1.6 / (0.65 + d2_n);
+  vec3 q_w = vec3(0.06, 1.63, clamp(p.z, 1.00, 6.70)) - p;
+  float d2_w = dot(q_w, q_w); float id_w = inversesqrt(max(0.0025, d2_w)); float w_w = 1.25 / (0.65 + d2_w);
+  float ex = (p.x < 10.10) ? 9.94 : 17.14;
+  vec3 q_e = vec3(ex, (p.x < 10.10) ? 2.07 : 1.64, clamp(p.z, (p.x < 10.10) ? 5.40 : 1.20, 6.60)) - p;
+  float d2_e = dot(q_e, q_e); float id_e = inversesqrt(max(0.0025, d2_e));
+  float w_e = (p.x > 10.0 || p.z > 4.4) ? (1.05 / (0.75 + d2_e)) : 0.0;
+  vec3 acc = q_n * (id_n * w_n) + q_w * (id_w * w_w) + q_e * (id_e * w_e);
+  float wsum = w_n + w_w + w_e;
+  out_dir = (wsum > 1e-4) ? safe_norm(acc) : vec3(0.0, 0.65, -0.76);
+  float min_d2 = min(d2_n, min(d2_w, (w_e > 0.0) ? d2_e : 1e6));
+  out_prox = 1.0 - ss01(0.36, 25.0, min_d2);
+}
 vec3 apt_room_radiosity(HitInfo hit, float light_yaw_deg) {
-  float aos = clamp01(hit.ao), aok = 0.14 + 0.86 * aos * aos, dk = 0.16 + 0.84 * ss01(0.04, 0.55, hit.t);
-  vec3 wk = safe_norm(rot_yaw(safe_norm(vec3(0.46, 0.62, 0.63)), light_yaw_deg));
-  float wf = max(0.0, dot(hit.n_shade, wk)), hw = (0.45 + 0.55 * max(0.0, hit.n_shade.y)) * (0.86 + 0.24 * wf);
-  vec3 cn = mix(vec3(0.51, 0.57, 0.67), vec3(0.54, 0.55, 0.58), wf * 0.65);
-  vec3 base_rad = mix(cn, vec3(0.48, 0.41, 0.32), ss01(0.0, 0.75, -hit.n_shade.y) * 0.55) * (aok * dk * hw);
-  float wg = g_apt_wt.x;
-  g_apt_wt.x = 0.0;
+  float in_apt = apt_interior_mask(hit.pos);
+  float wg = g_apt_wt.x, from_sk = g_apt_sb.x;
+  g_apt_wt.x = 0.0; g_apt_sb.x = 0.0;
+  if (in_apt <= 0.001 && wg <= 0.001) return vec3(0.0);
+  float aos = clamp01(hit.ao), aok = 0.12 + 0.88 * aos * aos, dk = 0.16 + 0.84 * ss01(0.04, 0.55, hit.t);
+  vec3 wk_s = safe_norm(rot_yaw(safe_norm(vec3(0.46, 0.62, 0.63)), light_yaw_deg));
+  vec3 win_d; float win_p; apt_window_field(hit.pos, win_d, win_p);
+  vec3 wk = safe_norm(wk_s * 0.68 + win_d * 0.32);
+  float wf = max(0.0, dot(hit.n_shade, wk));
+  float hw = (0.42 + 0.58 * max(0.0, hit.n_shade.y)) * (0.82 + 0.28 * wf) * (0.84 + 0.26 * win_p);
+  vec3 cn = mix(vec3(0.44, 0.52, 0.63), vec3(0.53, 0.56, 0.60), wf * 0.68);
+  vec3 base_rad = mix(cn, vec3(0.45, 0.39, 0.31), ss01(0.0, 0.75, -hit.n_shade.y) * 0.55) * (aok * dk * hw * in_apt);
+  if (from_sk > 0.5) {
+    // Counteract warm oak parquet & cream plaster bounce cast on indoor skin while leaving room surfaces unchanged.
+    base_rad = mix(base_rad, vec3(luma3(base_rad)) * vec3(0.93, 1.02, 1.09), 0.34);
+  }
   if (wg > 0.001) {
     float indoor_k = (0.35 + 0.65 * dk) * (1.0 - ss01(4.2, 6.2, hit.t));
-    vec3 w_fill = vec3(0.84, 1.00, 1.20) * (wg * indoor_k * 0.78 / max(0.32, g_apt_wt.z));
-    base_rad += apt_soft_clamp(w_fill, 0.58, 0.94);
+    vec3 w_fill = vec3(0.84, 1.00, 1.20) * (wg * indoor_k * 0.76 / max(0.32, g_apt_wt.z));
+    base_rad += apt_soft_clamp(w_fill, 0.56, 0.92);
   }
   return base_rad;
 }
 vec3 apt_skin_indoor_fill(vec3 exn, float ao, float light_yaw_deg) {
-  vec3 wk = safe_norm(rot_yaw(safe_norm(vec3(0.46, 0.62, 0.63)), light_yaw_deg));
-  float kw = ss01(-0.45, 0.85, dot(exn, wk)), aos = clamp01(ao);
-  float up_w = 0.68 + 0.32 * clamp01(exn.y * 0.5 + 0.5), ao_m = 0.28 + 0.72 * aos;
-  return mix(vec3(0.30, 0.42, 0.45), vec3(0.62, 0.75, 0.78), kw) * (up_w * ao_m);
+  vec3 wk_s = safe_norm(rot_yaw(safe_norm(vec3(0.46, 0.62, 0.63)), light_yaw_deg));
+  vec3 win_d; float win_p; apt_window_field(g_apt_skin_pos, win_d, win_p);
+  vec3 wk = safe_norm(wk_s * 0.72 + win_d * 0.28);
+  float kw = ss01(-0.28, 0.86, dot(exn, wk));
+  float aos = clamp01(ao);
+  float up_w = 0.50 + 0.50 * clamp01(exn.y * 0.5 + 0.5);
+  float ao_m = 0.18 + 0.82 * aos * (0.62 + 0.38 * aos);
+  float prox_k = 0.90 + 0.20 * win_p;
+  vec3 cool_sh = vec3(0.118, 0.192, 0.238);
+  vec3 neut_key = vec3(0.365, 0.478, 0.532);
+  float ndv = clamp01(dot(exn, g_apt_skin_wo));
+  float catch_rim = pow(max(1e-6, 1.0 - ndv), 3.2) * kw * (0.55 + 0.45 * win_p) * 0.052;
+  return mix(cool_sh, neut_key, kw) * (up_w * ao_m * prox_k) + vec3(0.94, 0.98, 1.04) * (catch_rim * ao_m);
 }
 vec3 apt_hair_indoor_fill(SurfProps sp, HitInfo hit, vec3 wo, float light_yaw_deg) {
-  vec3 wk = safe_norm(rot_yaw(safe_norm(vec3(0.46, 0.62, 0.63)), light_yaw_deg));
-  float hw = ss01(-0.35, 0.85, dot(hit.n_shade, wk));
+  vec3 wk_s = safe_norm(rot_yaw(safe_norm(vec3(0.46, 0.62, 0.63)), light_yaw_deg));
+  vec3 win_d; float win_p; apt_window_field(hit.pos, win_d, win_p);
+  vec3 wk = safe_norm(wk_s * 0.72 + win_d * 0.28);
+  float hw = ss01(-0.24, 0.86, dot(hit.n_shade, wk));
   float scalp_g = ss01(0.32, 0.42, hit.ao), hl = luma3(sp.albedo), bl_s = ss01(0.030, 0.160, hl);
-  vec3 ms_alb = mix(sp.albedo, sqrt(max(vec3(0.008), sp.albedo)) * vec3(0.96, 0.85, 0.64), bl_s * scalp_g * 0.78);
-  float graz = sq(clamp01(1.0 - abs(dot(wo, hit.fiber)))) * (0.40 + 0.60 * hw);
-  vec3 fill_i = mix(vec3(0.20, 0.21, 0.22), vec3(0.56, 0.52, 0.44), hw) * (0.42 + 0.58 * clamp01(hit.ao));
-  return ms_alb * fill_i + vec3(0.16, 0.13, 0.08) * (bl_s * scalp_g * graz);
+  vec3 ms_alb = mix(sp.albedo, sqrt(max(vec3(0.008), sp.albedo)) * vec3(0.95, 0.86, 0.68), bl_s * scalp_g * 0.74);
+  float graz = sq(clamp01(1.0 - abs(dot(wo, hit.fiber)))) * (0.35 + 0.65 * hw) * (0.85 + 0.25 * win_p);
+  vec3 fill_i = mix(vec3(0.14, 0.16, 0.19), vec3(0.49, 0.46, 0.40), hw) * (0.38 + 0.62 * clamp01(hit.ao));
+  return ms_alb * fill_i + vec3(0.15, 0.14, 0.11) * (bl_s * scalp_g * graz);
+}
+float apt_skin_fresnel(float c, float f0, float rough) {
+  float m = clamp01(1.0 - c), m2 = m * m, m5 = m2 * m2 * m;
+  return f0 + (1.0 - f0) * pow(clamp01(1.0 - rough), 1.5) * m5;
+}
+void eval_skin_mat_gpu(HitInfo hit, vec3 wo, inout SurfProps sp) {
+  sp.cls = 1; bool sa = (uSkinFlags.w >= 0.5);
+  float mel = sa ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056, pheo = sa ? clamp(uSkinPigment.y, 0.010, 0.22) : 0.042;
+  float hb = sa ? clamp(uSkinPigment.z, 0.100, 1.00) : 0.420, jaund = sa ? clamp(uSkinPigment.w, 0.0, 1.0) : 0.0;
+  float sebum = sa ? clamp(uSkinSurface.y, 0.08, 1.0) : 0.48, cyano = sa ? clamp(uSkinSurface.z, 0.0, 1.0) : 0.0;
+  float age_el = sa ? clamp(uSkinSurface.w, 0.0, 1.0) : clamp01((uCamLensFloor.w - 28.0) / 54.0) * 0.72;
+  float is_male = sa ? clamp01(uSkinFlags.x) : 0.0, flush_s = sa ? clamp01(uSkinFlags.z) : 0.0;
+  float ger = max(ss01(0.50, 1.0, age_el), ss01(55.0, 90.0, uCamLensFloor.w));
+  float mmac = fbm3(hit.pos * 19.0 + vec3(4.7, 1.3, 8.2)) - 0.5;
+  float mhb = (fbm3(hit.pos * 64.0 + vec3(2.3, 4.1, 1.7)) - 0.5) * 0.72 + mmac * 0.48;
+  float mmel = (fbm3(hit.pos * 42.0 + vec3(7.1, 1.9, 5.4)) - 0.5) * 0.68 + mmac * 0.42;
+  vec3 sc; float rough = 0.46, lip_m = 0.0;
+  if (((uFlagsSeed.w & 4u) != 0u) && ((hit.uv.x + hit.uv.y) > 0.002)) {
+    vec2 fuv = texel_uv(hit.uv, uTexInfo.x, uTexInfo.z);
+    vec4 ch = textureLod(uFaceChromo, fuv, 0.0), mi = textureLod(uFaceMicro, fuv, 0.0);
+    float md = (ch.x - 0.5) * 2.0, hbm = ch.y, fao = ch.z; lip_m = ch.w;
+    float gx = (mi.x - 0.5) * 2.0, gy = (mi.y - 0.5) * 2.0, cav = clamp(mi.z, 0.16, 1.0), mseb = mi.w;
+    float ps = ((uFlagsSeed.w & 16u) != 0u) ? ((textureLod(uFacePheo, fuv, 0.0).x - 0.5) * 2.0) : 0.0;
+    float lmel = clamp(mel * (1.0 + md * 0.52) + max(0.0, md) * 0.19 * clamp(1.10 - mel * 2.4, 0.18, 1.0) + min(0.0, md) * 0.055 + mmel * 0.022 * (1.0 - lip_m), 0.006, 0.54);
+    float lph = clamp(pheo * (1.0 + max(0.0, md) * 0.42) + max(0.0, ps) * 0.22, 0.004, 0.36);
+    float hbe = clamp(hb * (0.56 + 0.96 * min(hbm, 0.52)) + max(0.0, hbm - 0.50) * 0.78 + 0.22 * flush_s + mhb * 0.16 * (1.0 - lip_m), 0.10, 1.55);
+    sc = mix(vec3(0.999, 0.562, 0.556), vec3(0.92, 0.81, 0.74), ger * 0.78) * exp(vec3(-3.45, -5.15, -6.95) * lmel + vec3(-0.55, -1.45, -2.65) * lph) * exp(vec3(-0.062, -0.49, -0.49) * hbe);
+    float adu = abs(hit.uv.x - 0.50), fair = clamp(1.05 - mel * 2.2, 0.22, 1.0);
+    sc *= mix(vec3(1.0), vec3(1.036, 0.948, 0.942), exp(-sq((hit.uv.y - 0.485) / 0.074)) * (1.0 - ss01(0.10, 0.20, adu)) * (1.0 - lip_m) * 0.72 * fair);
+    sc *= mix(vec3(1.0), vec3(0.94 + 0.06 * cav, 0.89 + 0.11 * cav, 0.87 + 0.13 * cav), 1.0 - lip_m);
+    float bl01 = ss01(0.09, 0.24, luma3(clamp(uHairColor.xyz, 0.015, 0.85)));
+    sc = mix(sc, mix(sc * mix(vec3(0.18, 0.14, 0.12), vec3(0.38, 0.30, 0.27), bl01), sc * vec3(0.28, 0.14, 0.14), clamp01(lip_m * 1.4)), clamp(fao * (0.76 - 0.32 * bl01), 0.0, 0.86));
+    if (lip_m > 0.005) {
+      sc = mix(sc, sc * mix(mix(vec3(0.80, 0.39, 0.60), vec3(0.70, 0.44, 0.55), bl01), vec3(0.58, 0.28, 0.34), is_male) * (0.86 + 0.16 * cav), lip_m * (0.74 - 0.18 * ger));
+      sp.cc_weight = 0.28 * lip_m * (0.5 + 0.5 * cav); sp.cc_rough = 0.15 + 0.09 * (1.0 - cav);
+    }
+    vec3 ot, ob; build_onb(hit.n_shade, ot, ob); vec3 tu = cross(vec3(0, 1, 0), hit.n_shade);
+    vec3 tuv = (dot(tu, tu) > 1e-6) ? safe_norm(tu) : ot, buv = (dot(tu, tu) > 1e-6) ? safe_norm(cross(hit.n_shade, tuv)) : ob;
+    float bamp = 0.145 * (1.0 + 0.40 * lip_m) + 0.10 * ger, oil = clamp01(mseb * sebum * (1.0 - 0.58 * ger));
+    sp.bump_n = safe_norm(hit.n_shade - tuv * (gx * bamp) - buv * (gy * bamp));
+    rough = clamp(0.47 - 0.10 * oil - 0.12 * lip_m + 0.06 * (1.0 - cav) + 0.10 * ger, 0.22, 0.66);
+    sp.spec_weight = (0.54 + 0.16 * cav) * (1.0 - 0.35 * ger);
+    float occ = clamp01(oil * 0.38 * (0.68 + 0.32 * cav)) * (1.0 - lip_m);
+    if (occ > sp.cc_weight) { sp.cc_weight = occ; sp.cc_rough = clamp(0.27 - 0.05 * oil + 0.06 * (1.0 - cav), 0.20, 0.38); }
+  } else {
+    sc = mix(vec3(0.999, 0.562, 0.556), vec3(0.82, 0.76, 0.68), ger * 0.75) *
+         exp(vec3(-3.45, -5.15, -6.95) * clamp(mel + mmel * 0.024, 0.008, 0.52) + vec3(-0.55, -1.45, -2.65) * pheo) *
+         exp(vec3(-0.062, -0.49, -0.49) * clamp(hb * (0.95 + 0.28 * mhb) + 0.20 * flush_s, 0.08, 1.55));
+    vec3 ot, ob; build_onb(hit.n_shade, ot, ob); vec3 p260 = hit.pos * 260.0; float pamp = 0.095 + 0.12 * ger, boil = clamp01(sebum * 0.50 * (1.0 - 0.55 * ger));
+    sp.bump_n = safe_norm(hit.n_shade - ot * ((vnoise3(p260 + ot * 0.18) - vnoise3(p260 - ot * 0.18)) * pamp) - ob * ((vnoise3(p260 + ob * 0.18) - vnoise3(p260 - ob * 0.18)) * pamp));
+    rough = clamp(0.54 - 0.10 * boil + 0.09 * ger, 0.34, 0.70); sp.spec_weight = 0.34; sp.cc_weight = clamp01(boil * 0.16); sp.cc_rough = 0.26;
+  }
+  if (jaund > 0.01) sc = mix(sc, sc * vec3(1.05, 0.94, 0.42), jaund * 0.65);
+  if (cyano > 0.01) sc = mix(sc, sc * vec3(0.76, 0.80, 1.12), cyano * 0.50);
+  sc *= mix(vec3(1.0), vec3(1.045, 0.985, 0.962), ss01(0.58, 0.14, max(0.0, dot(sp.bump_n, wo))) * 0.52);
+  float afl = 0.84 - 0.12 * ger, msc = clamp(1.10 - mel * 1.55, 0.45, 1.12);
+  sp.albedo = clamp(sc * (afl + (1.0 - afl) * hit.ao), vec3(0.004), vec3(0.95));
+  sp.sss_mfp = mix(vec3(0.00238, 0.00106, 0.00058) * msc, vec3(0.00320, 0.00095, 0.00085), lip_m);
+  sp.roughness = rough; sp.ior = 1.40; sp.sheen_weight = 0.20 * (1.0 - lip_m) * (1.0 - 0.5 * ger); sp.sheen_tint = mix(sp.albedo, vec3(0.99, 0.92, 0.83), 0.76);
+  float sw_g = sa ? clamp01(uSkinFlags.y) : 0.0;
+  if (hit.uv.x >= 2.0) {
+    float vcov = clamp01(hit.uv.x - 2.0), sss_w = 1.0;
+    BioFluidOptics wf = (hit.uv.y >= 0.5) ? make_bf_preset(10, 0.80) : make_bf_preset(0, 0.0);
+    applyWetFilmToSkinFull(wf, vcov, -1.0, 0.78, sp.albedo, sp.roughness, sp.cc_weight, sp.cc_rough, sp.ior, sss_w);
+    sp.sss_mfp *= mix(0.35, 1.0, sss_w); sp.sheen_weight *= (1.0 - 0.85 * vcov);
+  } else if (sw_g > 0.01) {
+    float lsw = clamp01(sw_g * ss01(0.62 - 0.28 * sw_g, 0.84 - 0.14 * sw_g, fbm3(vec3(hit.pos.x * 95.0, hit.pos.y * 36.0, hit.pos.z * 95.0))));
+    if (lsw > 0.01) {
+      float sss_w = 1.0;
+      applyWetFilmToSkinFull(make_bf_preset(2, 0.22), lsw, -1.0, 0.75, sp.albedo, sp.roughness, sp.cc_weight, sp.cc_rough, sp.ior, sss_w);
+      sp.sss_mfp *= mix(0.35, 1.0, sss_w); sp.sheen_weight *= (1.0 - 0.75 * lsw);
+    }
+  }
+}
+float sss_salb(float a) { float c = clamp(a, 0.002, 0.995); return clamp(1.0 - exp(-5.09406 * c + 2.61188 * c * c - 4.31805 * c * c * c), 0.01, 0.992); }
+bool trace_rw_sss(HitInfo entry, SurfProps sp, inout uint rng, out HitInfo exit_h, out vec3 out_th, inout uint rays) {
+  if (!entry.front_face) { exit_h = entry; out_th = sp.albedo * vec3(0.28, 0.22, 0.20); return true; }
+  vec3 alb = clamp(sp.albedo, vec3(0.002), vec3(0.995)), ar = vec3(sss_salb(alb.x), sss_salb(alb.y), sss_salb(alb.z));
+  float g = 0.52, sim_s = (1.0 - g) / (1.0 - 0.15);
+  vec3 alpha = clamp(ar / max(vec3(1e-4), vec3(1.0) - g * (vec3(1.0) - ar)), vec3(0.001), vec3(0.999));
+  vec3 sig = vec3(1.0) / max(vec3(0.00015), sp.sss_mfp * (((rng_f(rng) < 0.32) ? 0.30 : 1.24) * sim_s));
+  vec3 pos = entry.pos - entry.n_geom * 0.00025, dir = sample_cosine_hemi(-entry.n_geom, rng_f(rng), rng_f(rng)), beta = vec3(1.0);
+  bool apt_m = (uFlagsSeed.z == 4u || uFlagsSeed.y == 8u);
+  for (int step = 0; step < 18; ++step) {
+    // Per-step throughput-weighted hero channel MIS prevents exponential red/blue beta runaway!
+    vec3 wch = max(vec3(1e-4), beta * alb);
+    vec3 pch = wch / max(1e-5, wch.x + wch.y + wch.z);
+    float uc = rng_f(rng), hsig = (uc < pch.x) ? sig.x : ((uc < pch.x + pch.y) ? sig.y : sig.z);
+    float ds = -log(max(1e-5, 1.0 - rng_f(rng))) / hsig; HitInfo probe;
+    if (intersect_bvh(make_ray(pos, dir, 1e-4, ds), entry.mat_id, probe, rays)) {
+      if (step == 0 && probe.t < 0.0028) { exit_h = entry; out_th = sp.albedo; return true; }
+      vec3 tr = exp(-sig * probe.t), ew = tr / max(1e-5, dot(pch, tr)); if (step == 0) ew *= alb;
+      exit_h = probe; if (dot(exit_h.n_geom, dir) < 0.0) { exit_h.n_geom = -exit_h.n_geom; exit_h.n_shade = -exit_h.n_shade; }
+      vec3 raw_th = beta * ew;
+      if (apt_m) {
+        float graz_k = ss01(0.08, 0.36, max(0.0, dot(entry.n_geom, g_apt_skin_wo)));
+        float mul_hi = mix(1.60, 2.05, graz_k);
+        vec3 cap_hi = min(vec3(1.38), max(alb * mul_hi + vec3(0.05), vec3(0.24)));
+        raw_th = min(raw_th, cap_hi);
+      }
+      out_th = clamp(raw_th, vec3(0.0), vec3(2.2)); return true;
+    }
+    vec3 tr = exp(-sig * ds);
+    beta = clamp(beta * (alpha * sig * tr / max(1e-5, dot(pch, sig * tr))), vec3(0.0), vec3(apt_m ? 1.80 : 2.60));
+    pos += dir * ds; dir = sample_hg(dir, g, rng_f(rng), rng_f(rng));
+    if (step >= 5) { float q = clamp(max(beta.x, max(beta.y, beta.z)), 0.15, 0.94); if (rng_f(rng) > q) return false; beta /= q; }
+  }
+  exit_h = entry; out_th = sp.albedo; return true;
 }
 SurfProps apt_eval_surface_props(HitInfo hit, vec3 wo) {
-  SurfProps sp = eval_surface_props(hit, wo);
+  SurfProps sp;
+  if (hit.mat_id == 240u) {
+    eval_apartment_mat(hit, wo, sp);
+  } else {
+    sp = eval_surface_props(hit, wo);
+  }
   if (uFlagsSeed.z == 4u || uFlagsSeed.y == 8u) {
+    if (hit.mat_id >= 220u && hit.mat_id <= 239u) {
+      eval_apt_env_mat_gpu(hit, sp);
+    }
+    if (sp.cls == 1) {
+      g_apt_skin_pos = hit.pos;
+      g_apt_skin_wo = wo;
+      // Fair Northern-German porcelain-wheat dermal balance indoors (matches CPU north_dermis parity & trims warm oak chroma).
+      float mel_a = (uSkinFlags.w >= 0.5) ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056;
+      float age_a = (uSkinFlags.w >= 0.5) ? clamp(uSkinSurface.w, 0.0, 1.0) : clamp01((uCamLensFloor.w - 28.0) / 54.0) * 0.72;
+      float fair_apt = (1.0 - ss01(0.068, 0.125, mel_a)) * (1.0 - ss01(0.45, 0.85, age_a));
+      sp.albedo = clamp(sp.albedo * mix(vec3(1.0), vec3(1.010, 1.105, 1.065), fair_apt), vec3(0.004), vec3(0.95));
+      // Distance-adaptive Toksvig normal AA + indoor skin specular regularization
+      // eliminates sub-pixel pore aliasing and grazing arm/cheek glitter fireflies.
+      float dist_aa = ss01(0.45, 2.10, hit.t);
+      sp.bump_n = safe_norm(mix(hit.n_shade, sp.bump_n, mix(0.55, 0.12, dist_aa)));
+      sp.roughness = max(mix(0.36, 0.48, dist_aa), sp.roughness);
+      sp.cc_rough = max(mix(0.26, 0.34, dist_aa), sp.cc_rough);
+      sp.spec_weight = min(sp.spec_weight, mix(0.44, 0.32, dist_aa));
+      sp.cc_weight = min(sp.cc_weight, mix(0.20, 0.12, dist_aa));
+    }
     if (hit.mat_id != 244u && hit.mat_id != 245u) {
       g_apt_wt.x = g_apt_wt.y;
       g_apt_wt.y = 0.0;
+      g_apt_sb.x = g_apt_sb.y;
+      g_apt_sb.y = (sp.cls == 1) ? 1.0 : 0.0;
       g_apt_wt.z = clamp(luma3(sp.albedo), 0.32, 0.92);
       if (hit.mat_id >= 188u && hit.mat_id <= 193u && sp.cls == 4) {
         float cmin = min(sp.albedo.x, min(sp.albedo.y, sp.albedo.z));
@@ -338,7 +665,7 @@ SurfProps apt_eval_surface_props(HitInfo hit, vec3 wo) {
       }
     }
   } else {
-    g_apt_wt.xy = vec2(0.0);
+    g_apt_wt.xy = vec2(0.0); g_apt_sb = vec2(0.0);
   }
   return sp;
 }

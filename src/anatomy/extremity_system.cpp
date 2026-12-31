@@ -854,6 +854,28 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     }
   }
 
+  // Authentic short bare athletic/nurse fingernails (~1.2-1.5 mm clean ivory free edge, zero long claws!):
+  if (!opt.preserve_morph_topology && opt.digital_clubbing_01 <= 0.02f) {
+    const auto n_tr = compute_vertex_normals(pts, atlas->indices);
+    for (uint8_t pid = 0u; pid <= 1u; ++pid) {
+      for (uint8_t d = 1u; d <= 5u; ++d) {
+        const NailLocalFrame nf = build_nail_frame(*atlas, pts, n_tr, pid, d, kNailMat);
+        if (!nf.valid || (nf.v1 - nf.v0) < 0.004f * h_scale) continue;
+        float pulp_v = nf.v0;
+        for (size_t i = 0u; i < nv; ++i)
+          if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 3u && atlas->vertex_mat[i] != kNailMat)
+            pulp_v = std::max(pulp_v, dot3(pts[i] - nf.ctr, nf.tv));
+        const float excess = std::max(0.0f, nf.v1 - std::max(nf.v0 + 0.72f * (nf.v1 - nf.v0), std::min(nf.v1, pulp_v + 0.00135f * h_scale)));
+        const float inv_dv = 1.0f / std::max(1e-4f, nf.v1 - nf.v0);
+        for (size_t i = 0u; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->vertex_mat[i] != kNailMat) continue;
+          const float vn = clamp01((dot3(pts[i] - nf.ctr, nf.tv) - nf.v0) * inv_dv), tw = smoothstep01(0.45f, 1.0f, vn);
+          if (tw > 1e-4f) pts[i] = pts[i] - nf.tv * (excess * tw) - nf.nn * (0.00032f * smoothstep01(0.75f, 1.0f, vn) * h_scale);
+        }
+      }
+    }
+  }
+
   // Clean-Slate 3D-Scan-First Rigid Hand/Foot Frame Registration (`T_frame`, 0.01-0.02 mm cuff lock!):
   // Moves both hands & feet rigidly into the exact upright 3D-scan wrist/ankle frames BEFORE cuff welding.
   if (is_hannah_3d) {
@@ -1331,7 +1353,9 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         const auto& nf = nframes[std::min<uint8_t>(atlas->part_id[oi], 3u)][std::min<uint8_t>(atlas->digit_id[oi], 5u)];
         const V3 rel = pts[oi] - nf.ctr;
         mesh.vertex_uv[li * 2u + 0u] = clamp01((dot3(rel, nf.tu) - nf.u0) / std::max(1e-4f, nf.u1 - nf.u0));
-        mesh.vertex_uv[li * 2u + 1u] = clamp01((dot3(rel, nf.tv) - nf.v0) / std::max(1e-4f, nf.v1 - nf.v0));
+        const float v_raw = clamp01((dot3(rel, nf.tv) - nf.v0) / std::max(1e-4f, nf.v1 - nf.v0));
+        mesh.vertex_uv[li * 2u + 1u] = clamp01((hands && !opt.preserve_morph_topology)
+            ? ((v_raw <= 0.84f) ? (v_raw * (0.76f / 0.84f)) : (0.76f + (v_raw - 0.84f) * (0.095f / 0.16f))) : v_raw);
       }
       if (has_cuff_j[oi]) {
         mesh.vertex_joint_id[li] = cuff_jid_a[oi]; mesh.vertex_joint_id_b[li] = cuff_jid_b[oi]; mesh.vertex_joint_w_a[li] = cuff_jw_a[oi];

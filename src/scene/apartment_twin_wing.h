@@ -1,0 +1,906 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Baunatal Union Twin Apartment (Wanddurchbruch) & Architectural Micro-Detail
+ * Builders (`bs::scene::detail::twin`, C++20/C++23).
+ *
+ * Header-only companion to `apartment_world.cpp` and `apartment_decor_details.cpp`
+ * providing watertight, outward-wound procedural geometry for:
+ *   1. Framed structural Wanddurchbruch archway (`x = 9.86..10.00, z = 2.80..4.40`),
+ *   2. Adjoining 7.2 m x 7.5 m Twin Apartment Wing (`x = 10.00..17.20`) with
+ *      open-sky European Lichthof courtyard setback (`x = 10.00..12.60, z > 4.58`),
+ *      North Medical Archive & Engineering Study/Workshop (BaunaMesh radio,
+ *      surgical tray, oak bookcase, reading corner) & South Guest/Pantry Suite,
+ *   3. Architectural & furniture micro-detail upgrades: organic multi-fold
+ *      bedroom duvet + pinched pillows + waffle throw, layered relief botanical
+ *      wall art / triptychs, ribbed European panel radiators & wall switches,
+ *      brushed-chrome shower U-channels + drain grate + South heated towel rail,
+ *      and recessed kitchen oven cavity with interior wire rack & props.
+ *
+ * Strictly English ASCII only. Never uses unary `-` on 3D vectors.
+ */
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+#include "scene/apartment_decor_details.h"
+
+namespace bs::scene::detail::twin {
+
+// ============================================================================
+// 1. Watertight Cloth-Drape & Pinched-Pillow Primitives
+// ============================================================================
+
+inline void emit_two_sided_grid_tw(ApartmentMeshBuilder& mb, int w, int h,
+                                   const std::vector<F3>& pt, const std::vector<F3>& pb,
+                                   uint8_t mat_id, float u_tag, uint8_t ao_top, uint8_t ao_bot,
+                                   bool top_is_du_x_dv) {
+  auto emit_side = [&](const std::vector<F3>& p, bool du_x_dv, uint8_t ao) {
+    const size_t vb = mb.mesh.positions.size() / 3u, tb = mb.mesh.indices.size() / 3u;
+    std::vector<uint32_t> g(static_cast<size_t>(w * h));
+    for (int iv = 0; iv < h; ++iv) {
+      const float v = static_cast<float>(iv) / static_cast<float>(h - 1);
+      for (int iu = 0; iu < w; ++iu) {
+        const size_t idx = static_cast<size_t>(iv * w + iu);
+        g[idx] = mb.push_vertex(p[idx], {0.0f, 1.0f, 0.0f}, mat_id, {u_tag, v}, ao);
+      }
+    }
+    for (int iv = 0; iv + 1 < h; ++iv) {
+      for (int iu = 0; iu + 1 < w; ++iu) {
+        const uint32_t a = g[static_cast<size_t>(iv * w + iu)], b = g[static_cast<size_t>(iv * w + iu + 1)];
+        const uint32_t c = g[static_cast<size_t>((iv + 1) * w + iu + 1)], d = g[static_cast<size_t>((iv + 1) * w + iu)];
+        if (du_x_dv) { mb.push_tri_idx(a, b, c); mb.push_tri_idx(a, c, d); }
+        else         { mb.push_tri_idx(a, d, c); mb.push_tri_idx(a, c, b); }
+      }
+    }
+    mb.recompute_smooth_normals(vb, tb);
+  };
+  emit_side(pt, top_is_du_x_dv, ao_top);
+  emit_side(pb, !top_is_du_x_dv, ao_bot);
+  auto edge_q = [&](size_t i0, size_t i1, float v_uv, bool rev) {
+    if (rev) mb.add_flat_quad(pt[i0], pt[i1], pb[i1], pb[i0], mat_id, u_tag, v_uv, ao_top);
+    else     mb.add_flat_quad(pt[i0], pb[i0], pb[i1], pt[i1], mat_id, u_tag, v_uv, ao_top);
+  };
+  for (int iu = 0; iu + 1 < w; ++iu) {
+    const size_t b0 = static_cast<size_t>(iu), t0 = static_cast<size_t>((h - 1) * w + iu);
+    edge_q(b0, b0 + 1u, 0.0f, !top_is_du_x_dv);
+    edge_q(t0, t0 + 1u, 1.0f, top_is_du_x_dv);
+  }
+  for (int iv = 0; iv + 1 < h; ++iv) {
+    const size_t l0 = static_cast<size_t>(iv * w), l1 = static_cast<size_t>((iv + 1) * w);
+    edge_q(l0, l1, 0.5f, top_is_du_x_dv);
+    edge_q(l0 + static_cast<size_t>(w - 1), l1 + static_cast<size_t>(w - 1), 0.5f, !top_is_du_x_dv);
+  }
+}
+
+template <typename EvalFn>
+inline void add_draped_shell_tw(ApartmentMeshBuilder& mb, int nu, int nv, EvalFn&& eval_top_thick,
+                                uint8_t mat_id, float u_tag, uint8_t ao) {
+  const int w = nu + 1, h = nv + 1;
+  std::vector<F3> pt(static_cast<size_t>(w * h)), pb(static_cast<size_t>(w * h));
+  std::vector<float> thk(static_cast<size_t>(w * h));
+  for (int iv = 0; iv <= nv; ++iv) {
+    const float v = static_cast<float>(iv) / static_cast<float>(nv);
+    for (int iu = 0; iu <= nu; ++iu) {
+      const auto [pos, tk] = eval_top_thick(static_cast<float>(iu) / static_cast<float>(nu), v);
+      const size_t idx = static_cast<size_t>(iv * w + iu);
+      pt[idx] = pos;
+      thk[idx] = std::max(0.004f, tk);
+    }
+  }
+  for (int iv = 0; iv <= nv; ++iv) {
+    for (int iu = 0; iu <= nu; ++iu) {
+      const size_t idx = static_cast<size_t>(iv * w + iu);
+      const F3 du = sub3(pt[static_cast<size_t>(iv * w + std::min(nu, iu + 1))],
+                         pt[static_cast<size_t>(iv * w + std::max(0, iu - 1))]);
+      const F3 dv = sub3(pt[static_cast<size_t>(std::min(nv, iv + 1) * w + iu)],
+                         pt[static_cast<size_t>(std::max(0, iv - 1) * w + iu)]);
+      pb[idx] = sub3(pt[idx], mul3(norm3(cross3(dv, du), {0.0f, 1.0f, 0.0f}), thk[idx]));
+    }
+  }
+  emit_two_sided_grid_tw(mb, w, h, pt, pb, mat_id, u_tag, ao,
+                         static_cast<uint8_t>(ao > 14u ? ao - 14u : ao), false);
+}
+
+inline float smoothstep_tw(float e0, float e1, float x) noexcept {
+  const float t = std::clamp((x - e0) / std::max(1e-5f, e1 - e0), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+inline float spow_tw(float v, float e) noexcept {
+  const float a = std::fabs(v);
+  return (a < 1e-7f) ? 0.0f : ((v >= 0.0f) ? std::pow(a, e) : -std::pow(a, e));
+}
+
+/// Sculpted softly-pinched plump linen pillow with corner ears, pinched edge seam & natural creases.
+inline void add_pinched_linen_pillow(ApartmentMeshBuilder& mb, const F3& center,
+                                     float half_w, float half_thick, float half_h,
+                                     float yaw_rad, float recline_rad, float seed,
+                                     uint8_t mat_id, float u_tag, uint8_t ao) {
+  const float cy = std::cos(yaw_rad), sy = std::sin(yaw_rad);
+  const float cp = std::cos(recline_rad), sp = std::sin(recline_rad);
+  const F3 rx{-sy, 0.0f, cy}, uy0{cy, 0.0f, sy}, fz0{0.0f, 1.0f, 0.0f};
+  const F3 uy = add3(mul3(uy0, cp), mul3(fz0, sp));
+  const F3 fz = add3(mul3(uy0, -sp), mul3(fz0, cp));
+  auto xf = [&](float lx, float ly, float lz) -> F3 {
+    return add3(center, add3(mul3(rx, lx), add3(mul3(uy, ly), mul3(fz, lz))));
+  };
+  constexpr int kRings = 10, kSegs = 28;
+  const size_t vb = mb.mesh.positions.size() / 3u, tb = mb.mesh.indices.size() / 3u;
+  const uint32_t bp = mb.push_vertex(xf(0.0f, -half_thick * 0.96f, 0.0f), neg3(uy), mat_id, {u_tag, 0.0f}, ao);
+  const size_t rc = static_cast<size_t>(kRings - 1);
+  std::vector<uint32_t> rings(rc * static_cast<size_t>(kSegs));
+  for (size_t r = 0u; r < rc; ++r) {
+    const float t = static_cast<float>(r + 1u) / static_cast<float>(kRings);
+    const float phi = kPi * (1.0f - t), sph = std::sin(phi), cph = std::cos(phi);
+    const float eq_pinch = 0.22f + 0.78f * std::pow(std::fabs(cph), 0.70f);
+    const float ly_base = half_thick * spow_tw(cph, 0.88f) * eq_pinch;
+    const float r_lat = std::pow(std::max(0.001f, sph), 0.76f);
+    for (int i = 0; i < kSegs; ++i) {
+      const float th = kTwoPi * static_cast<float>(i) / static_cast<float>(kSegs);
+      const float ct = std::cos(th), st = std::sin(th), diag = std::sin(2.0f * th);
+      const float ear = 1.0f + 0.068f * (diag * diag) * sph;
+      const float waist = 1.0f - 0.042f * std::pow(std::cos(2.0f * th), 2.0f) * sph;
+      const float lx = half_w * r_lat * spow_tw(ct, 0.62f) * ear * waist;
+      const float lz = half_h * r_lat * spow_tw(st, 0.62f) * ear * waist;
+      const float dimple = (cph > 0.0f) ? (-0.11f * half_thick * cph * cph * cph) : 0.0f;
+      const float crease = half_thick * (0.048f * sph * std::sin(3.0f * th + seed) +
+                                         0.032f * sph * std::cos(5.0f * th - 1.3f * seed));
+      const float sag_z = -0.012f * half_h * (1.0f - st) * sph;
+      rings[r * static_cast<size_t>(kSegs) + static_cast<size_t>(i)] =
+          mb.push_vertex(xf(lx, ly_base + dimple + crease, lz + sag_z), uy, mat_id, {u_tag, t}, ao);
+    }
+  }
+  const uint32_t tp = mb.push_vertex(xf(0.0f, half_thick * 0.87f, 0.0f), uy, mat_id, {u_tag, 1.0f}, ao);
+  mb.stitch_closed_rings(bp, tp, rings, rc, kSegs);
+  mb.recompute_smooth_normals(vb, tb);
+}
+
+// ============================================================================
+// 2. Organic Bedroom Bedding Upgrade (Billowing Duvet, Pinched Pillows, Throw)
+// ============================================================================
+
+inline void append_organic_bedroom_bedding(ApartmentMeshBuilder& mb) {
+  using namespace apartment_mat;
+
+  // 1. Organically draped billowing multi-fold Scandinavian linen duvet (`26 x 28`)
+  add_draped_shell_tw(mb, 26, 28, [](float u, float v) -> std::pair<F3, float> {
+    const float side_d = std::max(smoothstep_tw(0.18f, 0.0f, v), smoothstep_tw(0.82f, 1.0f, v));
+    const float foot_d = smoothstep_tw(0.81f, 1.0f, u);
+    const float ov = std::clamp(std::max(side_d, foot_d), 0.0f, 1.0f);
+    const float sv = (v - 0.5f) * 2.0f, sgn_z = (sv >= 0.0f) ? 1.0f : -1.0f;
+    const float ff = std::min(1.0f, std::fabs(sv) / 0.64f);
+    const float sh_z = 0.778f * (ff - 0.035f * ff * ff * (1.0f - ff));
+    const float pleat_z = side_d * (0.014f * std::sin(u * 5.0f * kPi + 0.4f) + 0.008f * std::cos(u * 9.0f * kPi - 0.7f));
+    const float z_pos = 6.00f + sgn_z * (sh_z + 0.088f * std::sin(side_d * kHalfPi) + 0.018f * side_d * side_d) + pleat_z;
+    const float u_top = std::min(1.0f, u / 0.81f);
+    const float head_w = (1.0f - u_top) * (0.024f * std::sin(v * 2.6f * kPi + 0.5f) + 0.012f * std::cos(v * 5.0f * kPi));
+    const float x_pos = 0.80f + 1.44f * u_top + head_w + 0.072f * std::sin(foot_d * kHalfPi) +
+                        foot_d * 0.011f * std::sin(v * 6.0f * kPi + 0.3f);
+    const float cm = (1.0f - ov) * smoothstep_tw(0.0f, 0.14f, u);
+    const float loft = cm * (0.026f * std::sin(u_top * kPi) * std::sin(std::clamp(v, 0.0f, 1.0f) * kPi) +
+                             0.014f * std::sin(u * 3.2f * kPi + v * 1.4f * kPi) +
+                             0.009f * std::cos(u * 2.1f * kPi - v * 3.5f * kPi + 0.8f) +
+                             0.006f * std::sin(u * 6.0f * kPi + 0.4f) * std::sin(v * 4.0f * kPi));
+    const float drop_y = std::max(0.215f * std::pow(side_d, 1.65f), 0.195f * std::pow(foot_d, 1.65f)) +
+                         0.016f * side_d * foot_d + 0.010f * ov * std::sin(u * 7.0f * kPi + v * 5.0f * kPi);
+    return {{x_pos, kBedMattressHeightM + 0.056f + loft - drop_y, z_pos}, 0.044f - 0.020f * ov};
+  }, kLinenFabric, 0.84f, 240u);
+
+  // 2. Organically rolled/turned-back ivory linen top-sheet cuff (`x = 0.69..0.94`)
+  add_draped_shell_tw(mb, 10, 22, [](float u, float v) -> std::pair<F3, float> {
+    const float side_d = std::max(smoothstep_tw(0.14f, 0.0f, v), smoothstep_tw(0.86f, 1.0f, v));
+    const float sv = (v - 0.5f) * 2.0f, sgn_z = (sv >= 0.0f) ? 1.0f : -1.0f;
+    const float z_pos = 6.00f + sgn_z * (0.785f * std::min(1.0f, std::fabs(sv) / 0.72f) + 0.072f * std::sin(side_d * kHalfPi));
+    const float x_pos = 0.69f + 0.25f * u + 0.022f * std::sin(v * 2.6f * kPi + 0.5f) + 0.009f * std::cos(v * 5.0f * kPi);
+    const float y_pos = kBedMattressHeightM + 0.068f + 0.018f * std::sin(u * kPi) +
+                        0.006f * std::sin(v * 4.0f * kPi + u * 2.0f) - 0.165f * side_d * side_d;
+    return {{x_pos, y_pos, z_pos}, 0.020f - 0.006f * side_d};
+  }, kLinenFabric, 0.90f, 244u);
+
+  // 3. Softly pinched, curved plump sleeping, Euro & lumbar pillows
+  add_pinched_linen_pillow(mb, {0.42f, kBedMattressHeightM + 0.162f, 5.60f}, 0.355f, 0.095f, 0.225f, 0.04f, 0.42f, 0.7f, kLinenFabric, 0.88f, 244u);
+  add_pinched_linen_pillow(mb, {0.42f, kBedMattressHeightM + 0.162f, 6.40f}, 0.355f, 0.095f, 0.225f, -0.05f, 0.40f, 2.3f, kLinenFabric, 0.88f, 244u);
+  add_pinched_linen_pillow(mb, {0.60f, kBedMattressHeightM + 0.180f, 5.66f}, 0.235f, 0.072f, 0.215f, 0.12f, 0.28f, 1.5f, kLinenFabric, 0.46f, 242u);
+  add_pinched_linen_pillow(mb, {0.60f, kBedMattressHeightM + 0.180f, 6.34f}, 0.235f, 0.072f, 0.215f, -0.11f, 0.31f, 3.8f, kLinenFabric, 0.66f, 242u);
+  add_pinched_linen_pillow(mb, {0.74f, kBedMattressHeightM + 0.118f, 6.00f}, 0.285f, 0.062f, 0.122f, 0.03f, 0.22f, 5.1f, kLinenFabric, 0.24f, 240u);
+
+  // 4. Warm folded waffle-knit throw blanket casually draped over foot & NE corner
+  add_draped_shell_tw(mb, 16, 24, [](float u, float v) -> std::pair<F3, float> {
+    const float sl = smoothstep_tw(0.18f, 0.0f, v), sr = smoothstep_tw(0.86f, 1.0f, v), fd = smoothstep_tw(0.76f, 1.0f, u);
+    const float ov = std::clamp(std::max({sl, sr, fd}), 0.0f, 1.0f);
+    const float sv = (v - 0.5f) * 2.0f, sgn_z = (sv >= 0.0f) ? 1.0f : -1.0f;
+    const float x_pos = 1.68f + 0.55f * std::min(1.0f, u / 0.76f) + 0.065f * (v - 0.5f) + 0.014f * std::sin(v * 3.5f * kPi) +
+                        0.075f * std::sin(fd * kHalfPi) + fd * 0.012f * std::sin(v * 6.0f * kPi);
+    const float z_pos = 6.00f + sgn_z * (0.805f * std::min(1.0f, std::fabs(sv) / 0.68f) +
+                                         0.088f * std::sin(std::max(sl, sr) * kHalfPi)) + sl * 0.014f * std::sin(u * 5.0f * kPi);
+    const float fold = (1.0f - ov) * (0.015f * std::sin(u * 3.0f * kPi + 0.4f) + 0.008f * std::cos(v * 4.0f * kPi - u * 2.0f));
+    const float drop_y = 0.235f * std::pow(std::max(sl, fd), 1.6f) + 0.185f * std::pow(sr, 1.6f) + 0.012f * ov * std::sin(u * 6.0f * kPi);
+    return {{x_pos, kBedMattressHeightM + 0.098f + fold - drop_y, z_pos}, 0.016f};
+  }, kWovenRugTowel, 0.78f, 240u);
+}
+
+// ============================================================================
+// 3. Layered Relief Botanical & Architectural Framed Wall Art / Triptych
+// ============================================================================
+
+inline void append_relief_botanical_panel_z(ApartmentMeshBuilder& mb, float px0, float px1,
+                                            float py0, float py1, float z_face, float dir,
+                                            float accent_u, int variant) {
+  using namespace apartment_mat;
+  const float w = px1 - px0, h = py1 - py0, cx = 0.5f * (px0 + px1), cy = 0.5f * (py0 + py1);
+  const float z0 = (dir > 0.0f) ? z_face : (z_face - 0.0045f), z1 = (dir > 0.0f) ? (z_face + 0.0045f) : z_face;
+  const float z2 = (dir > 0.0f) ? (z_face + 0.0085f) : (z_face - 0.0085f);
+  const float zb0 = std::min(z_face, z2), zb1 = std::max(z_face, z2);
+  mb.add_box(px0, py0, z0, px1, py1, z1, kLinenFabric, 0.84f, 242u);
+  if (variant % 3 == 0) {
+    const float rad = std::min(w, h) * 0.24f;
+    mb.add_oval_disc_oriented({cx + 0.14f * w, cy + 0.16f * h, z_face}, {dir, 0.0f, 0.0f}, {0.0f, 0.0f, dir},
+                              {0.0f, -1.0f, 0.0f}, 0.0f, 0.004f, 0.0085f, rad, rad, 20, kTerracottaPot, 0.50f);
+    mb.add_box(px0 + 0.08f * w, py0 + 0.08f * h, zb0, px1 - 0.08f * w, py0 + 0.34f * h, zb1, kLinenFabric, accent_u, 236u);
+    mb.add_box(px0 + 0.08f * w, py0 + 0.34f * h, zb0, px1 - 0.08f * w, py0 + 0.355f * h, zb1, kBrushedChromeBrass, 0.24f, 240u);
+  } else if (variant % 3 == 1) {
+    const float aw = 0.34f * w;
+    mb.add_box(cx - aw, py0 + 0.10f * h, zb0, cx + aw, cy + 0.06f * h, zb1, kLinenFabric, accent_u, 236u);
+    mb.add_oval_disc_oriented({cx, cy + 0.06f * h, z_face}, {dir, 0.0f, 0.0f}, {0.0f, 0.0f, dir}, {0.0f, -1.0f, 0.0f},
+                              0.0f, 0.004f, 0.0085f, aw, aw * 0.92f, 20, kLinenFabric, accent_u);
+    mb.add_box(cx - 0.18f * w, py0 + 0.10f * h, zb0, cx + 0.18f * w, cy - 0.06f * h, zb1, kTerracottaPot, 0.46f, 234u);
+    mb.add_oval_disc_oriented({cx, cy - 0.06f * h, z_face}, {dir, 0.0f, 0.0f}, {0.0f, 0.0f, dir}, {0.0f, -1.0f, 0.0f},
+                              0.0f, 0.004f, 0.0095f, 0.18f * w, 0.18f * w, 18, kTerracottaPot, 0.46f);
+  } else {
+    mb.add_box(px0 + 0.10f * w, py0 + 0.12f * h, zb0, cx + 0.05f * w, py0 + 0.52f * h, zb1, kLinenFabric, 0.38f, 236u);
+    mb.add_box(cx - 0.08f * w, cy - 0.04f * h, zb0, px1 - 0.10f * w, py1 - 0.14f * h, zb1, kPebbledGymVinyl, 0.22f, 234u);
+    mb.add_box(px0 + 0.14f * w, cy + 0.02f * h, zb0, px1 - 0.14f * w, cy + 0.040f * h, zb1, kBrushedChromeBrass, 0.24f, 240u);
+    mb.add_box(cx - 0.015f * w, py0 + 0.14f * h, zb0, cx + 0.015f * w, py1 - 0.14f * h, zb1, kDarkAnodizedMetal, 0.28f, 234u);
+  }
+  const float zs = z_face + dir * 0.0105f, lscale = std::min(w, h);
+  const F3 s0{cx - 0.16f * w, py0 + 0.12f * h, zs}, s1{cx - 0.04f * w, cy + 0.02f * h, zs}, s2{cx + 0.12f * w, py1 - 0.16f * h, zs};
+  mb.add_tapered_tube_path({s0, s1, s2}, {0.0038f, 0.0030f, 0.0018f}, 6, kDarkAnodizedMetal, 0.28f, 232u);
+  for (int lf = 0; lf < 5; ++lf) {
+    const float frac = 0.26f + 0.16f * static_cast<float>(lf), side = (lf % 2 == 0) ? 1.0f : -1.0f;
+    const F3 anc{s0[0] + (s2[0] - s0[0]) * frac, s0[1] + (s2[1] - s0[1]) * frac, zs};
+    mb.add_sculpted_botanical_leaf(anc, norm3({side * 0.78f, 0.62f, 0.0f}), {0.0f, 0.0f, dir},
+                                   0.20f * lscale, 0.095f * lscale, 0.003f, 0.003f,
+                                   kBotanicalLeaf, 0.44f + 0.07f * static_cast<float>(lf % 3), 238u);
+  }
+}
+
+inline void append_layered_wall_art_z(ApartmentMeshBuilder& mb, float x0, float x1, float y0, float y1,
+                                      float z_wall, bool faces_pos_z, float accent_u_tag) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_z ? 1.0f : -1.0f, fw = 0.028f;
+  const float z_lo = std::min(z_wall, z_wall + dir * 0.032f), z_hi = std::max(z_wall, z_wall + dir * 0.032f);
+  mb.add_box(x0, y0, z_lo, x1, y0 + fw, z_hi, kTurnedOakWood, 0.56f, 232u);
+  mb.add_box(x0, y1 - fw, z_lo, x1, y1, z_hi, kTurnedOakWood, 0.56f, 232u);
+  mb.add_box(x0, y0 + fw, z_lo, x0 + fw, y1 - fw, z_hi, kTurnedOakWood, 0.56f, 232u);
+  mb.add_box(x1 - fw, y0 + fw, z_lo, x1, y1 - fw, z_hi, kTurnedOakWood, 0.56f, 232u);
+  const float zc0 = faces_pos_z ? (z_wall + 0.004f) : (z_wall - 0.015f);
+  const float zc1 = faces_pos_z ? (z_wall + 0.015f) : (z_wall - 0.004f);
+  const float z_face = faces_pos_z ? zc1 : zc0;
+  mb.add_box(x0 + fw, y0 + fw, zc0, x1 - fw, y1 - fw, zc1, kWallPlasterFine, 0.94f, 242u);
+  const float iw = (x1 - x0) - 2.0f * fw, ih = (y1 - y0) - 2.0f * fw;
+  const float pad_x = 0.065f * iw, pad_y = 0.095f * ih;
+  if (iw > 0.72f) {
+    const float gap = 0.036f, pw = (iw - 2.0f * pad_x - 2.0f * gap) / 3.0f;
+    for (int p = 0; p < 3; ++p) {
+      const float px0 = x0 + fw + pad_x + static_cast<float>(p) * (pw + gap);
+      append_relief_botanical_panel_z(mb, px0, px0 + pw, y0 + fw + pad_y, y1 - fw - pad_y, z_face, dir, accent_u_tag, p);
+    }
+  } else {
+    append_relief_botanical_panel_z(mb, x0 + fw + pad_x, x1 - fw - pad_x, y0 + fw + pad_y, y1 - fw - pad_y,
+                                    z_face, dir, accent_u_tag, (accent_u_tag > 0.50f) ? 1 : 0);
+  }
+}
+
+inline void append_layered_wall_art_x(ApartmentMeshBuilder& mb, float z0, float z1, float y0, float y1,
+                                      float x_wall, bool faces_pos_x, float accent_u_tag) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_x ? 1.0f : -1.0f, fw = 0.028f;
+  const float x_lo = std::min(x_wall, x_wall + dir * 0.032f), x_hi = std::max(x_wall, x_wall + dir * 0.032f);
+  mb.add_box(x_lo, y0, z0, x_hi, y0 + fw, z1, kTurnedOakWood, 0.56f, 232u);
+  mb.add_box(x_lo, y1 - fw, z0, x_hi, y1, z1, kTurnedOakWood, 0.56f, 232u);
+  mb.add_box(x_lo, y0 + fw, z0, x_hi, y1 - fw, z0 + fw, kTurnedOakWood, 0.56f, 232u);
+  mb.add_box(x_lo, y0 + fw, z1 - fw, x_hi, y1 - fw, z1, kTurnedOakWood, 0.56f, 232u);
+  const float xc0 = faces_pos_x ? (x_wall + 0.004f) : (x_wall - 0.015f);
+  const float xc1 = faces_pos_x ? (x_wall + 0.015f) : (x_wall - 0.004f);
+  const float x_face = faces_pos_x ? xc1 : xc0;
+  mb.add_box(xc0, y0 + fw, z0 + fw, xc1, y1 - fw, z1 - fw, kWallPlasterFine, 0.94f, 242u);
+  const float iw = (z1 - z0) - 2.0f * fw, ih = (y1 - y0) - 2.0f * fw;
+  const float pad_z = 0.075f * iw, pad_y = 0.095f * ih;
+  const int panels = (iw > 0.72f) ? 2 : 1;
+  const float gap = (panels > 1) ? 0.040f : 0.0f;
+  const float pw = (iw - 2.0f * pad_z - gap * static_cast<float>(panels - 1)) / static_cast<float>(panels);
+  const float xr0 = faces_pos_x ? x_face : (x_face - 0.0045f), xr1 = faces_pos_x ? (x_face + 0.0045f) : x_face;
+  const float xb0 = faces_pos_x ? x_face : (x_face - 0.0085f), xb1 = faces_pos_x ? (x_face + 0.0085f) : x_face;
+  const float xs = x_face + dir * 0.0105f;
+  for (int p = 0; p < panels; ++p) {
+    const float pz0 = z0 + fw + pad_z + static_cast<float>(p) * (pw + gap), pz1 = pz0 + pw;
+    const float py0 = y0 + fw + pad_y, py1 = y1 - fw - pad_y;
+    const float cz = 0.5f * (pz0 + pz1), cy = 0.5f * (py0 + py1), ph = py1 - py0, rad = std::min(pw, ph) * 0.22f;
+    mb.add_box(xr0, py0, pz0, xr1, py1, pz1, kLinenFabric, 0.84f, 242u);
+    mb.add_box(xb0, py0 + 0.08f * ph, pz0 + 0.12f * pw, xb1, cy + 0.08f * ph, pz1 - 0.12f * pw, kLinenFabric, accent_u_tag, 236u);
+    mb.add_oval_disc_oriented({x_face, cy + 0.14f * ph, cz + 0.10f * pw}, {0.0f, 0.0f, dir}, {dir, 0.0f, 0.0f},
+                              {0.0f, 1.0f, 0.0f}, 0.0f, 0.004f, 0.009f, rad, rad, 18,
+                              (p == 0) ? kTerracottaPot : kPebbledGymVinyl, (p == 0) ? 0.48f : 0.22f);
+    const F3 s0{xs, py0 + 0.12f * ph, cz - 0.14f * pw}, s1{xs, cy + 0.02f * ph, cz}, s2{xs, py1 - 0.16f * ph, cz + 0.14f * pw};
+    mb.add_tapered_tube_path({s0, s1, s2}, {0.0036f, 0.0028f, 0.0018f}, 6, kDarkAnodizedMetal, 0.28f, 232u);
+    const float lscale = std::min(pw, ph);
+    for (int lf = 0; lf < 4; ++lf) {
+      const float frac = 0.28f + 0.18f * static_cast<float>(lf), side = (lf % 2 == 0) ? 1.0f : -1.0f;
+      const F3 anc{xs, s0[1] + (s2[1] - s0[1]) * frac, s0[2] + (s2[2] - s0[2]) * frac};
+      mb.add_sculpted_botanical_leaf(anc, norm3({0.0f, 0.62f, side * 0.78f}), {dir, 0.0f, 0.0f},
+                                     0.20f * lscale, 0.095f * lscale, 0.003f, 0.003f,
+                                     kBotanicalLeaf, 0.46f + 0.08f * static_cast<float>(lf % 2), 238u);
+    }
+  }
+}
+
+// ============================================================================
+// 4. Ribbed European Panel Radiators & Architectural Light-Switch Plates
+// ============================================================================
+
+inline void append_panel_radiator_z(ApartmentMeshBuilder& mb, float x0, float x1,
+                                    float y0, float y1, float z_wall, bool faces_pos_z) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_z ? 1.0f : -1.0f;
+  const float za = z_wall + dir * 0.026f, zb = z_wall + dir * 0.098f;
+  const float z_lo = std::min(za, zb), z_hi = std::max(za, zb), zm = 0.5f * (z_lo + z_hi);
+  for (float bx : {x0 + 0.14f, x1 - 0.14f}) {
+    mb.add_box(bx - 0.014f, y0 + 0.08f, std::min(z_wall, za), bx + 0.014f, y1 - 0.08f, std::max(z_wall, za),
+               kDarkAnodizedMetal, 0.28f, 224u);
+  }
+  mb.add_rounded_box(x0, y0, z_lo, x1, y1 - 0.016f, z_hi, 0.010f, 0.004f, 2, kGlazedPorcelain, 0.94f, 240u);
+  mb.add_box(x0 + 0.006f, y1 - 0.016f, z_lo + 0.006f, x1 - 0.006f, y1, z_hi - 0.006f, kGlazedPorcelain, 0.90f, 236u);
+  const float rf0 = faces_pos_z ? z_hi : (z_lo - 0.010f), rf1 = faces_pos_z ? (z_hi + 0.010f) : z_lo;
+  const int ribs = std::max(6, static_cast<int>((x1 - x0 - 0.06f) / 0.065f));
+  const float step = (x1 - x0 - 0.06f) / static_cast<float>(ribs);
+  for (int i = 0; i <= ribs; ++i) {
+    const float rx = x0 + 0.03f + static_cast<float>(i) * step;
+    mb.add_box(rx - 0.014f, y0 + 0.022f, rf0, rx + 0.014f, y1 - 0.026f, rf1, kGlazedPorcelain, 0.96f, 244u);
+  }
+  mb.add_tube_path({{x1, y1 - 0.065f, zm}, {x1 + 0.055f, y1 - 0.065f, zm}}, 0.011f, 8, kBrushedChromeBrass, 0.78f, 242u);
+  mb.add_lathe_oriented({x1 + 0.055f, y1 - 0.065f, zm}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.018f, 0.018f}, {0.058f, 0.020f, 0.020f},
+                         {0.064f, 0.015f, 0.015f}, {0.064f, 0.0f, 0.0f}}, 14, kGlazedPorcelain, 0.94f, 244u);
+  for (float px : {x1 - 0.05f, x1 + 0.025f}) {
+    mb.add_vertical_frustum(px, zm, kApartmentFloorSurfaceY, y0 + 0.02f, 0.008f, 0.008f, 8, kBrushedChromeBrass, 0.76f, 236u);
+  }
+}
+
+inline void append_switch_plate_z(ApartmentMeshBuilder& mb, float cx, float cy, float z_wall, bool faces_pos_z) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_z ? 1.0f : -1.0f, zf = z_wall + dir * 0.008f, zr = z_wall + dir * 0.012f;
+  mb.add_box(cx - 0.041f, cy - 0.041f, std::min(z_wall, zf), cx + 0.041f, cy + 0.041f, std::max(z_wall, zf), kGlazedPorcelain, 0.94f, 242u);
+  mb.add_box(cx - 0.028f, cy - 0.028f, std::min(zf, zr), cx + 0.028f, cy + 0.028f, std::max(zf, zr), kGlazedPorcelain, 0.96f, 246u);
+}
+
+inline void append_switch_plate_x(ApartmentMeshBuilder& mb, float cz, float cy, float x_wall, bool faces_pos_x) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_x ? 1.0f : -1.0f, xf = x_wall + dir * 0.008f, xr = x_wall + dir * 0.012f;
+  mb.add_box(std::min(x_wall, xf), cy - 0.041f, cz - 0.041f, std::max(x_wall, xf), cy + 0.041f, cz + 0.041f, kGlazedPorcelain, 0.94f, 242u);
+  mb.add_box(std::min(xf, xr), cy - 0.028f, cz - 0.028f, std::max(xf, xr), cy + 0.028f, cz + 0.028f, kGlazedPorcelain, 0.96f, 246u);
+}
+
+// ============================================================================
+// 5. Bathroom Hardware Upgrades (Shower U-Channel, Drain Grate, South Towel Rail)
+// ============================================================================
+
+inline void append_bathroom_hardware_upgrades(ApartmentMeshBuilder& mb) {
+  using namespace apartment_mat;
+  const float fy = kApartmentFloorSurfaceY;
+
+  // 1. Brushed-chrome vertical wall U-channel, bottom curb U-channel & overhead stabilizer T-bar
+  mb.add_box(8.738f, 0.052f, 7.343f, 8.774f, 2.132f, 7.355f, kBrushedChromeBrass, 0.78f, 244u);
+  mb.add_box(8.738f, 0.052f, 7.326f, 8.751f, 2.132f, 7.343f, kBrushedChromeBrass, 0.80f, 246u);
+  mb.add_box(8.761f, 0.052f, 7.326f, 8.774f, 2.132f, 7.343f, kBrushedChromeBrass, 0.80f, 246u);
+  mb.add_box(8.738f, 0.048f, 6.358f, 8.751f, 0.074f, 7.326f, kBrushedChromeBrass, 0.78f, 244u);
+  mb.add_box(8.761f, 0.048f, 6.358f, 8.774f, 0.074f, 7.326f, kBrushedChromeBrass, 0.78f, 244u);
+  mb.add_box(8.746f, 2.121f, 6.358f, 8.766f, 2.134f, 7.343f, kBrushedChromeBrass, 0.80f, 246u);
+  mb.add_box(8.736f, 2.084f, 6.404f, 8.776f, 2.136f, 6.462f, kBrushedChromeBrass, 0.82f, 248u);
+  mb.add_tube_path({{8.776f, 2.110f, 6.433f}, {9.844f, 2.110f, 6.433f}}, 0.013f, 12, kBrushedChromeBrass, 0.82f, 246u);
+  mb.add_box(9.838f, 2.084f, 6.405f, 9.852f, 2.136f, 6.461f, kBrushedChromeBrass, 0.80f, 244u);
+
+  // 2. Detailed brushed-chrome slotted linear shower drain grate (`x = 9.625..9.735, z = 6.46..7.26`)
+  mb.add_box(9.634f, fy + 0.012f, 6.472f, 9.726f, fy + 0.015f, 7.248f, kDarkAnodizedMetal, 0.24f, 212u);
+  mb.add_box(9.625f, fy + 0.012f, 6.460f, 9.735f, fy + 0.0195f, 6.474f, kBrushedChromeBrass, 0.78f, 242u);
+  mb.add_box(9.625f, fy + 0.012f, 7.246f, 9.735f, fy + 0.0195f, 7.260f, kBrushedChromeBrass, 0.78f, 242u);
+  mb.add_box(9.625f, fy + 0.012f, 6.474f, 9.638f, fy + 0.0195f, 7.246f, kBrushedChromeBrass, 0.78f, 242u);
+  mb.add_box(9.722f, fy + 0.012f, 6.474f, 9.735f, fy + 0.0195f, 7.246f, kBrushedChromeBrass, 0.78f, 242u);
+  for (int sl = 0; sl < 18; ++sl) {
+    const float sz = 6.494f + static_cast<float>(sl) * 0.043f;
+    mb.add_box(9.638f, fy + 0.015f, sz, 9.722f, fy + 0.0195f, sz + 0.022f, kBrushedChromeBrass, 0.80f, 244u);
+  }
+
+  // 3. Heated Chrome 8-Rung Ladder Towel Rail on South Wall (`x = 7.74..8.38, y = 0.76..1.72, z = 7.286`)
+  const float tz = 7.286f;
+  for (float rx : {7.74f, 8.38f}) {
+    mb.add_tube_path({{rx, 0.74f, tz}, {rx, 1.72f, tz}}, 0.014f, 12, kBrushedChromeBrass, 0.84f, 246u);
+    for (float by : {0.82f, 1.64f}) {
+      mb.add_tube_path({{rx, by, tz}, {rx, by, 7.352f}}, 0.0095f, 8, kBrushedChromeBrass, 0.80f, 242u);
+      mb.add_box(rx - 0.018f, by - 0.018f, 7.340f, rx + 0.018f, by + 0.018f, 7.353f, kBrushedChromeBrass, 0.80f, 242u);
+    }
+  }
+  for (float ry : {0.84f, 0.96f, 1.08f, 1.20f, 1.32f, 1.44f, 1.56f, 1.66f}) {
+    mb.add_tube_path({{7.74f, ry, tz}, {8.38f, ry, tz}}, 0.009f, 10, kBrushedChromeBrass, 0.84f, 246u);
+  }
+  mb.add_vertical_frustum(8.38f, tz, 0.66f, 0.74f, 0.016f, 0.014f, 12, kBrushedChromeBrass, 0.82f, 244u);
+  // Plush warm-ivory bath towel (rung y = 1.44) & sage-green hand towel (rung y = 1.08)
+  auto drape_towel = [&](float x0, float w, float y_bar, float drop, float thk, float u_col, int nu, int nv) {
+    add_draped_shell_tw(mb, nu, nv, [=](float u, float v) -> std::pair<F3, float> {
+      const float x = x0 + w * u, pl = 0.0065f * std::sin(u * 4.0f * kPi + 0.3f) * std::sin(v * kPi);
+      if (v < 0.42f) { const float s = v / 0.42f; return {{x, (y_bar - drop * 0.90f) + drop * 0.90f * s, tz + 0.022f - 0.004f * s + pl * 0.6f}, thk}; }
+      if (v <= 0.58f) { const float a = ((v - 0.42f) / 0.16f) * kPi; return {{x, y_bar + 0.024f * std::sin(a), tz + 0.022f * std::cos(a)}, thk}; }
+      const float s = (v - 0.58f) / 0.42f;
+      return {{x, y_bar - drop * s, tz - 0.022f - 0.008f * s - pl}, thk};
+    }, kWovenRugTowel, u_col, 244u);
+  };
+  drape_towel(7.80f, 0.36f, 1.44f, 0.44f, 0.013f, 0.88f, 12, 18);
+  drape_towel(8.10f, 0.23f, 1.08f, 0.30f, 0.011f, 0.28f, 10, 16);
+}
+
+// ============================================================================
+// 6. Kitchen Micro-Detail Upgrades (Oven Interior Rack + Countertop Props)
+// ============================================================================
+
+inline void append_kitchen_oven_and_props(ApartmentMeshBuilder& mb) {
+  using namespace apartment_mat;
+  const float cy = kKitchenCounterHeightM;
+
+  // 1. Recessed Built-In Oven Cavity with Crisp Interior Wire Rack & Baking Tray behind Glass
+  mb.add_box(9.216f, 0.16f, 1.78f, 9.242f, 0.24f, 2.38f, kDarkAnodizedMetal, 0.24f, 230u);
+  mb.add_box(9.216f, 0.60f, 1.78f, 9.242f, 0.79f, 2.38f, kDarkAnodizedMetal, 0.24f, 232u);
+  mb.add_box(9.216f, 0.24f, 1.78f, 9.242f, 0.60f, 1.85f, kDarkAnodizedMetal, 0.24f, 230u);
+  mb.add_box(9.216f, 0.24f, 2.31f, 9.242f, 0.60f, 2.38f, kDarkAnodizedMetal, 0.24f, 230u);
+  mb.add_box(9.60f, 0.23f, 1.84f, 9.63f, 0.61f, 2.32f, kDarkAnodizedMetal, 0.26f, 214u);
+  mb.add_box(9.24f, 0.22f, 1.84f, 9.60f, 0.24f, 2.32f, kDarkAnodizedMetal, 0.26f, 214u);
+  mb.add_box(9.24f, 0.60f, 1.84f, 9.60f, 0.62f, 2.32f, kDarkAnodizedMetal, 0.26f, 218u);
+  mb.add_box(9.24f, 0.24f, 1.83f, 9.60f, 0.60f, 1.85f, kDarkAnodizedMetal, 0.26f, 216u);
+  mb.add_box(9.24f, 0.24f, 2.31f, 9.60f, 0.60f, 2.33f, kDarkAnodizedMetal, 0.26f, 216u);
+  mb.add_ellipsoid({9.52f, 0.592f, 2.08f}, 0.026f, 0.012f, 0.026f, 6, 10, kWarmPracticalLamp, 0.52f, 255u);
+  const float ry = 0.42f;
+  for (float rz : {1.86f, 2.30f}) mb.add_tube_path({{9.26f, ry, rz}, {9.56f, ry, rz}}, 0.0045f, 8, kBrushedChromeBrass, 0.80f, 246u);
+  for (float rx : {9.26f, 9.41f, 9.56f}) mb.add_tube_path({{rx, ry, 1.86f}, {rx, ry, 2.30f}}, 0.0045f, 8, kBrushedChromeBrass, 0.80f, 246u);
+  for (int w = 1; w <= 9; ++w) {
+    const float wz = 1.86f + 0.44f * (static_cast<float>(w) / 10.0f);
+    mb.add_tube_path({{9.265f, ry + 0.003f, wz}, {9.555f, ry + 0.003f, wz}}, 0.0028f, 6, kBrushedChromeBrass, 0.84f, 248u);
+  }
+  mb.add_rounded_box(9.28f, 0.295f, 1.89f, 9.55f, 0.312f, 2.27f, 0.010f, 0.003f, 2, kDarkAnodizedMetal, 0.34f, 224u);
+  mb.add_box(9.208f, 0.24f, 1.85f, 9.216f, 0.60f, 2.31f, kClearArchGlass, 0.50f, 248u);
+  mb.add_tube_path({{9.216f, 0.64f, 1.84f}, {9.174f, 0.64f, 1.84f}, {9.174f, 0.64f, 2.32f}, {9.216f, 0.64f, 2.32f}},
+                   0.0105f, 10, kBrushedChromeBrass, 0.74f, 246u);
+  for (float kz : {1.92f, 2.04f, 2.24f}) mb.add_tube_path({{9.216f, 0.73f, kz}, {9.190f, 0.73f, kz}}, 0.014f, 10, kBrushedChromeBrass, 0.74f, 244u);
+
+  // 2. Olive-oil glass bottle with amber oil interior, cork collar & brass spout (`9.56, 1.66`)
+  const float ox = 9.56f, oz = 1.66f;
+  mb.add_elliptical_lathe_closed(ox, oz, {{cy + 0.008f, 0.0f, 0.0f}, {cy + 0.008f, 0.025f, 0.025f},
+      {cy + 0.140f, 0.025f, 0.025f}, {cy + 0.140f, 0.0f, 0.0f}}, 16, kTurnedOakWood, 0.24f, 238u);
+  mb.add_elliptical_lathe_closed(ox, oz, {{cy, 0.0f, 0.0f}, {cy, 0.030f, 0.030f}, {cy + 0.150f, 0.030f, 0.030f},
+      {cy + 0.195f, 0.013f, 0.013f}, {cy + 0.238f, 0.012f, 0.012f}, {cy + 0.238f, 0.0f, 0.0f}}, 18, kClearArchGlass, 0.50f, 248u);
+  mb.add_vertical_frustum(ox, oz, cy + 0.236f, cy + 0.252f, 0.013f, 0.012f, 12, kTurnedOakWood, 0.45f, 236u);
+  mb.add_tapered_tube_path({{ox, cy + 0.250f, oz}, {ox - 0.004f, cy + 0.278f, oz}, {ox - 0.020f, cy + 0.288f, oz}},
+                           {0.0055f, 0.0042f, 0.0032f}, 8, kBrushedChromeBrass, 0.24f, 244u);
+
+  // 3. Turned wooden salt & pepper mills (`9.68, 1.54` oiled oak & `9.70, 1.43` pale beech)
+  auto add_mill = [&](float mx, float mz, float h, float u_wood) {
+    mb.add_elliptical_lathe_closed(mx, mz, {{cy, 0.0f, 0.0f}, {cy, 0.026f, 0.026f}, {cy + 0.020f, 0.028f, 0.028f},
+        {cy + h * 0.52f, 0.019f, 0.019f}, {cy + h * 0.74f, 0.025f, 0.025f}, {cy + h * 0.78f, 0.020f, 0.020f},
+        {cy + h * 0.96f, 0.024f, 0.024f}, {cy + h, 0.016f, 0.016f}, {cy + h, 0.0f, 0.0f}}, 18, kTurnedOakWood, u_wood, 238u);
+    mb.add_vertical_frustum(mx, mz, cy + h, cy + h + 0.011f, 0.007f, 0.006f, 10, kBrushedChromeBrass, 0.24f, 244u);
+  };
+  add_mill(9.68f, 1.54f, 0.175f, 0.22f);
+  add_mill(9.70f, 1.43f, 0.155f, 0.76f);
+
+  // 4. Angled oiled-oak kitchen knife block with 4 riveted chef knives (`9.62, 0.29`)
+  const F3 kb_o{9.62f, cy, 0.29f};
+  const float ka = 0.34f;
+  const F3 kr{std::cos(ka), 0.0f, -std::sin(ka)}, ku{0.26f * std::sin(ka), 0.965f, 0.26f * std::cos(ka)};
+  const F3 kf = norm3(cross3(kr, ku)), ku_n = norm3(cross3(kf, kr));
+  mb.add_oriented_box(kb_o, kr, ku_n, kf, -0.052f, 0.0f, -0.068f, 0.052f, 0.205f, 0.068f, kTurnedOakWood, 0.24f, 234u);
+  for (int k = 0; k < 4; ++k) {
+    const float lx = -0.032f + static_cast<float>(k) * 0.021f, hlen = 0.088f + 0.012f * static_cast<float>(k % 2);
+    mb.add_oriented_box(kb_o, kr, ku_n, kf, lx - 0.005f, 0.202f, -0.012f, lx + 0.005f, 0.214f, 0.014f, kBrushedChromeBrass, 0.72f, 244u);
+    mb.add_oriented_box(kb_o, kr, ku_n, kf, lx - 0.006f, 0.214f, -0.011f, lx + 0.006f, 0.214f + hlen, 0.013f, kDarkAnodizedMetal, 0.26f, 230u);
+  }
+
+  // 5. Fresh culinary herbs in ribbed terracotta pot beside cooktop (`9.56, 2.46`)
+  const float hx = 9.56f, hz = 2.46f;
+  mb.add_elliptical_lathe_closed(hx, hz, {{cy, 0.0f, 0.0f}, {cy, 0.048f, 0.048f}, {cy + 0.112f, 0.064f, 0.064f},
+      {cy + 0.124f, 0.068f, 0.068f}, {cy + 0.124f, 0.058f, 0.058f}, {cy + 0.104f, 0.055f, 0.055f}, {cy + 0.104f, 0.0f, 0.0f}},
+      20, kTerracottaPot, 0.54f, 238u);
+  mb.add_vertical_frustum(hx, hz, cy + 0.098f, cy + 0.108f, 0.054f, 0.052f, 14, kDarkAnodizedMetal, 0.22f, 208u);
+  for (int h = 0; h < 9; ++h) {
+    const float az = static_cast<float>(h) * (kTwoPi / 9.0f) + 0.25f;
+    const float rad = (h % 3 == 0) ? 0.018f : 0.036f, th = 0.075f + 0.032f * static_cast<float>(h % 3);
+    const F3 p0{hx + 0.010f * std::cos(az), cy + 0.106f, hz + 0.010f * std::sin(az)};
+    const F3 tip{hx + rad * std::cos(az), cy + 0.106f + th, hz + rad * std::sin(az)};
+    mb.add_tapered_tube_path({p0, tip}, {0.0028f, 0.0016f}, 6, kTurnedOakWood, 0.30f, 226u);
+    mb.add_sculpted_botanical_leaf(tip, norm3({std::cos(az) * 0.85f, 0.45f, std::sin(az) * 0.85f}), {0.0f, 1.0f, 0.0f},
+                                   0.068f, 0.044f, 0.020f, 0.003f, kBotanicalLeaf, 0.46f + 0.07f * static_cast<float>(h % 3), 240u);
+  }
+}
+
+// ============================================================================
+// 7. Structural Wanddurchbruch Archway & Twin Apartment Wing Shell (Group 0)
+// ============================================================================
+
+inline void add_twin_window_z(ApartmentMeshBuilder& mb, float x0, float x1, float y0, float y1,
+                              float z_out, float z_in, int mullions, bool sill_pos_z) {
+  using namespace apartment_mat;
+  const float fw = 0.042f, zm = sill_pos_z ? (z_out + 0.048f) : (z_in - 0.048f);
+  const float fz0 = sill_pos_z ? z_out : (z_out + 0.018f), fz1 = sill_pos_z ? (z_in - 0.018f) : z_in;
+  mb.add_box(x0, y0, fz0, x1, y0 + fw, fz1, kDarkAnodizedMetal, 0.28f, 226u);
+  mb.add_box(x0, y1 - fw, fz0, x1, y1, fz1, kDarkAnodizedMetal, 0.28f, 226u);
+  mb.add_box(x0, y0 + fw, fz0, x0 + fw, y1 - fw, fz1, kDarkAnodizedMetal, 0.28f, 226u);
+  mb.add_box(x1 - fw, y0 + fw, fz0, x1, y1 - fw, fz1, kDarkAnodizedMetal, 0.28f, 226u);
+  const float sz0 = sill_pos_z ? (z_in - 0.055f) : (z_out - 0.040f), sz1 = sill_pos_z ? (z_in + 0.040f) : (z_out + 0.055f);
+  mb.add_rounded_box(x0 - 0.025f, y0 - 0.024f, sz0, x1 + 0.025f, y0 + 0.010f, sz1, 0.008f, 0.004f, 2, kTurnedOakWood, 0.64f, 238u);
+  const float m_half = 0.013f;
+  const int panes = mullions + 1;
+  for (int p = 0; p < panes; ++p) {
+    const float px0 = (p == 0) ? (x0 + fw) : (x0 + (x1 - x0) * static_cast<float>(p) / static_cast<float>(panes) + m_half);
+    const float px1 = (p + 1 == panes) ? (x1 - fw) : (x0 + (x1 - x0) * static_cast<float>(p + 1) / static_cast<float>(panes) - m_half);
+    if (px1 > px0 + 0.01f) mb.add_box(px0, y0 + fw, zm - 0.004f, px1, y1 - fw, zm + 0.004f, kClearArchGlass, 0.50f, 250u);
+  }
+  for (int m = 1; m <= mullions; ++m) {
+    const float mx = x0 + (x1 - x0) * static_cast<float>(m) / static_cast<float>(panes);
+    mb.add_box(mx - m_half, y0 + fw, fz0 + 0.012f, mx + m_half, y1 - fw, fz1 - 0.012f, kDarkAnodizedMetal, 0.28f, 224u);
+  }
+}
+
+inline void add_twin_window_x(ApartmentMeshBuilder& mb, float z0, float z1, float y0, float y1,
+                              float x_out, float x_in, int mullions, bool sill_pos_x) {
+  using namespace apartment_mat;
+  const float fw = 0.042f, xm = sill_pos_x ? (x_out + 0.048f) : (x_in - 0.048f);
+  const float fx0 = sill_pos_x ? x_out : (x_out + 0.018f), fx1 = sill_pos_x ? (x_in - 0.018f) : x_in;
+  mb.add_box(fx0, y0, z0, fx1, y0 + fw, z1, kDarkAnodizedMetal, 0.28f, 226u);
+  mb.add_box(fx0, y1 - fw, z0, fx1, y1, z1, kDarkAnodizedMetal, 0.28f, 226u);
+  mb.add_box(fx0, y0 + fw, z0, fx1, y1 - fw, z0 + fw, kDarkAnodizedMetal, 0.28f, 226u);
+  mb.add_box(fx0, y0 + fw, z1 - fw, fx1, y1 - fw, z1, kDarkAnodizedMetal, 0.28f, 226u);
+  const float sx0 = sill_pos_x ? (x_in - 0.055f) : (x_out - 0.040f), sx1 = sill_pos_x ? (x_in + 0.040f) : (x_out + 0.055f);
+  mb.add_rounded_box(sx0, y0 - 0.024f, z0 - 0.025f, sx1, y0 + 0.010f, z1 + 0.025f, 0.008f, 0.004f, 2, kTurnedOakWood, 0.64f, 238u);
+  const float m_half = 0.013f;
+  const int panes = mullions + 1;
+  for (int p = 0; p < panes; ++p) {
+    const float pz0 = (p == 0) ? (z0 + fw) : (z0 + (z1 - z0) * static_cast<float>(p) / static_cast<float>(panes) + m_half);
+    const float pz1 = (p + 1 == panes) ? (z1 - fw) : (z0 + (z1 - z0) * static_cast<float>(p + 1) / static_cast<float>(panes) - m_half);
+    if (pz1 > pz0 + 0.01f) mb.add_box(xm - 0.004f, y0 + fw, pz0, xm + 0.004f, y1 - fw, pz1, kClearArchGlass, 0.50f, 250u);
+  }
+  for (int m = 1; m <= mullions; ++m) {
+    const float mz = z0 + (z1 - z0) * static_cast<float>(m) / static_cast<float>(panes);
+    mb.add_box(fx0 + 0.012f, y0 + fw, mz - m_half, fx1 - 0.012f, y1 - fw, mz + m_half, kDarkAnodizedMetal, 0.28f, 224u);
+  }
+}
+
+inline void add_baseboard_z_tw(ApartmentMeshBuilder& mb, float x0, float x1, float fy, float z_wall, bool faces_pos_z) {
+  if (x1 <= x0 + 0.01f) return;
+  mb.add_box(x0, fy, faces_pos_z ? z_wall : (z_wall - 0.018f), x1, fy + 0.074f, faces_pos_z ? (z_wall + 0.018f) : z_wall, apartment_mat::kWallPlasterFine, 0.94f, 228u);
+  mb.add_box(x0, fy + 0.074f, faces_pos_z ? z_wall : (z_wall - 0.011f), x1, fy + 0.090f, faces_pos_z ? (z_wall + 0.011f) : z_wall, apartment_mat::kWallPlasterFine, 0.96f, 234u);
+}
+
+inline void add_baseboard_x_tw(ApartmentMeshBuilder& mb, float z0, float z1, float fy, float x_wall, bool faces_pos_x) {
+  if (z1 <= z0 + 0.01f) return;
+  mb.add_box(faces_pos_x ? x_wall : (x_wall - 0.018f), fy, z0, faces_pos_x ? (x_wall + 0.018f) : x_wall, fy + 0.074f, z1, apartment_mat::kWallPlasterFine, 0.94f, 228u);
+  mb.add_box(faces_pos_x ? x_wall : (x_wall - 0.011f), fy + 0.074f, z0, faces_pos_x ? (x_wall + 0.011f) : x_wall, fy + 0.090f, z1, apartment_mat::kWallPlasterFine, 0.96f, 234u);
+}
+
+inline void add_downlight_tw(ApartmentMeshBuilder& mb, float cx, float cz, float cy) {
+  mb.add_oval_ring_oriented({cx, cy - 0.014f, cz}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                            0.0f, 0.0f, 0.014f, 0.068f, 0.068f, 0.048f, 0.048f, 18, apartment_mat::kDarkAnodizedMetal, 0.28f);
+  mb.add_vertical_frustum(cx, cz, cy - 0.012f, cy, 0.047f, 0.047f, 16, apartment_mat::kWarmPracticalLamp, 0.88f, 255u);
+}
+
+inline void append_wanddurchbruch_and_twin_shell(ApartmentMeshBuilder& mb) {
+  using namespace apartment_mat;
+  const float fy = kApartmentFloorSurfaceY, cy = kApartmentInteriorCeilingY, wt = kApartmentExteriorWallThick;
+  const float dh = fy + kApartmentDoorHeightM, z0 = kWanddurchbruchZMin, z1 = kWanddurchbruchZMax, yh = kWanddurchbruchHeightY;
+  const float x_w0 = kTwinApartmentMinX - wt, x_w1 = kTwinApartmentMinX, x_max = kTwinApartmentMaxX, x_lh = kTwinLichthofMaxX;
+
+  // 1. Structural Oiled-Oak Wanddurchbruch Archway (`x = 9.86..10.00, z = 2.80..4.40, y = 0..2.20`)
+  mb.add_rounded_box(x_w0 - 0.036f, yh - 0.020f, z0 - 0.085f, x_w1 + 0.036f, yh + 0.115f, z1 + 0.085f,
+                     0.012f, 0.006f, 2, kTurnedOakWood, 0.22f, 232u);
+  for (float bz : {z0 - 0.045f, z1 + 0.045f}) {
+    for (float sx : {x_w0 - 0.038f, x_w1 + 0.038f}) {
+      const float px0 = (sx < 9.93f) ? (sx - 0.005f) : sx, px1 = (sx < 9.93f) ? sx : (sx + 0.005f);
+      mb.add_box(px0, yh + 0.012f, bz - 0.032f, px1, yh + 0.084f, bz + 0.032f, kDarkAnodizedMetal, 0.28f, 226u);
+      for (float dy_b : {0.028f, 0.068f}) {
+        mb.add_box(px0 - 0.003f, yh + dy_b - 0.007f, bz - 0.007f, px1 + 0.003f, yh + dy_b + 0.007f, bz + 0.007f,
+                   kBrushedChromeBrass, 0.24f, 244u);
+      }
+    }
+  }
+  mb.add_rounded_box(x_w0 - 0.014f, fy + 0.004f, z0, x_w1 + 0.014f, yh - 0.020f, z0 + 0.036f, 0.006f, 0.003f, 2, kTurnedOakWood, 0.24f, 234u);
+  mb.add_rounded_box(x_w0 - 0.014f, fy + 0.004f, z1 - 0.036f, x_w1 + 0.014f, yh - 0.020f, z1, 0.006f, 0.003f, 2, kTurnedOakWood, 0.24f, 234u);
+  for (float cz : {z0 - 0.044f, z1}) {
+    mb.add_box(x_w0 - 0.024f, fy, cz, x_w0, yh - 0.020f, cz + 0.044f, kTurnedOakWood, 0.26f, 236u);
+    mb.add_box(x_w1, fy, cz, x_w1 + 0.024f, yh - 0.020f, cz + 0.044f, kTurnedOakWood, 0.26f, 236u);
+  }
+  mb.add_box(x_w0, fy, z0 + 0.036f, x_w1, fy + 0.0045f, z1 - 0.036f, kBrushedChromeBrass, 0.24f, 244u);
+
+  // 2. Twin Wing Floors & Ceilings (Open-Sky European Lichthof at `10.0..12.6, z > 4.58`)
+  mb.add_box(x_w1, 0.0f, 0.0f, x_max, fy, 4.50f, kOakParquetFloor, 0.58f, 242u);
+  mb.add_box(x_lh, 0.0f, 4.50f, x_max, fy, 7.50f, kOakParquetFloor, 0.58f, 242u);
+  mb.add_box(x_w1, cy, 0.0f, x_max, kApartmentCeilingY, 4.50f, kWallPlasterFine, 0.94f, 244u);
+  mb.add_box(x_lh, cy, 4.50f, x_max, kApartmentCeilingY, 7.50f, kWallPlasterFine, 0.94f, 244u);
+  for (const auto& dl : std::array<F2, 6>{{{11.60f, 1.85f}, {14.20f, 1.85f}, {15.65f, 3.35f},
+                                           {11.55f, 3.55f}, {14.15f, 5.95f}, {15.85f, 5.95f}}}) {
+    add_downlight_tw(mb, dl[0], dl[1], cy);
+  }
+
+  // 3. Twin North Exterior Wall (`x = 10.0..17.2, z = 0..0.14`) with 3-Pane Window & Linen Curtains
+  mb.add_box(x_w1, fy, 0.0f, 11.40f, cy, wt, kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(11.40f, fy, 0.0f, 15.80f, 0.80f, wt, kWallPlasterFine, 0.88f, 232u);
+  mb.add_box(11.40f, 2.46f, 0.0f, 15.80f, cy, wt, kWallPlasterFine, 0.88f, 232u);
+  add_twin_window_z(mb, 11.40f, 15.80f, 0.80f, 2.46f, 0.0f, wt, 2, true);
+  mb.add_box(15.80f, fy, 0.0f, x_max, cy, wt, kWallPlasterFine, 0.88f, 234u);
+  mb.add_tube_path({{11.12f, 2.62f, 0.205f}, {16.08f, 2.62f, 0.205f}}, 0.010f, 10, kDarkAnodizedMetal, 0.26f, 230u);
+  for (float bx : {11.24f, 13.60f, 15.96f}) mb.add_tube_path({{bx, 2.62f, wt}, {bx, 2.62f, 0.205f}}, 0.007f, 8, kBrushedChromeBrass, 0.24f, 234u);
+  mb.add_pleated_curtain(11.14f, 0.205f, 11.62f, 0.205f, fy + 0.012f, 2.60f, 4, 0.026f, 0.011f, kLinenFabric, 0.84f, 238u);
+  mb.add_pleated_curtain(15.58f, 0.205f, 16.06f, 0.205f, fy + 0.012f, 2.60f, 4, 0.026f, 0.011f, kLinenFabric, 0.84f, 238u);
+
+  // 4. Twin East Exterior Wall (`x = 17.06..17.20`) + Lichthof Courtyard & Partition Walls
+  mb.add_box(x_max - wt, fy, wt, x_max, cy, 5.10f, kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(x_max - wt, fy, 5.10f, x_max, 0.84f, 6.70f, kWallPlasterFine, 0.88f, 232u);
+  mb.add_box(x_max - wt, 2.44f, 5.10f, x_max, cy, 6.70f, kWallPlasterFine, 0.88f, 232u);
+  add_twin_window_x(mb, 5.10f, 6.70f, 0.84f, 2.44f, x_max - wt, x_max, 1, false);
+  mb.add_box(x_max - wt, fy, 6.70f, x_max, cy, 7.50f, kWallPlasterFine, 0.88f, 234u);
+
+  mb.add_box(x_w1, fy, 4.44f, 10.55f, cy, 4.58f, kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(10.55f, fy, 4.44f, 12.05f, 0.84f, 4.58f, kWallPlasterFine, 0.88f, 232u);
+  mb.add_box(10.55f, 2.42f, 4.44f, 12.05f, cy, 4.58f, kWallPlasterFine, 0.88f, 232u);
+  add_twin_window_z(mb, 10.55f, 12.05f, 0.84f, 2.42f, 4.44f, 4.58f, 1, false);
+  mb.add_box(12.05f, fy, 4.44f, x_lh, cy, 4.58f, kWallPlasterFine, 0.88f, 234u);
+
+  mb.add_box(x_lh, fy, 4.58f, x_lh + wt, cy, 5.35f, kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(x_lh, fy, 5.35f, x_lh + wt, 0.84f, 6.75f, kWallPlasterFine, 0.88f, 232u);
+  mb.add_box(x_lh, 2.44f, 5.35f, x_lh + wt, cy, 6.75f, kWallPlasterFine, 0.88f, 232u);
+  add_twin_window_x(mb, 5.35f, 6.75f, 0.84f, 2.44f, x_lh, x_lh + wt, 1, true);
+  mb.add_box(x_lh, fy, 6.75f, x_lh + wt, cy, 7.50f, kWallPlasterFine, 0.88f, 234u);
+
+  mb.add_box(x_lh, fy, 4.44f, kTwinSouthDoorMinX, cy, 4.56f, kWallPlasterFine, 0.90f, 234u);
+  mb.add_box(kTwinSouthDoorMinX, dh, 4.44f, kTwinSouthDoorMaxX, cy, 4.56f, kWallPlasterFine, 0.90f, 232u);
+  mb.add_box(kTwinSouthDoorMaxX, fy, 4.44f, x_max - wt, cy, 4.56f, kWallPlasterFine, 0.90f, 234u);
+  mb.add_box(kTwinSouthDoorMinX - 0.036f, fy, 4.426f, kTwinSouthDoorMinX, dh + 0.036f, 4.574f, kWallPlasterFine, 0.96f, 236u);
+  mb.add_box(kTwinSouthDoorMaxX, fy, 4.426f, kTwinSouthDoorMaxX + 0.036f, dh + 0.036f, 4.574f, kWallPlasterFine, 0.96f, 236u);
+  mb.add_box(kTwinSouthDoorMinX - 0.036f, dh, 4.426f, kTwinSouthDoorMaxX + 0.036f, dh + 0.040f, 4.574f, kWallPlasterFine, 0.96f, 236u);
+  mb.add_box(kTwinSouthDoorMinX, fy, 4.48f, kTwinSouthDoorMaxX, fy + 0.004f, 4.52f, kBrushedChromeBrass, 0.24f, 242u);
+
+  // 5. Twin South Suite Exterior Wall (`z = 7.36..7.50`) with Sunlit South Window & Curtains
+  mb.add_box(x_lh + wt, fy, 7.50f - wt, 13.60f, cy, 7.50f, kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(13.60f, fy, 7.50f - wt, 16.00f, 0.84f, 7.50f, kWallPlasterFine, 0.88f, 232u);
+  mb.add_box(13.60f, 2.44f, 7.50f - wt, 16.00f, cy, 7.50f, kWallPlasterFine, 0.88f, 232u);
+  add_twin_window_z(mb, 13.60f, 16.00f, 0.84f, 2.44f, 7.50f - wt, 7.50f, 1, false);
+  mb.add_box(16.00f, fy, 7.50f - wt, x_max - wt, cy, 7.50f, kWallPlasterFine, 0.88f, 234u);
+  mb.add_tube_path({{13.32f, 2.62f, 7.295f}, {16.28f, 2.62f, 7.295f}}, 0.010f, 10, kDarkAnodizedMetal, 0.26f, 230u);
+  mb.add_pleated_curtain(13.34f, 7.295f, 13.76f, 7.295f, fy + 0.012f, 2.60f, 3, 0.024f, 0.010f, kLinenFabric, 0.84f, 238u);
+  mb.add_pleated_curtain(15.84f, 7.295f, 16.26f, 7.295f, fy + 0.012f, 2.60f, 3, 0.024f, 0.010f, kLinenFabric, 0.84f, 238u);
+
+  // 6. Baseboards, European Panel Radiators & Architectural Light-Switch Plates
+  add_baseboard_z_tw(mb, x_w1, x_max - wt, fy, wt, true);
+  add_baseboard_x_tw(mb, wt, z0 - 0.044f, fy, x_w1, true);
+  add_baseboard_x_tw(mb, wt, 4.44f, fy, x_max - wt, false);
+  add_baseboard_z_tw(mb, x_w1, kTwinSouthDoorMinX - 0.036f, fy, 4.44f, false);
+  add_baseboard_z_tw(mb, kTwinSouthDoorMaxX + 0.036f, x_max - wt, fy, 4.44f, false);
+  add_baseboard_z_tw(mb, x_lh + wt, kTwinSouthDoorMinX - 0.036f, fy, 4.56f, true);
+  add_baseboard_z_tw(mb, kTwinSouthDoorMaxX + 0.036f, x_max - wt, fy, 4.56f, true);
+  add_baseboard_x_tw(mb, 4.56f, 7.50f - wt, fy, x_lh + wt, true);
+  add_baseboard_x_tw(mb, 4.56f, 7.50f - wt, fy, x_max - wt, false);
+  add_baseboard_z_tw(mb, x_lh + wt, x_max - wt, fy, 7.50f - wt, false);
+
+  append_panel_radiator_z(mb, 2.65f, 4.25f, 0.16f, 0.68f, wt, true);
+  append_panel_radiator_z(mb, 1.55f, 2.55f, 0.16f, 0.68f, 7.50f - wt, false);
+  append_panel_radiator_z(mb, 12.60f, 14.50f, 0.16f, 0.68f, wt, true);
+  append_panel_radiator_z(mb, 14.15f, 15.45f, 0.16f, 0.68f, 7.50f - wt, false);
+
+  append_switch_plate_z(mb, 3.92f, 1.09f, 4.44f, false);
+  append_switch_plate_z(mb, 5.48f, 1.09f, 4.44f, false);
+  append_switch_plate_z(mb, 3.92f, 1.09f, 4.56f, true);
+  append_switch_plate_z(mb, 6.72f, 1.09f, 4.56f, true);
+  append_switch_plate_x(mb, 2.66f, 1.09f, x_w0, false);
+  append_switch_plate_x(mb, 2.66f, 1.09f, x_w1, true);
+  append_switch_plate_z(mb, 12.74f, 1.09f, 4.44f, false);
+}
+
+// ============================================================================
+// 8. Adjoining Twin Wing Furniture, Medical Archive, BaunaMesh & Reading Corner
+// ============================================================================
+
+inline void append_twin_study_chair(ApartmentMeshBuilder& mb, float cx, float cz, float yaw_rad) {
+  using namespace apartment_mat;
+  const float fy = kApartmentFloorSurfaceY, cy = std::cos(yaw_rad), sy = std::sin(yaw_rad);
+  const F3 rx{cy, 0.0f, -sy}, uy{0.0f, 1.0f, 0.0f}, fz{sy, 0.0f, cy};
+  auto pt = [&](float lx, float ly, float lz) -> F3 {
+    return add3({cx, fy, cz}, add3(mul3(rx, lx), add3(mul3(uy, ly), mul3(fz, lz))));
+  };
+  const std::array<F2, 4> lt{{{-0.18f, -0.18f}, {0.18f, -0.18f}, {-0.18f, 0.17f}, {0.18f, 0.17f}}};
+  const std::array<F2, 4> lb{{{-0.22f, -0.22f}, {0.22f, -0.22f}, {-0.21f, 0.21f}, {0.21f, 0.21f}}};
+  for (size_t i = 0u; i < 4u; ++i) {
+    mb.add_tapered_tube_path({pt(lb[i][0], 0.0f, lb[i][1]), pt(lt[i][0], 0.44f, lt[i][1])}, {0.018f, 0.025f}, 12, kTurnedOakWood, 0.54f, 226u);
+  }
+  mb.add_tube_path({pt(-0.20f, 0.19f, -0.20f), pt(-0.19f, 0.19f, 0.19f)}, 0.012f, 8, kTurnedOakWood, 0.52f, 222u);
+  mb.add_tube_path({pt(0.20f, 0.19f, -0.20f), pt(0.19f, 0.19f, 0.19f)}, 0.012f, 8, kTurnedOakWood, 0.52f, 222u);
+  mb.add_tube_path({pt(-0.19f, 0.19f, 0.0f), pt(0.19f, 0.19f, 0.0f)}, 0.012f, 8, kTurnedOakWood, 0.52f, 222u);
+  mb.add_oriented_box({cx, fy, cz}, rx, uy, fz, -0.22f, 0.42f, -0.21f, 0.22f, 0.455f, 0.20f, kTurnedOakWood, 0.56f, 234u);
+  mb.add_plump_cushion(pt(0.0f, 0.468f, -0.005f), 0.205f, 0.024f, 0.195f, yaw_rad, 0.0f, 3.2f, 2.4f, 0.04f, 6, 16, kLinenFabric, 0.44f, 238u);
+  for (float sx : {-0.18f, 0.18f}) {
+    mb.add_tapered_tube_path({pt(sx, 0.44f, -0.18f), pt(sx * 1.04f, 0.65f, -0.21f), pt(sx * 1.06f, 0.80f, -0.22f)},
+                             {0.019f, 0.017f, 0.015f}, 10, kTurnedOakWood, 0.58f, 234u);
+  }
+  mb.add_oriented_box({cx, fy, cz}, rx, uy, fz, -0.21f, 0.63f, -0.232f, 0.21f, 0.79f, -0.196f, kTurnedOakWood, 0.60f, 236u);
+}
+
+inline void append_twin_wing_furniture(ApartmentMeshBuilder& mb) {
+  using namespace apartment_mat;
+  const float fy = kApartmentFloorSurfaceY, dy = 0.76f;
+
+  // --- NORTH ROOM: Shared Medical Archive & Engineering Study/Workshop ---
+  mb.add_rounded_box(10.30f, fy, 3.00f, 12.20f, fy + 0.009f, 4.15f, 0.045f, 0.003f, 3, kWovenRugTowel, 0.48f, 238u);
+
+  // Oiled-oak workbench/study desk (`12.20..15.20, 0.45..1.20`) + trestle legs + drawer pedestal
+  mb.add_rounded_box(12.20f, dy - 0.045f, 0.45f, 15.20f, dy, 1.20f, 0.020f, 0.008f, 3, kTurnedOakWood, 0.24f, 238u);
+  for (float lx : {12.34f, 14.42f}) {
+    mb.add_tapered_tube_path({{lx, fy, 0.50f}, {lx, dy - 0.04f, 0.58f}}, {0.018f, 0.020f}, 10, kDarkAnodizedMetal, 0.28f, 224u);
+    mb.add_tapered_tube_path({{lx, fy, 1.15f}, {lx, dy - 0.04f, 1.07f}}, {0.018f, 0.020f}, 10, kDarkAnodizedMetal, 0.28f, 224u);
+    mb.add_tube_path({{lx, 0.24f, 0.52f}, {lx, 0.24f, 1.13f}}, 0.013f, 8, kDarkAnodizedMetal, 0.28f, 222u);
+  }
+  mb.add_box(12.34f, 0.22f, 0.80f, 14.42f, 0.26f, 0.84f, kTurnedOakWood, 0.24f, 226u);
+  mb.add_rounded_box(14.54f, fy + 0.08f, 0.50f, 15.16f, dy - 0.045f, 1.16f, 0.012f, 0.005f, 2, kTurnedOakWood, 0.28f, 232u);
+  for (float dpy : {0.22f, 0.40f, 0.58f}) mb.add_box(14.76f, dpy, 1.156f, 14.94f, dpy + 0.014f, 1.176f, kBrushedChromeBrass, 0.24f, 244u);
+  for (float lx : {14.60f, 15.10f}) for (float lz : {0.56f, 1.10f}) mb.add_vertical_frustum(lx, lz, fy, fy + 0.085f, 0.015f, 0.018f, 8, kDarkAnodizedMetal, 0.28f, 220u);
+
+  // Articulated brass desk lamp, anatomy volumes, clipboard, aluminum surgical tray & BaunaMesh radio
+  mb.add_vertical_frustum(12.50f, 0.62f, dy, dy + 0.028f, 0.082f, 0.074f, 18, kBrushedChromeBrass, 0.24f, 242u);
+  mb.add_tube_path({{12.50f, dy + 0.026f, 0.62f}, {12.42f, dy + 0.27f, 0.56f}, {12.64f, dy + 0.44f, 0.72f}}, 0.0085f, 8, kBrushedChromeBrass, 0.24f, 244u);
+  mb.add_elliptical_lathe_closed(12.66f, 0.74f, {{dy + 0.34f, 0.0f, 0.0f}, {dy + 0.34f, 0.086f, 0.086f},
+      {dy + 0.42f, 0.058f, 0.058f}, {dy + 0.45f, 0.024f, 0.024f}, {dy + 0.45f, 0.0f, 0.0f}}, 18, kWarmPracticalLamp, 0.54f, 255u);
+  mb.add_rounded_box(12.88f, dy, 0.64f, 13.16f, dy + 0.042f, 0.86f, 0.006f, 0.002f, 2, kPebbledGymVinyl, 0.18f, 236u);
+  mb.add_rounded_box(12.90f, dy + 0.042f, 0.66f, 13.14f, dy + 0.076f, 0.84f, 0.005f, 0.002f, 2, kTerracottaPot, 0.50f, 238u);
+  mb.add_rounded_box(12.92f, dy + 0.076f, 0.68f, 13.12f, dy + 0.102f, 0.82f, 0.005f, 0.002f, 2, kLinenFabric, 0.42f, 240u);
+  mb.add_box(13.24f, dy, 0.72f, 13.66f, dy + 0.010f, 0.98f, kPebbledGymVinyl, 0.20f, 232u);
+  mb.add_box(13.25f, dy + 0.010f, 0.73f, 13.445f, dy + 0.022f, 0.97f, kWallPlasterFine, 0.94f, 244u);
+  mb.add_box(13.455f, dy + 0.010f, 0.73f, 13.65f, dy + 0.022f, 0.97f, kWallPlasterFine, 0.94f, 244u);
+  mb.add_rounded_box(13.76f, dy, 0.84f, 13.98f, dy + 0.008f, 1.12f, 0.008f, 0.002f, 2, kTurnedOakWood, 0.44f, 236u);
+  mb.add_box(13.78f, dy + 0.008f, 0.86f, 13.96f, dy + 0.012f, 1.10f, kWallPlasterFine, 0.96f, 244u);
+  mb.add_box(13.83f, dy + 0.012f, 0.845f, 13.91f, dy + 0.022f, 0.875f, kBrushedChromeBrass, 0.72f, 244u);
+  mb.add_rounded_box(14.04f, dy, 0.62f, 14.42f, dy + 0.008f, 0.88f, 0.020f, 0.003f, 3, kBrushedChromeBrass, 0.66f, 242u);
+  mb.add_box(14.04f, dy + 0.008f, 0.62f, 14.42f, dy + 0.024f, 0.632f, kBrushedChromeBrass, 0.68f, 244u);
+  mb.add_box(14.04f, dy + 0.008f, 0.868f, 14.42f, dy + 0.024f, 0.88f, kBrushedChromeBrass, 0.68f, 244u);
+  mb.add_box(14.04f, dy + 0.008f, 0.632f, 14.052f, dy + 0.024f, 0.868f, kBrushedChromeBrass, 0.68f, 244u);
+  mb.add_box(14.408f, dy + 0.008f, 0.632f, 14.42f, dy + 0.024f, 0.868f, kBrushedChromeBrass, 0.68f, 244u);
+  mb.add_tube_path({{14.10f, dy + 0.014f, 0.67f}, {14.27f, dy + 0.014f, 0.68f}}, 0.0045f, 8, kBrushedChromeBrass, 0.82f, 246u);
+  mb.add_tube_path({{14.10f, dy + 0.014f, 0.72f}, {14.28f, dy + 0.014f, 0.73f}}, 0.0040f, 8, kBrushedChromeBrass, 0.82f, 246u);
+  mb.add_vertical_frustum(14.33f, 0.77f, dy + 0.008f, dy + 0.056f, 0.028f, 0.028f, 16, kLinenFabric, 0.90f, 244u);
+  // BaunaMesh Union transceiver radio console with glowing amber readout, dials & whip antenna
+  mb.add_rounded_box(14.54f, dy, 0.54f, 15.02f, dy + 0.145f, 0.80f, 0.012f, 0.005f, 2, kDarkAnodizedMetal, 0.30f, 232u);
+  mb.add_box(14.58f, dy + 0.082f, 0.798f, 14.78f, dy + 0.118f, 0.806f, kWarmPracticalLamp, 0.84f, 255u);
+  mb.add_lathe_oriented({14.88f, dy + 0.086f, 0.80f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f},
+                        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.024f, 0.024f}, {0.022f, 0.022f, 0.022f}, {0.022f, 0.0f, 0.0f}},
+                        16, kBrushedChromeBrass, 0.64f, 244u);
+  for (float kx : {14.62f, 14.70f, 14.78f}) {
+    mb.add_lathe_oriented({kx, dy + 0.042f, 0.80f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f},
+                          {{0.0f, 0.0f, 0.0f}, {0.0f, 0.012f, 0.012f}, {0.016f, 0.011f, 0.011f}, {0.016f, 0.0f, 0.0f}},
+                          12, kBrushedChromeBrass, 0.68f, 242u);
+  }
+  mb.add_vertical_frustum(14.96f, 0.58f, dy + 0.145f, dy + 0.21f, 0.010f, 0.008f, 10, kBrushedChromeBrass, 0.24f, 242u);
+  mb.add_tapered_tube_path({{14.96f, dy + 0.20f, 0.58f}, {14.96f, dy + 0.72f, 0.58f}}, {0.0045f, 0.0022f}, 8, kDarkAnodizedMetal, 0.28f, 234u);
+  append_twin_study_chair(mb, 13.65f, 1.56f, kPi);
+
+  // Floor-to-ceiling 3-bay Scandinavian oak bookcase (`x = 16.68..17.05, z = 0.24..4.26`)
+  mb.add_box(17.02f, fy, 0.24f, 17.05f, 2.52f, 4.26f, kTurnedOakWood, 0.46f, 222u);
+  for (float sz : {0.24f, 1.58f, 2.92f, 4.22f}) mb.add_rounded_box(16.68f, fy, sz, 17.04f, 2.52f, sz + 0.040f, 0.008f, 0.003f, 2, kTurnedOakWood, 0.56f, 232u);
+  const std::array<float, 7> shelf_y{{0.10f, 0.52f, 0.94f, 1.36f, 1.78f, 2.18f, 2.48f}};
+  for (float sy : shelf_y) mb.add_box(16.68f, sy, 0.28f, 17.02f, sy + 0.032f, 4.22f, kTurnedOakWood, 0.58f, 234u);
+  const uint8_t b_mats[6] = {kPebbledGymVinyl, kTerracottaPot, kLinenFabric, kPebbledGymVinyl, kGlazedPorcelain, kWovenRugTowel};
+  const float b_tags[6] = {0.18f, 0.50f, 0.46f, 0.34f, 0.86f, 0.28f};
+  for (int bay = 0; bay < 3; ++bay) {
+    const float bz0 = 0.32f + static_cast<float>(bay) * 1.34f;
+    for (int box = 0; box < 3; ++box) {
+      const float cz0 = bz0 + 0.04f + static_cast<float>(box) * 0.38f;
+      mb.add_rounded_box(16.71f, 0.132f, cz0, 17.00f, 0.44f, cz0 + 0.32f, 0.010f, 0.004f, 2, kLinenFabric, (box % 2 == 0) ? 0.42f : 0.26f, 236u);
+      mb.add_box(16.702f, 0.275f, cz0 + 0.12f, 16.712f, 0.295f, cz0 + 0.20f, kBrushedChromeBrass, 0.24f, 244u);
+    }
+    for (int s_idx = 1; s_idx <= 3; ++s_idx) {
+      const float by0 = shelf_y[static_cast<size_t>(s_idx)] + 0.032f;
+      float cur_z = bz0 + 0.03f;
+      for (int bk = 0; bk < 14 && cur_z + 0.06f < bz0 + 1.20f; ++bk) {
+        const int h_id = (bay * 17 + s_idx * 11 + bk * 5) % 6;
+        const float thick = 0.034f + 0.014f * static_cast<float>((bk + bay) % 3);
+        const float height = 0.22f + 0.025f * static_cast<float>((bk * 3 + s_idx) % 4);
+        const float depth = 0.20f + 0.018f * static_cast<float>((bk + s_idx) % 3);
+        mb.add_box(17.00f - depth, by0, cur_z, 17.00f, by0 + height, cur_z + thick, b_mats[h_id], b_tags[h_id], 236u);
+        cur_z += thick + 0.008f + ((bk == 6 && s_idx == 2) ? 0.14f : 0.0f);
+      }
+    }
+    const float uy0 = shelf_y[4] + 0.032f;
+    if (bay == 1) {
+      const float px = 16.84f, pz = 2.25f;
+      mb.add_elliptical_lathe_closed(px, pz, {{uy0, 0.0f, 0.0f}, {uy0, 0.065f, 0.065f}, {uy0 + 0.15f, 0.088f, 0.088f},
+          {uy0 + 0.15f, 0.076f, 0.076f}, {uy0 + 0.12f, 0.072f, 0.072f}, {uy0 + 0.12f, 0.0f, 0.0f}}, 18, kTerracottaPot, 0.54f, 238u);
+      for (int tr = 0; tr < 6; ++tr) {
+        const float off_z = -0.18f + 0.072f * static_cast<float>(tr), drop = 0.24f + 0.14f * static_cast<float>(tr % 3);
+        const F3 p0{px - 0.03f, uy0 + 0.13f, pz + off_z * 0.25f}, p1{16.64f, uy0 + 0.08f, pz + off_z * 0.65f}, p2{16.61f, uy0 - drop, pz + off_z};
+        mb.add_tapered_tube_path({p0, p1, p2}, {0.004f, 0.003f, 0.002f}, 6, kTurnedOakWood, 0.28f, 224u);
+        for (int lf = 0; lf < 3; ++lf) {
+          const float f = 0.35f + 0.30f * static_cast<float>(lf);
+          const F3 anc{p1[0] + (p2[0] - p1[0]) * f, p1[1] + (p2[1] - p1[1]) * f, p1[2] + (p2[2] - p1[2]) * f};
+          mb.add_sculpted_botanical_leaf(anc, norm3({-0.80f, -0.45f, (lf % 2 == 0) ? 0.38f : -0.38f}), {0.0f, 1.0f, 0.0f},
+                                         0.095f, 0.058f, 0.024f, 0.003f, kBotanicalLeaf, 0.45f + 0.08f * static_cast<float>(lf), 240u);
+        }
+      }
+    } else {
+      mb.add_elliptical_lathe_closed(16.86f, bz0 + 0.56f, {{uy0, 0.0f, 0.0f}, {uy0, 0.064f, 0.064f}, {uy0 + 0.14f, 0.095f, 0.095f},
+          {uy0 + 0.24f, 0.048f, 0.048f}, {uy0 + 0.27f, 0.054f, 0.054f}, {uy0 + 0.27f, 0.0f, 0.0f}},
+          18, (bay == 0) ? kGlazedPorcelain : kTerracottaPot, 0.80f, 242u);
+    }
+  }
+
+  // Cozy reading corner (`10.45..12.25, 0.45..2.25`): woven rug, timber-and-boucle chair, side table, brass lamp, map art
+  mb.add_rounded_box(10.45f, fy, 0.45f, 12.25f, fy + 0.010f, 2.25f, 0.055f, 0.003f, 3, kWovenRugTowel, 0.52f, 238u);
+  const float acx = 11.15f, acz = 1.12f, ayaw = 0.62f, ac = std::cos(ayaw), as = std::sin(ayaw);
+  const F3 arx{ac, 0.0f, -as}, auy{0.0f, 1.0f, 0.0f}, afz{as, 0.0f, ac};
+  auto apt = [&](float lx, float ly, float lz) -> F3 {
+    return add3({acx, fy + 0.010f, acz}, add3(mul3(arx, lx), add3(mul3(auy, ly), mul3(afz, lz))));
+  };
+  for (float sx : {-0.30f, 0.30f}) {
+    mb.add_tapered_tube_path({apt(sx, 0.0f, 0.28f), apt(sx, 0.56f, 0.22f)}, {0.018f, 0.022f}, 10, kTurnedOakWood, 0.28f, 228u);
+    mb.add_tapered_tube_path({apt(sx, 0.0f, -0.30f), apt(sx, 0.56f, -0.24f)}, {0.018f, 0.022f}, 10, kTurnedOakWood, 0.28f, 228u);
+    mb.add_tube_path({apt(sx, 0.56f, -0.24f), apt(sx, 0.58f, 0.24f)}, 0.022f, 10, kTurnedOakWood, 0.32f, 236u);
+  }
+  mb.add_oriented_box({acx, fy + 0.010f, acz}, arx, auy, afz, -0.30f, 0.26f, -0.28f, 0.30f, 0.33f, 0.26f, kTurnedOakWood, 0.30f, 232u);
+  mb.add_plump_cushion(apt(0.0f, 0.39f, 0.01f), 0.295f, 0.078f, 0.285f, ayaw, 0.0f, 3.0f, 2.2f, 0.06f, 7, 18, kLinenFabric, 0.82f, 242u);
+  add_pinched_linen_pillow(mb, apt(0.0f, 0.62f, -0.20f), 0.285f, 0.080f, 0.215f, kHalfPi - ayaw, 0.24f, 1.8f, kLinenFabric, 0.82f, 242u);
+  add_pinched_linen_pillow(mb, apt(0.02f, 0.54f, -0.07f), 0.185f, 0.052f, 0.115f, kHalfPi - ayaw + 0.10f, 0.28f, 4.2f, kLinenFabric, 0.65f, 240u);
+  mb.add_elliptical_lathe_closed(11.88f, 0.78f, {{0.495f, 0.0f, 0.0f}, {0.495f, 0.19f, 0.19f}, {0.525f, 0.20f, 0.20f}, {0.525f, 0.0f, 0.0f}},
+                                 22, kTurnedOakWood, 0.58f, 238u);
+  for (int i = 0; i < 3; ++i) {
+    const float th = kTwoPi * static_cast<float>(i) / 3.0f + 0.4f;
+    mb.add_tapered_tube_path({{11.88f + 0.17f * std::cos(th), fy + 0.010f, 0.78f + 0.17f * std::sin(th)},
+                              {11.88f + 0.11f * std::cos(th), 0.50f, 0.78f + 0.11f * std::sin(th)}}, {0.013f, 0.018f}, 10, kTurnedOakWood, 0.56f, 226u);
+  }
+  mb.add_vertical_frustum(10.52f, 0.62f, fy + 0.010f, fy + 0.045f, 0.145f, 0.132f, 18, kBrushedChromeBrass, 0.24f, 238u);
+  mb.add_tube_path({{10.52f, fy + 0.045f, 0.62f}, {10.52f, 1.56f, 0.62f}, {10.60f, 1.72f, 0.70f}, {10.72f, 1.66f, 0.80f}},
+                   0.011f, 10, kBrushedChromeBrass, 0.24f, 242u);
+  mb.add_elliptical_lathe_closed(10.74f, 0.82f, {{1.44f, 0.0f, 0.0f}, {1.44f, 0.175f, 0.175f}, {1.60f, 0.142f, 0.142f},
+      {1.70f, 0.115f, 0.115f}, {1.70f, 0.105f, 0.105f}, {1.455f, 0.162f, 0.162f}, {1.455f, 0.0f, 0.0f}}, 20, kWarmPracticalLamp, 0.55f, 255u);
+  append_layered_wall_art_z(mb, 10.22f, 11.24f, 1.32f, 2.02f, 0.142f, true, 0.42f);
+  append_layered_wall_art_x(mb, 0.68f, 1.98f, 1.32f, 2.02f, 10.002f, true, 0.52f);
+
+  // --- SOUTH ROOM: Adjoining Personal / Guest & Repurposed Pantry Suite ---
+  mb.add_rounded_box(13.50f, fy, 5.30f, 16.10f, fy + 0.010f, 6.65f, 0.055f, 0.003f, 3, kWovenRugTowel, 0.50f, 238u);
+  for (float sx : {14.15f, 15.18f, 16.21f}) mb.add_box(sx, fy, 4.58f, sx + 0.038f, 2.18f, 5.04f, kTurnedOakWood, 0.56f, 232u);
+  for (float sy : {0.10f, 0.56f, 1.04f, 1.52f, 2.00f}) mb.add_box(14.15f, sy, 4.58f, 16.25f, sy + 0.032f, 5.04f, kTurnedOakWood, 0.58f, 236u);
+  for (float bx : {14.44f, 14.92f, 15.48f, 15.96f}) {
+    mb.add_rounded_box(bx - 0.19f, 0.132f, 4.62f, bx + 0.19f, 0.44f, 4.99f, 0.020f, 0.007f, 2, kWovenRugTowel, 0.54f, 232u);
+    mb.add_vertical_frustum(bx, 4.82f, 1.072f, 1.29f, 0.056f, 0.056f, 16, kClearArchGlass, 0.50f, 248u);
+    mb.add_vertical_frustum(bx, 4.82f, 1.29f, 1.32f, 0.060f, 0.058f, 16, kTurnedOakWood, 0.58f, 240u);
+  }
+  for (int st = 0; st < 3; ++st) {
+    mb.add_rounded_box(14.32f, 1.552f + static_cast<float>(st) * 0.062f, 4.65f, 14.84f, 1.610f + static_cast<float>(st) * 0.062f, 4.96f,
+                       0.018f, 0.006f, 2, kWovenRugTowel, (st == 1) ? 0.28f : 0.86f, 240u);
+  }
+  // Spare linen chest / bench (`13.05..14.55, 6.68..7.22`) + Yoga/ballet rack + potted plant
+  for (float lx : {13.12f, 14.48f}) for (float lz : {6.75f, 7.15f}) mb.add_vertical_frustum(lx, lz, fy, 0.14f, 0.016f, 0.022f, 10, kTurnedOakWood, 0.54f, 224u);
+  mb.add_rounded_box(13.05f, 0.135f, 6.68f, 14.55f, 0.44f, 7.22f, 0.020f, 0.008f, 3, kTurnedOakWood, 0.58f, 236u);
+  for (float px : {13.45f, 14.15f}) mb.add_box(px - 0.09f, 0.36f, 6.666f, px + 0.09f, 0.376f, 6.682f, kBrushedChromeBrass, 0.24f, 244u);
+  mb.add_plump_cushion({13.80f, 0.485f, 6.95f}, 0.72f, 0.048f, 0.255f, 0.0f, 0.0f, 3.4f, 2.4f, 0.04f, 7, 18, kLinenFabric, 0.46f, 240u);
+  add_pinched_linen_pillow(mb, {13.34f, 0.65f, 7.08f}, 0.22f, 0.062f, 0.19f, -kHalfPi + 0.18f, 0.24f, 2.1f, kLinenFabric, 0.65f, 242u);
+  add_pinched_linen_pillow(mb, {14.22f, 0.65f, 7.08f}, 0.22f, 0.062f, 0.19f, -kHalfPi - 0.22f, 0.24f, 3.4f, kLinenFabric, 0.86f, 242u);
+  mb.add_rounded_box(16.54f, fy, 6.74f, 17.00f, 0.045f, 7.28f, 0.012f, 0.004f, 2, kTurnedOakWood, 0.56f, 232u);
+  for (float rz : {6.80f, 7.22f}) {
+    mb.add_tapered_tube_path({{16.58f, 0.04f, rz}, {16.92f, 1.38f, rz}}, {0.016f, 0.014f}, 8, kTurnedOakWood, 0.58f, 234u);
+    mb.add_tapered_tube_path({{16.96f, 0.04f, rz}, {16.92f, 1.38f, rz}}, {0.016f, 0.014f}, 8, kTurnedOakWood, 0.58f, 230u);
+  }
+  for (float ry : {0.42f, 0.84f, 1.24f}) mb.add_tube_path({{16.72f + ry * 0.12f, ry, 6.78f}, {16.72f + ry * 0.12f, ry, 7.24f}}, 0.011f, 8, kTurnedOakWood, 0.62f, 236u);
+  mb.add_vertical_frustum(16.68f, 6.90f, 0.045f, 0.68f, 0.064f, 0.064f, 18, kPebbledGymVinyl, 0.18f, 240u);
+  mb.add_vertical_frustum(16.68f, 7.12f, 0.045f, 0.68f, 0.062f, 0.062f, 18, kPebbledGymVinyl, 0.66f, 240u);
+  mb.add_rounded_box(16.80f, 0.045f, 6.82f, 16.95f, 0.27f, 6.92f, 0.012f, 0.004f, 2, kTurnedOakWood, 0.44f, 236u);
+  mb.add_rounded_box(16.80f, 0.045f, 6.96f, 16.95f, 0.27f, 7.06f, 0.012f, 0.004f, 2, kTurnedOakWood, 0.44f, 236u);
+  mb.add_vertical_frustum(16.87f, 7.16f, 0.045f, 0.38f, 0.068f, 0.068f, 16, kPebbledGymVinyl, 0.34f, 232u);
+  append_sculpted_potted_plant(mb, 16.55f, fy, 6.20f, 0.88f, true, kTerracottaPot);
+}
+
+}  // namespace bs::scene::detail::twin
