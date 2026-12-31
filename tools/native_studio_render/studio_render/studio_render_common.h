@@ -37,6 +37,7 @@
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
+#include "anatomy/hair/hair_body_parametric.h"
 #include "anatomy/histology_micro_system.h"
 #include "anatomy/lacrimal_tear_system.h"
 #include "anatomy/nasal_cavity_system.h"
@@ -56,9 +57,11 @@
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skeleton_surgery.h"
+#include "core/appearance_controls.h"
 #include "core/body_params.h"
 #include "core/human_genotype.h"
 #include "physics/drivesim_cockpit_ik.h"
+#include "physics/hair_dynamic_animator.h"
 #include "physics/spine_and_contact_solver.h"
 #include "physiology/gwas_prs_engine.h"
 #include "physiology/neuro_sensory_engine.h"
@@ -66,11 +69,15 @@
 #include "physiology/skin_physiology.h"
 #include "physiology/systemic_disease_engine.h"
 #include "platform/pngwrite.h"
+#include "render/implicit_hero_pathtracer.h"
 #include "render/micro_displacement.h"
 #include "render/osteology_studio_pbr.h"
 #include "render/pathtracer/pt_environments.h"
+#include "render/pathtracer/pt_gpu_compute.h"
 #include "render/pathtracer/pt_scene.h"
 #include "render/procedural_skin_maps.h"
+#include "scene/apartment_world.h"
+#include "scene/gymnastics_and_wardrobe.h"
 
 namespace bs::studio_render_detail {
 
@@ -222,6 +229,20 @@ struct RenderOptions {
   float pt_exposure = 0.15f;
   std::string pt_hdri = "overcast";
   std::string pt_env = "none";
+  // Granular Appearance & Parametric Pubic/Body Hair Overrides (`--appearance-json`, `--appearance key=val`)
+  std::string appearance_json_path;
+  std::vector<std::string> appearance_kvs;
+  // Continuous-State Dynamic Hair & Body Animation (`--anim`, `--anim-frames`, `--anim-fps`, `--anim-out-dir`)
+  std::string anim_clip;
+  std::string anim_out_dir;
+  int anim_frames = 48;
+  float anim_fps = 24.0f;
+  int anim_substeps = 6;
+  float anim_cam_orbit_deg = 0.0f;
+  bool anim_use_gl = false;   // `--anim-gl`: hardware EGL/GLES 3.2 4-pass GPU Studio PBR animation (~15-30 FPS!)
+  bool pt_use_gpu = false;    // `--gpu` / `--gpu-pt`: GLES 3.2 GPU Compute Path Tracer (auto fallback to CPU)
+  bool pt_gpu_allow_sw = false;
+  bool triangle_free = false; // `--triangle-free` / `--sdf-hero`: 100% zero-triangle implicit hero path tracer
 };
 
 // Shader uniform blocks produced by the anatomy builders and consumed by the shaders.
@@ -252,6 +273,9 @@ struct EvalContext {
   bool opaque_living_skin_strip = false;
   bool mouth_open_live_strip = false;
   bs::anatomy::CharacterOutfitPreset active_outfit = bs::anatomy::CharacterOutfitPreset::None;
+  bs::anatomy::SkeletonRig anim_rig{};
+  bool has_anim_rig = false;
+  bs::BodyGenome anim_genome{};
 };
 
 // Flattened triangle soup of one or more assembled bodies, ready for GPU upload.
@@ -296,6 +320,12 @@ struct GlMesh {
   GLuint mesh_vao = 0;
   GLuint quad_vao = 0;
   GLuint floor_vao = 0;
+  GLuint vbo_pos = 0;
+  GLuint vbo_nrm = 0;
+  GLuint vbo_mat = 0;
+  GLuint vbo_ao = 0;
+  GLuint vbo_fib = 0;
+  GLuint vbo_uv = 0;
   GLuint ibo = 0;
   GLuint ibo_trans = 0;
   GLuint tex_face_chromo = 0;
@@ -397,9 +427,10 @@ bool flatten_skeleton(const bs::anatomy::ProceduralSkeleton& skel,
                       const std::vector<std::array<float, 3>>& head_centers,
                       const RenderOptions& opts, MeshBuffers& mb);
 GlSession create_gl_context();
-GlPrograms create_gl_programs(bool xray_mode);
+GlPrograms create_gl_programs(bool xray_mode, bool exterior_fast = false);
 GlMesh create_gl_mesh(const MeshBuffers& mb, const RenderOptions& opts,
                       const RenderAssets& assets);
+void update_gl_mesh_buffers(GlMesh& mesh, const MeshBuffers& mb);
 RenderTargets create_render_targets(int width, int height, bool xray_mode, GLuint p_sssss);
 CameraState create_camera(const RenderOptions& opts, const MeshBuffers& mb);
 void render_passes(const RenderOptions& opts, const RenderAssets& assets,
@@ -410,6 +441,9 @@ bool write_png_output(const RenderOptions& opts, const RenderTargets& rt,
 bool render_pathtraced_output(const RenderOptions& opts, const RenderAssets& assets,
                               const bs::anatomy::ProceduralSkeleton& skel,
                               const MeshBuffers& mb);
+bool render_pathtraced_animation(const EvalContext& ctx,
+                                 const bs::anatomy::ProceduralSkeleton& skel,
+                                 const MeshBuffers& mb);
 void teardown_gl(GlSession& gl);
 
 }  // namespace bs::studio_render_detail

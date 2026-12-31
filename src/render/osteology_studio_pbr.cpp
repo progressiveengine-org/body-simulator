@@ -19,6 +19,7 @@ StudioShaderSources studio_gles3_shaders() noexcept {
       .shadow_fs = detail::shadow_fs_source(),
       .bone_vs = detail::bone_vs_source(),
       .bone_fs = detail::bone_fs_source(),
+      .exterior_bone_fs = detail::exterior_bone_fs_source(),
       .quad_vs = detail::quad_vs_source(),
       .bg_fs = detail::bg_fs_source(),
       .floor_vs = detail::floor_vs_source(),

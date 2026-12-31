@@ -6,6 +6,9 @@
  */
 #include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/face/face_state.h"
+#include "core/parallel_for.h"
+
+#include <atomic>
 
 namespace bs::anatomy::face_detail {
 
@@ -174,20 +177,54 @@ bool FaceHeadState::prepare() {
   tmj_pivot = V3{0.0f, 0.5f * (eye_l.y + eye_r.y) - 0.026f * h_scale, 0.5f * (eye_l.z + eye_r.z) - 0.056f * h_scale};
 
   // Detect live neck-collar radial alignment offset against existing `Skin_IntegumentTorso` if present!
-  neck_y_min = 1e9f;
   nv = static_cast<size_t>(atlas->num_verts_);
   pts.assign(nv, V3{});
-  for (size_t i = 0; i < nv; ++i) {
-    const V3 pf{atlas->pos_female[i * 3u], atlas->pos_female[i * 3u + 1u], atlas->pos_female[i * 3u + 2u]};
-    const V3 dm{static_cast<float>(atlas->d_male[i * 3u]) * atlas->scale_male,
-                static_cast<float>(atlas->d_male[i * 3u + 1u]) * atlas->scale_male,
-                static_cast<float>(atlas->d_male[i * 3u + 2u]) * atlas->scale_male};
-    const V3 da{static_cast<float>(atlas->d_age[i * 3u]) * atlas->scale_age,
-                static_cast<float>(atlas->d_age[i * 3u + 1u]) * atlas->scale_age,
-                static_cast<float>(atlas->d_age[i * 3u + 2u]) * atlas->scale_age};
-    V3 p = (pf + dm * sex_t + da * age_t) * h_scale;
-    neck_y_min = std::min(neck_y_min, p.y);
-    pts[i] = p;
+  const V3 da_eye_shift{
+      atlas->lm_aged.eye_l[0] - atlas->lm_female.eye_l[0],
+      atlas->lm_aged.eye_l[1] - atlas->lm_female.eye_l[1],
+      atlas->lm_aged.eye_l[2] - atlas->lm_female.eye_l[2],
+  };
+  {
+    std::atomic<float> min_y_a{1e9f};
+    bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+      float loc_min = 1e9f;
+      for (size_t i = beg; i < end; ++i) {
+        const V3 pf{atlas->pos_female[i * 3u], atlas->pos_female[i * 3u + 1u], atlas->pos_female[i * 3u + 2u]};
+        const V3 dm{static_cast<float>(atlas->d_male[i * 3u]) * atlas->scale_male,
+                    static_cast<float>(atlas->d_male[i * 3u + 1u]) * atlas->scale_male,
+                    static_cast<float>(atlas->d_male[i * 3u + 2u]) * atlas->scale_male};
+        V3 da{static_cast<float>(atlas->d_age[i * 3u]) * atlas->scale_age,
+              static_cast<float>(atlas->d_age[i * 3u + 1u]) * atlas->scale_age,
+              static_cast<float>(atlas->d_age[i * 3u + 2u]) * atlas->scale_age};
+        // Damp BFAC0001 MakeHuman caricature excess strictly when `age_t > 0` (0.0000 mm change for 22y heroes!):
+        // prevents -21 mm submental V-goatee beak and -13 mm triangular elf earlobe elongation at 85-95y!
+        if (age_t > 1e-4f) {
+          const float da_rel_y = da.y - da_eye_shift.y;
+          if (da_rel_y < -0.002f) {
+            const float ax_f = std::fabs(pf.x);
+            const float w_chin_beak = (1.0f - smoothstep01(0.022f, 0.056f, ax_f)) *
+                                      (1.0f - smoothstep01(atlas->lm_female.chin_pt[1] - 0.014f,
+                                                           atlas->lm_female.chin_pt[1] + 0.018f, pf.y)) *
+                                      smoothstep01(atlas->lm_female.chin_pt[2] - 0.080f,
+                                                   atlas->lm_female.chin_pt[2] - 0.020f, pf.z);
+            const float w_ear_f = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+            const float w_lobe = smoothstep01(0.20f, 0.65f, w_ear_f) *
+                                 (1.0f - smoothstep01(atlas->lm_female.eye_l[1] - 0.052f,
+                                                      atlas->lm_female.eye_l[1] - 0.022f, pf.y));
+            const float damp_y = clamp01(std::max(w_chin_beak * 0.66f, w_lobe * 0.64f));
+            if (damp_y > 1e-4f) {
+              da.y = da_eye_shift.y + da_rel_y * (1.0f - damp_y);
+            }
+          }
+        }
+        V3 p = (pf + dm * sex_t + da * age_t) * h_scale;
+        loc_min = std::min(loc_min, p.y);
+        pts[i] = p;
+      }
+      float cur = min_y_a.load(std::memory_order_relaxed);
+      while (loc_min < cur && !min_y_a.compare_exchange_weak(cur, loc_min, std::memory_order_relaxed)) {}
+    }, 256u);
+    neck_y_min = min_y_a.load(std::memory_order_relaxed);
   }
 
   // Phase L&H-8 Anatomical Head-to-Shoulder Craniofacial Proportion Alignment (1.095x above neck collar!):
@@ -201,7 +238,9 @@ bool FaceHeadState::prepare() {
       const float s = 1.0f + (kHeadPropScale - 1.0f) * w_sc;
       return head_anchor + (p - head_anchor) * s;
     };
-    for (size_t i = 0; i < nv; ++i) pts[i] = scale_head_pt(pts[i]);
+    bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+      for (size_t i = beg; i < end; ++i) pts[i] = scale_head_pt(pts[i]);
+    }, 512u);
     eye_l = scale_head_pt(eye_l);
     eye_r = scale_head_pt(eye_r);
     nose_tip = scale_head_pt(nose_tip);
@@ -227,22 +266,24 @@ bool FaceHeadState::prepare() {
         const float eye_y0 = 0.5f * (eye_l.y + eye_r.y);
         const float ipd_shift = 0.0022f * h_scale;
         constexpr float kVertScale = 0.946f;
-        for (size_t i = 0; i < nv; ++i) {
-          // Exact v203 vertical proportion lock (`0.018..0.068` above `neck_y_min`) keeps `mouth_ctr`, `is_upper_lip`
-          // stomion split & `UpperDentition16` dental alignment 100% locked on both Hannah & Kira!
-          const float w_vy = smoothstep01(0.018f * h_scale, 0.068f * h_scale, pts[i].y - neck_y_min);
-          pts[i].y = eye_y0 + (pts[i].y - eye_y0) * (1.0f + (kVertScale - 1.0f) * w_vy);
-          const float ax = std::fabs(pts[i].x);
-          const float sx = (pts[i].x >= 0.0f) ? 1.0f : -1.0f;
-          const float ant = smoothstep01(head_c.z - 0.008f * h_scale, head_c.z + 0.042f * h_scale, pts[i].z);
-          const float mid_safe = smoothstep01(0.0085f * h_scale, 0.0175f * h_scale, ax);
-          const float wx = std::exp(-std::pow((ax - eye_x0) / (0.0235f * h_scale), 2.0f));
-          const float wy = std::exp(-std::pow((pts[i].y - eye_y0) / (0.0265f * h_scale), 2.0f));
-          const float w_lid = clamp01((static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
-                                       static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 180.0f);
-          const float w_ipd = std::max(w_lid * ant * mid_safe, wx * wy * ant * mid_safe);
-          pts[i].x -= sx * ipd_shift * w_ipd;
-        }
+        bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+          for (size_t i = beg; i < end; ++i) {
+            // Exact v203 vertical proportion lock (`0.018..0.068` above `neck_y_min`) keeps `mouth_ctr`, `is_upper_lip`
+            // stomion split & `UpperDentition16` dental alignment 100% locked on both Hannah & Kira!
+            const float w_vy = smoothstep01(0.018f * h_scale, 0.068f * h_scale, pts[i].y - neck_y_min);
+            pts[i].y = eye_y0 + (pts[i].y - eye_y0) * (1.0f + (kVertScale - 1.0f) * w_vy);
+            const float ax = std::fabs(pts[i].x);
+            const float sx = (pts[i].x >= 0.0f) ? 1.0f : -1.0f;
+            const float ant = smoothstep01(head_c.z - 0.008f * h_scale, head_c.z + 0.042f * h_scale, pts[i].z);
+            const float mid_safe = smoothstep01(0.0085f * h_scale, 0.0175f * h_scale, ax);
+            const float wx = std::exp(-std::pow((ax - eye_x0) / (0.0235f * h_scale), 2.0f));
+            const float wy = std::exp(-std::pow((pts[i].y - eye_y0) / (0.0265f * h_scale), 2.0f));
+            const float w_lid = clamp01((static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
+                                         static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 180.0f);
+            const float w_ipd = std::max(w_lid * ant * mid_safe, wx * wy * ant * mid_safe);
+            pts[i].x -= sx * ipd_shift * w_ipd;
+          }
+        }, 256u);
         auto comp_y = [&](V3& lm) {
           const float w_vy = smoothstep01(0.018f * h_scale, 0.068f * h_scale, lm.y - neck_y_min);
           lm.y = eye_y0 + (lm.y - eye_y0) * (1.0f + (kVertScale - 1.0f) * w_vy);
@@ -269,11 +310,17 @@ bool FaceHeadState::prepare() {
       const auto q = eval_clean_slate_body_frame(v.x, v.y, v.z, h_scale, 0);
       v = {q[0], q[1], q[2]};
     };
-    neck_y_min = 1e9f;
-    for (size_t i = 0u; i < nv; ++i) {
-      warp_head_pt(pts[i]);
-      neck_y_min = std::min(neck_y_min, pts[i].y);
-    }
+    std::atomic<float> min_y_a{1e9f};
+    bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+      float loc_min = 1e9f;
+      for (size_t i = beg; i < end; ++i) {
+        warp_head_pt(pts[i]);
+        loc_min = std::min(loc_min, pts[i].y);
+      }
+      float cur = min_y_a.load(std::memory_order_relaxed);
+      while (loc_min < cur && !min_y_a.compare_exchange_weak(cur, loc_min, std::memory_order_relaxed)) {}
+    }, 512u);
+    neck_y_min = min_y_a.load(std::memory_order_relaxed);
     warp_head_pt(eye_l);
     warp_head_pt(eye_r);
     warp_head_pt(nose_tip);
@@ -295,17 +342,21 @@ bool FaceHeadState::prepare() {
   collar_rest_pts.reserve(128u);
   {
     const size_t n_tri = atlas->indices.size() / 3u;
-    std::vector<uint64_t> edges;
-    edges.reserve(n_tri * 3u);
-    auto push_e = [&](uint32_t u, uint32_t v) {
+    std::vector<uint64_t> edges(n_tri * 3u);
+    auto pack_e = [](uint32_t u, uint32_t v) noexcept -> uint64_t {
       const uint32_t a = std::min(u, v), b = std::max(u, v);
-      edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+      return (static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b);
     };
-    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
-      push_e(atlas->indices[t], atlas->indices[t + 1u]);
-      push_e(atlas->indices[t + 1u], atlas->indices[t + 2u]);
-      push_e(atlas->indices[t + 2u], atlas->indices[t]);
-    }
+    bs::parallel_for_range(0u, n_tri, [&](size_t beg, size_t end) {
+      for (size_t ti = beg; ti < end; ++ti) {
+        const uint32_t i0 = atlas->indices[ti * 3u];
+        const uint32_t i1 = atlas->indices[ti * 3u + 1u];
+        const uint32_t i2 = atlas->indices[ti * 3u + 2u];
+        edges[ti * 3u] = pack_e(i0, i1);
+        edges[ti * 3u + 1u] = pack_e(i1, i2);
+        edges[ti * 3u + 2u] = pack_e(i2, i0);
+      }
+    }, 512u);
     std::sort(edges.begin(), edges.end());
     for (size_t e = 0; e < edges.size();) {
       size_t e2 = e + 1u;
@@ -355,11 +406,6 @@ void FaceHeadState::build_head_skin_layer() {
     head_mesh.hounsfield_units = 42.0f;
 
     head_mesh.positions.resize(nv * 3u);
-    for (size_t i = 0; i < nv; ++i) {
-      head_mesh.positions[i * 3u] = pts[i].x;
-      head_mesh.positions[i * 3u + 1u] = pts[i].y;
-      head_mesh.positions[i * 3u + 2u] = pts[i].z;
-    }
     // Preserve 100% continuous smooth lip topology (ZERO sawtooth triangle deletion & strict morph=1!)
     head_mesh.indices = atlas->indices;
     // Keep pure continuous `HumanSkin` (41u) across exterior face so vermilion Cupid's bow lips render via
@@ -369,9 +415,14 @@ void FaceHeadState::build_head_skin_layer() {
     head_mesh.vertex_joint_id = atlas->joint_id_a;
     head_mesh.vertex_joint_id_b = atlas->joint_id_b;
     head_mesh.vertex_joint_w_a.resize(nv);
-    for (size_t i = 0; i < nv; ++i) {
-      head_mesh.vertex_joint_w_a[i] = static_cast<float>(atlas->joint_w_a[i]) / 255.0f;
-    }
+    bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+      for (size_t i = beg; i < end; ++i) {
+        head_mesh.positions[i * 3u] = pts[i].x;
+        head_mesh.positions[i * 3u + 1u] = pts[i].y;
+        head_mesh.positions[i * 3u + 2u] = pts[i].z;
+        head_mesh.vertex_joint_w_a[i] = static_cast<float>(atlas->joint_w_a[i]) / 255.0f;
+      }
+    }, 512u);
 
     // Compute smooth outward normals
     std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
@@ -389,72 +440,269 @@ void FaceHeadState::build_head_skin_layer() {
     head_mesh.vertex_ao.resize(nv);
     const float nrm_weld_r = 0.048f * h_scale;
     const float nrm_weld_r2 = nrm_weld_r * nrm_weld_r;
-    for (size_t i = 0; i < nv; ++i) {
-      V3 nn = norm3(n_acc[i]);
-      if (!collar_nrm_matches.empty() && pts[i].y < eye_y - 0.045f * h_scale) {
-        float best_d2 = nrm_weld_r2;
-        const CollarNormalMatch* best_cm = nullptr;
-        for (const auto& cm : collar_nrm_matches) {
-          const V3 diff = pts[i] - cm.pos;
-          const float d2 = dot3(diff, diff);
-          if (d2 < best_d2) {
-            best_d2 = d2;
-            best_cm = &cm;
+    bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+      for (size_t i = beg; i < end; ++i) {
+        V3 nn = norm3(n_acc[i]);
+        if (!collar_nrm_matches.empty() && pts[i].y < eye_y - 0.045f * h_scale) {
+          float best_d2 = nrm_weld_r2;
+          const CollarNormalMatch* best_cm = nullptr;
+          for (const auto& cm : collar_nrm_matches) {
+            const V3 diff = pts[i] - cm.pos;
+            const float d2 = dot3(diff, diff);
+            if (d2 < best_d2) {
+              best_d2 = d2;
+              best_cm = &cm;
+            }
           }
-        }
-        if (best_cm != nullptr) {
-          const float d_cm = std::sqrt(best_d2);
-          const float nw = 1.0f - smoothstep01(0.0f, nrm_weld_r, d_cm);
-          nn = norm3(nn * (1.0f - nw) + best_cm->nrm * nw);
-          // Phase K9/K19 Synchronized Lower-Neck Rig Skinning: match `Skin_IntegumentTorso` joint weights across the
-          // lower neck (`d < 26 mm`) and smoothly feather BOTH direct and swapped `(jid_a, jid_b)` pairs up to `48 mm`
-          // so head roll/yaw (`Kira -2.6 deg`) NEVER creates a skinning shear crease across the anterior neck!
-          if (d_cm < 0.026f * h_scale) {
-            head_mesh.vertex_joint_id[i] = best_cm->jid_a;
-            head_mesh.vertex_joint_id_b[i] = best_cm->jid_b;
-            head_mesh.vertex_joint_w_a[i] = best_cm->w_a;
-          } else if (d_cm < nrm_weld_r) {
-            const float jw = 1.0f - smoothstep01(0.026f * h_scale, nrm_weld_r, d_cm);
-            if (head_mesh.vertex_joint_id[i] == best_cm->jid_a && head_mesh.vertex_joint_id_b[i] == best_cm->jid_b) {
-              head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + best_cm->w_a * jw;
-            } else if (head_mesh.vertex_joint_id[i] == best_cm->jid_b && head_mesh.vertex_joint_id_b[i] == best_cm->jid_a) {
-              head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + (1.0f - best_cm->w_a) * jw;
+          if (best_cm != nullptr) {
+            const float d_cm = std::sqrt(best_d2);
+            const float nw = 1.0f - smoothstep01(0.0f, nrm_weld_r, d_cm);
+            nn = norm3(nn * (1.0f - nw) + best_cm->nrm * nw);
+            // Phase K9/K19 Synchronized Lower-Neck Rig Skinning: match `Skin_IntegumentTorso` joint weights across the
+            // lower neck (`d < 26 mm`) and smoothly feather BOTH direct and swapped `(jid_a, jid_b)` pairs up to `48 mm`
+            // so head roll/yaw (`Kira -2.6 deg`) NEVER creates a skinning shear crease across the anterior neck!
+            if (d_cm < 0.026f * h_scale) {
+              head_mesh.vertex_joint_id[i] = best_cm->jid_a;
+              head_mesh.vertex_joint_id_b[i] = best_cm->jid_b;
+              head_mesh.vertex_joint_w_a[i] = best_cm->w_a;
+            } else if (d_cm < nrm_weld_r) {
+              const float jw = 1.0f - smoothstep01(0.026f * h_scale, nrm_weld_r, d_cm);
+              if (head_mesh.vertex_joint_id[i] == best_cm->jid_a && head_mesh.vertex_joint_id_b[i] == best_cm->jid_b) {
+                head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + best_cm->w_a * jw;
+              } else if (head_mesh.vertex_joint_id[i] == best_cm->jid_b && head_mesh.vertex_joint_id_b[i] == best_cm->jid_a) {
+                head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + (1.0f - best_cm->w_a) * jw;
+              }
             }
           }
         }
+        head_mesh.normals[i * 3u] = nn.x;
+        head_mesh.normals[i * 3u + 1u] = nn.y;
+        head_mesh.normals[i * 3u + 2u] = nn.z;
+        // Anatomical contact-cavity shading inside nostrils, orbital sulcus, ear concha, stomion & labiomental crease
+        const float w_lid = (static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
+                             static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 510.0f;
+        const float w_ear = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+        const float under_nose = std::exp(-std::pow(pts[i].x / (0.020f * h_scale), 2.0f)) *
+                                 std::exp(-std::pow((pts[i].y - (nose_tip.y - 0.006f * h_scale)) / (0.0105f * h_scale), 2.0f)) *
+                                 clamp01(-nn.y);
+        const float stomion_c = std::exp(-std::pow(pts[i].x / (0.028f * h_scale), 2.0f)) *
+                                std::exp(-std::pow((pts[i].y - mouth_ctr.y) / (0.0038f * h_scale), 2.0f)) *
+                                smoothstep01(mouth_ctr.z - 0.012f * h_scale, mouth_ctr.z + 0.010f * h_scale, pts[i].z);
+        const float under_lip = std::exp(-std::pow(pts[i].x / (0.022f * h_scale), 2.0f)) *
+                                std::exp(-std::pow((pts[i].y - (mouth_ctr.y - 0.014f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
+                                clamp01(-nn.y);
+        const float ao = clampf(0.96f - 0.20f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
+                                0.36f * under_nose - 0.09f * stomion_c - 0.05f * under_lip, 0.46f, 0.98f);
+        head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
       }
-      head_mesh.normals[i * 3u] = nn.x;
-      head_mesh.normals[i * 3u + 1u] = nn.y;
-      head_mesh.normals[i * 3u + 2u] = nn.z;
-      // Anatomical contact-cavity shading inside nostrils, orbital sulcus, ear concha, stomion & labiomental crease
-      const float w_lid = (static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
-                           static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 510.0f;
-      const float w_ear = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
-      const float under_nose = std::exp(-std::pow(pts[i].x / (0.020f * h_scale), 2.0f)) *
-                               std::exp(-std::pow((pts[i].y - (nose_tip.y - 0.006f * h_scale)) / (0.0105f * h_scale), 2.0f)) *
-                               clamp01(-nn.y);
-      const float stomion_c = std::exp(-std::pow(pts[i].x / (0.028f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((pts[i].y - mouth_ctr.y) / (0.0038f * h_scale), 2.0f)) *
-                              smoothstep01(mouth_ctr.z - 0.012f * h_scale, mouth_ctr.z + 0.010f * h_scale, pts[i].z);
-      const float under_lip = std::exp(-std::pow(pts[i].x / (0.022f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((pts[i].y - (mouth_ctr.y - 0.014f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
-                              clamp01(-nn.y);
-      const float ao = clampf(0.96f - 0.20f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
-                              0.36f * under_nose - 0.09f * stomion_c - 0.05f * under_lip, 0.46f, 0.98f);
-      head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
-    }
+    }, 256u);
 
     // Stage 4.13 SOTA External Ear (Auricle / Pinna) 16-Axis Genetic & Clinical Biodiversity Sculpt (morph=1, rig=1!)
+    CharacterGenotypePreset skin_cp{};
+    const bool is_hannah_skin = (opt.use_preset_identity &&
+                                 parse_character_genotype_preset(genotype.preset_id, skin_cp) &&
+                                 skin_cp == CharacterGenotypePreset::HannahMoeller);
     res.resolved_auricle = opt.auricle.override_params
                                ? opt.auricle.params_override
                                : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
+    if (is_hannah_skin && !opt.auricle.override_params &&
+        opt.auricle.preset == AuricleBiodiversityPreset::AutoFromCharacter) {
+      // Lock Hannah's pinna relief directly to left_ear_less_hair_2k.png + HEAD_3D (ignoring BODY_3D melted ear):
+      // compact 56 mm oval height, crisp smooth rolled helix, clear bifurcated antihelix, deep concha & soft lobule.
+      res.resolved_auricle.ear_length_scale = 0.00f;
+      res.resolved_auricle.ear_width_scale = 0.14f;
+      res.resolved_auricle.protrusion_angle_deg = 13.6f;
+      res.resolved_auricle.helix_roll_01 = 0.90f;
+      res.resolved_auricle.antihelix_prominence = 0.82f;
+      res.resolved_auricle.concha_depth = 0.84f;
+      res.resolved_auricle.earlobe_attachment_01 = 0.30f;
+      res.resolved_auricle.earlobe_size = 0.08f;
+    }
     res.auricle_report = sculpt_auricle_biodiversity_on_face(head_mesh, *atlas, genome, res.resolved_auricle);
+
+    // Strictly HannahMoeller rim-preserving C2 helix-edge fairing (dissolves any residual jagged outer helix
+    // vertices while keeping antihelix, scapha, concha, tragus and lobule curvature crisp and smooth).
+    if (is_hannah_skin && head_mesh.positions.size() == nv * 3u && head_mesh.normals.size() == nv * 3u) {
+      std::vector<std::vector<uint32_t>> ear_adj(nv);
+      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
+        const uint32_t a = head_mesh.indices[t];
+        const uint32_t b = head_mesh.indices[t + 1u];
+        const uint32_t c = head_mesh.indices[t + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        const float wa = static_cast<float>(atlas->facs_weights[a * 8u + 7u]) / 255.0f;
+        const float wb = static_cast<float>(atlas->facs_weights[b * 8u + 7u]) / 255.0f;
+        const float wc = static_cast<float>(atlas->facs_weights[c * 8u + 7u]) / 255.0f;
+        if (wa < 0.05f && wb < 0.05f && wc < 0.05f) continue;
+        ear_adj[a].push_back(b); ear_adj[a].push_back(c);
+        ear_adj[b].push_back(a); ear_adj[b].push_back(c);
+        ear_adj[c].push_back(a); ear_adj[c].push_back(b);
+      }
+      std::vector<float> tmp_p = head_mesh.positions;
+      constexpr float kRimTaubin[2] = {0.22f, -0.18f};
+      for (int cyc = 0; cyc < 2; ++cyc) {
+        for (float lam : kRimTaubin) {
+          tmp_p = head_mesh.positions;
+          for (size_t i = 0u; i < nv; ++i) {
+            if (is_collar_v[i] || ear_adj[i].empty()) continue;
+            const float we = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+            if (we < 0.22f) continue;
+            const float fw_rim = smoothstep01(0.22f, 0.72f, we);
+            float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
+            for (uint32_t nb : ear_adj[i]) {
+              sx_a += head_mesh.positions[nb * 3u];
+              sy_a += head_mesh.positions[nb * 3u + 1u];
+              sz_a += head_mesh.positions[nb * 3u + 2u];
+            }
+            const float inv_n = 1.0f / static_cast<float>(ear_adj[i].size());
+            const float k = lam * fw_rim;
+            tmp_p[i * 3u]      = head_mesh.positions[i * 3u]      + (sx_a * inv_n - head_mesh.positions[i * 3u])      * k;
+            tmp_p[i * 3u + 1u] = head_mesh.positions[i * 3u + 1u] + (sy_a * inv_n - head_mesh.positions[i * 3u + 1u]) * k;
+            tmp_p[i * 3u + 2u] = head_mesh.positions[i * 3u + 2u] + (sz_a * inv_n - head_mesh.positions[i * 3u + 2u]) * k;
+          }
+          head_mesh.positions.swap(tmp_p);
+        }
+      }
+      // Recompute smooth area-weighted normals strictly across faired ear vertices
+      std::vector<V3> ear_n(nv, {0.0f, 0.0f, 0.0f});
+      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
+        const uint32_t a = head_mesh.indices[t];
+        const uint32_t b = head_mesh.indices[t + 1u];
+        const uint32_t c = head_mesh.indices[t + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        if (ear_adj[a].empty() && ear_adj[b].empty() && ear_adj[c].empty()) continue;
+        const V3 pa{head_mesh.positions[a * 3u], head_mesh.positions[a * 3u + 1u], head_mesh.positions[a * 3u + 2u]};
+        const V3 pb{head_mesh.positions[b * 3u], head_mesh.positions[b * 3u + 1u], head_mesh.positions[b * 3u + 2u]};
+        const V3 pc{head_mesh.positions[c * 3u], head_mesh.positions[c * 3u + 1u], head_mesh.positions[c * 3u + 2u]};
+        const V3 fn = cross3(pb - pa, pc - pa);
+        ear_n[a] = ear_n[a] + fn;
+        ear_n[b] = ear_n[b] + fn;
+        ear_n[c] = ear_n[c] + fn;
+      }
+      for (size_t i = 0u; i < nv; ++i) {
+        if (ear_adj[i].empty() || len3(ear_n[i]) <= 1e-10f) continue;
+        const V3 nn = norm3(ear_n[i]);
+        head_mesh.normals[i * 3u] = nn.x;
+        head_mesh.normals[i * 3u + 1u] = nn.y;
+        head_mesh.normals[i * 3u + 2u] = nn.z;
+      }
+
+      // Strictly HannahMoeller C2 sub-lateral-canthal malar transition fairing (dissolves any residual
+      // vertical normal step directly below the outer canthus while keeping eyelid rim & globe clearance locked).
+      const float st_sc = h_scale * 1.095f;
+      const float r_globe_min = (0.01245f + 0.00148f) * st_sc;
+      std::vector<float> canth_w(nv, 0.0f);
+      std::vector<uint8_t> canth_hit(nv, 0u);
+      for (size_t i = 0u; i < nv; ++i) {
+        if (is_collar_v[i]) continue;
+        const V3 p{head_mesh.positions[i * 3u], head_mesh.positions[i * 3u + 1u], head_mesh.positions[i * 3u + 2u]};
+        const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
+        const V3 eye_lm = (sx >= 0.0f) ? eye_l : eye_r;
+        const V3 ec = eye_lm + V3{sx * 0.00035f * st_sc, 0.00035f * st_sc, 0.00385f * st_sc};
+        const float dx_e = (p.x - ec.x) * sx;
+        const float dy_e = p.y - ec.y;
+        const float dz_e = p.z - ec.z;
+        if (dx_e < 0.0085f * st_sc || dx_e > 0.0255f * st_sc ||
+            dy_e < -0.0175f * st_sc || dy_e > 0.0025f * st_sc || dz_e < 0.0005f * st_sc) continue;
+        const float w_lid = std::max(atlas->facs_weights[i * 8u + 1u], atlas->facs_weights[i * 8u + 2u]) / 255.0f;
+        const float rim_safe = 1.0f - smoothstep01(0.66f, 0.84f, w_lid);
+        const float wx = smoothstep01(0.0085f * st_sc, 0.0130f * st_sc, dx_e) *
+                         (1.0f - smoothstep01(0.0185f * st_sc, 0.0255f * st_sc, dx_e));
+        const float wy = smoothstep01(-0.0175f * st_sc, -0.0115f * st_sc, dy_e) *
+                         (1.0f - smoothstep01(-0.0020f * st_sc, 0.0025f * st_sc, dy_e));
+        const float wz = smoothstep01(0.0005f * st_sc, 0.0030f * st_sc, dz_e);
+        const float fw = wx * wy * wz * rim_safe;
+        if (fw > 1e-3f) {
+          canth_w[i] = fw;
+          canth_hit[i] = 1u;
+        }
+      }
+      std::vector<std::vector<uint32_t>> canth_adj(nv);
+      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
+        const uint32_t a = head_mesh.indices[t];
+        const uint32_t b = head_mesh.indices[t + 1u];
+        const uint32_t c = head_mesh.indices[t + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        if (!canth_hit[a] && !canth_hit[b] && !canth_hit[c]) continue;
+        canth_adj[a].push_back(b); canth_adj[a].push_back(c);
+        canth_adj[b].push_back(a); canth_adj[b].push_back(c);
+        canth_adj[c].push_back(a); canth_adj[c].push_back(b);
+      }
+      constexpr float kCanthTaubin[2] = {0.34f, -0.28f};
+      for (int cyc = 0; cyc < 3; ++cyc) {
+        for (float lam : kCanthTaubin) {
+          tmp_p = head_mesh.positions;
+          for (size_t i = 0u; i < nv; ++i) {
+            if (canth_w[i] <= 1e-3f || canth_adj[i].empty()) continue;
+            float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
+            for (uint32_t nb : canth_adj[i]) {
+              sx_a += head_mesh.positions[nb * 3u];
+              sy_a += head_mesh.positions[nb * 3u + 1u];
+              sz_a += head_mesh.positions[nb * 3u + 2u];
+            }
+            const float inv_n = 1.0f / static_cast<float>(canth_adj[i].size());
+            const float k = lam * canth_w[i];
+            V3 np{head_mesh.positions[i * 3u]      + (sx_a * inv_n - head_mesh.positions[i * 3u])      * k,
+                  head_mesh.positions[i * 3u + 1u] + (sy_a * inv_n - head_mesh.positions[i * 3u + 1u]) * k,
+                  head_mesh.positions[i * 3u + 2u] + (sz_a * inv_n - head_mesh.positions[i * 3u + 2u]) * k};
+            // Preserve Gullstrand eyeball non-penetration clearance strictly
+            const float sx = (np.x >= 0.0f) ? 1.0f : -1.0f;
+            const V3 eye_lm = (sx >= 0.0f) ? eye_l : eye_r;
+            const V3 ec = eye_lm + V3{sx * 0.00035f * st_sc, 0.00035f * st_sc, 0.00385f * st_sc};
+            const V3 rel = np - ec;
+            const float rn = len3(rel);
+            if (rn > 1e-5f && rn < r_globe_min) {
+              np = ec + rel * (r_globe_min / rn);
+            }
+            tmp_p[i * 3u] = np.x; tmp_p[i * 3u + 1u] = np.y; tmp_p[i * 3u + 2u] = np.z;
+          }
+          head_mesh.positions.swap(tmp_p);
+        }
+      }
+      std::vector<V3> canth_n(nv, {0.0f, 0.0f, 0.0f});
+      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
+        const uint32_t a = head_mesh.indices[t];
+        const uint32_t b = head_mesh.indices[t + 1u];
+        const uint32_t c = head_mesh.indices[t + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        if (canth_adj[a].empty() && canth_adj[b].empty() && canth_adj[c].empty()) continue;
+        const V3 pa{head_mesh.positions[a * 3u], head_mesh.positions[a * 3u + 1u], head_mesh.positions[a * 3u + 2u]};
+        const V3 pb{head_mesh.positions[b * 3u], head_mesh.positions[b * 3u + 1u], head_mesh.positions[b * 3u + 2u]};
+        const V3 pc{head_mesh.positions[c * 3u], head_mesh.positions[c * 3u + 1u], head_mesh.positions[c * 3u + 2u]};
+        const V3 fn = cross3(pb - pa, pc - pa);
+        canth_n[a] = canth_n[a] + fn;
+        canth_n[b] = canth_n[b] + fn;
+        canth_n[c] = canth_n[c] + fn;
+      }
+      for (size_t i = 0u; i < nv; ++i) {
+        if (canth_adj[i].empty() || len3(canth_n[i]) <= 1e-10f) continue;
+        const V3 nn = norm3(canth_n[i]);
+        head_mesh.normals[i * 3u] = nn.x;
+        head_mesh.normals[i * 3u + 1u] = nn.y;
+        head_mesh.normals[i * 3u + 2u] = nn.z;
+      }
+    }
 
     // Stage 4.14 SOTA 14-Axis GWAS External Nasal Biodiversity Sculpt (morph=1, rig=1, updates live `nose_tip`!)
     res.resolved_nasal = opt.nasal.override_params
                              ? opt.nasal.params_override
                              : evaluate_nasal_biodiversity(genome, genotype, opt.nasal.preset, opt.nasal.disease_stack,
                                                            opt.nasal.crying_tear_intensity_01);
+    if (is_hannah_skin && !opt.nasal.override_params &&
+        opt.nasal.preset == NasalBiodiversityPreset::AutoFromCharacter) {
+      // Lock Hannah's nasal pyramid to Side_right_head-part_best_skin_8k.png + HEAD_3D:
+      // straighter slender dorsal bridge, delicate refined non-drooping tip & crisp subtle alar crease.
+      res.resolved_nasal.nasal_length = -0.02f;
+      res.resolved_nasal.bridge_height = 0.02f;
+      res.resolved_nasal.radix_depth = 0.06f;
+      res.resolved_nasal.dorsal_profile = -0.10f;
+      res.resolved_nasal.bridge_width = -0.30f;
+      res.resolved_nasal.tip_projection = -0.02f;
+      res.resolved_nasal.tip_rotation_deg = 3.2f;
+      res.resolved_nasal.tip_width_bulbous = -0.34f;
+      res.resolved_nasal.alar_width = -0.14f;
+      res.resolved_nasal.alar_flare = -0.10f;
+      res.resolved_nasal.columella_show = 0.08f;
+    }
     res.nasal_report = sculpt_nasal_biodiversity_on_face(head_mesh, *atlas, genome, res.resolved_nasal, res.live_landmarks);
 
     res.total_vertices_added += nv;
@@ -531,14 +779,16 @@ void FaceHeadState::build_oral_cavity_layer() {
       for (auto& part : skel.parts) {
         if (part.name != "UpperDentition16" && part.name != "LowerDentition16") continue;
         const size_t pnv = part.positions.size() / 3u;
-        for (size_t i = 0u; i < pnv; ++i) {
-          const float px = part.positions[i * 3u];
-          const float ax_d = std::fabs(px);
-          const float premolar_w = smoothstep01(0.014f * h_scale, 0.028f * h_scale, ax_d) *
-                                   (1.0f - smoothstep01(0.032f * h_scale, 0.042f * h_scale, ax_d));
-          part.positions[i * 3u] = px * 1.052f;
-          part.positions[i * 3u + 2u] += 0.0010f * premolar_w * h_scale;
-        }
+        bs::parallel_for_range(0u, pnv, [&](size_t beg, size_t end) {
+          for (size_t i = beg; i < end; ++i) {
+            const float px = part.positions[i * 3u];
+            const float ax_d = std::fabs(px);
+            const float premolar_w = smoothstep01(0.014f * h_scale, 0.028f * h_scale, ax_d) *
+                                     (1.0f - smoothstep01(0.032f * h_scale, 0.042f * h_scale, ax_d));
+            part.positions[i * 3u] = px * 1.052f;
+            part.positions[i * 3u + 2u] += 0.0010f * premolar_w * h_scale;
+          }
+        }, 256u);
       }
     }
     ProceduralBoneMesh oral{};

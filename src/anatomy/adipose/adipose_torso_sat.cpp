@@ -21,6 +21,7 @@
 #include "anatomy/envelope_3d_field.h"
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 namespace adipose_detail {
@@ -28,6 +29,18 @@ namespace adipose_detail {
 // Forward declaration for clean-slate Hannah upper-body, arms, clavicles, back & bust sculpt
 // (defined in `adipose_mammary_and_assembly.cpp` to keep both translation units modular).
 void refine_hannah_upper_body_sat(
+    std::vector<V3>& pts_sat,
+    const std::vector<V3>& nrm_sat,
+    const std::vector<uint8_t>& pr_clean,
+    const std::vector<uint8_t>& is_cuff,
+    const std::vector<float>& cuff_w,
+    const std::vector<std::vector<uint32_t>>& adj,
+    float st_scale,
+    std::vector<float>& extra_shadow);
+
+// Forward declaration for clean-slate Hannah lower-body knees, calves, ankles & gluteal sculpt
+// (defined in `adipose_body_envelope.cpp` to keep both translation units modular).
+void refine_hannah_lower_body_and_glute_sat(
     std::vector<V3>& pts_sat,
     const std::vector<V3>& nrm_sat,
     const std::vector<uint8_t>& pr_clean,
@@ -129,7 +142,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               const float t = clamp01(static_cast<float>(ring_dist[i]) / 3.5f);
               cuff_w[i] = t * t * (3.0f - 2.0f * t);
             }
-            for (size_t i = 0; i < nv; ++i) {
+            bs::parallel_for(0u, nv, [&](size_t i) {
               const V3 pb{
                   atlas->pos_female[i * 3u + 0u] * st_scale,
                   atlas->pos_female[i * 3u + 1u] * st_scale,
@@ -139,16 +152,16 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               const auto d = eval_clean_slate_3d_body_disp(
                   cs_field, pb.x, pb.y, pb.z, pr_clean[i], st_scale, cuff_w[i]);
               pts_sat[i] = V3{pf[0] + d[0], pf[1] + d[1], pf[2] + d[2]};
-            }
+            }, 64u);
             for (int fp = 0; fp < 2; ++fp) {
               std::vector<V3> nxt = pts_sat;
-              for (size_t i = 0; i < nv; ++i) {
-                if (is_cuff[i] || adj[i].empty()) continue;
+              bs::parallel_for(0u, nv, [&](size_t i) {
+                if (is_cuff[i] || adj[i].empty()) return;
                 V3 avg{0.0f, 0.0f, 0.0f};
                 for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
                 avg = avg * (1.0f / static_cast<float>(adj[i].size()));
                 nxt[i] = pts_sat[i] + (avg - pts_sat[i]) * (0.16f * cuff_w[i]);
-              }
+              }, 256u);
               pts_sat.swap(nxt);
             }
             for (size_t i = 0; i < nv; ++i) {
@@ -158,6 +171,9 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
             if (genome.preset_id == "hannah_moeller") {
               refine_hannah_upper_body_sat(
+                  pts_sat, n_anthro, pr_clean, is_cuff, cuff_w, adj, st_scale, imf_shadow);
+              n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
+              refine_hannah_lower_body_and_glute_sat(
                   pts_sat, n_anthro, pr_clean, is_cuff, cuff_w, adj, st_scale, imf_shadow);
               n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
             }
@@ -195,7 +211,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           n_anthro = compute_mesh_normals(p_anthro, atlas->indices);
           // Match divergence-free posterior-trunk direction on `n_anthro` so lumbar/spinal SAT displacement
           // NEVER develops horizontal waist or vertical midline swallowtail folds!
-          for (size_t i = 0; i < nv; ++i) {
+          bs::parallel_for(0u, nv, [&](size_t i) {
             if (pr_clean[i] == 0u && p_anthro[i].z < -0.015f * st_scale &&
                 p_anthro[i].y > 0.82f * st_scale && p_anthro[i].y < 1.50f * st_scale) {
               n_anthro[i].y *= 0.18f;
@@ -203,7 +219,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               if (p_anthro[i].x < -0.004f * st_scale && n_anthro[i].x > 0.0f) n_anthro[i].x = 0.0f;
               if (len3(n_anthro[i]) > 1e-5f) n_anthro[i] = norm3(n_anthro[i]);
             }
-          }
+          }, 512u);
           // Decompose live musculoskeletal displacement relative to lean reference (plus regional
           // skin+lean-SAT baseline offset so average-SMMI adults sit at exact ANSUR II girths!)
           // into macro girth change (`s_macro`) vs fine muscular relief (`s_detail`), with full
@@ -215,7 +231,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           // At constant BF%, fat mass scales with lean mass (`m_fat = m_lean * BF/(1-BF)`),
           // producing a subtle physical volume shift proportional to `(smmi/smmi_ref)^0.30 - 1` (0 at baseline!).
           const float smmi_mass_shift_m = (std::pow(smmi_cur / smmi_ref, 0.30f) - 1.0f) * (0.018f + 0.045f * bf) * st_scale;
-          for (size_t i = 0; i < nv; ++i) {
+          bs::parallel_for(0u, nv, [&](size_t i) {
             const uint8_t sid = atlas->sat_region_id[i];
             float lean_neutral = 0.0088f * st_scale;
             if (sid == 10u || sid == 11u) lean_neutral = 0.0012f * st_scale;
@@ -224,17 +240,17 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             s_fas_rel[i] = std::clamp(dot3(pts_fas[i] - p_ref[i], n_anthro[i]) + lean_neutral,
                                       -0.060f * st_scale, 0.068f * st_scale);
             t_anthro[i] = std::max(0.0012f, dot3(p_anthro[i] - pts_fas[i], n_anthro[i]));
-          }
+          }, 512u);
           std::vector<float> s_macro = s_fas_rel;
           const int macro_passes = static_cast<int>(std::clamp(std::lround(7.0f + bf * 20.0f), 7L, 16L));
           for (int p = 0; p < macro_passes; ++p) {
             std::vector<float> nxt = s_macro;
-            for (size_t i = 0; i < nv; ++i) {
-              if (adj[i].empty()) continue;
+            bs::parallel_for(0u, nv, [&](size_t i) {
+              if (adj[i].empty()) return;
               float sum = s_macro[i] * 2.0f;
               for (uint32_t nb : adj[i]) sum += s_macro[nb];
               nxt[i] = sum / static_cast<float>(adj[i].size() + 2u);
-            }
+            }, 256u);
             s_macro.swap(nxt);
           }
 
@@ -253,7 +269,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           const bool is_kira_sat  = (genome.preset_id == "kira_neumann");
           const bool is_lukas_sat = (genome.preset_id == "lukas_weber");
 
-          for (size_t i = 0; i < nv; ++i) {
+          bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+          for (size_t i = b; i < e; ++i) {
             const uint8_t pr = pr_clean[i];
             const uint8_t sid = atlas->sat_region_id[i];
             const float lm = static_cast<float>(atlas->landmark_thin[i]) / 255.0f;
@@ -652,6 +669,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             if (pr == 4u && cand.x > -leg_min_x) cand.x = -leg_min_x;
             pts_sat[i] = cand;
           }
+          }, 128u);
 
           // Whole-body 4-view C2 parametric silhouette sculpting (strictly 0.0 at neutral baseline!):
           // Corrects BENV0002 sagittal swayback/pelvis recession, flat athletic anterior abdomen, deep lumbar
@@ -675,7 +693,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               const float cyph_gain = std::max(waist_pull, 0.70f * glute_gain);
               const float hip_ant_gain = std::max(gyn_neg, 0.80f * hourglass);
               const float hip_lat_gain = std::max(gyn_neg, 0.70f * glute_gain);
-              for (size_t i = 0; i < nv; ++i) {
+              bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+              for (size_t i = b; i < e; ++i) {
                 if (is_cuff[i]) continue;
                 const uint8_t pr = pr_clean[i];
                 const V3& p = pts_sat[i];
@@ -777,13 +796,15 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                   if (pr == 4u && pts_sat[i].x > -leg_min_x_s) pts_sat[i].x = -leg_min_x_s;
                 }
               }
+              }, 128u);
             }
           }
 
           // Sabina Steinbach Sommer (#22 SabineSova2) 4-view C2 silhouette refinement (MAE 15.32 -> 2.82 mm):
           // Strictly isolated to preset_id == "sabine_sova2", C2-smooth, preserving min_clear & leg_min_x_sb.
           if (genome.preset_id == "sabine_sova2") {
-            for (size_t i = 0; i < nv; ++i) {
+            bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
               if (is_cuff[i]) continue;
               const uint8_t pr = pr_clean[i];
               if (pr != 0u && pr != 3u && pr != 4u) continue;
@@ -882,6 +903,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 if (pr == 4u && pts_sat[i].x > -leg_min_x_sb) pts_sat[i].x = -leg_min_x_sb;
               }
             }
+            }, 128u);
           }
 
           // Hannah Moeller (#07) 3D full-body C2 refinement calibrated against 35K Hunyuan3D body scan & 2K swimsuit refs:
@@ -889,7 +911,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           if (genome.preset_id == "hannah_moeller") {
             const BodyEnvelope3DField env3d = make_hannah_3d_body_field();
             const float inv_sc = 1.0f / std::max(0.5f, st_scale);
-            for (size_t i = 0; i < nv; ++i) {
+            bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
               if (is_cuff[i]) continue;
               const uint8_t pr = pr_clean[i];
               const V3& p = pts_sat[i];
@@ -959,6 +982,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 if (pr == 4u && pts_sat[i].x > -leg_min_x_h) pts_sat[i].x = -leg_min_x_h;
               }
             }
+            }, 128u);
           }
 
           // Pure-positive organic Laplacian polish (ZERO negative-Taubin star puckering around male nipples,
@@ -970,7 +994,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           for (int p = 0; p < n_relax + n_arm_polish; ++p) {
             const bool arms_only = (p >= n_relax);
             std::vector<V3> nxt = pts_sat;
-            for (size_t i = 0; i < nv; ++i) {
+            bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
               if (is_cuff[i] || adj[i].empty()) continue;
               if (arms_only && pr_clean[i] != 1u && pr_clean[i] != 2u) continue;
               const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
@@ -992,6 +1017,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               if (pr_clean[i] == 4u && cand.x > -leg_min_x) cand.x = -leg_min_x;
               nxt[i] = cand;
             }
+            }, 256u);
             pts_sat.swap(nxt);
           }
 
@@ -1017,7 +1043,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             }
             for (int sp = 0; sp < 8; ++sp) {
               auto nxt = pts_sat;
-              for (size_t i = 0; i < nv; ++i) {
+              bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+              for (size_t i = b; i < e; ++i) {
                 if (!sh_seam[i] || adj[i].empty()) continue;
                 V3 avg{0.0f, 0.0f, 0.0f};
                 for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
@@ -1027,6 +1054,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 if (d_fas < min_clear[i]) cand = cand + n_anthro[i] * (min_clear[i] - d_fas);
                 nxt[i] = cand;
               }
+              }, 256u);
               pts_sat.swap(nxt);
             }
           }
@@ -1090,7 +1118,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             if (y_crotch > 1e5f) y_crotch = sym_c.y - 0.058f * st_scale;
 
             std::vector<uint8_t> in_peri_zone(nv, 0u);
-            for (size_t i = 0; i < nv; ++i) {
+            bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
               if (pr_clean[i] != 0u) continue;
               const V3& p = pts_sat[i];
               const float ax = std::fabs(p.x);
@@ -1149,11 +1178,13 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 pts_sat[i] = cand;
               }
             }
+            }, 256u);
             // 4 smooth localized relaxation passes across the pubic-inguinal zone (softens sharp donor
             // inguinocrural fold pinches while preserving the crisp midline rima pudendi cleft!)
             for (int ps = 0; ps < 4; ++ps) {
               std::vector<V3> nxt = pts_sat;
-              for (size_t i = 0; i < nv; ++i) {
+              bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+              for (size_t i = b; i < e; ++i) {
                 if (!in_peri_zone[i] || is_cuff[i] || adj[i].empty()) continue;
                 V3 avg{0.0f, 0.0f, 0.0f};
                 for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
@@ -1165,6 +1196,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 if (d_fas < loc_floor) cand = cand + n_anthro[i] * (loc_floor - d_fas);
                 nxt[i] = cand;
               }
+              }, 256u);
               pts_sat.swap(nxt);
             }
           }
@@ -1213,7 +1245,7 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
         } else {
           // Legacy BENV0001 fallback path
           std::vector<float> sat_thick(nv, 0.005f);
-          for (size_t i = 0; i < nv; ++i) {
+          bs::parallel_for(0u, nv, [&](size_t i) {
             const float lm = static_cast<float>(atlas->landmark_thin[i]) / 255.0f;
             const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
             float t = eval_manifold_sat_thickness_m(
@@ -1224,16 +1256,16 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               t = std::min(t, 0.0045f);
             }
             sat_thick[i] = t;
-          }
+          }, 256u);
           for (int p = 0; p < 4; ++p) {
             std::vector<float> nxt = sat_thick;
-            for (size_t i = 0; i < nv; ++i) {
-              if (adj[i].empty()) continue;
+            bs::parallel_for(0u, nv, [&](size_t i) {
+              if (adj[i].empty()) return;
               float sum = sat_thick[i] * 2.0f;
               for (uint32_t nb : adj[i]) sum += sat_thick[nb];
               const float avg = sum / static_cast<float>(adj[i].size() + 2u);
               nxt[i] = is_cuff[i] ? std::min(avg, 0.0020f) : avg;
-            }
+            }, 256u);
             sat_thick.swap(nxt);
           }
           for (size_t i = 0; i < nv; ++i) {
@@ -1243,7 +1275,8 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
           for (int p = 0; p < n_relax; ++p) {
             for (int step = 0; step < 2; ++step) {
               std::vector<V3> nxt = pts_sat;
-              for (size_t i = 0; i < nv; ++i) {
+              bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+              for (size_t i = b; i < e; ++i) {
                 if (is_cuff[i] || adj[i].empty()) continue;
                 const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
                 const float base_l = (0.33f + 0.10f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.72f * cr);
@@ -1258,12 +1291,14 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 if (atlas->part_region[i] == 4u && cand.x > -0.0025f) cand.x = -0.0025f;
                 nxt[i] = cand;
               }
+              }, 256u);
               pts_sat.swap(nxt);
             }
           }
           if (!is_male && do_mam && mam_proj > 0.001f) {
             std::vector<float> b_mask(nv, 0.0f);
-            for (size_t i = 0; i < nv; ++i) {
+            bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
               if (atlas->part_region[i] != 0u || pts_sat[i].z < -0.01f || nrm_fas[i].z < 0.18f) continue;
               const float s = (pts_sat[i].x >= 0.0f) ? 1.0f : -1.0f;
               const float cx = s * mam_x_off;
@@ -1288,16 +1323,17 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 }
               }
             }
+            }, 256u);
             for (int bp = 0; bp < 2; ++bp) {
               for (float lam : {0.34f, -0.35f}) {
                 std::vector<V3> nxt = pts_sat;
-                for (size_t i = 0; i < nv; ++i) {
-                  if (b_mask[i] < 0.01f || is_cuff[i] || adj[i].empty()) continue;
+                bs::parallel_for(0u, nv, [&](size_t i) {
+                  if (b_mask[i] < 0.01f || is_cuff[i] || adj[i].empty()) return;
                   V3 avg{0.0f, 0.0f, 0.0f};
                   for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
                   avg = avg * (1.0f / static_cast<float>(adj[i].size()));
                   nxt[i] = pts_sat[i] + (avg - pts_sat[i]) * (lam * (0.45f + 0.55f * b_mask[i]));
-                }
+                }, 256u);
                 pts_sat.swap(nxt);
               }
             }

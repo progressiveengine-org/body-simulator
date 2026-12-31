@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton_mesh.h"
+#include "core/parallel_for.h"
 #include "anatomy/skeleton_micro_bones.h"
 #include "anatomy/skeleton_pathology.h"
 #include "anatomy/skeleton_sdf_math.h"
@@ -96,7 +97,7 @@ ProceduralBoneMesh extract_sdf_mesh(
   }
   if (active_bricks.empty()) return mesh;
 
-  const unsigned num_threads = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
+  const unsigned num_threads = static_cast<unsigned>(std::max<size_t>(1u, bs::default_num_threads()));
   std::vector<LocalChunk> chunks(num_threads);
   std::atomic<size_t> next_brick{0};
 
@@ -1155,7 +1156,7 @@ std::vector<uint8_t> render_synthetic_skeleton_xray(
   std::vector<double> row_sums(h, 0.0);
   std::vector<uint64_t> row_counts(h, 0);
 
-  const unsigned num_threads = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
+  const unsigned num_threads = static_cast<unsigned>(std::max<size_t>(1u, bs::default_num_threads()));
   std::vector<std::thread> workers;
   for (unsigned t = 0; t < num_threads; ++t) {
     workers.emplace_back([&, t]() {

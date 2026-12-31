@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v257)"
+        description: "Render tag (e.g. v258)"
         type: string
-        default: "v257"
+        default: "v258"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
@@ -223,7 +223,7 @@ jobs:
 
       - name: Render single hero shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v257' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v258' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -267,7 +267,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 4x1 macros, swimwear audit, 2x4 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v257' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v258' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}

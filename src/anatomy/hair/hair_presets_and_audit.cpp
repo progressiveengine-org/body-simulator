@@ -101,12 +101,12 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
     b_lin = std::clamp(b_lin * 1.18f, 0.024f, 0.072f);
   } else if (genotype.preset_id == "hannah_moeller") {
     if (genotype.age_years < 60.0) {
-      // Hannah Moeller (#07, age < 60y) sunlit Scandinavian golden-ash blonde reflectance calibration:
-      // lifts olive-brown cast into balanced champagne-gold R/G & crisp ash B while keeping linear
-      // luminance ~0.252 inside [0.240..0.254] so both `blonde_01=1.0` and `ash_blonde=1.0` cleanly!
-      r_lin = std::clamp(r_lin * 1.175f, 0.312f, 0.336f);
-      g_lin = std::clamp(g_lin * 1.165f, 0.228f, 0.244f);
-      b_lin = std::clamp(b_lin * 1.210f, 0.152f, 0.176f);
+      // Hannah Moeller (#07, age < 60y) warm Scandinavian medium honey-ash blonde calibration:
+      // rich honey-ash warmth (`r ~ 0.300, g ~ 0.210, b ~ 0.118`, L ~ 0.222 -> -12% vs bleached platinum,
+      // keeping `ash_blonde=1.0` and `blonde_01~0.96` active with golden highlights & zero espresso/platinum cast!).
+      r_lin = std::clamp(r_lin * 1.085f, 0.295f, 0.304f);
+      g_lin = std::clamp(g_lin * 1.022f, 0.206f, 0.213f);
+      b_lin = std::clamp(b_lin * 0.872f, 0.113f, 0.122f);
     } else {
       // Preserve exact baseline reflectance for >= 60y geriatric silvering path (`hair_assembly.cpp`).
       r_lin = std::clamp(r_lin * 1.12f, 0.295f, 0.345f);
@@ -121,8 +121,8 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
                    : (gp.hair_curl == HairCurlClass::Type2A || gp.hair_curl == HairCurlClass::Type2B) ? 0.30f
                                                                                                        : 0.36f;
   if (genotype.preset_id == "hannah_moeller") {
-    // Silky sunlit Scandinavian blonde cuticle sheen (plush brushed texture for young Hannah < 60y).
-    curl_rough = (genotype.age_years < 60.0) ? 0.245f : 0.235f;
+    // Silky Scandinavian honey-ash blonde cuticle sheen (natural soft luster for young Hannah < 60y).
+    curl_rough = (genotype.age_years < 60.0) ? 0.235f : 0.235f;
   }
   u.hair_color = {r_lin, g_lin, b_lin, eum};
   u.hair_params = {phe, gray, curl_rough, 3.6f};

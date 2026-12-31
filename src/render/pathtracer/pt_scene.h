@@ -42,6 +42,7 @@ enum class PtHdriPreset : uint8_t {
   CourtyardAfternoon = 5u, // Late-afternoon 27-deg warm golden sun (upper-right) + pale blue sky fill (Lukas!)
   ClinicDaylight = 6u,     // Soft 6300K cool overcast daylight flooding from viewer-left clinic windows (Hannah!)
   SkateparkSunny = 7u,     // Warm afternoon German summer sun from viewer-left + clear azure sky & concrete bounce (Kira!)
+  ApartmentDaylight = 8u,  // Crisp 5200K Scandinavian sunlight + 6800K north sky portal fill + warm oak bounce
 };
 
 enum class PtEnvPreset : uint8_t {
@@ -49,6 +50,7 @@ enum class PtEnvPreset : uint8_t {
   CourtyardLukas = 1u,  // Real 3D German Rathaus/school concrete courtyard, steps, birch trees & pedestrians
   ClinicHannah = 2u,    // Real 3D European clinic infirmary w/ giant left daylight windows, apothecary & trolley
   SkateparkKira = 3u,   // Real 3D sunlit German concrete skatepark ledge, coping, green trees & terracotta-roof village
+  ApartmentHannah = 4u, // Real 3D Scandinavian daylight apartment & gymnastics studio (Hannah!)
 };
 
 struct PtCamera {
@@ -136,7 +138,7 @@ struct PtScene {
   double bvh_build_ms = 0.0;
 };
 
-/// Parses a CLI HDRI environment slug (`overcast`, `golden`, `studio`, `loft`, `forest`, `urban`).
+/// Parses a CLI HDRI environment slug (`overcast`, `golden`, `studio`, `loft`, `forest`, `urban`, `apartment`).
 [[nodiscard]] bool parse_pt_hdri_preset(std::string_view slug, PtHdriPreset& out) noexcept;
 
 /// Flattens a `ProceduralSkeleton` (skin, eyes, hair, clothing, props, organs) and builds an 8-bin SAH BVH.
@@ -150,6 +152,27 @@ struct PtScene {
 
 /// Builds a `PtScene` directly from pre-built `PtTriangle` geometry (for synthetic optical/SSS unit tests!).
 [[nodiscard]] PtScene build_pathtracer_scene_from_triangles(std::vector<PtTriangle> tris);
+
+/// Per-pixel linear HDR AOV record produced by CPU or GPU path integrators for shared A-Trous denoising & AgX.
+struct PtAovPixel {
+  std::array<float, 3> radiance{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> direct_spec{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> albedo{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> normal{0.0f, 1.0f, 0.0f};
+  float depth = 0.0f;
+  float hit_mask = 0.0f;
+  float protect_spec = 0.0f;
+  float detail_edge = 0.0f;
+};
+
+/// Shared 5-pass Edge-Stopping A-Trous Wavelet Denoiser, Optical Bloom, Acutance & Filmic AgX Tone Mapper.
+/// Consumed by both the multi-threaded CPU integrator and the GLES 3.2 GPU Compute Path Tracer.
+bool finalize_pathtraced_aovs(
+    const std::vector<PtAovPixel>& aov_in,
+    const PtCamera& cam,
+    const PtRenderOptions& opt,
+    std::vector<uint8_t>& out_rgba,
+    PtRenderStats* out_stats = nullptr);
 
 /// Renders an RGBA8 sRGB photograph via multi-threaded Monte Carlo Path Tracing + A-Trous denoising.
 bool render_pathtraced_frame(

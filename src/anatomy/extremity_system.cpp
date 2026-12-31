@@ -11,6 +11,7 @@
 #include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/extremity_atlas.h"
 #include "anatomy/extremity_geriatric_90y.h"
+#include "anatomy/extremity_hannah_sculpt.h"
 #include "anatomy/skeleton_rig.h"
 
 namespace bs::anatomy {
@@ -463,7 +464,14 @@ ExtremityBuildResult attach_extremities_to_skeleton(
 
   // v255 Articulated Phalangeal Taper, Soft Volar Finger Pads, Smooth Interdigital Commissures,
   // 3D-OBJ Feminine Foot Silhouette, 5-Toe Cascade & Recessed Periungual Nail Beds (morph=1 & cuff-locked!):
-  if (!opt.preserve_morph_topology) {
+  if (!opt.preserve_morph_topology && is_hannah_3d) {
+    // Dedicated Hannah 3D-OBJ + 2K swimsuit photorealism sculpt: slender feminine phalanges,
+    // concave ankle-to-dorsum transition, medial arch vault, tapered grounded toes & flush toenails.
+    extremity_detail::sculpt_hannah_hand_phalanges_pre_curl(
+        *atlas, pts, is_cuff_v, cuff_dist, h_scale, age_f, kNailMat);
+    extremity_detail::sculpt_hannah_feet_and_toenails(
+        *atlas, pts, is_cuff_v, is_nail_rim, cuff_dist, h_scale, age_f, kNailMat);
+  } else if (!opt.preserve_morph_topology) {
     const auto n_sc = compute_vertex_normals(pts, atlas->indices);
     // 1. Hand phalanges (digits 1..5): graceful taper, subtle PIP/DIP articulation, volar pads & web slope
     for (uint8_t pid = 0u; pid <= 1u; ++pid) {
@@ -576,8 +584,14 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         const float arch_m = (1.0f - smoothstep01(0.14f, 0.56f, ux)) * arch_z * (1.0f - smoothstep01(0.016f, 0.038f, uy_m));
         pts[i].y += (0.0042f + 0.0018f * fem_youth) * arch_m * (0.45f + 0.55f * plant_w) * w_cuff * h_scale;
         const float inst_e = std::exp(-std::pow((uz - 0.52f) / 0.21f, 2.0f)) * smoothstep01(0.25f, 0.37f, uz) * (1.0f - smoothstep01(0.79f, 0.91f, uz));
-        const float inst_g = is_hannah_3d ? 0.0155f : (0.0052f * (0.45f + 0.55f * fem_youth));
+        const float inst_g = is_hannah_3d ? 0.0215f : (0.0052f * (0.45f + 0.55f * fem_youth));
         pts[i].y += inst_g * inst_e * (0.25f + 0.75f * dors_w) * w_cuff * h_scale;
+        if (is_hannah_3d) {
+          const float ant_inst = std::exp(-std::pow((uz - 0.34f) / 0.16f, 2.0f)) * smoothstep01(0.14f, 0.24f, uz) * (1.0f - smoothstep01(0.56f, 0.72f, uz)) *
+                                 smoothstep01(0.018f, 0.036f, uy_m) * smoothstep01(0.08f, 0.65f, std::max(n_sc[i].y, n_sc[i].z));
+          pts[i].z += 0.0062f * ant_inst * w_cuff * h_scale;
+          pts[i].y += 0.0036f * ant_inst * w_cuff * h_scale;
+        }
         const float bun_w = std::exp(-std::pow((uz - 0.69f) / 0.11f, 2.0f)) * (1.0f - smoothstep01(0.08f, 0.28f, ux)) * (1.0f - ger_e);
         pts[i].x += sx * (0.0032f * (0.45f + 0.55f * fem_youth) * bun_w * (0.35f + 0.65f * med_n) * w_cuff * h_scale);
         const float heel_sl = (1.0f - smoothstep01(0.08f, 0.22f, uz)) * (1.0f - smoothstep01(0.022f, 0.048f, uy_m)) * fem_youth;
@@ -678,10 +692,11 @@ ExtremityBuildResult attach_extremities_to_skeleton(
   const float base_curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
   float curl = opt.preserve_morph_topology ? base_curl : std::max({base_curl, 0.42f * ger_e, sen_curl});
   if (!opt.preserve_morph_topology && is_hannah_3d) {
-    // Natural graceful relaxed resting finger cascade matching the 3D full-body OBJ & 2K swimsuit hands 1:1.
-    curl = std::max(curl, 0.82f);
-  }
-  if (curl > 0.01f) {
+    // Dedicated Hannah local-axis resting finger cascade, balanced close adduction, relaxed vertical
+    // thumb, rigid-nail DIP flexion, flush seated fingernails & cuff-locked natural wrist pronation.
+    extremity_detail::pose_hannah_hands_and_seat_nails(
+        *atlas, pts, is_cuff_v, is_nail_rim, cuff_dist, h_scale, age_f, curl, kNailMat);
+  } else if (curl > 0.01f) {
     for (uint8_t pid = 0u; pid <= 1u; ++pid) {
       const float sx = (pid == 0u) ? 1.0f : -1.0f;  // +1 Left, -1 Right
       const V3 curl_axis = norm3({0.0f, 0.0f, -sx});

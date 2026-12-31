@@ -16,6 +16,20 @@
       <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
     </h1>
     <div class="toolbar-top">
+      <div class="seg ws-mode-bar" id="bs-workspace-mode-bar" role="tablist" aria-label="Workspace Mode">
+        <button data-wsmode="atlas" class="active" role="tab" aria-selected="true" title="Clinical Anatomy Atlas (206 bones, 481 muscles, organs, pathology, fractures, X-Ray)">Anatomy Atlas</button>
+        <button data-wsmode="studio" role="tab" aria-selected="false" title="Real-Time 60 FPS WASD Controller, 66 Actions &amp; Garment Physics (Hotkey: P)">Physics &amp; Action Studio</button>
+        <button data-wsmode="apartment" role="tab" aria-selected="false" title="1:1 4-Room Interactive 3D Apartment (15 fixtures, physiology, Autonomous AI [F9])">Living Apartment</button>
+      </div>
+      <div class="seg ws-quick-pill" id="bs-quick-layer-pill" aria-label="Quick Anatomy Layers and Inspector">
+        <button data-qlayer="skin" id="ql-skin" title="Toggle Skin, Hair &amp; Clothing Exterior">Skin</button>
+        <button data-qlayer="muscles" id="ql-muscles" class="active" title="Toggle Skeletal Muscles">Muscles</button>
+        <button data-qlayer="skeleton" id="ql-skeleton" title="Skeleton-Only Isolate (Toggle Soft Tissue)">Skeleton</button>
+        <button data-qlayer="xray" id="ql-xray" title="Toggle Live DICOM X-Ray Mode">X-Ray</button>
+        <span class="ql-sep"></span>
+        <button data-qlayer="wheel" id="ql-wheel" title="Open Context-Aware Radial Action Wheel (Alt+Right-Click)">Wheel</button>
+        <button data-qlayer="inspector" id="ql-inspector" title="Show or Collapse Left &amp; Right Medical Inspector Sidebars">Inspector</button>
+      </div>
       <div class="seg" id="sex-toggle">
         <button data-sex="female">Female</button>
         <button data-sex="male">Male</button>
@@ -33,6 +47,8 @@
         <button id="btn-fascia">Fascia</button>
         <button id="btn-adipose">Adipose</button>
         <button id="btn-skin">Skin</button>
+        <button id="btn-hair">Hair</button>
+        <button id="btn-clothing">Clothing</button>
         <button id="btn-nerves" class="active">Nerves</button>
         <button id="btn-organs" class="active">Heart</button>
         <button id="btn-lungs" class="active">Lungs</button>
@@ -55,6 +71,10 @@
       </div>
       <div class="seg" id="gpu-toggle" title="Toggle Ultra-Fast WebGL2 Shader Mode for Integrated / Laptop GPUs">
         <button id="btn-fast-gpu">Fast GPU</button>
+      </div>
+      <div class="seg" id="rt-action-toggle" title="Toggle Real-Time 60 FPS WASD Controller, 65 Human Actions &amp; Garment Physics (Hotkey: P)">
+        <button id="btn-wasd-mode">WASD Play [P]</button>
+        <button id="btn-actions-hud" title="Show or Hide 65 Human Actions Launcher Panel">Actions (65)</button>
       </div>
     </div>
   </header>
@@ -113,6 +133,7 @@
       <div class="hud-top-left" id="hud-info">Loading rigged clinical CT skeleton...</div>
       <div class="status-banner" id="hud-fps">60 FPS WebGL2</div>
     </div>
+    <div id="rt-action-hud"></div>
     <div id="hidden-pill">
       <span id="hidden-pill-txt">0 hidden</span>
       <button id="btn-show-all-pill">Show All</button>
@@ -180,6 +201,7 @@
       <button data-tab="patho">Pathology</button>
       <button data-tab="conditions">Conditions</button>
       <button data-tab="genotype">Genotype</button>
+      <button data-tab="appearance">Appearance</button>
       <button data-tab="fracture">Fractures</button>
       <button data-tab="surgery">Surgery</button>
       <button data-tab="enthesis">Entheses</button>
@@ -192,6 +214,7 @@
     <div class="tab-body" id="tab-patho" style="display:none"></div>
     <div class="tab-body" id="tab-conditions" style="display:none"></div>
     <div class="tab-body" id="tab-genotype" style="display:none"></div>
+    <div class="tab-body" id="tab-appearance" style="display:none"></div>
     <div class="tab-body" id="tab-fracture" style="display:none"></div>
     <div class="tab-body" id="tab-surgery" style="display:none"></div>
     <div class="tab-body" id="tab-enthesis" style="display:none"></div>
@@ -214,5 +237,11 @@
 <script src="js/fracture_engine.js?v=v191"></script>
 <script src="js/surgery_and_entheses.js?v=v191"></script>
 <script src="js/renderer_and_loader.js?v=v191"></script>
+<script src="js/workspace_and_loader.js?v=v191"></script>
+<script src="js/appearance_customizer.js?v=v191"></script>
+<script src="js/realtime_action_catalog.js?v=v191"></script>
+<script src="js/realtime_action_controller.js?v=v191"></script>
+<script src="js/apartment_world_geometry.js?v=v191"></script>
+<script src="js/apartment_world_viewer.js?v=v191"></script>
 </body>
 </html>

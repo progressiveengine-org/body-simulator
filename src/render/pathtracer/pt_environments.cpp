@@ -8,6 +8,7 @@
  *   - Viewer's LEFT is `-X` (subject's anatomical right), Viewer's RIGHT is `+X` (subject's anatomical left).
  */
 #include "render/pathtracer/pt_environments.h"
+#include "render/pathtracer/pt_apartment_exterior.h"
 #include "render/pathtracer/pt_math_bvh.h"
 
 #include <algorithm>
@@ -36,6 +37,10 @@ bool parse_pt_env_preset(std::string_view slug, PtEnvPreset& out) noexcept {
   }
   if (s == "skatepark_kira" || s == "skatepark" || s == "kira") {
     out = PtEnvPreset::SkateparkKira;
+    return true;
+  }
+  if (s == "apartment_hannah" || s == "apartment") {
+    out = PtEnvPreset::ApartmentHannah;
     return true;
   }
   return false;
@@ -401,7 +406,7 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
 /// Environment 2: Bright Overcast European Hospital / School Infirmary Clinic (Hannah Moeller References!).
 /// Frustum-calibrated for 3:4 portrait (`fov=32`, `cam_z ~ +1.70`): twin giant white-framed left daylight windows,
 /// wall dispenser, lower-left stainless rolling trolley w/ stacked grey bins, rear glass apothecary medicine cabinet,
-/// right green chalkboard + rolling shelf, and acoustic drop-ceiling tiles — ALL cleanly visible in the 3:4 frame!
+/// right green chalkboard + rolling shelf, and acoustic drop-ceiling tiles -- ALL cleanly visible in the 3:4 frame!
 void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   using namespace pt_env_mat;
 
@@ -600,7 +605,7 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
 }
 
 // ============================================================================================================
-// 3. `SkateparkKira` — Sunlit German Concrete Skatepark, Steel Coping, Terracotta-Roof Village & Green Hills!
+// 3. `SkateparkKira` -- Sunlit German Concrete Skatepark, Steel Coping, Terracotta-Roof Village & Green Hills!
 //    Matches `#29 Kira Neumann` main concept (`kira_neumann_light_denim_halter...png`) in soft optical Bokeh!
 // ============================================================================================================
 void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
@@ -718,7 +723,7 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   }
 
   // Phase K14/K26 Photorealistic Organic Multi-Branch Bavarian Summer Deciduous Trees (lush sunlit 10-lobe foliage crowns
-  // with slender diamond leaf blades — melts into creamy photographic Bokeh behind Kira!)
+  // with slender diamond leaf blades -- melts into creamy photographic Bokeh behind Kira!)
   auto add_summer_tree = [&](float tx, float tz, float th, float trad, uint32_t tseed) {
     uint32_t ts = tseed;
     add_cylinder(out, {tx, floor_y, tz}, {tx, floor_y + th * 0.60f, tz}, 0.145f, 0.065f, 7, kClinicWoodTrim, 0.32f);
@@ -920,6 +925,8 @@ void append_pt_environment_triangles(
     build_clinic_hannah(floor_y_m, out_tris);
   } else if (preset == PtEnvPreset::SkateparkKira) {
     build_skatepark_kira(floor_y_m, out_tris);
+  } else if (preset == PtEnvPreset::ApartmentHannah) {
+    append_apartment_exterior_backdrop(-3.45f, floor_y_m, -1.45f, out_tris);
   }
 }
 

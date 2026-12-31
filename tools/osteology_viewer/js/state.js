@@ -183,6 +183,105 @@ const POSE_PRESETS = {
   },
 };
 
+function createDefaultAppearanceControls() {
+  const urlEdition = (typeof window !== "undefined" && window.location && window.location.search)
+    ? new URLSearchParams(window.location.search).get("edition")
+    : null;
+  const editionMode = (urlEdition && urlEdition.toLowerCase() === "censored") ? "CENSORED" : "FULL";
+  return {
+    schemaVersion: "1.0",
+    editionMode,
+    activeZone: "pubic",
+    liveShaderSync: true,
+    presetId: "neutral",
+    modified: false,
+    pubicHair: {
+      shapePreset: "NaturalTriangle",
+      density01: 0.72,
+      abundance01: 0.68,
+      coarsenessUm: 92.0,
+      curlTightness01: 0.68,
+      lengthMm: 34.0,
+      superiorExtent01: 0.55,
+      lateralWidth01: 0.55,
+      labialInferiorExtent01: 0.60,
+      centerOffsetXMm: 0.0,
+      verticalOffsetMm: 0.0,
+      graying01: -1.0,
+      melaninShift: 0.0,
+      customMask: new Uint8Array(256),
+      customMaskActive: false,
+    },
+    regionalBodyHair: {
+      axillary: { density01: 0.55, lengthMm: 22.0, coarsenessUm: 82.0, coverage01: 0.65, shaved01: 0.0, trimLengthMm: -1.0 },
+      forearmsHands: { density01: 0.25, lengthMm: 9.0, coarsenessUm: 52.0, coverage01: 0.55 },
+      lowerLegsThighs: { density01: 0.30, lengthMm: 11.0, coarsenessUm: 58.0, coverage01: 0.60 },
+      chestAbdomen: { density01: 0.05, lengthMm: 4.0, coarsenessUm: 40.0, coverage01: 0.15 },
+      backLumbar: { density01: 0.04, lengthMm: 4.0, coarsenessUm: 38.0, coverage01: 0.15 },
+      eyebrows: { thickness01: 0.50, archHeight01: 0.50, density01: 0.72, glabellaFill01: 0.12, tailLength01: 0.65 },
+      eyelashes: { upperLengthMm: 9.5, lowerLengthMm: 5.2, curl01: 0.55, density01: 0.72 },
+      facialVellus01: 0.35,
+    },
+    scalpHair: {
+      lengthCm: 32.0,
+      density01: 0.75,
+      coarsenessUm: 72.0,
+      curlClass: "Type1B",
+      waveAmplitude01: 0.25,
+      volumeLoft01: 0.50,
+      partPosition: 0.0,
+      hairlineHeightMm: 0.0,
+      hairlineShape: "Oval",
+      frizzFlyaways01: 0.18,
+      tipSunBleach01: 0.12,
+      dyeBlend01: 0.0,
+      dyeRgb: [0.25, 0.16, 0.10],
+    },
+    skinDetails: {
+      freckleDensity01: 0.12,
+      freckleSpreadBody01: 0.10,
+      moleNevusDensity01: 0.15,
+      veinVisibility01: 0.22,
+      skinOilinessSheen01: 0.28,
+      stretchMarks01: 0.05,
+      cellulite01: 0.12,
+      tanIntensity01: 0.12,
+      wrinkleDepthScale: 1.0,
+      poreSizeScale: 1.0,
+      scarIntensity01: 0.0,
+    },
+    nails: {
+      fingernailLengthMm: 2.0,
+      toenailLengthMm: 1.0,
+      nailShape: "Natural",
+      polishOpacity01: 0.0,
+      polishRgb: [0.78, 0.22, 0.28],
+    },
+    mammaryDetails: {
+      areolaDiameterMm: 38.0,
+      areolaPigment01: 0.35,
+      nippleDiameterMm: 11.0,
+      nippleProjectionMm: 6.5,
+      montgomeryTubercles01: 0.30,
+    },
+    faceMicro: {
+      canthalTiltDeg: 2.0,
+      eyelidCreaseDepth01: 0.55,
+      upperLipFullness: 0.50,
+      lowerLipFullness: 0.55,
+      earSizeScale: 1.0,
+      earProtrusionDeg: 0.0,
+      earlobeAttached01: 0.30,
+      cheekboneProminence: 0.50,
+      jawWidthScale: 1.0,
+      chinProjectionMm: 0.0,
+      dimpleDepth01: 0.0,
+      clavicleDefinition01: 0.45,
+      navelDepth01: 0.55,
+    },
+  };
+}
+
 const state = {
   atlas: null,
   meshIndex: null,
@@ -313,6 +412,8 @@ const state = {
   showFascia: false,
   showAdipose: false,
   showSkin: false,
+  showHair: false,
+  showClothing: false,
   showNerves: true,
   showOrgans: true,
   showLungs: true,
@@ -348,6 +449,8 @@ const state = {
   fpsSmoothed: 60.0,
   fastGpuMode: (new URLSearchParams(window.location.search).get("fast") === "1" ||
                 (typeof localStorage !== "undefined" && localStorage.getItem("bs_fast_gpu") === "1")),
+  // Canonical Adult Appearance & Hair Studio Controls (mirrors bs::AppearanceControlsSpec 1:1)
+  appearanceControls: createDefaultAppearanceControls(),
 };
 
 const canvas = document.getElementById("glcanvas");

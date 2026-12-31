@@ -11,6 +11,7 @@ namespace bs::render::detail {
 [[nodiscard]] const char* shadow_fs_source() noexcept;
 [[nodiscard]] const char* bone_vs_source() noexcept;
 [[nodiscard]] const char* bone_fs_source() noexcept;
+[[nodiscard]] const char* exterior_bone_fs_source() noexcept;
 
 [[nodiscard]] const char* quad_vs_source() noexcept;
 [[nodiscard]] const char* bg_fs_source() noexcept;

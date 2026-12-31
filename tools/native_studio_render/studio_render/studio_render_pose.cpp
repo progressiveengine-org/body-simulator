@@ -5,8 +5,184 @@
 
 #include "anatomy/soft_tissue_biomechanics.h"
 #include "anatomy/volumetric_shell_adapter.h"
+#include "physics/gymnastic_grip_ik.h"
 
 namespace bs::studio_render_detail {
+
+namespace {
+
+inline float pose_clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+
+inline float pose_smoothstep01(float e0, float e1, float x) noexcept {
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : pose_clamp01((x - e0) / d);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+inline std::array<float, 3> pose_rot_axis(
+    const std::array<float, 3>& p,
+    const std::array<float, 3>& piv,
+    const std::array<float, 3>& ax,
+    float rad) noexcept {
+  const float vx = p[0] - piv[0], vy = p[1] - piv[1], vz = p[2] - piv[2];
+  const float c = std::cos(rad), s = std::sin(rad), om = 1.0f - c;
+  const float d = vx * ax[0] + vy * ax[1] + vz * ax[2];
+  const float cx = ax[1] * vz - ax[2] * vy;
+  const float cy = ax[2] * vx - ax[0] * vz;
+  const float cz = ax[0] * vy - ax[1] * vx;
+  return {
+      piv[0] + vx * c + cx * s + ax[0] * (d * om),
+      piv[1] + vy * c + cy * s + ax[1] * (d * om),
+      piv[2] + vz * c + cz * s + ax[2] * (d * om),
+  };
+}
+
+// Calibrated natural relaxed standing posture for Hannah studio/swimsuit views (`neutral`, `standing`,
+// `standing_relaxed`, `hannah_swimsuit_front`) layered cleanly atop `clean_slate_3d_body_frame`:
+// removes outward wrist flare, softens elbows/shoulders beside outer thighs (0.00 mm hip/thigh clip),
+// and applies a calm +1.8 deg Frankfort chin tuck matching `REF Side` & `REF Front`.
+void apply_hannah_relaxed_standing_pose_refinement(
+    std::array<std::array<float, 3>, bs::anatomy::kRigJointCount>& pe,
+    std::array<float, 3>& pr) noexcept {
+  pe = {};
+  pr = {0.0f, 0.0f, 0.0f};
+  pe[3]  = { 0.8f,  0.0f,  0.0f};  // Cervical calm level pitch
+  pe[4]  = { 1.0f,  0.0f,  0.0f};  // Cranium gentle +1.8 deg total chin tuck matching REF Side
+  pe[6]  = { 0.0f,  0.0f, -0.8f};  // Left shoulder soft gravitational drape
+  pe[7]  = { 0.0f,  0.0f,  0.8f};  // Right shoulder mirror
+  pe[8]  = { 1.2f, -1.2f, -0.6f};  // Left upper arm hanging softly close to torso (zero hip clip)
+  pe[9]  = { 1.2f,  1.2f,  0.6f};  // Right upper arm mirror
+  pe[10] = {-3.2f,  0.0f,  0.0f};  // Soft relaxed left elbow flexion
+  pe[11] = {-3.2f,  0.0f,  0.0f};  // Soft relaxed right elbow flexion
+  pe[12] = {-3.0f, -2.0f, -5.2f};  // Left wrist gentle palmar inward drape along outer thigh
+  pe[13] = {-3.0f,  2.0f,  5.2f};  // Right wrist mirror
+}
+
+// Soft resting finger curl & ergonomic thumb tuck on `Skin_Hands` for Hannah standing studio/swimsuit poses:
+// closes stiff front-view thumb/finger claw gaps without altering the wrist cuff weld or thigh clearance.
+void relax_hannah_standing_hands_skin(
+    bs::anatomy::ProceduralSkeleton& sk,
+    const bs::BodyGenome& g) {
+  const float h_scale = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
+  for (auto& part : sk.parts) {
+    if (part.name != "Skin_Hands") continue;
+    const size_t nv = part.positions.size() / 3u;
+    if (nv < 32u) continue;
+    const bool has_n = (part.normals.size() == nv * 3u);
+    std::vector<float> orig_n = has_n ? part.normals : std::vector<float>{};
+    std::vector<float> cuff_keep(nv, 1.0f);
+
+    for (int side = 0; side < 2; ++side) {
+      const float sgn = (side == 0) ? 1.0f : -1.0f;  // +1 Left (+X), -1 Right (-X)
+      float wr_y = -1e9f, tip_y = 1e9f;
+      size_t cnt = 0u;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (part.positions[i * 3u] * sgn <= 0.05f) continue;
+        const float y = part.positions[i * 3u + 1u];
+        wr_y = std::max(wr_y, y);
+        tip_y = std::min(tip_y, y);
+        ++cnt;
+      }
+      if (cnt < 16u || (wr_y - tip_y) < 0.09f * h_scale) continue;
+      const float h_len = wr_y - tip_y;
+
+      float pz_min = 1e9f, pz_max = -1e9f;
+      double px_sum = 0.0;
+      size_t p_cnt = 0u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const float x = part.positions[i * 3u];
+        if (x * sgn <= 0.05f) continue;
+        const float dy = wr_y - part.positions[i * 3u + 1u];
+        if (dy > 0.16f * h_len && dy < 0.44f * h_len) {
+          const float z = part.positions[i * 3u + 2u];
+          pz_min = std::min(pz_min, z);
+          pz_max = std::max(pz_max, z);
+          px_sum += static_cast<double>(x);
+          ++p_cnt;
+        }
+      }
+      if (p_cnt < 8u) continue;
+      const float palm_z_mid = 0.5f * (pz_min + pz_max);
+      const float palm_x_mid = static_cast<float>(px_sum / static_cast<double>(p_cnt));
+      const float mcp_y = wr_y - 0.47f * h_len;
+      const std::array<float, 3> curl_ax{0.0f, 0.0f, -sgn};
+      const float z_fan = palm_z_mid - 0.006f * h_scale;
+
+      for (size_t i = 0u; i < nv; ++i) {
+        float x = part.positions[i * 3u];
+        if (x * sgn <= 0.05f) continue;
+        float y = part.positions[i * 3u + 1u];
+        float z = part.positions[i * 3u + 2u];
+        const float dy = wr_y - y;
+        const float dz = z - palm_z_mid;
+
+        // Lock wrist cuff vertices & cuff normals strictly (0.000 mm seam drift).
+        cuff_keep[i] = 1.0f - pose_smoothstep01(0.012f * h_scale, 0.028f * h_scale, dy);
+        if (dy <= 0.016f * h_scale) continue;
+
+        // 1. Ergonomic thumb tuck toward radial side of index finger (closes wide C-claw & adds thigh clearance).
+        const float w_thumb = pose_smoothstep01(0.020f * h_scale, 0.042f * h_scale, dz) *
+                              pose_smoothstep01(0.18f * h_len, 0.34f * h_len, dy) *
+                              (1.0f - pose_smoothstep01(0.70f * h_len, 0.86f * h_len, dy));
+        if (w_thumb > 1e-4f) {
+          const float u_th = pose_clamp01((dz - 0.018f * h_scale) / (0.055f * h_scale));
+          x += sgn * (0.0045f * h_scale * w_thumb * (0.45f + 0.55f * u_th));
+          z -= 0.0068f * h_scale * w_thumb * (0.40f + 0.60f * u_th);
+        }
+
+        // 2. Four fingers (digits 2..5): gentle de-splay & progressive physiological resting curl cascade.
+        const float w_dig = pose_smoothstep01(0.42f * h_len, 0.56f * h_len, dy);
+        const float w_not_thumb = 1.0f - pose_smoothstep01(0.026f * h_scale, 0.044f * h_scale, dz);
+        const float wf = w_dig * w_not_thumb;
+        if (wf > 1e-4f) {
+          const float u_f = pose_clamp01((dy - 0.45f * h_len) / std::max(0.04f * h_scale, 0.55f * h_len));
+          z += (z_fan - z) * (0.12f * u_f * wf);
+          const float cascade = 0.82f + 0.34f * pose_clamp01((0.020f * h_scale - dz) / (0.075f * h_scale));
+          const float curl_rad = (7.5f * kDeg2Rad) * cascade * std::pow(u_f, 1.30f) * wf;
+          const std::array<float, 3> piv{palm_x_mid, mcp_y, z};
+          const auto rp = pose_rot_axis({x, y, z}, piv, curl_ax, curl_rad);
+          x = rp[0]; y = rp[1]; z = rp[2];
+        }
+
+        part.positions[i * 3u] = x;
+        part.positions[i * 3u + 1u] = y;
+        part.positions[i * 3u + 2u] = z;
+      }
+    }
+
+    if (has_n && part.indices.size() >= 3u) {
+      std::vector<float> nacc(nv * 3u, 0.0f);
+      for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+        const uint32_t ia = part.indices[t], ib = part.indices[t + 1u], ic = part.indices[t + 2u];
+        if (ia >= nv || ib >= nv || ic >= nv) continue;
+        const float ax = part.positions[ia * 3u], ay = part.positions[ia * 3u + 1u], az = part.positions[ia * 3u + 2u];
+        const float ex = part.positions[ib * 3u] - ax, ey = part.positions[ib * 3u + 1u] - ay, ez = part.positions[ib * 3u + 2u] - az;
+        const float fx = part.positions[ic * 3u] - ax, fy = part.positions[ic * 3u + 1u] - ay, fz = part.positions[ic * 3u + 2u] - az;
+        const float nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+        for (uint32_t vi : {ia, ib, ic}) {
+          nacc[vi * 3u] += nx; nacc[vi * 3u + 1u] += ny; nacc[vi * 3u + 2u] += nz;
+        }
+      }
+      for (size_t i = 0u; i < nv; ++i) {
+        float nx = nacc[i * 3u], ny = nacc[i * 3u + 1u], nz = nacc[i * 3u + 2u];
+        const float l = std::sqrt(std::max(0.0f, nx * nx + ny * ny + nz * nz));
+        if (l > 1e-8f) { nx /= l; ny /= l; nz /= l; }
+        else { nx = orig_n[i * 3u]; ny = orig_n[i * 3u + 1u]; nz = orig_n[i * 3u + 2u]; }
+        const float ck = cuff_keep[i];
+        if (ck > 1e-4f) {
+          nx = nx * (1.0f - ck) + orig_n[i * 3u] * ck;
+          ny = ny * (1.0f - ck) + orig_n[i * 3u + 1u] * ck;
+          nz = nz * (1.0f - ck) + orig_n[i * 3u + 2u] * ck;
+          const float lb = std::sqrt(std::max(0.0f, nx * nx + ny * ny + nz * nz));
+          if (lb > 1e-8f) { nx /= lb; ny /= lb; nz /= lb; }
+        }
+        part.normals[i * 3u] = nx; part.normals[i * 3u + 1u] = ny; part.normals[i * 3u + 2u] = nz;
+      }
+    }
+  }
+}
+
+}  // namespace
 
 void eval_post_torso(
     EvalContext& ctx,
@@ -114,12 +290,29 @@ void eval_pose(
         std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe{};
         std::array<float, 3> pr{};
         if (bs::physics::fill_named_body_pose(pose_name, pe, pr)) {
+          const bool is_hannah_standing =
+              (ctx.gt_inst.preset_id == "hannah_moeller" && g.age_years < 50.0 &&
+               (pose_name == "neutral" || pose_name == "standing" ||
+                pose_name == "standing_relaxed" || pose_name == "hannah_swimsuit_front"));
+          if (is_hannah_standing) {
+            apply_hannah_relaxed_standing_pose_refinement(pe, pr);
+          }
+          const bool is_vertical_split =
+              (pose_name == "hannah_vertical_split" || pose_name == "vertical_split");
           if (pose_collision_guard) {
             const auto crep = bs::physics::solve_body_self_collisions(rig, pe, pr);
             std::printf("[bs_studio_render] Pose '%s' collision guard: pen %.1f -> %.2f mm (resolved=%u, cranium=%d, thigh=%d)\n",
                         pose_name.c_str(), crep.max_penetration_before_mm, crep.max_penetration_after_mm,
                         crep.contacts_resolved, static_cast<int>(crep.deflected_off_cranium),
                         static_cast<int>(crep.deflected_off_thigh_knee));
+          }
+          bs::physics::VerticalSplitGripResult vsplit_grip{};
+          if (is_vertical_split) {
+            vsplit_grip = bs::physics::solve_hannah_vertical_split_ankle_grip_ik(sk, rig, pe, pr, &g);
+            std::printf("[bs_studio_render] Vertical-Split 2-bone ankle grip IK: wrist_err=(%.2f,%.2f)mm palm_err=(%.2f,%.2f)mm elbow=(%.1f,%.1f)deg\n",
+                        vsplit_grip.left_wrist_err_mm, vsplit_grip.right_wrist_err_mm,
+                        vsplit_grip.left_palm_surface_err_mm, vsplit_grip.right_palm_surface_err_mm,
+                        vsplit_grip.left_elbow_flex_deg, vsplit_grip.right_elbow_flex_deg);
           }
           // Phase M2: Living Soft-Tissue Biomechanics in canonical rest frame BEFORE LBS posing
           // (Cooper's ligament gravity equilibrium + pose-coupled muscle contraction & joint-crease compliance
@@ -150,7 +343,20 @@ void eval_pose(
                           bio_rep.max_gravity_shift_mm, bio_rep.max_muscle_bulge_mm);
             }
           }
+          if (is_hannah_standing) {
+            relax_hannah_standing_hands_skin(sk, g);
+          }
+          if (is_vertical_split) {
+            bs::physics::apply_hannah_vertical_split_pointe_skin(sk, g);
+          }
           bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &g);
+          if (is_vertical_split && vsplit_grip.solved) {
+            const auto wrep = bs::physics::apply_hannah_vertical_split_ankle_hand_wrap(sk, rig, vsplit_grip, &g);
+            std::printf("[bs_studio_render] Vertical-Split DriveSim ankle wrap: palm=(%.2f,%.2f)mm tip=(%.2f,%.2f)mm pen=%.3fmm cuff=%.4fmm\n",
+                        wrep.left_palm_to_ankle_mm, wrep.right_palm_to_ankle_mm,
+                        wrep.left_fingertip_dist_mm, wrep.right_fingertip_dist_mm,
+                        wrep.max_shin_penetration_mm, wrep.wrist_cuff_max_drift_mm);
+          }
           // Phase M1: Soft-Tissue Garment Indentation + Contralateral Neck SCM Tendon Tension!
           bs::anatomy::SoftTissuePoseDeformOptions m1_opt{};
           m1_opt.outfit = ctx.active_outfit;
@@ -242,6 +448,13 @@ void eval_containment(
       ca_opt.max_console_lines = 8u;
       ca_opt.context_label = !gt_inst.preset_id.empty() ? std::string(gt_inst.preset_id) : ("Body_" + pose_name);
       (void)bs::anatomy::audit_skin_containment(sk, ca_opt);
+    }
+    if (!ctx.opts.anim_clip.empty()) {
+      // Capture exact CT anatomical joint pivots & assign skinning weights BEFORE stripping internal bones!
+      ctx.anim_rig = bs::anatomy::extract_ct_skeleton_rig(sk);
+      bs::anatomy::assign_skeleton_joint_ids(sk, ctx.anim_rig);
+      ctx.has_anim_rig = true;
+      ctx.anim_genome = ctx.g;
     }
     if (opaque_living_skin_strip) {
       // Strip completely enclosed internal skeleton, muscles, ligaments, adipose pads & fascia behind opaque living skin

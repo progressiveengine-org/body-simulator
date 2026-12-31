@@ -201,6 +201,10 @@ bool apply_cli_args(
     if (k == "--larynx-laryngoscopy") { larynx_laryngoscopy = true; larynx_only = true; larynx_anatomy = true; continue; }
     if (k == "--larynx-sagittal") { larynx_sagittal = true; larynx_only = true; larynx_anatomy = true; continue; }
     if (k == "--pathtrace" || k == "--raytrace" || k == "--pt") { pathtrace = true; continue; }
+    if (k == "--triangle-free" || k == "--sdf-hero") { opts.triangle_free = true; pathtrace = true; continue; }
+    if (k == "--gpu" || k == "--gpu-pt") { opts.pt_use_gpu = true; pathtrace = true; continue; }
+    if (k == "--gpu-force") { opts.pt_use_gpu = true; opts.pt_gpu_allow_sw = true; pathtrace = true; continue; }
+    if (k == "--anim-gl" || k == "--gl-anim") { opts.anim_use_gl = true; pathtrace = false; continue; }
     if (k == "--pt-no-denoise") { pt_no_denoise = true; continue; }
     if (k == "--pt-no-sss") { pt_no_sss = true; continue; }
     if (i + 1 >= argc) break;
@@ -537,6 +541,20 @@ bool apply_cli_args(
     else if (k == "--pt-exposure") pt_exposure = std::clamp(std::strtof(v.c_str(), nullptr), -4.0f, 4.0f);
     else if (k == "--pt-hdri" || k == "--hdri") { pt_hdri = v; pt_hdri_explicit = true; }
     else if (k == "--pt-env" || k == "--env") pt_env = v;
+    else if (k == "--appearance-json") opts.appearance_json_path = v;
+    else if (k == "--appearance") opts.appearance_kvs.push_back(v);
+    else if (k.rfind("--appearance-", 0u) == 0u && k.size() > 13u) {
+      opts.appearance_kvs.push_back(k.substr(13u) + "=" + v);
+    }
+    else if (k == "--anim") {
+      opts.anim_clip = v;
+      if (!opts.anim_use_gl) opts.pathtrace = true;
+    }
+    else if (k == "--anim-frames") opts.anim_frames = std::clamp(std::atoi(v.c_str()), 2, 600);
+    else if (k == "--anim-fps") opts.anim_fps = std::clamp(std::strtof(v.c_str(), nullptr), 6.0f, 120.0f);
+    else if (k == "--anim-substeps") opts.anim_substeps = std::clamp(std::atoi(v.c_str()), 1, 16);
+    else if (k == "--anim-out-dir") opts.anim_out_dir = v;
+    else if (k == "--anim-cam-orbit") opts.anim_cam_orbit_deg = std::clamp(std::strtof(v.c_str(), nullptr), -360.0f, 360.0f);
   }
   return true;
 }

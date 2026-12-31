@@ -73,6 +73,11 @@ int main(int argc, char** argv) {
   MeshBuffers mb;
   if (!flatten_skeleton(skel, head_centers, opts, mb)) return 1;
 
+  // Continuous-state dynamic hair & body animation sequence renderer (`--anim <clip>`)
+  if (!opts.anim_clip.empty()) {
+    return render_pathtraced_animation(ctx, skel, mb) ? 0 : 1;
+  }
+
   // Phase RT1: Offline CPU Monte Carlo Path Tracer (zero EGL/GL dependency!)
   if (opts.pathtrace) {
     return render_pathtraced_output(opts, assets, skel, mb) ? 0 : 1;
@@ -80,7 +85,7 @@ int main(int argc, char** argv) {
 
   GlSession gl = create_gl_context();
   if (gl.dpy == EGL_NO_DISPLAY || gl.ctx == EGL_NO_CONTEXT) return 1;
-  const GlPrograms pr = create_gl_programs(xray_mode);
+  const GlPrograms pr = create_gl_programs(xray_mode, ctx.opaque_living_skin_strip);
   const GlMesh mesh = create_gl_mesh(mb, opts, assets);
   const RenderTargets rt = create_render_targets(width, height, xray_mode, pr.p_sssss);
   const CameraState cam = create_camera(opts, mb);

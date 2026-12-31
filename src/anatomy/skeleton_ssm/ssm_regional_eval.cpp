@@ -3,6 +3,7 @@
  * Region / full-skeleton assembly (`evaluate_region`, `evaluate_full_skeleton`) and CT
  * morphometric measurement (`measure_morphometry`).
  */
+#include "core/parallel_for.h"
 #include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skeleton_ssm/ssm_common.h"
@@ -584,19 +585,27 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
   skel.morphometry = synthesize_skeleton_metrics(genome);
   skel.parts.reserve(bones_.size() + 4u);
 
-  float min_y = 1e9f, max_y = -1e9f;
-  for (size_t i = 0; i < bones_.size(); ++i) {
+  // Evaluate all 170+ CT SSM bones in parallel (pure read-only model lookup + independent per-bone sculpting)
+  // and move into `skel.parts` in deterministic `0..bones_.size()-1` order.
+  const size_t n_bones = bones_.size();
+  std::vector<ProceduralBoneMesh> built(n_bones);
+  bs::parallel_for(0u, n_bones, [&](size_t i) {
     auto m = evaluate_bone(static_cast<int>(i), genome, dim, 0u, false);
     if (lod_cell_m > 1e-5f) {
       // Preserve small bones (hands/feet/ribs/vertebrae) at finer cell size than large shafts
       const float local_cell = (m.indices.size() / 3u > 12000u) ? lod_cell_m : (lod_cell_m * 0.55f);
       m = decimate_bone_mesh_grid(m, local_cell);
     }
-    for (size_t v = 1; v < m.positions.size(); v += 3u) {
-      min_y = std::min(min_y, m.positions[v]);
-      max_y = std::max(max_y, m.positions[v]);
+    built[i] = std::move(m);
+  }, 1u);
+
+  float min_y = 1e9f, max_y = -1e9f;
+  for (size_t i = 0; i < n_bones; ++i) {
+    for (size_t v = 1; v < built[i].positions.size(); v += 3u) {
+      min_y = std::min(min_y, built[i].positions[v]);
+      max_y = std::max(max_y, built[i].positions[v]);
     }
-    skel.parts.push_back(std::move(m));
+    skel.parts.push_back(std::move(built[i]));
   }
   // 1. Align full standing skeleton plumb line (pelvic un-roll, coronal trunk/head plumb, shoulder yaw & scapulae)
   align_standing_full_skeleton_plumb(skel);

@@ -25,6 +25,7 @@ bool parse_pt_hdri_preset(std::string_view slug, PtHdriPreset& out) noexcept {
   if (s == "courtyard" || s == "lukas" || s == "afternoon") { out = PtHdriPreset::CourtyardAfternoon; return true; }
   if (s == "clinic" || s == "hannah" || s == "infirmary")  { out = PtHdriPreset::ClinicDaylight; return true; }
   if (s == "skatepark" || s == "kira" || s == "summer")    { out = PtHdriPreset::SkateparkSunny; return true; }
+  if (s == "apartment" || s == "apartment_daylight")       { out = PtHdriPreset::ApartmentDaylight; return true; }
   return false;
 }
 
@@ -153,6 +154,28 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sun_sharp = 24.0f;
       sky_gain = 1.18f;
       break;
+    case PtHdriPreset::ApartmentDaylight: {
+      // Scandinavian interior photography daylight: warm 5000K golden-amber morning sunlight streaming through
+      // windows + crisp cool-neutral 6800K northern sky portal fill + warm honey-oak floor bounce.
+      const V3 s_dir = norm3({0.46f, 0.62f, 0.63f});
+      const V3 n_portal = norm3({-0.55f, 0.34f, -0.76f});
+      const V3 z_sky{0.50f, 0.72f, 1.12f};
+      const V3 h_sky{0.96f, 1.06f, 1.24f};
+      const V3 oak_bounce{0.34f, 0.25f, 0.15f};
+      if (y >= 0.0f) {
+        const float ty = std::pow(clamp01(y), 0.52f);
+        V3 c = lerp3(h_sky, z_sky, ty) * 1.02f;
+        const float cl = ls_vnoise3({d.x * 2.4f / (y + 0.26f), y * 1.8f, d.z * 2.4f / (y + 0.26f)});
+        c = c * (0.92f + 0.16f * cl);
+        const float pd = std::max(0.0f, dot3(d, n_portal));
+        c = c + V3{0.58f, 0.76f, 1.06f} * std::pow(pd, 2.5f);
+        const float sd = std::max(0.0f, dot3(d, s_dir));
+        c = c + V3{28.0f, 23.2f, 16.6f} * std::pow(sd, 160.0f) + V3{1.95f, 1.60f, 1.15f} * std::pow(sd, 6.0f);
+        return c;
+      }
+      const float tg = clamp01((0.0f - y) * 2.2f);
+      return lerp3({0.52f, 0.46f, 0.39f}, oak_bounce, tg);
+    }
     case PtHdriPreset::OvercastDaylight:
     default:
       sun_dir = norm3({0.44f, 0.58f, 0.68f});
@@ -270,6 +293,39 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       cone_rad = 0.24f;
       rad = {53.0f, 51.5f, 50.0f};
       break;
+    case PtHdriPreset::ApartmentDaylight: {
+      // Multi-lobe Scandinavian architectural daylight NEE:
+      //   55% crisp warm 5000K golden-amber sunlight beam (vivid sunlit floor pools & sharp mullions) +
+      //   45% cool-neutral 6800K tri-directional northern sky window portals.
+      const float pick = rng.next_f();
+      V3 dir_local{};
+      float c_rad = 0.42f;
+      float pick_p = 0.15f;
+      V3 l_rad{};
+      if (pick < 0.55f) {
+        dir_local = norm3({0.46f, 0.62f, 0.63f});
+        c_rad = 0.050f;
+        pick_p = 0.55f;
+        l_rad = {1040.0f, 865.0f, 620.0f};
+      } else if (pick < 0.70f) {
+        dir_local = norm3({-0.52f, 0.34f, -0.78f});
+        l_rad = {1.65f, 1.92f, 2.38f};
+      } else if (pick < 0.85f) {
+        dir_local = norm3({-0.88f, 0.36f, 0.30f});
+        l_rad = {1.72f, 1.94f, 2.30f};
+      } else {
+        dir_local = norm3({0.86f, 0.42f, 0.28f});
+        l_rad = {1.80f, 1.96f, 2.24f};
+      }
+      const V3 key_w = norm3(rotate_yaw(dir_local, opt.light_yaw_deg));
+      const float cos_max = std::cos(c_rad);
+      const float cos_th = 1.0f - rng.next_f() * (1.0f - cos_max);
+      const float sin_th = std::sqrt(std::max(0.0f, 1.0f - cos_th * cos_th));
+      const float phi = kTwoPi * rng.next_f();
+      const V3 dir = norm3(Onb::from_normal(key_w).to_world({sin_th * std::cos(phi), sin_th * std::sin(phi), cos_th}));
+      const float solid_angle = kTwoPi * (1.0f - cos_max);
+      return {dir, l_rad, pick_p / std::max(1e-5f, solid_angle), 1e20f};
+    }
     case PtHdriPreset::OvercastDaylight:
     default:
       break;
@@ -425,7 +481,7 @@ bool trace_random_walk_sss(
       if (!intersect_bvh_sss_exit(scene, r, entry_hit.mat_id, probe, ray_counter)) break;
       // Exact monolithic-volume check: if a co-oriented outer skin sheet lies <= 4.8 mm outside `probe`
       // (concealed Skin_IntegumentTorso overlapped beneath Skin_HeadFace neck collar), `probe` is an
-      // INTERIOR seam sheet — NOT an air boundary! Skip it and continue the walk transparently so the
+      // INTERIOR seam sheet -- NOT an air boundary! Skip it and continue the walk transparently so the
       // photon undergoes full Beer-Lambert dermal absorption all the way to the true outer skin boundary!
       const V3 pn = (dot3(probe.n_geom, dir) < 0.0f) ? -probe.n_geom : probe.n_geom;
       HitInfo outer_shingle{};
@@ -441,7 +497,7 @@ bool trace_random_walk_sss(
     if (exited) {
       const float d_tr = probe.t;
       // Ballistic step-0 exit across razor-thin single-sided mesh rims (< 2.8 mm: eyelid margins, lip creases,
-      // alar rims) has ZERO internal scatter events — resolve cleanly as local diffuse skin.
+      // alar rims) has ZERO internal scatter events -- resolve cleanly as local diffuse skin.
       if (step == 0 && d_tr < 0.0028f) {
         out_exit_hit = entry_hit;
         out_throughput = sp.albedo;

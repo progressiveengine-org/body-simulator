@@ -10,10 +10,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <mutex>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 namespace {
@@ -200,10 +203,15 @@ void recompute_smooth_normals(ProceduralBoneMesh& part) {
     const V3 fn = cross3(b - a, c - a);
     for (uint32_t vi : {ia, ib, ic}) { part.normals[vi * 3u] += fn.x; part.normals[vi * 3u + 1u] += fn.y; part.normals[vi * 3u + 2u] += fn.z; }
   }
-  for (size_t i = 0u; i < nv; ++i) {
-    const V3 u = norm3({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
-    part.normals[i * 3u] = u.x; part.normals[i * 3u + 1u] = u.y; part.normals[i * 3u + 2u] = u.z;
-  }
+  bs::parallel_for_range(
+      0u, nv,
+      [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const V3 u = norm3({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
+          part.normals[i * 3u] = u.x; part.normals[i * 3u + 1u] = u.y; part.normals[i * 3u + 2u] = u.z;
+        }
+      },
+      2048u);
 }
 
 float quantile_val(std::vector<float>& vals, float q01) noexcept {
@@ -413,25 +421,29 @@ struct AxialPolarField {
     for (const auto& p : skin_pts) push_band(skin_bkts, p, 0.78f * dy, false);
     std::vector<uint8_t> has_skin(n_sl, 0u);
     std::vector<float> sx_v(n_sl, 0.0f), sz_v(n_sl, 0.0f), col(n_sl, 0.0f);
-    for (size_t b = 0u; b < n_sl; ++b) {
-      const auto& pts = skin_bkts[b];
-      if (pts.size() < 4u) continue;
-      has_skin[b] = 1u; ++slices_sampled;
-      float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
-      for (const auto& p : pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); }
-      float cx = 0.5f * (x0 + x1), cz = 0.5f * (z0 + z1);
-      for (int pass = 0; pass < 2; ++pass) {
-        std::array<uint8_t, kSectors> ok{};
-        bin_points_to_ring(pts, cx, cz, q_skin, 0.005f, slices[b].r_skin, ok);
-        fill_missing_sectors(slices[b].r_skin, ok);
-        if (pass == 0) {
-          float mx = 0.0f, mz = 0.0f;
-          for (size_t s = 0u; s < kSectors; ++s) { mx += slices[b].r_skin[s] * std::cos(sector_angle(s)); mz += slices[b].r_skin[s] * std::sin(sector_angle(s)); }
-          cx += (mx / static_cast<float>(kSectors)) * 0.85f; cz += (mz / static_cast<float>(kSectors)) * 0.85f;
-        }
-      }
-      sx_v[b] = cx; sz_v[b] = cz;
-    }
+    bs::parallel_for(
+        0u, n_sl,
+        [&](size_t b) {
+          const auto& pts = skin_bkts[b];
+          if (pts.size() < 4u) return;
+          has_skin[b] = 1u;
+          float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+          for (const auto& p : pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); }
+          float cx = 0.5f * (x0 + x1), cz = 0.5f * (z0 + z1);
+          for (int pass = 0; pass < 2; ++pass) {
+            std::array<uint8_t, kSectors> ok{};
+            bin_points_to_ring(pts, cx, cz, q_skin, 0.005f, slices[b].r_skin, ok);
+            fill_missing_sectors(slices[b].r_skin, ok);
+            if (pass == 0) {
+              float mx = 0.0f, mz = 0.0f;
+              for (size_t s = 0u; s < kSectors; ++s) { mx += slices[b].r_skin[s] * std::cos(sector_angle(s)); mz += slices[b].r_skin[s] * std::sin(sector_angle(s)); }
+              cx += (mx / static_cast<float>(kSectors)) * 0.85f; cz += (mz / static_cast<float>(kSectors)) * 0.85f;
+            }
+          }
+          sx_v[b] = cx; sz_v[b] = cz;
+        },
+        1u);
+    for (uint8_t h : has_skin) { if (h) ++slices_sampled; }
     if (slices_sampled == 0u) return;
 
     auto finalize_ring = [&](Ring16 PolarSlice::* mem, const std::vector<uint8_t>& has_f, int harm, int ax_p, float lo_v, float hi_v) {
@@ -495,7 +507,17 @@ struct AxialPolarField {
       return out;
     };
 
-    LayerEnv skel_e = sample_layer(0), spine_e = sample_layer(1), deep_e = sample_layer(2), sat_e = sample_layer(3);
+    std::array<LayerEnv, 4> layer_envs;
+    bs::parallel_for(
+        0u, 4u,
+        [&](size_t m) {
+          layer_envs[m] = sample_layer(static_cast<int>(m));
+        },
+        1u);
+    LayerEnv& skel_e = layer_envs[0];
+    LayerEnv& spine_e = layer_envs[1];
+    LayerEnv& deep_e = layer_envs[2];
+    LayerEnv& sat_e = layer_envs[3];
     std::vector<uint8_t> has_ref(n_sl, 0u);
     std::vector<float> rx_v(n_sl, 0.0f), rz_v(n_sl, 0.0f);
     for (size_t b = 0u; b < n_sl; ++b) {
@@ -646,26 +668,38 @@ std::vector<JointPairSnapshot> capture_joint_snapshots(const ProceduralSkeleton&
       {"Femur_L", "Tibia_L"}, {"Femur_R", "Tibia_R"}, {"Humerus_L", "Ulna_L"}, {"Humerus_R", "Ulna_R"},
       {"L5", "Sacrum"}, {"T12", "L1"}, {"C1", "Head"}, {"Head", "Jaw"}, {"Rib4_L", "T4"}, {"Rib4_R", "T4"},
   }};
+  std::array<JointPairSnapshot, kPairs.size()> raw_snaps{};
+  std::array<uint8_t, kPairs.size()> raw_valid{};
+  bs::parallel_for(
+      0u, kPairs.size(),
+      [&](size_t ki) {
+        const auto& [na, nb] = kPairs[ki];
+        const auto ita = by_name.find(na), itb = by_name.find(nb);
+        if (ita == by_name.end() || itb == by_name.end()) return;
+        const auto& ma = skel.parts[ita->second]; const auto& mb = skel.parts[itb->second];
+        const size_t nva = ma.positions.size() / 3u, nvb = mb.positions.size() / 3u;
+        const size_t sta = std::max<size_t>(1u, nva / 240u), stb = std::max<size_t>(1u, nvb / 240u);
+        float best_d2 = 1e30f; size_t bva = 0u, bvb = 0u; V3 best_diff{}; bool found = false;
+        for (size_t i = 0u; i < nva; i += sta) {
+          const V3 pa = v3_at(ma, i);
+          if (!is_finite3(pa)) continue;
+          for (size_t j = 0u; j < nvb; j += stb) {
+            const V3 pb = v3_at(mb, j);
+            if (!is_finite3(pb)) continue;
+            const V3 diff = pa - pb; const float d2 = len2_3(diff);
+            if (d2 < best_d2) { best_d2 = d2; bva = i; bvb = j; best_diff = diff; found = true; }
+          }
+        }
+        if (found && best_d2 < 0.01f) {
+          raw_snaps[ki] = {ita->second, bva, itb->second, bvb, best_diff};
+          raw_valid[ki] = 1u;
+        }
+      },
+      1u);
   std::vector<JointPairSnapshot> snaps;
   snaps.reserve(kPairs.size());
-  for (const auto& [na, nb] : kPairs) {
-    const auto ita = by_name.find(na), itb = by_name.find(nb);
-    if (ita == by_name.end() || itb == by_name.end()) continue;
-    const auto& ma = skel.parts[ita->second]; const auto& mb = skel.parts[itb->second];
-    const size_t nva = ma.positions.size() / 3u, nvb = mb.positions.size() / 3u;
-    const size_t sta = std::max<size_t>(1u, nva / 240u), stb = std::max<size_t>(1u, nvb / 240u);
-    float best_d2 = 1e30f; size_t bva = 0u, bvb = 0u; V3 best_diff{}; bool found = false;
-    for (size_t i = 0u; i < nva; i += sta) {
-      const V3 pa = v3_at(ma, i);
-      if (!is_finite3(pa)) continue;
-      for (size_t j = 0u; j < nvb; j += stb) {
-        const V3 pb = v3_at(mb, j);
-        if (!is_finite3(pb)) continue;
-        const V3 diff = pa - pb; const float d2 = len2_3(diff);
-        if (d2 < best_d2) { best_d2 = d2; bva = i; bvb = j; best_diff = diff; found = true; }
-      }
-    }
-    if (found && best_d2 < 0.01f) snaps.push_back({ita->second, bva, itb->second, bvb, best_diff});
+  for (size_t ki = 0u; ki < kPairs.size(); ++ki) {
+    if (raw_valid[ki]) snaps.push_back(raw_snaps[ki]);
   }
   return snaps;
 }
@@ -695,12 +729,17 @@ VolumetricCavityWarpReport apply_volumetric_cavity_warp(
     const auto& pt = skel.parts[i];
     roles[i] = classify_warp_role(pt);
     if (pt.positions.empty()) continue;
+    const bool is_torso_skin = any_eq(pt.name, {"Skin_IntegumentTorso", "Skin_Torso"});
+    const bool is_head_skin = (pt.name == "Skin_HeadFace");
+    const bool is_pelvis = (roles[i] == WarpRole::PelvicWing || roles[i] == WarpRole::PelvicSacrum);
+    const bool is_thorax = (roles[i] == WarpRole::ThoracicCage);
+    if (!is_torso_skin && !is_head_skin && !is_pelvis && !is_thorax) continue;
     const auto bb = compute_part_box(pt);
     if (!bb.valid) continue;
-    if (any_eq(pt.name, {"Skin_IntegumentTorso", "Skin_Torso"})) { tor_y0 = std::min(tor_y0, bb.bmin.y); tor_y1 = std::max(tor_y1, bb.bmax.y); }
-    else if (pt.name == "Skin_HeadFace") { head_y0 = std::min(head_y0, bb.bmin.y); head_y1 = std::max(head_y1, bb.bmax.y); }
-    else if (roles[i] == WarpRole::PelvicWing || roles[i] == WarpRole::PelvicSacrum) { pel_y0 = std::min(pel_y0, bb.bmin.y); pel_y1 = std::max(pel_y1, bb.bmax.y); }
-    else if (roles[i] == WarpRole::ThoracicCage) { rib_y0 = std::min(rib_y0, bb.bmin.y); rib_y1 = std::max(rib_y1, bb.bmax.y); }
+    if (is_torso_skin) { tor_y0 = std::min(tor_y0, bb.bmin.y); tor_y1 = std::max(tor_y1, bb.bmax.y); }
+    else if (is_head_skin) { head_y0 = std::min(head_y0, bb.bmin.y); head_y1 = std::max(head_y1, bb.bmax.y); }
+    else if (is_pelvis) { pel_y0 = std::min(pel_y0, bb.bmin.y); pel_y1 = std::max(pel_y1, bb.bmax.y); }
+    else if (is_thorax) { rib_y0 = std::min(rib_y0, bb.bmin.y); rib_y1 = std::max(rib_y1, bb.bmax.y); }
   }
 
   const float tor_h = (tor_y1 > tor_y0) ? (tor_y1 - tor_y0) : (0.72f * h_scale), tor_b = (tor_y1 > tor_y0) ? tor_y0 : (0.76f * h_scale);
@@ -805,37 +844,83 @@ VolumetricCavityWarpReport apply_volumetric_cavity_warp(
     return (ws <= 1e-5f) ? V3{} : clamp_mag3((ws > 1.0f) ? ((dt + dh) * (1.0f / ws)) : (dt + dh), max_soft_m);
   };
 
-  auto apply_warp = [&](ProceduralBoneMesh& part, auto&& disp_fn, bool is_bone) {
-    const size_t nv = part.positions.size() / 3u; size_t moved = 0u; float max_mm = 0.0f;
-    for (size_t i = 0u; i < nv; ++i) {
-      const V3 p = v3_at(part, i);
-      if (!is_finite3(p)) { ++rep.non_finite_verts; continue; }
-      const V3 d = disp_fn(i, p), np = p + d;
-      if (!is_finite3(np)) { ++rep.non_finite_verts; continue; }
-      const float d_mm = len3(d) * 1000.0f;
-      if (d_mm > 0.02f) {
-        part.positions[i * 3u] = np.x; part.positions[i * 3u + 1u] = np.y; part.positions[i * 3u + 2u] = np.z;
-        ++moved; max_mm = std::max(max_mm, d_mm);
-      }
-    }
-    if (moved == 0u) return;
-    if (opt.recompute_normals && part.indices.size() >= 3u) recompute_smooth_normals(part);
-    rep.total_verts_warped += moved;
-    if (is_bone) { ++rep.bone_parts_warped; rep.max_bone_shift_mm = std::max(rep.max_bone_shift_mm, max_mm); }
-    else { ++rep.soft_parts_warped; rep.max_soft_shift_mm = std::max(rep.max_soft_shift_mm, max_mm); }
+  struct PartWarpStats {
+    bool is_bone = false;
+    size_t non_finite_verts = 0u;
+    size_t moved = 0u;
+    float max_mm = 0.0f;
   };
 
-  // Pass 1: Joint-Safe Skeletal Cage & Rigid Spine/Limb Adaptation.
+  auto apply_warp = [&](ProceduralBoneMesh& part, auto&& disp_fn, bool is_bone) -> PartWarpStats {
+    PartWarpStats st{};
+    st.is_bone = is_bone;
+    const size_t nv = part.positions.size() / 3u;
+    std::mutex red_mtx;
+    bs::parallel_for_range(
+        0u, nv,
+        [&](size_t b, size_t e) {
+          size_t loc_nf = 0u;
+          size_t loc_moved = 0u;
+          float loc_max = 0.0f;
+          for (size_t i = b; i < e; ++i) {
+            const V3 p = v3_at(part, i);
+            if (!is_finite3(p)) { ++loc_nf; continue; }
+            const V3 d = disp_fn(i, p), np = p + d;
+            if (!is_finite3(np)) { ++loc_nf; continue; }
+            const float d_mm = len3(d) * 1000.0f;
+            if (d_mm > 0.02f) {
+              part.positions[i * 3u] = np.x; part.positions[i * 3u + 1u] = np.y; part.positions[i * 3u + 2u] = np.z;
+              ++loc_moved; if (d_mm > loc_max) loc_max = d_mm;
+            }
+          }
+          if (loc_nf > 0u || loc_moved > 0u) {
+            std::lock_guard<std::mutex> lk(red_mtx);
+            st.non_finite_verts += loc_nf;
+            st.moved += loc_moved;
+            if (loc_max > st.max_mm) st.max_mm = loc_max;
+          }
+        },
+        512u);
+    if (st.moved > 0u && opt.recompute_normals && part.indices.size() >= 3u) recompute_smooth_normals(part);
+    return st;
+  };
+
+  // Collect disjoint Pass 1 (skeletal cage) & Pass 2 (soft layers) tasks in original part order.
+  struct WarpTask {
+    size_t part_idx = 0u;
+    size_t nv = 0u;
+    bool is_bone = false;
+  };
+  std::vector<WarpTask> tasks;
+  tasks.reserve(skel.parts.size());
   if (opt.adapt_skeletal_cage) {
     for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
       const WarpRole role = roles[pi];
       if (role == WarpRole::ReadOnlyExternal || role == WarpRole::Ignore ||
           role == WarpRole::SoftOrgan || role == WarpRole::SoftAdipose || role == WarpRole::SoftDeep) continue;
-      auto& part = skel.parts[pi];
+      const auto& part = skel.parts[pi];
       if (part.positions.empty() || (role == WarpRole::CranialVault && !head_f.valid) ||
           (role != WarpRole::CranialVault && role != WarpRole::SpineVertebra && !torso_f.valid)) continue;
+      tasks.push_back({pi, part.positions.size() / 3u, true});
+    }
+  }
+  if (opt.adapt_soft_layers) {
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+      const WarpRole role = roles[pi];
+      if (role != WarpRole::SoftOrgan && role != WarpRole::SoftAdipose && role != WarpRole::SoftDeep) continue;
+      const size_t nv = skel.parts[pi].positions.size() / 3u;
+      if (nv == 0u) continue;
+      tasks.push_back({pi, nv, false});
+    }
+  }
+
+  auto run_warp_task = [&](const WarpTask& task) -> PartWarpStats {
+    const size_t pi = task.part_idx;
+    const WarpRole role = roles[pi];
+    auto& part = skel.parts[pi];
+    if (task.is_bone) {
       const PartBox pb = compute_part_box(part);
-      if (!pb.valid) continue;
+      if (!pb.valid) return {};
       const int sh = detect_side(part.name);
       const bool merged_sp = any_eq(part.name, {"IntervertebralDiscs23", "vertebral_column_c1_l5", "intervertebral_discs"});
       const V3 rigid_sp = eval_spine_shift(pb.centroid.y);
@@ -847,7 +932,7 @@ VolumetricCavityWarpReport apply_volumetric_cavity_warp(
           cl_ac[s] = anc.has_sh[s] ? anc.sh_pos[s] : V3{(s == 0) ? pb.bmax.x : pb.bmin.x, pb.centroid.y, pb.centroid.z};
         }
       }
-      apply_warp(part, [&](size_t, const V3& p) -> V3 {
+      return apply_warp(part, [&](size_t, const V3& p) -> V3 {
         const int si = (sh >= 0) ? sh : ((p.x >= 0.0f) ? 0 : 1);
         switch (role) {
           case WarpRole::ThoracicCage: return eval_thoracic_disp(p);
@@ -871,45 +956,70 @@ VolumetricCavityWarpReport apply_volumetric_cavity_warp(
         }
       }, true);
     }
+
+    const size_t nv = part.positions.size() / 3u;
+    const bool is_sat = (role == WarpRole::SoftAdipose), cranial_hint = is_cranial_soft_part(part.name);
+    const bool has_jid = (part.vertex_joint_id.size() == nv);
+    if (role == WarpRole::SoftOrgan) {
+      const PartBox pb = compute_part_box(part);
+      if (!pb.valid) return {};
+      if (part.name == "Organ_SpinalCord") {
+        return apply_warp(part, [&](size_t, const V3& p) { return eval_spine_shift(p.y); }, false);
+      }
+      const float span_y = pb.bmax.y - pb.bmin.y;
+      const float max_r = 0.5f * std::max({pb.bmax.x - pb.bmin.x, span_y, pb.bmax.z - pb.bmin.z, 0.02f * h_scale});
+      const float h_fd = std::clamp(0.45f * max_r, 0.015f * h_scale, 0.055f * h_scale);
+      const float inv_2h = 0.5f / h_fd, sh_cap = 0.5f * kMaxOrganStrain;
+      const V3 c = pb.centroid, d0 = eval_soft_disp(c, false, cranial_hint, -1);
+      auto diff_col = [&](const V3& step, int diag) -> V3 {
+        const V3 g = (eval_soft_disp(c + step, false, cranial_hint, -1) - eval_soft_disp(c - step, false, cranial_hint, -1)) * inv_2h;
+        return {std::clamp(g.x, diag == 0 ? -kMaxOrganStrain : -sh_cap, diag == 0 ? kMaxOrganStrain : sh_cap),
+                std::clamp(g.y, diag == 1 ? -kMaxOrganStrain : -sh_cap, diag == 1 ? kMaxOrganStrain : sh_cap),
+                std::clamp(g.z, diag == 2 ? -kMaxOrganStrain : -sh_cap, diag == 2 ? kMaxOrganStrain : sh_cap)};
+      };
+      const V3 jx = diff_col({h_fd, 0.0f, 0.0f}, 0), jy = diff_col({0.0f, h_fd, 0.0f}, 1), jz = diff_col({0.0f, 0.0f, h_fd}, 2);
+      const float loc_w = (span_y > 0.22f * h_scale) ? 0.25f : 0.0f;
+      return apply_warp(part, [&](size_t, const V3& p) -> V3 {
+        const V3 dp = p - c, d_aff = d0 + jx * dp.x + jy * dp.y + jz * dp.z;
+        return clamp_mag3((loc_w > 0.0f) ? lerp3(d_aff, eval_soft_disp(p, false, cranial_hint, -1), loc_w) : d_aff, max_soft_m);
+      }, false);
+    }
+    return apply_warp(part, [&](size_t i, const V3& p) -> V3 {
+      return eval_soft_disp(p, is_sat, cranial_hint, has_jid ? static_cast<int>(part.vertex_joint_id[i]) : -1);
+    }, false);
+  };
+
+  constexpr size_t kLargeWarpPartVerts = 4096u;
+  std::vector<size_t> small_order, large_order;
+  small_order.reserve(tasks.size());
+  for (size_t ti = 0u; ti < tasks.size(); ++ti) {
+    if (tasks[ti].nv >= kLargeWarpPartVerts) large_order.push_back(ti);
+    else small_order.push_back(ti);
+  }
+  std::sort(small_order.begin(), small_order.end(), [&](size_t a, size_t b) {
+    if (tasks[a].nv != tasks[b].nv) return tasks[a].nv > tasks[b].nv;
+    return a < b;
+  });
+
+  std::vector<PartWarpStats> part_stats(tasks.size());
+  bs::parallel_for(
+      0u, small_order.size(),
+      [&](size_t idx) {
+        const size_t ti = small_order[idx];
+        part_stats[ti] = run_warp_task(tasks[ti]);
+      },
+      1u);
+  for (size_t ti : large_order) {
+    part_stats[ti] = run_warp_task(tasks[ti]);
   }
 
-  // Pass 2: Interior Volumetric Cavity Warp for Soft Layers & Coherent Affine Visceral Organs.
-  if (opt.adapt_soft_layers) {
-    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
-      const WarpRole role = roles[pi];
-      if (role != WarpRole::SoftOrgan && role != WarpRole::SoftAdipose && role != WarpRole::SoftDeep) continue;
-      auto& part = skel.parts[pi];
-      const size_t nv = part.positions.size() / 3u;
-      if (nv == 0u) continue;
-      const bool is_sat = (role == WarpRole::SoftAdipose), cranial_hint = is_cranial_soft_part(part.name);
-      const bool has_jid = (part.vertex_joint_id.size() == nv);
-      if (role == WarpRole::SoftOrgan) {
-        const PartBox pb = compute_part_box(part);
-        if (!pb.valid) continue;
-        if (part.name == "Organ_SpinalCord") { apply_warp(part, [&](size_t, const V3& p) { return eval_spine_shift(p.y); }, false); continue; }
-        const float span_y = pb.bmax.y - pb.bmin.y;
-        const float max_r = 0.5f * std::max({pb.bmax.x - pb.bmin.x, span_y, pb.bmax.z - pb.bmin.z, 0.02f * h_scale});
-        const float h_fd = std::clamp(0.45f * max_r, 0.015f * h_scale, 0.055f * h_scale);
-        const float inv_2h = 0.5f / h_fd, sh_cap = 0.5f * kMaxOrganStrain;
-        const V3 c = pb.centroid, d0 = eval_soft_disp(c, false, cranial_hint, -1);
-        auto diff_col = [&](const V3& step, int diag) -> V3 {
-          const V3 g = (eval_soft_disp(c + step, false, cranial_hint, -1) - eval_soft_disp(c - step, false, cranial_hint, -1)) * inv_2h;
-          return {std::clamp(g.x, diag == 0 ? -kMaxOrganStrain : -sh_cap, diag == 0 ? kMaxOrganStrain : sh_cap),
-                  std::clamp(g.y, diag == 1 ? -kMaxOrganStrain : -sh_cap, diag == 1 ? kMaxOrganStrain : sh_cap),
-                  std::clamp(g.z, diag == 2 ? -kMaxOrganStrain : -sh_cap, diag == 2 ? kMaxOrganStrain : sh_cap)};
-        };
-        const V3 jx = diff_col({h_fd, 0.0f, 0.0f}, 0), jy = diff_col({0.0f, h_fd, 0.0f}, 1), jz = diff_col({0.0f, 0.0f, h_fd}, 2);
-        const float loc_w = (span_y > 0.22f * h_scale) ? 0.25f : 0.0f;
-        apply_warp(part, [&](size_t, const V3& p) -> V3 {
-          const V3 dp = p - c, d_aff = d0 + jx * dp.x + jy * dp.y + jz * dp.z;
-          return clamp_mag3((loc_w > 0.0f) ? lerp3(d_aff, eval_soft_disp(p, false, cranial_hint, -1), loc_w) : d_aff, max_soft_m);
-        }, false);
-      } else {
-        apply_warp(part, [&](size_t i, const V3& p) -> V3 {
-          return eval_soft_disp(p, is_sat, cranial_hint, has_jid ? static_cast<int>(part.vertex_joint_id[i]) : -1);
-        }, false);
-      }
-    }
+  // Deterministic reduction of per-part warp stats in original part order.
+  for (const auto& st : part_stats) {
+    rep.non_finite_verts += st.non_finite_verts;
+    if (st.moved == 0u) continue;
+    rep.total_verts_warped += st.moved;
+    if (st.is_bone) { ++rep.bone_parts_warped; rep.max_bone_shift_mm = std::max(rep.max_bone_shift_mm, st.max_mm); }
+    else { ++rep.soft_parts_warped; rep.max_soft_shift_mm = std::max(rep.max_soft_shift_mm, st.max_mm); }
   }
 
   rep.max_joint_drift_mm = measure_joint_drift_mm(skel, joint_snaps);

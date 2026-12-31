@@ -3,7 +3,76 @@
 
 #include "studio_render_common.h"
 
+#include <cctype>
+#include <string_view>
+
 namespace bs::studio_render_detail {
+
+namespace {
+
+std::string normalize_preset_slug(std::string_view slug) {
+  std::string s;
+  s.reserve(slug.size());
+  for (char c : slug) {
+    s.push_back((c == '-' || c == ' ')
+                    ? '_'
+                    : static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  }
+  return s;
+}
+
+bool resolve_pt_env_preset(std::string_view slug, bs::render::PtEnvPreset& out) {
+  if (bs::render::parse_pt_env_preset(slug, out)) return true;
+  const std::string s = normalize_preset_slug(slug);
+  if (s == "apartment" || s == "apartment_hannah" || s == "hannah_apartment" || s == "apt") {
+    out = bs::render::PtEnvPreset::ApartmentHannah;
+    return true;
+  }
+  return false;
+}
+
+bool resolve_pt_hdri_preset(std::string_view slug, bs::render::PtHdriPreset& out) {
+  const std::string s = normalize_preset_slug(slug);
+  if (bs::render::parse_pt_hdri_preset(s, out)) return true;
+  if (s == "apartment" || s == "apartment_daylight" || s == "apartment_hannah") {
+    out = bs::render::PtHdriPreset::ApartmentDaylight;
+    return true;
+  }
+  return false;
+}
+
+void append_apartment_hannah_meshes(
+    bs::anatomy::ProceduralSkeleton& dst_skel,
+    float floor_y_m) {
+  const auto apt_world = bs::scene::build_apartment_world();
+  bs::scene::GymnasticsAndWardrobeSystem gym_wardrobe{};
+  const auto gym_meshes = gym_wardrobe.build_all_scene_meshes(true);
+
+  // Place subject in open LivingStudio gym floor (3.45 m, 1.45 m) facing +Z
+  // with oak parquet floor surface aligned cleanly to subject's floor_y_m.
+  constexpr float kAnchorX = 3.45f;
+  constexpr float kAnchorZ = 1.45f;
+  const float dx = -kAnchorX;
+  const float dy = floor_y_m - bs::scene::kApartmentFloorSurfaceY;
+  const float dz = -kAnchorZ;
+
+  auto append_shifted = [&](const bs::anatomy::ProceduralBoneMesh& src) {
+    if (src.positions.empty() || src.indices.empty()) return;
+    bs::anatomy::ProceduralBoneMesh m = src;
+    const size_t nv = m.positions.size() / 3u;
+    for (size_t i = 0u; i < nv; ++i) {
+      m.positions[i * 3u] += dx;
+      m.positions[i * 3u + 1u] += dy;
+      m.positions[i * 3u + 2u] += dz;
+    }
+    dst_skel.parts.push_back(std::move(m));
+  };
+
+  for (const auto& m : apt_world.meshes) append_shifted(m);
+  for (const auto& m : gym_meshes) append_shifted(m);
+}
+
+}  // namespace
 
 CameraState create_camera(
     const RenderOptions& opts,
@@ -494,16 +563,18 @@ bool render_pathtraced_output(
   pt_opt.hair = assets.active_hair_uniforms;
   pt_opt.cloth = assets.active_cloth_uniforms;
   pt_opt.oral = assets.active_oral_uniforms;
-  (void)bs::render::parse_pt_env_preset(opts.pt_env, pt_opt.env_preset);
+  (void)resolve_pt_env_preset(opts.pt_env, pt_opt.env_preset);
 
   if (opts.pt_hdri_explicit) {
-    (void)bs::render::parse_pt_hdri_preset(opts.pt_hdri, pt_opt.hdri);
+    (void)resolve_pt_hdri_preset(opts.pt_hdri, pt_opt.hdri);
   } else if (pt_opt.env_preset == bs::render::PtEnvPreset::CourtyardLukas) {
     pt_opt.hdri = bs::render::PtHdriPreset::CourtyardAfternoon;
   } else if (pt_opt.env_preset == bs::render::PtEnvPreset::ClinicHannah) {
     pt_opt.hdri = bs::render::PtHdriPreset::ClinicDaylight;
   } else if (pt_opt.env_preset == bs::render::PtEnvPreset::SkateparkKira) {
     pt_opt.hdri = bs::render::PtHdriPreset::SkateparkSunny;
+  } else if (pt_opt.env_preset == bs::render::PtEnvPreset::ApartmentHannah) {
+    pt_opt.hdri = bs::render::PtHdriPreset::ApartmentDaylight;
   } else {
     if (opts.preset_idx == 5) pt_opt.hdri = bs::render::PtHdriPreset::GoldenHourOutdoor;
     else if (opts.preset_idx == 0 || opts.preset_idx == 6) pt_opt.hdri = bs::render::PtHdriPreset::StudioSoftboxLoft;
@@ -530,12 +601,94 @@ bool render_pathtraced_output(
     }
   }
 
+  if (opts.triangle_free) {
+    bs::render::ImplicitHeroBuildOptions hero_bopt{};
+    hero_bopt.eye_pupil_radius_01 = std::clamp(assets.active_face_uniforms.pupil_state[0], 0.14f, 0.65f);
+    hero_bopt.eye_iris_color_linear = {
+        assets.active_face_uniforms.iris_color[0],
+        assets.active_face_uniforms.iris_color[1],
+        assets.active_face_uniforms.iris_color[2],
+    };
+    const bs::render::ImplicitHeroScene hero_scene =
+        bs::render::build_implicit_hero_scene(*pt_skel_ptr, hero_bopt);
+
+    bs::render::ImplicitHeroRenderOptions hero_opt{};
+    hero_opt.width = opts.width;
+    hero_opt.height = opts.height;
+    hero_opt.spp = opts.pt_spp;
+    hero_opt.max_bounces = opts.pt_bounces;
+    hero_opt.enable_random_walk_sss = !opts.pt_no_sss;
+    hero_opt.enable_denoiser = !opts.pt_no_denoise;
+    hero_opt.render_floor_plane = opts.show_grid;
+    hero_opt.floor_y_m = hero_scene.body_skin_sdf.valid() ? hero_scene.floor_y_m : pt_opt.floor_y_m;
+    hero_opt.light_yaw_deg = opts.light_yaw_deg;
+    hero_opt.age_years = static_cast<float>(opts.age_years);
+    hero_opt.hdri = pt_opt.hdri;
+    hero_opt.use_studio_cyclorama = true;
+    hero_opt.skin = assets.active_skin_uniforms;
+    hero_opt.face = assets.active_face_uniforms;
+    hero_opt.hair = assets.active_hair_uniforms;
+    hero_opt.cloth = assets.active_cloth_uniforms;
+    hero_opt.oral = assets.active_oral_uniforms;
+    hero_opt.skin_maps = pt_opt.skin_maps;
+
+    std::vector<uint8_t> rgba;
+    bs::render::ImplicitHeroRenderStats hstats{};
+    if (!bs::render::render_implicit_hero_pathtraced(hero_scene, pt_cam, hero_opt, rgba, &hstats)) {
+      std::fprintf(stderr, "[bs_studio_render] Zero-triangle implicit hero path tracing failed.\n");
+      return false;
+    }
+    const auto png = fs::encodePng(rgba.data(), opts.width, opts.height, false, 6);
+    if (png.empty()) {
+      std::fprintf(stderr, "[bs_studio_render] Failed to encode zero-triangle PNG.\n");
+      return false;
+    }
+    std::ofstream ofs(opts.out_png, std::ios::binary);
+    ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    ofs.close();
+
+    std::printf("[bs_studio_render] Triangle-Free Hero Path-traced %s (tris=%zu, tris_traced=%llu, bricks=%zu, hair_segs=%zu, eyes=%zu, %dx%d, %d spp, build=%.0fms trace=%.0fms denoise=%.0fms) -> %s (%.1f KiB)\n",
+                opts.target_name.c_str(), hstats.triangle_count,
+                static_cast<unsigned long long>(hstats.triangles_traced),
+                hstats.total_active_bricks, hstats.hair_segments, hstats.eyes_count,
+                opts.width, opts.height, opts.pt_spp,
+                hstats.build_ms, hstats.trace_ms, hstats.denoise_ms,
+                opts.out_png.c_str(), static_cast<double>(png.size()) / 1024.0);
+    return true;
+  }
+
+  if (pt_opt.env_preset == bs::render::PtEnvPreset::ApartmentHannah) {
+    if (pt_skel_ptr != &pt_skel_copy) {
+      pt_skel_copy = *pt_skel_ptr;
+      pt_skel_ptr = &pt_skel_copy;
+    }
+    append_apartment_hannah_meshes(pt_skel_copy, pt_opt.floor_y_m);
+    pt_opt.render_floor_plane = false;
+  }
+
   const auto pt_scene = bs::render::build_pathtracer_scene(*pt_skel_ptr, pt_opt.env_preset, pt_opt.floor_y_m);
   std::vector<uint8_t> rgba;
   bs::render::PtRenderStats stats{};
-  if (!bs::render::render_pathtraced_frame(pt_scene, pt_cam, pt_opt, rgba, &stats)) {
-    std::fprintf(stderr, "[bs_studio_render] CPU path tracing failed.\n");
-    return false;
+  bool traced_on_gpu = false;
+  if (opts.pt_use_gpu) {
+    const auto ginfo = bs::render::query_pt_gpu_device(opts.pt_gpu_allow_sw);
+    if (ginfo.available && (ginfo.is_hardware || opts.pt_gpu_allow_sw)) {
+      std::printf("[bs_studio_render] GPU Compute Path Tracer: %s (%s)\n",
+                  ginfo.renderer.c_str(), ginfo.version.c_str());
+      traced_on_gpu = bs::render::render_pathtraced_frame_gpu(
+          pt_scene, pt_cam, pt_opt, rgba, &stats, opts.pt_gpu_allow_sw);
+      if (!traced_on_gpu) {
+        std::fprintf(stderr, "[bs_studio_render] GPU Compute Path Tracer failed; falling back to multi-threaded CPU.\n");
+      }
+    } else {
+      std::printf("[bs_studio_render] No hardware GLES 3.2 GPU detected; using multi-threaded CPU path tracer.\n");
+    }
+  }
+  if (!traced_on_gpu) {
+    if (!bs::render::render_pathtraced_frame(pt_scene, pt_cam, pt_opt, rgba, &stats)) {
+      std::fprintf(stderr, "[bs_studio_render] CPU path tracing failed.\n");
+      return false;
+    }
   }
 
   // Path tracer writes top-down rows (`bottomUp = false`!)
@@ -548,7 +701,8 @@ bool render_pathtraced_output(
   ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
   ofs.close();
 
-  std::printf("[bs_studio_render] Path-traced %s (%zu tris, %zu hair_segs, %zu bvh, %dx%d, %d spp, %llu rays, bvh=%.0fms trace=%.0fms denoise=%.0fms) -> %s (%.1f KiB)\n",
+  std::printf("[bs_studio_render] %s Path-traced %s (%zu tris, %zu hair_segs, %zu bvh, %dx%d, %d spp, %llu rays, bvh=%.0fms trace=%.0fms denoise=%.0fms) -> %s (%.1f KiB)\n",
+              traced_on_gpu ? "GPU" : "CPU",
               opts.target_name.c_str(), stats.triangles, stats.hair_segments, stats.bvh_nodes, opts.width, opts.height, opts.pt_spp,
               static_cast<unsigned long long>(stats.rays_traced), stats.build_ms, stats.trace_ms, stats.denoise_ms,
               opts.out_png.c_str(), static_cast<double>(png.size()) / 1024.0);

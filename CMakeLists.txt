@@ -36,6 +36,8 @@ add_library(bs_core STATIC
   src/core/human_genotype.cpp
   src/core/body_registry.cpp
   src/core/demographics_facts.cpp
+  src/core/appearance_controls.cpp
+  src/core/biofluid_catalog.cpp
   src/physics/ergonomic_load_solver.cpp
   src/physics/geriatric_90y_poses.cpp
   src/physics/spine_and_contact_solver.cpp
@@ -43,6 +45,18 @@ add_library(bs_core STATIC
   src/physics/drivesim/drivesim_pose.cpp
   src/physics/drivesim/drivesim_wrapping.cpp
   src/physics/hair_xpbd_solver.cpp
+  src/physics/hair_dynamic_animator.cpp
+  src/physics/biofluid_pbf_solver.cpp
+  src/physics/perineal_soft_tissue_xpbd.cpp
+  src/physics/biofluid_simulation_bridge.cpp
+  src/physics/cloth_wetting_solver.cpp
+  src/physics/urinary_flow_physics.cpp
+  src/physics/human_action_animator.cpp
+  src/physics/garment_interaction_system.cpp
+  src/physics/fabric_mechanics_dual_mode.cpp
+  src/physics/breast_bra_support_physics.cpp
+  src/physics/cloth_residue_soiling.cpp
+  src/physics/fluid_soft_tissue_fsi.cpp
   src/anatomy/skeleton_spec.cpp
   src/anatomy/skeleton_axial.cpp
   src/anatomy/skeleton_appendicular.cpp
@@ -82,8 +96,14 @@ add_library(bs_core STATIC
   src/anatomy/viscera/lymphatic_organs.cpp
   src/anatomy/reproductive/female_adnexa.cpp
   src/anatomy/reproductive/female_uterocervix_vagina.cpp
+  src/anatomy/reproductive/female_external_perineal_anatomy.cpp
+  src/anatomy/reproductive/vaginal_introitus_detail.cpp
   src/anatomy/reproductive/male_reproductive.cpp
   src/anatomy/reproductive/reproductive_primitives.cpp
+  src/anatomy/biofluid_cavity_system.cpp
+  src/anatomy/oral_saliva_system.cpp
+  src/anatomy/cerumen_ear_fluid_system.cpp
+  src/anatomy/skin_macro_follicle_sebum.cpp
   src/anatomy/vascular/vascular_axial_head.cpp
   src/anatomy/vascular/vascular_geometry.cpp
   src/anatomy/vascular/vascular_limbs_and_audit.cpp
@@ -130,6 +150,7 @@ add_library(bs_core STATIC
   src/anatomy/lacrimal_tear_system.cpp
   src/anatomy/hair/hair_assembly.cpp
   src/anatomy/hair/hair_facial_and_body.cpp
+  src/anatomy/hair/hair_full_length_profile.cpp
   src/anatomy/hair/hair_presets_and_audit.cpp
   src/anatomy/hair/hair_primitives.cpp
   src/anatomy/hair/hair_scalp_builder.cpp
@@ -166,6 +187,19 @@ add_library(bs_core STATIC
   src/physiology/skin_physiology.cpp
   src/physiology/systemic_disease_engine.cpp
   src/physiology/gwas_prs_engine.cpp
+  src/physiology/biofluid_secretion_physiology.cpp
+  src/physiology/wound_hemostasis.cpp
+  src/physiology/autonomic_arousal_physiology.cpp
+  src/physiology/human_self_regulation.cpp
+  src/physiology/extended_self_regulation.cpp
+  src/physiology/complete_human_self_regulation.cpp
+  src/physiology/menstrual_cycle_engine.cpp
+  src/scene/apartment_world.cpp
+  src/scene/apartment_decor_details.cpp
+  src/scene/apartment_life_interactions.cpp
+  src/scene/gymnastics_and_wardrobe.cpp
+  src/scene/autonomous_life_ai.cpp
+  src/scene/conscious_self_regulation.cpp
   src/anatomy/fracture/fracture_patterns.cpp
   src/anatomy/fracture/fracture_shatter.cpp
   src/anatomy/fracture/fracture_solid.cpp
@@ -173,6 +207,7 @@ add_library(bs_core STATIC
   src/anatomy/surgery/surgery_arthroplasty_dispatch.cpp
   src/anatomy/surgery/surgery_geometry_hardware.cpp
   src/anatomy/surgery/surgery_trauma_axial.cpp
+  src/anatomy/surgery/soft_tissue_incision.cpp
   src/anatomy/skeleton_cranium22.cpp
   src/anatomy/skeleton_ossicles.cpp
   src/anatomy/pathology/pathology_neoplastic.cpp
@@ -202,14 +237,33 @@ add_library(bs_core STATIC
   src/render/pathtracer/pt_environments.cpp
   src/render/pathtracer/pt_lighting_sss.cpp
   src/render/pathtracer/pt_materials.cpp
+  src/render/pathtracer/pt_apartment_materials.cpp
   src/render/pathtracer/pt_textiles_and_docs.cpp
   src/render/pathtracer/pt_integrator_denoise.cpp
+  src/render/pathtracer/pt_gpu_compute.cpp
+  src/render/biofluid_optics.cpp
+  src/render/implicit_sdf_renderer.cpp
+  src/render/implicit_sdf_gpu.cpp
+  src/render/implicit_hero_layers.cpp
+  src/render/implicit_hero_pathtracer.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(bs_core PRIVATE ${BS_WARN})
 
 find_package(Threads REQUIRED)
 target_link_libraries(bs_core PUBLIC Threads::Threads)
+
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(BS_EGL QUIET egl glesv2)
+endif()
+if(BS_EGL_FOUND)
+  target_compile_definitions(bs_core PUBLIC BS_HAS_EGL_GLES3=1)
+  target_include_directories(bs_core PRIVATE ${BS_EGL_INCLUDE_DIRS})
+  target_link_libraries(bs_core PUBLIC ${BS_EGL_LIBRARIES})
+else()
+  target_compile_definitions(bs_core PUBLIC BS_HAS_EGL_GLES3=0)
+endif()
 
 if(BS_EDITION STREQUAL "FULL")
   target_compile_definitions(bs_core PUBLIC BS_EDITION_FULL=1 BS_EDITION_CENSORED=0)
@@ -226,11 +280,11 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test cardiac_organ_test respiratory_organ_test hepatobiliary_organ_test gastrointestinal_organ_test renal_organ_test cns_organ_test endocrine_reproductive_test lymphatic_organ_test lymphatic_system_test adipose_fascia_test genotype_skin_test containment_audit_test volumetric_shell_adapter_test soft_tissue_biomechanics_test anatomy_realism_test skin_thin_shell_xpbd_test face_head_test auricle_ear_test nasal_cavity_test pharynx_larynx_test oral_tongue_test lacrimal_tear_test pupil_iris_test hair_system_test hair_xpbd_test extremity_clothing_test cloth_xpbd_test procedural_skin_maps_test vascular_system_test nervous_system_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test pathtracer_test systemic_disease_test histology_micro_test gwas_prs_test)
+  foreach(t invariants_test parallel_for_test body_schema_test appearance_controls_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test cardiac_organ_test respiratory_organ_test hepatobiliary_organ_test gastrointestinal_organ_test renal_organ_test cns_organ_test endocrine_reproductive_test lymphatic_organ_test lymphatic_system_test adipose_fascia_test genotype_skin_test containment_audit_test volumetric_shell_adapter_test soft_tissue_biomechanics_test anatomy_realism_test skin_thin_shell_xpbd_test face_head_test auricle_ear_test nasal_cavity_test pharynx_larynx_test oral_tongue_test lacrimal_tear_test pupil_iris_test hair_system_test hair_xpbd_test hair_full_length_test hair_dynamic_animator_test extremity_clothing_test cloth_xpbd_test procedural_skin_maps_test vascular_system_test nervous_system_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test pathtracer_test gpu_pathtracer_test systemic_disease_test histology_micro_test gwas_prs_test biofluid_catalog_test biofluid_pbf_solver_test biofluid_cavity_system_test female_perineal_anatomy_test perineal_soft_tissue_xpbd_test biofluid_optics_test soft_tissue_incision_test wound_hemostasis_test biofluid_integration_test cloth_wetting_solver_test autonomic_arousal_physiology_test urinary_flow_physics_test oral_saliva_system_test cerumen_ear_fluid_system_test skin_macro_follicle_sebum_test human_action_animator_test garment_interaction_system_test fabric_mechanics_dual_mode_test apartment_world_test apartment_life_interactions_test gymnastics_and_wardrobe_test autonomous_life_ai_test human_self_regulation_test extended_self_regulation_test complete_human_self_regulation_test implicit_sdf_renderer_test conscious_self_regulation_test breast_bra_support_physics_test cloth_residue_soiling_test implicit_hero_photoreal_test fluid_soft_tissue_fsi_test menstrual_cycle_engine_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})
-    add_test(NAME bs_${t} COMMAND bs_${t})
+    add_test(NAME bs_${t} COMMAND bs_${t} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   endforeach()
 endif()
 
@@ -274,26 +328,23 @@ target_link_libraries(bs_organ_builder PRIVATE bs_core)
 target_compile_options(bs_organ_builder PRIVATE ${BS_WARN})
 
 # Native C++26 Headless GPU (EGL + GLES 3.2) Photorealistic Studio Offline Renderer (1080p / 4K / 8K PNG)
-find_package(PkgConfig QUIET)
 find_package(ZLIB QUIET)
-if(PkgConfig_FOUND AND ZLIB_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/progressive-engine/src/platform/pngwrite.cpp")
-  pkg_check_modules(BS_EGL QUIET egl glesv2)
-  if(BS_EGL_FOUND)
-    add_executable(bs_studio_render
-      tools/native_studio_render/studio_render/studio_render_cli.cpp
-      tools/native_studio_render/studio_render/studio_render_scene.cpp
-      tools/native_studio_render/studio_render/studio_render_integument.cpp
-      tools/native_studio_render/studio_render/studio_render_pose.cpp
-      tools/native_studio_render/studio_render/studio_render_gl_pipeline.cpp
-      tools/native_studio_render/studio_render/studio_render_passes.cpp
-      tools/native_studio_render/studio_render/studio_render_main.cpp
-      external/progressive-engine/src/platform/pngwrite.cpp
-    )
-    target_include_directories(bs_studio_render PRIVATE
-      "${CMAKE_CURRENT_SOURCE_DIR}/external/progressive-engine/src"
-      ${BS_EGL_INCLUDE_DIRS}
-    )
-    target_link_libraries(bs_studio_render PRIVATE bs_core ZLIB::ZLIB ${BS_EGL_LIBRARIES})
-    target_compile_options(bs_studio_render PRIVATE ${BS_WARN})
-  endif()
+if(BS_EGL_FOUND AND ZLIB_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/progressive-engine/src/platform/pngwrite.cpp")
+  add_executable(bs_studio_render
+    tools/native_studio_render/studio_render/studio_render_cli.cpp
+    tools/native_studio_render/studio_render/studio_render_scene.cpp
+    tools/native_studio_render/studio_render/studio_render_integument.cpp
+    tools/native_studio_render/studio_render/studio_render_pose.cpp
+    tools/native_studio_render/studio_render/studio_render_gl_pipeline.cpp
+    tools/native_studio_render/studio_render/studio_render_passes.cpp
+    tools/native_studio_render/studio_render/studio_render_anim.cpp
+    tools/native_studio_render/studio_render/studio_render_main.cpp
+    external/progressive-engine/src/platform/pngwrite.cpp
+  )
+  target_include_directories(bs_studio_render PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/progressive-engine/src"
+    ${BS_EGL_INCLUDE_DIRS}
+  )
+  target_link_libraries(bs_studio_render PRIVATE bs_core ZLIB::ZLIB ${BS_EGL_LIBRARIES})
+  target_compile_options(bs_studio_render PRIVATE ${BS_WARN})
 endif()

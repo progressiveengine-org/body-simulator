@@ -27,7 +27,8 @@ void apply_periocular_globe_seat_c2(
     float center_pull_lo_mm,
     float lat_pull_mm,
     float med_pull_mm,
-    float shelf_tilt_mm) noexcept {
+    float shelf_tilt_mm,
+    bool smooth_lat_canth = false) noexcept {
   const float h_scale = st.h_scale;
   const float st_scale = h_scale * 1.095f;
   const float r_globe = 0.01245f * st_scale;
@@ -37,21 +38,41 @@ void apply_periocular_globe_seat_c2(
   const float dx_e = (p.x - ec.x) * sx;
   const float dy_e = p.y - ec.y;
   const float dz_e = p.z - ec.z;
-  if (std::fabs(dx_e) > 0.0215f * st_scale || std::fabs(dy_e) > 0.0180f * st_scale ||
-      dz_e < 0.0015f * st_scale || ant_mask <= 0.02f) {
+  const float max_dx_lim = smooth_lat_canth ? (0.0320f * st_scale) : (0.0215f * st_scale);
+  const float max_dy_lim = smooth_lat_canth ? (0.0240f * st_scale) : (0.0180f * st_scale);
+  const float min_dz_lim = smooth_lat_canth ? (-0.0040f * st_scale) : (0.0015f * st_scale);
+  if (std::fabs(dx_e) > max_dx_lim || std::fabs(dy_e) > max_dy_lim ||
+      dz_e < min_dz_lim || ant_mask <= 0.02f) {
     return;
   }
 
-  const float wx_orb = 1.0f - smoothstep01(0.0130f * st_scale, 0.0205f * st_scale, std::fabs(dx_e));
-  const float wy_orb = 1.0f - smoothstep01(0.0095f * st_scale, 0.0170f * st_scale, std::fabs(dy_e));
-  const float wz_orb = smoothstep01(0.0020f * st_scale, 0.0075f * st_scale, dz_e) * ant_mask;
+  float wx_orb = 0.0f;
+  float wy_orb = 0.0f;
+  float wz_orb = 0.0f;
+  if (smooth_lat_canth) {
+    // Broad C2 lateral & inferior feathering into the malar cheek (eliminates vertical step directly below outer canthus!)
+    wx_orb = (dx_e >= 0.0f)
+                 ? (1.0f - smoothstep01(0.0095f * st_scale, 0.0295f * st_scale, dx_e))
+                 : (1.0f - smoothstep01(0.0130f * st_scale, 0.0205f * st_scale, -dx_e));
+    wy_orb = (dy_e >= 0.0f)
+                 ? (1.0f - smoothstep01(0.0095f * st_scale, 0.0175f * st_scale, dy_e))
+                 : (1.0f - smoothstep01(0.0055f * st_scale, 0.0215f * st_scale, -dy_e));
+    wz_orb = smoothstep01(-0.0035f * st_scale, 0.0040f * st_scale, dz_e) * ant_mask;
+  } else {
+    wx_orb = 1.0f - smoothstep01(0.0130f * st_scale, 0.0205f * st_scale, std::fabs(dx_e));
+    wy_orb = 1.0f - smoothstep01(0.0095f * st_scale, 0.0170f * st_scale, std::fabs(dy_e));
+    wz_orb = smoothstep01(0.0020f * st_scale, 0.0075f * st_scale, dz_e) * ant_mask;
+  }
   const float orb_env = wx_orb * wy_orb * wz_orb;
   if (orb_env <= 1e-4f) return;
 
   const float up_y = smoothstep01(-0.0025f * st_scale, 0.0025f * st_scale, dy_e);
   const float lo_y = 1.0f - up_y;
-  const float lat_w = smoothstep01(0.0025f * st_scale, 0.0115f * st_scale, dx_e) *
-                      (1.0f - smoothstep01(0.0135f * st_scale, 0.0205f * st_scale, dx_e));
+  const float lat_w = smooth_lat_canth
+                          ? (std::exp(-std::pow((dx_e - 0.0095f * st_scale) / (0.0072f * st_scale), 2.0f)) *
+                             std::exp(-std::pow((dy_e - 0.0005f * st_scale) / (0.0058f * st_scale), 2.0f)))
+                          : (smoothstep01(0.0025f * st_scale, 0.0115f * st_scale, dx_e) *
+                             (1.0f - smoothstep01(0.0135f * st_scale, 0.0205f * st_scale, dx_e)));
   const float med_w = smoothstep01(-0.0035f * st_scale, -0.0115f * st_scale, dx_e) *
                       (1.0f - smoothstep01(0.0135f * st_scale, 0.0195f * st_scale, -dx_e));
 
@@ -91,19 +112,41 @@ void apply_periocular_globe_seat_c2(
   const float r_now = len3(p_rel);
   const float ant_w = smoothstep01(0.62f, 0.85f, w_lid_max) *
                       smoothstep01(0.0035f * st_scale, 0.0068f * st_scale, p_rel.z);
-  const float lat_canth_w = smoothstep01(0.0076f * st_scale, 0.0098f * st_scale, dx_e) *
-                            (1.0f - smoothstep01(0.0145f * st_scale, 0.0185f * st_scale, dx_e)) *
-                            (1.0f - smoothstep01(0.0065f * st_scale, 0.0115f * st_scale, std::fabs(dy_e))) *
-                            smoothstep01(0.0005f * st_scale, 0.0035f * st_scale, p_rel.z);
-  const float guard_w = std::max(ant_w, lat_canth_w) * ant_mask;
-  if (guard_w > 1e-4f && r_now > 1e-5f) {
-    const float r_min = r_globe + 0.00145f * st_scale;
-    if (r_now < r_min) {
-      const float push = (r_min - r_now) * guard_w;
-      const V3 dir_out = norm3({p_rel.x * (0.35f + 0.65f * lat_canth_w),
-                                p_rel.y * 0.35f,
-                                std::max(0.0025f * st_scale, p_rel.z)});
-      p = p + dir_out * push;
+  if (smooth_lat_canth) {
+    // Wide C2 lateral canthus non-penetration knee (eliminates narrow 2.2 mm vertical ridge beneath outer eye corner!)
+    const float lat_w_c2 = smoothstep01(-0.0020f * st_scale, 0.0085f * st_scale, dx_e) *
+                           (1.0f - smoothstep01(0.0155f * st_scale, 0.0235f * st_scale, dx_e)) *
+                           (1.0f - smoothstep01(0.0055f * st_scale, 0.0135f * st_scale, std::fabs(dy_e))) *
+                           smoothstep01(0.0005f * st_scale, 0.0035f * st_scale, p_rel.z);
+    const float guard_w = std::max(ant_w, lat_w_c2) * ant_mask;
+    if (guard_w > 1e-4f && r_now > 1e-5f) {
+      const float r_min = r_globe + 0.00145f * st_scale;
+      const float margin = 0.0018f * st_scale;
+      const float deficit = (r_min + margin) - r_now;
+      if (deficit > 0.0f) {
+        const float tk = clamp01(deficit / (2.0f * margin));
+        const float soft_delta = (deficit > 2.0f * margin) ? (r_min - r_now) : (margin * tk * tk);
+        const V3 dir_out = norm3({p_rel.x * (0.35f + 0.35f * lat_w_c2),
+                                  p_rel.y * 0.35f,
+                                  std::max(0.0030f * st_scale, p_rel.z)});
+        p = p + dir_out * (soft_delta * guard_w);
+      }
+    }
+  } else {
+    const float lat_canth_w = smoothstep01(0.0076f * st_scale, 0.0098f * st_scale, dx_e) *
+                              (1.0f - smoothstep01(0.0145f * st_scale, 0.0185f * st_scale, dx_e)) *
+                              (1.0f - smoothstep01(0.0065f * st_scale, 0.0115f * st_scale, std::fabs(dy_e))) *
+                              smoothstep01(0.0005f * st_scale, 0.0035f * st_scale, p_rel.z);
+    const float guard_w = std::max(ant_w, lat_canth_w) * ant_mask;
+    if (guard_w > 1e-4f && r_now > 1e-5f) {
+      const float r_min = r_globe + 0.00145f * st_scale;
+      if (r_now < r_min) {
+        const float push = (r_min - r_now) * guard_w;
+        const V3 dir_out = norm3({p_rel.x * (0.35f + 0.65f * lat_canth_w),
+                                  p_rel.y * 0.35f,
+                                  std::max(0.0025f * st_scale, p_rel.z)});
+        p = p + dir_out * push;
+      }
     }
   }
 }
@@ -135,31 +178,143 @@ void apply_hannah_1to1_vertex_sculpt(
   const float youth_w = 1.0f - smoothstep01(28.0f, 75.0f, st.age_f);
   const float age_rel = 1.0f - youth_w;  // Exactly 0.0f for age_years <= 28!
 
-  // Phase H64 Clean-Slate Orthogonal 4-View Parametric Craniofacial Architecture:
-  // Replaces 12 stacked legacy pre-side-view patches with a single zero-crosstalk C2 basis
-  // locked simultaneously to Front 2K, Left Profile 2K, Right Profile 2K, and Left Ear 2K!
+  // Phase H64+H82 Dual-3D + 8K 2D Consensus Parametric Craniofacial Architecture:
+  // Overrides Hannah's local parametric copy directly (zero impact on Lukas/Kira/Sabine)
+  // to lock crown vault, tapered oval-heart jaw, compact rounded chin, taut submental line,
+  // refined straight nasal bridge/tip, sculpted Cupid's bow/lips, and anatomical ear seat
+  // simultaneously to HEAD_3D (308K), BODY_3D (35K, 1.69 m) and 2K/8K studio photos.
   CraniofacialParametricSpec hannah_spec = hannah_moeller_craniofacial_spec();
+  hannah_spec.crown_dy_mm       = -9.0f;   // Sleek compact European vault (+108 mm bare -> +119-120 mm w/ hair)
+  hannah_spec.fh_upper_dz_mm    =  2.2f;   // Smooth luminous upper forehead aligned to HEAD_3D + BODY_3D
+  hannah_spec.brow_dz_mm        = -1.8f;   // Smooth glabella/brow plane (+13 mm vs cornea, zero cavity dent)
+  hannah_spec.orbit_open_dz_mm  =  1.2f;
+  hannah_spec.occiput_fwd_mm    = 25.0f;   // Balanced compact rounded occiput over upright cervical column
+
+  hannah_spec.temple_dx_mm      = -1.6f;   // Balanced upper temples matching HEAD_3D + BODY_3D lateral forehead
+  hannah_spec.zygoma_dx_mm      = -2.0f;
+  hannah_spec.midcheek_dx_mm    = -2.6f;   // Gentle sub-zygomatic taper into heart-oval lower face
+  hannah_spec.jaw_dx_mm         = -3.8f;   // Smooth tapering feminine gonion (zero boxy square shelf)
+  hannah_spec.chin_dx_mm        = -4.5f;   // Graceful oval lower chin / parasymphysis fullness (avoid sharp V-pinch)
+
+  hannah_spec.nose_dy_mm        =  3.9f;   // Refined nasal tip height (+0.81 mm upward consensus vs 2D refs & HEAD_3D)
+  hannah_spec.mouth_dy_mm       = -0.5f;   // Locked 1:1 to Front 2K (+66 mm) & geriatric 90y anchor
+  hannah_spec.chin_dy_mm        = -2.0f;   // Exact dual-3D & 2D menton height lock (+106.5..107.5 mm below eye)
+  hannah_spec.jaw_arch_dy_mm    =  3.4f;   // Graceful sweeping feminine mandibular oval into rounded chin
+
+  hannah_spec.nasion_dz_mm      = -3.6f;   // Clean nasion concavity (+11.5 mm vs cornea, exact HEAD_3D & BODY_3D!)
+  hannah_spec.bridge_dz_mm      = -2.0f;   // Straight slender dorsal bridge aligned to 2D refs & HEAD_3D
+  hannah_spec.nose_tip_dz_mm    = -2.1f;   // Retracted delicate tip (-2.26 mm consensus vs 2D refs & HEAD_3D)
+  hannah_spec.subnasale_dz_mm   = -0.8f;   // Clean obtuse nasolabial angle into philtrum
+  hannah_spec.alar_dx_mm        = -0.7f;
+
+  hannah_spec.philtrum_dz_mm    = -2.2f;   // Smooth concave philtrum sweep to upper vermilion (+17 mm vs cornea)
+  hannah_spec.up_lip_dz_mm      = -4.2f;   // Balanced youthful upper lip projection (+17.5..18.2 mm vs cornea)
+  hannah_spec.lo_lip_dz_mm      = -2.2f;   // Rounded central lower lip cushion (+14.0..14.6 mm vs cornea)
+  hannah_spec.labiomental_dz_mm = -0.8f;   // Soft natural mentolabial curve (+8.0..8.8 mm vs cornea, zero shelf)
+  hannah_spec.chin_dz_mm        =  5.6f;   // Softly rounded feminine pogonion locked to HEAD_3D + BODY_3D
+  hannah_spec.malar_dz_mm       =  1.4f;
+  hannah_spec.submental_dy_mm   =  8.0f;   // Curved submental floor preserving menton height (youth-attenuated at 90y)
+
+  hannah_spec.ear_dy_mm         =  4.4f;   // Seats top helix and lobule cleanly to HEAD_3D
+  hannah_spec.ear_dz_mm         =  3.0f;   // Balanced posterior ear seat matching HEAD_3D
+  hannah_spec.ear_dx_mm         = -9.0f;   // Neatly tucked auricle matching HEAD_3D (zero clipping)
+  hannah_spec.ear_scale_y       = -0.06f;  // Compact 55-56 mm vertical pinna height (HEAD_3D & Side 2K)
+
+  // Clean smooth B-spline residual field (eliminates legacy v248 jaw widening & cheek bias;
+  // fine 3D-scan locking runs cleanly in the 2-tier Wendland-C2 RBF pass below).
+  hannah_spec.surface_field.enabled = false;
+
   if (age_rel > 1e-5f) {
     hannah_spec.orbit_open_dz_mm  *= youth_w;
-    hannah_spec.jaw_arch_dy_mm    *= (1.0f - 0.65f * age_rel);
-    hannah_spec.philtrum_dz_mm    *= (1.0f - 0.55f * age_rel);
+    hannah_spec.jaw_arch_dy_mm    *= (1.0f - 0.55f * age_rel);
+    hannah_spec.philtrum_dz_mm    *= (1.0f - 0.50f * age_rel);
     hannah_spec.lo_lip_dz_mm      *= youth_w;
-    hannah_spec.labiomental_dz_mm *= youth_w;
+    hannah_spec.labiomental_dz_mm *= (1.0f - 0.65f * age_rel);
     hannah_spec.malar_dz_mm       *= youth_w;
-    hannah_spec.submental_dy_mm   *= (1.0f - 0.82f * age_rel);
-    hannah_spec.ear_scale_y       *= youth_w;
+    hannah_spec.submental_dy_mm   *= (1.0f - 0.78f * age_rel);
+    hannah_spec.ear_scale_y       *= (0.35f + 0.65f * youth_w);
     hannah_spec.neck_ant_dz_mm    *= (1.0f - 0.65f * age_rel);
-    // Attenuate cheek-plumping and jaw-tightening soft-tissue B-spline residuals while
-    // retaining midline skeletal forehead, nasal bridge, chin and cranial vault identity.
-    const float sf_soft_scale = 1.0f - 0.65f * age_rel;
-    for (size_t r = 4u; r <= 8u; ++r) {
-      for (size_t c = 1u; c <= 5u; ++c) {
-        hannah_spec.surface_field.dr_mm[r][c] *= sf_soft_scale;
-      }
-    }
   }
   apply_craniofacial_parametric_spec(
       st, hannah_spec, p, sx, ax, w_head_zone, w_lid_up, w_lid_lo, w_ear);
+
+  // 0. Posterior Parietal-Crown Vault Rounding (strictly HannahMoeller):
+  // Lowers and softly rounds the pointy upper-back parietal dome (~6.5 mm extra on top of
+  // crown_dy_mm) so bare skull + swept-back hair loft matches BOTH HEAD_3D and BODY_3D at 84 deg!
+  {
+    const float post_cr_z = smoothstep01(st.head_c.z + 0.015f * h_scale, st.head_c.z - 0.068f * h_scale, p.z);
+    const float post_cr_y = smoothstep01(eye_y + 0.032f * h_scale, eye_y + 0.098f * h_scale, p.y);
+    const float ear_safe = 1.0f - smoothstep01(0.08f, 0.45f, w_ear);
+    const float dome_w = post_cr_z * post_cr_y * ear_safe * w_head_zone;
+    if (dome_w > 1e-4f) {
+      p.y -= 0.0064f * dome_w * h_scale;
+      const float lat_par = smoothstep01(0.038f * h_scale, 0.072f * h_scale, ax);
+      p.x -= sx * 0.0018f * dome_w * lat_par * h_scale;
+    }
+  }
+
+  // 0b. Smooth Rounded Oval Lower-Jaw & Chin Contour + Curved Submental Transition:
+  // Preserves soft bilateral chin/parasymphysis fullness (+2.0..2.4 mm vs sharp V-pinch) blended
+  // smoothly upward into the mandibular body while rounding the anterior chin underside cleanly.
+  {
+    const float dy_cur = eye_y - p.y;
+    const float ear_safe = 1.0f - smoothstep01(0.10f, 0.50f, w_ear);
+    const float jaw_z_w = smoothstep01(st.head_c.z - 0.028f * h_scale, st.head_c.z + 0.020f * h_scale, p.z);
+    const float lower_taper = smoothstep01(0.068f * h_scale, 0.094f * h_scale, dy_cur) *
+                              (1.0f - smoothstep01(0.112f * h_scale, 0.132f * h_scale, dy_cur)) *
+                              smoothstep01(0.014f * h_scale, 0.044f * h_scale, ax) *
+                              jaw_z_w * ear_safe * w_head_zone;
+    if (lower_taper > 1e-4f) {
+      p.x -= sx * (0.0024f * (0.78f + 0.22f * youth_w)) * lower_taper * h_scale;
+      p.y += (0.0018f * (0.70f + 0.30f * youth_w)) * lower_taper * h_scale;
+    }
+    // Gentle bilateral mental-tubercle / parasymphysis oval fullness blended into mandibular body
+    const float chin_oval = std::exp(-std::pow((dy_cur - 0.094f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                            smoothstep01(0.008f * h_scale, 0.024f * h_scale, ax) *
+                            (1.0f - smoothstep01(0.046f * h_scale, 0.064f * h_scale, ax)) *
+                            smoothstep01(st.head_c.z - 0.005f * h_scale, st.head_c.z + 0.028f * h_scale, p.z) *
+                            ear_safe * w_head_zone;
+    if (chin_oval > 1e-4f) {
+      p.x += sx * (0.0011f * (0.75f + 0.25f * youth_w)) * chin_oval * h_scale;
+    }
+    // Gentle posterior-to-mid submental tightening (fades behind anterior chin pad to avoid flat cut)
+    const float subm_taut = smoothstep01(0.102f * h_scale, 0.116f * h_scale, dy_cur) *
+                            (1.0f - smoothstep01(0.126f * h_scale, 0.144f * h_scale, dy_cur)) *
+                            (1.0f - smoothstep01(0.022f * h_scale, 0.054f * h_scale, ax)) *
+                            smoothstep01(st.head_c.z + 0.008f * h_scale, st.head_c.z + 0.034f * h_scale, p.z) *
+                            (1.0f - smoothstep01(st.head_c.z + 0.050f * h_scale, st.head_c.z + 0.074f * h_scale, p.z)) *
+                            ear_safe * w_head_zone;
+    if (subm_taut > 1e-4f) {
+      p.y += (0.0019f * (0.35f + 0.65f * youth_w)) * subm_taut * h_scale;
+    }
+    // Soft curved anterior chin-underside rounding directly below pogonion (eliminates flat shelf)
+    const float chin_pad_round = std::exp(-std::pow((dy_cur - 0.101f * h_scale) / (0.009f * h_scale), 2.0f)) *
+                                 std::exp(-std::pow(ax / (0.022f * h_scale), 2.0f)) *
+                                 smoothstep01(st.head_c.z + 0.048f * h_scale, st.head_c.z + 0.074f * h_scale, p.z) *
+                                 ear_safe * w_head_zone;
+    if (chin_pad_round > 1e-4f) {
+      p.y -= (0.0010f * (0.50f + 0.50f * youth_w)) * chin_pad_round * h_scale;
+    }
+  }
+
+  // 0c. Smooth Lower-Auricle / Lobule Medial Taper (strictly HannahMoeller):
+  // Eliminates BFAC0001's wide horizontal earlobe flare in front view so the pinna tapers
+  // naturally inward from upper helix (~78-80 mm) down to a neat jaw-hugging lobule (~71-73 mm)
+  // matching HEAD_3D 0deg, head_natural_background.png, and left_ear_less_hair_2k.png while
+  // preserving full 55-56 mm anatomical pinna height.
+  {
+    const float dy_ear = eye_y - p.y;
+    const float lobe_y = smoothstep01(0.010f * h_scale, 0.034f * h_scale, dy_ear) *
+                         (1.0f - smoothstep01(0.048f * h_scale, 0.066f * h_scale, dy_ear));
+    const float lobe_z = smoothstep01(st.head_c.z - 0.048f * h_scale, st.head_c.z - 0.022f * h_scale, p.z) *
+                         (1.0f - smoothstep01(st.head_c.z + 0.010f * h_scale, st.head_c.z + 0.034f * h_scale, p.z));
+    const float lobe_x = smoothstep01(0.058f * h_scale, 0.074f * h_scale, ax);
+    const float lobe_w = lobe_y * lobe_z * lobe_x * w_head_zone;
+    if (lobe_w > 1e-4f) {
+      p.x -= sx * 0.0068f * lobe_w * h_scale;
+      p.y += 0.0018f * lobe_w * h_scale;
+    }
+  }
 
   const float dy_live = eye_y - p.y;
 
@@ -178,7 +333,7 @@ void apply_hannah_1to1_vertex_sculpt(
 
   // 2. Crisp Almond Eyelid Fissure, High Arch, Positive Canthal Tilt & Supratarsal Crease (v254 2mm-grid 1:1!)
   const float lid_mask = clamp01(w_lid_up + w_lid_lo);
-  if (ant_mask > 0.20f && ax < 0.056f * h_scale && std::fabs(dy_live) < 0.028f * h_scale) {
+  if (ant_mask > 0.20f && ax < 0.066f * h_scale && std::fabs(dy_live) < 0.028f * h_scale) {
     // Tight medial teardrop caruncle convergence (narrow 4.4 mm sigma keeps central upper eyelid arch open!)
     const float med_pull = std::exp(-std::pow((ax - (eye_x - 0.0122f * h_scale)) / (0.0044f * h_scale), 2.0f)) *
                            std::exp(-std::pow((p.y - (eye_y - 0.0018f * h_scale)) / (0.0072f * h_scale), 2.0f)) * ant_mask;
@@ -186,8 +341,8 @@ void apply_hannah_1to1_vertex_sculpt(
     const float lat_pull = std::exp(-std::pow((ax - (eye_x + 0.0130f * h_scale)) / (0.0054f * h_scale), 2.0f)) *
                            std::exp(-std::pow((p.y - (eye_y - 0.0008f * h_scale)) / (0.0076f * h_scale), 2.0f)) * ant_mask;
     const float lo_shelf_w = std::max(w_lid_lo, smoothstep01(0.12f, 0.55f, w_lid_lo) * 0.88f);
-    p.x -= sx * 0.0006f * med_pull * (0.55f + 0.45f * lid_mask) * h_scale;
-    p.y += (-0.0011f * w_lid_up + 0.0009f * lo_shelf_w) * med_pull * h_scale;
+    p.x -= sx * 0.00035f * med_pull * (0.55f + 0.45f * lid_mask) * h_scale;
+    p.y += (-0.0009f * w_lid_up + 0.0008f * lo_shelf_w) * med_pull * h_scale;
     p.x -= sx * 0.00125f * lat_pull * (0.50f + 0.50f * lid_mask) * h_scale;
     p.y += 0.00095f * lat_pull * lid_mask * (1.0f - 0.75f * age_rel) * h_scale;
     // Graceful high rainbow upper-lid arch peaking slightly medial of pupil (+1.65 mm -> REF +4.8 mm!)
@@ -199,60 +354,93 @@ void apply_hannah_1to1_vertex_sculpt(
                           ant_mask * lo_shelf_w;
     const float lo_lat_lift = smoothstep01(eye_x + 0.0025f * h_scale, eye_x + 0.0125f * h_scale, ax) * lo_arch;
     p.y += (0.00085f * lo_arch + 0.00035f * lo_lat_lift) * (1.0f - 0.55f * age_rel) * h_scale;
-    const float ex_arc = clamp01((ax - (eye_x - 0.0135f * h_scale)) / (0.0265f * h_scale));
+    const float ex_arc = clamp01((ax - (eye_x - 0.0132f * h_scale)) / (0.0292f * h_scale));
     const float eye_span_w = std::sin(ex_arc * kPi) * smoothstep01(eye_x - 0.0155f * h_scale, eye_x - 0.0085f * h_scale, ax) *
-                             (1.0f - smoothstep01(eye_x + 0.0100f * h_scale, eye_x + 0.0165f * h_scale, ax)) * ant_mask;
+                             (1.0f - smoothstep01(eye_x + 0.0120f * h_scale, eye_x + 0.0185f * h_scale, ax)) * ant_mask;
     if (eye_span_w > 0.01f) {
-      // Crisp arched supratarsal fold crease (`+8.2 mm` peak @ x=-1.5 mm) + refined non-floating pretarsal & orbicularis cushions
-      const float crease_y = eye_y + (0.0056f + 0.0026f * std::sin(std::pow(ex_arc, 0.88f) * kPi)) * h_scale;
-      const float sup_crease = std::exp(-std::pow((p.y - crease_y) / (0.00135f * h_scale), 2.0f)) * eye_span_w;
+      // Crisp arched supratarsal fold crease extending smoothly across the lateral third (never flat/hooded!)
+      const float crease_y = eye_y + (0.0058f + 0.0026f * std::sin(std::pow(ex_arc, 0.85f) * kPi)) * h_scale;
+      const float sup_crease = std::exp(-std::pow((p.y - crease_y) / (0.00145f * h_scale), 2.0f)) * eye_span_w;
       const float pretarsal  = std::exp(-std::pow((p.y - (crease_y - 0.0023f * h_scale)) / (0.00165f * h_scale), 2.0f)) * eye_span_w;
-      const float preseptal  = std::exp(-std::pow((p.y - (crease_y + 0.0025f * h_scale)) / (0.00240f * h_scale), 2.0f)) * eye_span_w;
+      const float lat_unhood = 1.0f - 0.32f * smoothstep01(0.55f, 0.92f, ex_arc);
+      const float preseptal  = std::exp(-std::pow((p.y - (crease_y + 0.0026f * h_scale)) / (0.00245f * h_scale), 2.0f)) * eye_span_w * lat_unhood;
       const float lo_orb_roll = std::exp(-std::pow((p.y - (eye_y - 0.0073f * h_scale)) / (0.0024f * h_scale), 2.0f)) * eye_span_w;
       p.z += (-0.00245f * sup_crease * (1.0f - 0.55f * age_rel) +
-              (0.00055f * pretarsal + 0.00110f * preseptal + 0.00085f * lo_orb_roll) * youth_w) * h_scale;
+              (0.00055f * pretarsal + 0.00105f * preseptal + 0.00085f * lo_orb_roll) * youth_w) * h_scale;
     }
-    // Spherical globe-wrap contact seat: eliminates +5.7 mm mask float & lateral canthus detachment while
-    // restoring a 2.0 mm tarsal shelf whose posterior wet edge seals flush onto the sclera.
-    apply_periocular_globe_seat_c2(st, p, sx, ant_mask, w_lid_up, w_lid_lo, 2.45f, 1.65f, 1.95f, 1.35f, 0.95f);
+    // Spherical globe-wrap contact seat with silky C2 lateral canthus knee (ZERO vertical outer-canthus shadow ridge!)
+    apply_periocular_globe_seat_c2(st, p, sx, ant_mask, w_lid_up, w_lid_lo, 2.45f, 1.25f, 0.85f, 0.95f, 0.55f, true);
   }
 
-  // 3. Soft Natural Closed-Lip Stomion Seal, Subtle Philtrum Columns & Plush Vermilion Cushion (ZERO beak/curl!)
-  // Lock `m_y_live` directly to live shifted BFAC stomion (`v237 -6.75 mm + 3.77 mm coupled lift = -2.98 mm`)
-  // so the upper lip stays 0.0 mm locked to the raised mouth with zero dark resting slit!
+  // 3. Soft Natural Closed-Lip Stomion Seal (0.0 mm resting gap!), Relaxed Width (~50.5 mm),
+  //    Soft Cupid's Bow & Fuller Rounded Central Lower Lip (matches head_natural_background.png!)
   const float m_y_live = st.mouth_ctr.y - 0.00300f * h_scale;
-  if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
-    const float stom_target_y = m_y_live - 0.00030f * std::exp(-std::pow(ax / (0.0060f * h_scale), 2.0f)) * h_scale +
-                                0.00055f * smoothstep01(0.018f * h_scale, 0.028f * h_scale, ax) * h_scale;
-    const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0046f * h_scale), 2.0f)) *
-                            (1.0f - smoothstep01(0.026f * h_scale, 0.040f * h_scale, ax)) * ant_mask * w_lips;
-    p.y += (stom_target_y - p.y) * 0.42f * stom_seal;
-    p.z += 0.00065f * stom_seal * youth_w * h_scale;
+  if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && (w_lips > 0.02f || (ax < 0.036f * h_scale && std::fabs(p.y - m_y_live) < 0.008f * h_scale))) {
+    const float lat_corner_w = smoothstep01(0.015f * h_scale, 0.025f * h_scale, ax) *
+                               (1.0f - smoothstep01(0.030f * h_scale, 0.040f * h_scale, ax));
+    const float stom_target_y = m_y_live - 0.00020f * std::exp(-std::pow(ax / (0.0058f * h_scale), 2.0f)) * h_scale +
+                                0.00038f * smoothstep01(0.018f * h_scale, 0.030f * h_scale, ax) * h_scale;
+    const float lip_corner_mask = clamp01(w_lips * (1.0f + 0.45f * lat_corner_w) + 0.35f * lat_corner_w * smoothstep01(0.005f, 0.08f, w_lips));
+    const float stom_seal = std::exp(-std::pow((p.y - stom_target_y) / ((0.0048f + 0.0012f * lat_corner_w) * h_scale), 2.0f)) *
+                            (1.0f - smoothstep01(0.030f * h_scale, 0.044f * h_scale, ax)) * ant_mask * lip_corner_mask;
+    const float seal_gain = 0.70f + 0.24f * lat_corner_w;
+    p.y += (stom_target_y - p.y) * seal_gain * stom_seal;
+    p.z += (0.00080f + 0.00040f * lat_corner_w) * stom_seal * youth_w * h_scale;
   }
-  if (ant_mask > 0.25f && ax < 0.046f * h_scale && dy_live > 0.044f * h_scale && dy_live < 0.094f * h_scale) {
-    const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0044f * h_scale)) / (0.0038f * h_scale), 2.0f)) *
+  if (ant_mask > 0.25f && ax < 0.052f * h_scale && dy_live > 0.044f * h_scale && dy_live < 0.094f * h_scale) {
+    // Relaxed natural C2 oral commissure width (~50.5 mm matching head_natural_background.png, smooth modiolus blend!)
+    const float comm_wide = std::exp(-std::pow((p.y - m_y_live) / (0.0145f * h_scale), 2.0f)) *
+                            smoothstep01(0.006f * h_scale, 0.020f * h_scale, ax) *
+                            (1.0f - smoothstep01(0.036f * h_scale, 0.052f * h_scale, ax)) * ant_mask * w_head_zone;
+    p.x += sx * 0.00095f * comm_wide * h_scale;
+
+    const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0042f * h_scale)) / (0.0036f * h_scale), 2.0f)) *
                             std::exp(-std::pow(ax / (0.0190f * h_scale), 2.0f)) * ant_mask;
-    const float lo_lip_3d = std::exp(-std::pow((p.y - (m_y_live - 0.0054f * h_scale)) / (0.0052f * h_scale), 2.0f)) *
-                            std::exp(-std::pow(ax / (0.0205f * h_scale), 2.0f)) * ant_mask;
+    // Soft natural Cupid's bow twin peaks + delicate central tubercle on upper vermilion
+    const float bow_peaks = std::exp(-std::pow((ax - 0.0054f * h_scale) / (0.0034f * h_scale), 2.0f)) * up_lip_3d;
+    const float bow_dip   = std::exp(-std::pow(ax / (0.0026f * h_scale), 2.0f)) * up_lip_3d;
+    const float up_tub    = std::exp(-std::pow((p.y - (m_y_live + 0.0020f * h_scale)) / (0.0024f * h_scale), 2.0f)) *
+                            std::exp(-std::pow(ax / (0.0048f * h_scale), 2.0f)) * ant_mask * w_lips;
+    // Slightly fuller, softly rounded central lower lip tapering cleanly toward sealed corners
+    const float lo_lip_3d = std::exp(-std::pow((p.y - (m_y_live - 0.0054f * h_scale)) / (0.0050f * h_scale), 2.0f)) *
+                            std::exp(-std::pow(ax / (0.0180f * h_scale), 2.0f)) * ant_mask;
+    const float lo_ctr_plump = std::exp(-std::pow((p.y - (m_y_live - 0.0058f * h_scale)) / (0.0042f * h_scale), 2.0f)) *
+                               std::exp(-std::pow(ax / (0.0120f * h_scale), 2.0f)) * ant_mask * w_lips;
     const float bow_col   = std::exp(-std::pow((p.y - (m_y_live + 0.0115f * h_scale)) / (0.0062f * h_scale), 2.0f)) * ant_mask;
-    const float phil_cols = (std::exp(-std::pow((ax - 0.0052f * h_scale) / (0.0024f * h_scale), 2.0f)) -
-                             0.85f * std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f))) * bow_col;
+    const float phil_cols = (std::exp(-std::pow((ax - 0.0050f * h_scale) / (0.0024f * h_scale), 2.0f)) -
+                             0.85f * std::exp(-std::pow(ax / (0.0029f * h_scale), 2.0f))) * bow_col;
     const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0042f * h_scale), 2.0f)) *
-                            std::exp(-std::pow((ax - 0.0275f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
-    p.z += ((0.00120f * up_lip_3d + 0.00195f * lo_lip_3d + 0.00042f * phil_cols) * youth_w - 0.00080f * comm_pkt) * h_scale;
-    p.y += 0.00065f * comm_pkt * youth_w * h_scale;
+                            std::exp(-std::pow((ax - 0.0285f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
+    p.z += ((0.00105f * up_lip_3d + 0.00058f * bow_peaks + 0.00046f * up_tub +
+             0.00130f * lo_lip_3d + 0.00060f * lo_ctr_plump + 0.00048f * phil_cols) * youth_w -
+            0.00042f * comm_pkt) * h_scale;
+    p.y += ((0.00072f * bow_peaks - 0.00038f * bow_dip - 0.00058f * lo_ctr_plump) * youth_w +
+            0.00045f * comm_pkt * youth_w) * h_scale;
   }
 
-  // 4. Delicate Soft Nasal Tip & Nostril Rim Refinement (synced -3.5 mm to coupled nose lift!)
-  if (ant_mask > 0.30f && ax < 0.028f * h_scale && dy_live > 0.020f * h_scale && dy_live < 0.049f * h_scale) {
-    const float alar_groove = std::exp(-std::pow((ax - 0.0162f * h_scale) / (0.0034f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((dy_live - 0.0340f * h_scale) / (0.0058f * h_scale), 2.0f)) * ant_mask;
-    const float nost_gate   = smoothstep01(0.0340f * h_scale, 0.0370f * h_scale, dy_live);
-    const float nost_3d     = std::exp(-std::pow((ax - 0.0086f * h_scale) / (0.0034f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((dy_live - 0.0390f * h_scale) / (0.0030f * h_scale), 2.0f)) * nost_gate * ant_mask;
-    const float tip_round   = std::exp(-std::pow(ax / (0.0078f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((dy_live - 0.0320f * h_scale) / (0.0055f * h_scale), 2.0f)) * ant_mask;
-    p.z += (-0.00135f * alar_groove - 0.00210f * nost_3d + 0.00035f * tip_round * youth_w) * h_scale;
+  // 4. Straight Slender Nasal Bridge, Refined Non-Bulbous Tip, Subtle Alar Crease & Clean Nasolabial Junction
+  if (ant_mask > 0.30f && ax < 0.028f * h_scale && dy_live > 0.004f * h_scale && dy_live < 0.052f * h_scale) {
+    // Slender straight dorsal sidewall narrowing (zero wide boxy bridge)
+    const float dors_slim = smoothstep01(0.008f * h_scale, 0.018f * h_scale, dy_live) *
+                            (1.0f - smoothstep01(0.030f * h_scale, 0.042f * h_scale, dy_live)) *
+                            smoothstep01(0.0025f * h_scale, 0.0085f * h_scale, ax) *
+                            (1.0f - smoothstep01(0.0115f * h_scale, 0.0185f * h_scale, ax)) * ant_mask;
+    p.x -= sx * 0.00085f * dors_slim * h_scale;
+
+    const float alar_groove = std::exp(-std::pow((ax - 0.0158f * h_scale) / (0.0032f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((dy_live - 0.0345f * h_scale) / (0.0056f * h_scale), 2.0f)) * ant_mask;
+    const float nost_gate   = smoothstep01(0.0345f * h_scale, 0.0375f * h_scale, dy_live);
+    const float nost_3d     = std::exp(-std::pow((ax - 0.0084f * h_scale) / (0.0032f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((dy_live - 0.0392f * h_scale) / (0.0028f * h_scale), 2.0f)) * nost_gate * ant_mask;
+    // Refined delicate nasal tip/columella gentle lift & tip projection lock to 2D refs + HEAD_3D
+    const float tip_ref     = std::exp(-std::pow(ax / (0.0076f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((dy_live - 0.0342f * h_scale) / (0.0056f * h_scale), 2.0f)) * ant_mask;
+    const float tip_lat     = smoothstep01(0.0035f * h_scale, 0.0095f * h_scale, ax) *
+                              (1.0f - smoothstep01(0.0115f * h_scale, 0.0165f * h_scale, ax)) *
+                              std::exp(-std::pow((dy_live - 0.0335f * h_scale) / (0.0050f * h_scale), 2.0f)) * ant_mask;
+    p.z += (-0.00145f * alar_groove - 0.00205f * nost_3d) * h_scale;
+    p.y += (0.00110f * tip_ref * youth_w) * h_scale;
+    p.x -= sx * 0.00055f * tip_lat * h_scale;
   }
 
   // 5. Smooth Feminine Anterior Throat Contour (softens residual thyroid prominence on 22F side profiles!)
@@ -286,7 +474,7 @@ void apply_kira_1to1_vertex_sculpt(
   const float lat_z_env = smoothstep01(head_c.z - 0.042f * h_scale, head_c.z - 0.006f * h_scale, p.z) * (1.0f - w_ear);
   const float smile_w = clamp01(std::max(facs.au12_smile_l, facs.au12_smile_r));
 
-  // 1. SILKY C2 HEART-OVAL CRANIOFACIAL CONTOUR (v245: smooth wide lateral temple taper — ZERO forehead pinch ridge!)
+  // 1. SILKY C2 HEART-OVAL CRANIOFACIAL CONTOUR (v245: smooth wide lateral temple taper -- ZERO forehead pinch ridge!)
   const float k_temple = smoothstep01(-0.078f * h_scale, -0.052f * h_scale, dy_eye) *
                          (1.0f - smoothstep01(-0.040f * h_scale, -0.018f * h_scale, dy_eye)) *
                          smoothstep01(0.048f * h_scale, 0.076f * h_scale, ax) *
@@ -351,7 +539,7 @@ void apply_kira_1to1_vertex_sculpt(
   p.z += 0.0004f * k_fh * lat_fh_env * h_scale;
   const float k_nas = std::exp(-std::pow((dy_eye + 0.004f * h_scale) / (0.015f * h_scale), 2.0f));
   p.z += 0.0006f * k_nas * lat_fh_env * h_scale;
-  // Phase K30 Smooth Straight European Nasal Dorsum & Refined Tip (`right_side_hairless_2k.png` 1:1 — zero saddle crater!)
+  // Phase K30 Smooth Straight European Nasal Dorsum & Refined Tip (`right_side_hairless_2k.png` 1:1 -- zero saddle crater!)
   const float k_dors = std::exp(-std::pow((dy_eye - 0.021f * h_scale) / (0.015f * h_scale), 2.0f)) *
                        std::exp(-std::pow(ax / (0.0110f * h_scale), 2.0f)) * ant_mask;
   p.z -= 0.0020f * k_dors * h_scale;

@@ -93,11 +93,33 @@ constexpr const char* kBoneFs =
 #include "render/studio_pbr/glsl_pbr_compose.inl"
 ;
 
+constexpr const char* kExteriorBoneFs =
+#include "render/studio_pbr/glsl_pbr_lighting.inl"
+#include "render/studio_pbr/glsl_pbr_materials_exterior_fast.inl"
+#include "render/studio_pbr/glsl_pbr_materials_skin_eye.inl"
+R"GLSL(  } else {
+    // Teeth enamel / cortical bone fallback for exterior human rendering
+    float nBone = fbm3(vRestPos * 64.0);
+    baseCol = mix(vec3(0.84, 0.80, 0.72), vec3(0.94, 0.91, 0.85), nBone);
+    rough = 0.24; sss = 0.36; coat = 0.42; coatRough = 0.14; f0Scalar = 0.048;
+  }
+  float isCostalCart = 0.0;
+  float isMuscleMat  = 0.0;
+  float isAdiposeMat = 0.0;
+  float isSkinMat    = (vMat > 40.5 && vMat < 41.5) ? 1.0 : 0.0;
+  float isTendonLike = 0.0;
+  float aoStrengthMat = (isSkinMat > 0.5) ? 0.44 : 0.34;
+  vec3 boneAoTint = vec3(0.58, 0.40, 0.24);
+)GLSL"
+#include "render/studio_pbr/glsl_pbr_compose.inl"
+;
+
 }  // namespace
 
 const char* shadow_vs_source() noexcept { return kShadowVs; }
 const char* shadow_fs_source() noexcept { return kShadowFs; }
 const char* bone_vs_source() noexcept { return kBoneVs; }
 const char* bone_fs_source() noexcept { return kBoneFs; }
+const char* exterior_bone_fs_source() noexcept { return kExteriorBoneFs; }
 
 }  // namespace bs::render::detail

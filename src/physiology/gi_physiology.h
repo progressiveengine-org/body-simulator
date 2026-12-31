@@ -27,6 +27,8 @@ struct GiPhysiologyInput {
   float peristalsis_phase_01 = 0.0f; // [0, 1) live cyclic phase for peristaltic & haustral wave animation
   float vagal_tone_01 = 0.70f;       // 0.0 = sympathetic GI inhibition (stress), 1.0 = parasympathetic rest-and-digest
   float cardiac_output_l_min = 5.4f; // Coupled total cardiac output from Wave 1 cardiac state
+  float bristol_scale_1to7 = 3.8f;   // [1.0, 7.0] Bristol Stool Form Scale (3.8 = healthy smooth Type 4 baseline)
+  float diarrhea_severity_01 = 0.0f; // [0.0, 1.0] osmotic/secretory malabsorption drive (0.0 = normal baseline)
 };
 
 struct GiPhysiologyState {
@@ -64,6 +66,10 @@ struct GiPhysiologyState {
   float small_bowel_fluid_absorbed_l_day = 7.4f;
   float colon_fluid_absorbed_l_day = 1.25f;
   float stool_water_output_ml_day = 150.0f;
+  float bristol_scale_1to7 = 3.8f;            // Effective Bristol Stool Form Scale [1.0, 7.0]
+  float diarrhea_severity_01 = 0.0f;          // Effective osmotic/secretory diarrhea severity [0.0, 1.0]
+  float luminal_water_fraction_01 = 0.76f;    // Colonic luminal water fraction (0.58 Bristol 1 .. 0.95 Bristol 7)
+  float colonic_fluid_viscosity_pa_s = 8.9f;  // Apparent colonic bolus/slurry viscosity (68 Pa*s -> 0.025 Pa*s)
   float splanchnic_gi_flow_ml_min = 980.0f;  // Celiac gastric + SMA + IMA arterial inflow
   float sma_blood_flow_ml_min = 520.0f;      // Superior mesenteric artery (~10% resting CO -> up to +70% postprandial!)
   float ima_blood_flow_ml_min = 160.0f;      // Inferior mesenteric artery

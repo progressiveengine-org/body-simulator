@@ -5,11 +5,14 @@
 #include "render/micro_displacement.h"
 
 #include "anatomy/skeleton_rig.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -203,7 +206,7 @@ void recompute_area_normals(bs::anatomy::ProceduralBoneMesh& part) {
       part.normals[idx * 3u + 2u] += nz;
     }
   }
-  for (size_t i = 0u; i < nv; ++i) {
+  bs::parallel_for(0u, nv, [&](size_t i) {
     const float nx = part.normals[i * 3u], ny = part.normals[i * 3u + 1u], nz = part.normals[i * 3u + 2u];
     const float l = std::sqrt(nx * nx + ny * ny + nz * nz);
     if (l > 1e-8f) {
@@ -215,7 +218,7 @@ void recompute_area_normals(bs::anatomy::ProceduralBoneMesh& part) {
       part.normals[i * 3u + 1u] = 1.0f;
       part.normals[i * 3u + 2u] = 0.0f;
     }
-  }
+  }, 1024u);
 }
 
 struct PeriodicTile {
@@ -354,13 +357,13 @@ void recompute_interior_normals(
       acc[k * 3u + 2u] += fn.z;
     }
   }
-  for (size_t i = 0u; i < nv; ++i) {
-    if (i < locked.size() && locked[i]) continue;
+  bs::parallel_for(0u, nv, [&](size_t i) {
+    if (i < locked.size() && locked[i]) return;
     const Vec3 nn = vnorm({acc[i * 3u], acc[i * 3u + 1u], acc[i * 3u + 2u]}, read_nrm(part, i));
     part.normals[i * 3u] = nn.x;
     part.normals[i * 3u + 1u] = nn.y;
     part.normals[i * 3u + 2u] = nn.z;
-  }
+  }, 1024u);
 }
 
 /// Unwraps cylindrical periodic UV seams cleanly into each tile's padded apron (`[u_a, u_b]`), duplicating only
@@ -429,12 +432,12 @@ void refine_auricle_pinna_micro_shading(bs::anatomy::ProceduralBoneMesh& head) {
   }
   if (bL.cnt < 20u || bR.cnt < 20u) return;
 
-  for (size_t i = 0u; i < nv; ++i) {
+  bs::parallel_for(0u, nv, [&](size_t i) {
     const float adu = std::fabs(head.vertex_uv[i * 2u] - 0.50f);
     const float v = head.vertex_uv[i * 2u + 1u];
     const float ear_g = smoothstep01(0.228f, 0.242f, adu) * smoothstep01(0.415f, 0.445f, v) *
                         (1.0f - smoothstep01(0.618f, 0.650f, v));
-    if (ear_g < 0.01f) continue;
+    if (ear_g < 0.01f) return;
     const Vec3 p = read_pos(head, i);
     const Vec3 n = read_nrm(head, i);
     const bool is_l = (p.x >= 0.0f);
@@ -454,7 +457,7 @@ void refine_auricle_pinna_micro_shading(bs::anatomy::ProceduralBoneMesh& head) {
     ao -= (0.20f * meatus_w + 0.14f * concha_w + 0.10f * scapha_w + 0.09f * tri_w) * lat_front * ear_g;
     ao += (0.048f * helix_w + 0.042f * lobe_w) * lat_front * ear_g;
     write_ao(head, i, clamp01(ao), 26L, 253L);
-  }
+  }, 1024u);
 }
 
 /// Applies subtle pose-invariant anatomical relief, AO & seamless periodic atlas UVs to Torso, Limbs, Hands & Feet.
@@ -493,8 +496,10 @@ void apply_body_and_limb_skin_atlas_and_relief(
     part.vertex_uv.resize(nv * 2u, 0.0f);
     std::vector<float> raw_tu(nv, 0.5f);
     const std::vector<uint8_t> tor_locked = (ger_90 > 0.0f) ? collect_open_boundary_lock(part) : std::vector<uint8_t>{};
-    bool tor_disp = false;
-    for (size_t i = 0u; i < nv; ++i) {
+    std::atomic<bool> tor_disp{false};
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    bool loc_disp = false;
+    for (size_t i = b; i < e; ++i) {
       const Vec3 p = read_pos(part, i);
       const Vec3 n = read_nrm(part, i);
       const float v_n = clamp01((p.y - y_lo) / y_span);
@@ -539,7 +544,7 @@ void apply_body_and_limb_skin_atlas_and_relief(
           part.positions[i * 3u]      += n.x * disp_t;
           part.positions[i * 3u + 1u] += n.y * disp_t;
           part.positions[i * 3u + 2u] += n.z * disp_t;
-          tor_disp = true;
+          loc_disp = true;
         }
         const float ao_t = (decol_e * 0.024f + std::max(0.0f, -abd_w) * 0.044f +
                             umb_e * 0.105f + std::max(0.0f, -back_f) * 0.036f) * ger_90;
@@ -549,7 +554,9 @@ void apply_body_and_limb_skin_atlas_and_relief(
         }
       }
     }
-    if (tor_disp) recompute_interior_normals(part, tor_locked);
+    if (loc_disp) tor_disp.store(true, std::memory_order_relaxed);
+    }, 256u);
+    if (tor_disp.load(std::memory_order_relaxed)) recompute_interior_normals(part, tor_locked);
     const std::vector<uint8_t> all_active(part.indices.size() / 3u, 1u);
     unwrap_periodic_tile_seams(part, kTileTorso, raw_tu, all_active);
   }
@@ -581,9 +588,13 @@ void apply_body_and_limb_skin_atlas_and_relief(
       if (has_j) {
         const uint8_t ja = part.vertex_joint_id[i];
         const uint8_t jb = has_jb ? part.vertex_joint_id_b[i] : ja;
-        const bool a_ul = (ja == static_cast<uint8_t>(J::UpperArmL) || ja == static_cast<uint8_t>(J::ShoulderL));
+        const bool a_ul = (ja == static_cast<uint8_t>(J::UpperArmL) || ja == static_cast<uint8_t>(J::ShoulderL)) ||
+                          (ja == static_cast<uint8_t>(J::Thorax) &&
+                           (jb == static_cast<uint8_t>(J::ShoulderL) || jb == static_cast<uint8_t>(J::UpperArmL)));
         const bool a_fl = (ja == static_cast<uint8_t>(J::ForearmL) || ja == static_cast<uint8_t>(J::HandL));
-        const bool a_ur = (ja == static_cast<uint8_t>(J::UpperArmR) || ja == static_cast<uint8_t>(J::ShoulderR));
+        const bool a_ur = (ja == static_cast<uint8_t>(J::UpperArmR) || ja == static_cast<uint8_t>(J::ShoulderR)) ||
+                          (ja == static_cast<uint8_t>(J::Thorax) &&
+                           (jb == static_cast<uint8_t>(J::ShoulderR) || jb == static_cast<uint8_t>(J::UpperArmR)));
         const bool a_fr = (ja == static_cast<uint8_t>(J::ForearmR) || ja == static_cast<uint8_t>(J::HandR));
         const bool l_tl = (ja == static_cast<uint8_t>(J::ThighL));
         const bool l_sl = (ja == static_cast<uint8_t>(J::LowerLegL) || ja == static_cast<uint8_t>(J::FootL));
@@ -647,8 +658,10 @@ void apply_body_and_limb_skin_atlas_and_relief(
 
     part.vertex_uv.resize(nv * 2u, 0.0f);
     std::vector<float> raw_tu(nv, 0.5f);
-    bool any_disp = false;
-    for (size_t i = 0u; i < nv; ++i) {
+    std::atomic<bool> any_disp{false};
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    bool loc_disp = false;
+    for (size_t i = b; i < e; ++i) {
       const uint8_t s = v_slot[i];
       const bool is_arm = (s <= 1u);
       const bool is_left = (s == 0u || s == 2u);
@@ -658,10 +671,14 @@ void apply_body_and_limb_skin_atlas_and_relief(
       const Vec3 d = p - st.c_mid;
       const float tu_p = vdot(d, st.axis_up) / st.len_up;
       const float tl_p = vdot(d, st.axis_lo) / st.len_lo;
-      const bool on_up = (tu_p >= tl_p);
-      const float v_n = on_up ? (0.50f + 0.50f * clamp01(tu_p)) : (0.50f - 0.50f * clamp01(tl_p));
-      const Vec3 seg_ax = on_up ? st.axis_up : (st.axis_lo * -1.0f);
-      const Vec3 p_axis = st.c_mid + (on_up ? (st.axis_up * vdot(d, st.axis_up)) : (st.axis_lo * vdot(d, st.axis_lo)));
+      // C1-smooth blend across bent elbow/knee joint (`tu_p == tl_p`) so UV azimuth `th` and `v_n`
+      // never snap discontinuously by 90 deg across flexed joints!
+      const float w_up = smoothstep01(-0.08f, 0.08f, tu_p - tl_p);
+      const float v_n = clamp01(0.50f + 0.50f * (w_up * clamp01(tu_p) - (1.0f - w_up) * clamp01(tl_p)));
+      const Vec3 seg_ax = vnorm(st.axis_up * w_up + (st.axis_lo * -1.0f) * (1.0f - w_up), st.axis_up);
+      const Vec3 p_up = st.c_mid + st.axis_up * std::max(0.0f, vdot(d, st.axis_up));
+      const Vec3 p_lo = st.c_mid + st.axis_lo * std::max(0.0f, vdot(d, st.axis_lo));
+      const Vec3 p_axis = p_up * w_up + p_lo * (1.0f - w_up);
       const Vec3 r_vec = p - p_axis;
       const Vec3 ref_fwd = is_arm ? Vec3{0.0f, 0.0f, -1.0f} : Vec3{0.0f, 0.0f, 1.0f};
       const Vec3 e_fwd = vnorm(ref_fwd - seg_ax * vdot(ref_fwd, seg_ax), {0.0f, 0.0f, is_arm ? -1.0f : 1.0f});
@@ -674,39 +691,63 @@ void apply_body_and_limb_skin_atlas_and_relief(
       part.vertex_uv[i * 2u + 0u] = std::clamp(tile.u0 + t_u * tile.uW, tile.u_a, tile.u_b);
       part.vertex_uv[i * 2u + 1u] = tile.v0 + v_n * tile.vH;
 
-      // Subtle 3D articular micro-relief & contour AO strictly on unlocked interior vertices
-      if (!locked[i] && std::fabs(v_n - 0.50f) < 0.14f) {
+      // Subtle 3D articular & anatomical surface micro-relief & contour AO on unlocked interior vertices
+      if (!locked[i] && v_n > 0.04f && v_n < 0.90f) {
         const float cth = std::cos(th);
         const float sth = std::sin(th);
         float disp_m = 0.0f;
         float ao_drop = 0.0f;
         if (!is_arm) {
-          // Legs: posterior popliteal flexion crease + peri-patellar dimple AO & supra-patellar tension fold
+          // Legs: patella rim, parapatellar hollows, tibial tuberosity & crest, popliteal fossa,
+          // gastrocnemius inter-head groove & distal Achilles tendon / retromalleolar paratenon grooves
           const float post_w = smoothstep01(0.25f, 0.80f, -cth);
           const float ant_w = smoothstep01(0.25f, 0.80f, cth);
           const float pop_env = std::exp(-std::pow((v_n - 0.50f) / 0.042f, 2.0f)) * post_w;
           const float pop_wave = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 115.0f)), 3.2f) * pop_env;
-          const float pat_ring = std::exp(-std::pow((std::fabs(sth) - 0.58f) / 0.24f, 2.0f)) *
-                                 std::exp(-std::pow((v_n - 0.49f) / 0.055f, 2.0f)) * ant_w;
+          const float pat_dome = std::exp(-std::pow(sth / 0.38f, 2.0f)) *
+                                 std::exp(-std::pow((v_n - 0.495f) / 0.038f, 2.0f)) * ant_w;
+          const float pat_ring = std::exp(-std::pow((std::fabs(sth) - 0.58f) / 0.22f, 2.0f)) *
+                                 std::exp(-std::pow((v_n - 0.490f) / 0.052f, 2.0f)) * ant_w;
           const float sup_pat = std::sin((v_n - 0.545f) * 95.0f) * std::exp(-std::pow((v_n - 0.545f) / 0.036f, 2.0f)) * ant_w;
-          disp_m = -pop_wave * (0.00024f + 0.00014f * age_01) * hs + sup_pat * (0.00010f + 0.00008f * age_01) * hs;
-          ao_drop = pop_env * 0.058f + pop_wave * 0.045f + pat_ring * 0.042f;
+          const float tib_tub = std::exp(-std::pow(sth / 0.30f, 2.0f)) *
+                                std::exp(-std::pow((v_n - 0.435f) / 0.028f, 2.0f)) * ant_w;
+          const float shin_env = smoothstep01(0.11f, 0.17f, v_n) * (1.0f - smoothstep01(0.37f, 0.42f, v_n));
+          const float tib_crest = std::exp(-std::pow(sth / 0.22f, 2.0f)) * shin_env * smoothstep01(0.55f, 0.92f, cth);
+          const float gas_grv = std::exp(-std::pow(sth / 0.20f, 2.0f)) *
+                                smoothstep01(0.27f, 0.32f, v_n) * (1.0f - smoothstep01(0.39f, 0.44f, v_n)) * post_w;
+          const float ach_env = smoothstep01(0.05f, 0.10f, v_n) * (1.0f - smoothstep01(0.21f, 0.27f, v_n)) * post_w;
+          const float ach_cord = std::exp(-std::pow(sth / 0.22f, 2.0f)) * ach_env;
+          const float ach_grv = std::exp(-std::pow((std::fabs(sth) - 0.58f) / 0.18f, 2.0f)) * ach_env;
+          disp_m = std::clamp(
+              (-pop_wave * (0.00024f + 0.00014f * age_01) + sup_pat * (0.00010f + 0.00008f * age_01) +
+               pat_dome * 0.00026f - pat_ring * 0.00022f + tib_tub * 0.00020f + tib_crest * 0.00026f -
+               gas_grv * 0.00020f + ach_cord * 0.00026f - ach_grv * 0.00026f) * hs,
+              -0.00042f * hs, 0.00042f * hs);
+          ao_drop = pop_env * 0.058f + pop_wave * 0.045f + pat_ring * 0.050f + gas_grv * 0.032f + ach_grv * 0.048f;
         } else {
-          // Arms: posterior olecranon micro-folds + anterior antecubital flexion crease
+          // Arms: posterior olecranon tip + para-olecranon dimples, antecubital crease & wrist tendons
           const float ext_w = smoothstep01(0.25f, 0.80f, cth);
           const float flx_w = smoothstep01(0.25f, 0.80f, -cth);
           const float olec_env = std::exp(-std::pow((v_n - 0.50f) / 0.050f, 2.0f)) * ext_w;
           const float ante_env = std::exp(-std::pow((v_n - 0.50f) / 0.038f, 2.0f)) * flx_w;
           const float olec_w = std::sin((v_n - 0.50f) * 120.0f) * olec_env;
+          const float olec_tip = std::exp(-std::pow(sth / 0.34f, 2.0f)) *
+                                 std::exp(-std::pow((v_n - 0.505f) / 0.034f, 2.0f)) * ext_w;
+          const float olec_dim = std::exp(-std::pow((std::fabs(sth) - 0.62f) / 0.18f, 2.0f)) * olec_env;
           const float ante_c = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 135.0f)), 3.6f) * ante_env;
-          disp_m = olec_w * (0.00015f + 0.00010f * age_01) * hs - ante_c * (0.00018f + 0.00009f * age_01) * hs;
-          ao_drop = olec_env * 0.036f + ante_env * 0.052f + ante_c * 0.040f;
+          const float wr_ten = std::cos(sth * 14.0f) * smoothstep01(0.06f, 0.11f, v_n) *
+                               (1.0f - smoothstep01(0.24f, 0.30f, v_n)) * (0.5f * flx_w + 0.35f * ext_w);
+          disp_m = std::clamp(
+              (olec_w * (0.00015f + 0.00010f * age_01) + olec_tip * 0.00022f - olec_dim * 0.00018f -
+               ante_c * (0.00018f + 0.00009f * age_01) + wr_ten * 0.00014f) * hs,
+              -0.00038f * hs, 0.00038f * hs);
+          ao_drop = olec_env * 0.036f + olec_dim * 0.038f + ante_env * 0.052f + ante_c * 0.040f;
         }
         if (std::fabs(disp_m) > 1e-6f && std::isfinite(disp_m)) {
           part.positions[i * 3u]      += n.x * disp_m;
           part.positions[i * 3u + 1u] += n.y * disp_m;
           part.positions[i * 3u + 2u] += n.z * disp_m;
-          any_disp = true;
+          loc_disp = true;
         }
         if (ao_drop > 0.003f) {
           const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
@@ -720,36 +761,36 @@ void apply_body_and_limb_skin_atlas_and_relief(
         float disp_g = 0.0f;
         float ao_g = 0.0f;
         if (!is_arm) {
-          const float sup_e = smoothstep01(0.485f, 0.515f, v_n) * (1.0f - smoothstep01(0.585f, 0.625f, v_n)) *
+          const float sup_e = smoothstep01(0.490f, 0.525f, v_n) * (1.0f - smoothstep01(0.585f, 0.625f, v_n)) *
                               smoothstep01(0.18f, 0.75f, cth);
-          const float sup_r = std::sin(((v_n - 0.50f) + 0.022f * sth * sth) * 240.0f) * sup_e;
+          const float sup_r = std::sin(((v_n - 0.50f) + 0.022f * sth * sth) * 145.0f) * sup_e;
           const float pop_e = std::exp(-std::pow((v_n - 0.50f) / 0.046f, 2.0f)) * smoothstep01(0.18f, 0.75f, -cth);
-          const float pop_r = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 165.0f)), 2.8f) * pop_e;
+          const float pop_r = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 115.0f)), 2.8f) * pop_e;
           const float med_e = smoothstep01(0.58f, 0.66f, v_n) * (1.0f - smoothstep01(0.84f, 0.90f, v_n)) *
                               smoothstep01(-0.10f, 0.68f, -sth);
-          const float med_r = std::sin(sth * 125.0f + cth * 65.0f + v_n * 38.0f) * med_e;
-          disp_g = std::clamp((sup_r * 0.00034f - pop_r * 0.00028f + med_r * 0.00024f) * ger_90 * hs,
-                              -0.00040f, 0.00040f);
-          ao_g = (sup_e * 0.056f + std::max(0.0f, -sup_r) * 0.048f + pop_r * 0.072f + med_e * 0.028f) * ger_90;
+          const float med_r = std::sin(sth * 85.0f + cth * 55.0f + v_n * 32.0f) * med_e;
+          disp_g = std::clamp((sup_r * 0.00020f - pop_r * 0.00018f + med_r * 0.00016f) * ger_90 * hs,
+                              -0.00028f, 0.00028f);
+          ao_g = (sup_e * 0.028f + std::max(0.0f, -sup_r) * 0.025f + pop_r * 0.042f + med_e * 0.018f) * ger_90;
         } else {
           const float bat_e = smoothstep01(0.54f, 0.62f, v_n) * (1.0f - smoothstep01(0.82f, 0.88f, v_n)) *
                               clamp01(smoothstep01(0.05f, 0.70f, cth) * 0.80f + smoothstep01(-0.10f, 0.68f, -sth) * 0.90f);
-          const float bat_r = std::sin(sth * 120.0f + cth * 95.0f + v_n * 32.0f) * bat_e;
+          const float bat_r = std::sin(sth * 85.0f + cth * 70.0f + v_n * 28.0f) * bat_e;
           const float ol_e = std::exp(-std::pow((v_n - 0.50f) / 0.056f, 2.0f)) * smoothstep01(0.15f, 0.75f, cth);
-          const float ol_r = std::sin((v_n - 0.50f) * 185.0f) * ol_e;
+          const float ol_r = std::sin((v_n - 0.50f) * 125.0f) * ol_e;
           const float an_e = std::exp(-std::pow((v_n - 0.50f) / 0.044f, 2.0f)) * smoothstep01(0.15f, 0.75f, -cth);
-          const float an_r = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 195.0f)), 3.0f) * an_e;
+          const float an_r = std::pow(1.0f - std::fabs(std::sin((v_n - 0.50f) * 130.0f)), 3.0f) * an_e;
           const float fr_e = smoothstep01(0.08f, 0.14f, v_n) * (1.0f - smoothstep01(0.40f, 0.46f, v_n));
-          const float fr_r = std::sin(v_n * 190.0f + sth * 75.0f) * fr_e;
-          disp_g = std::clamp((bat_r * 0.00026f + ol_r * 0.00032f - an_r * 0.00026f + fr_r * 0.00020f) * ger_90 * hs,
-                              -0.00040f, 0.00040f);
-          ao_g = (bat_e * 0.032f + ol_e * 0.062f + an_r * 0.068f + std::max(0.0f, -fr_r) * 0.024f) * ger_90;
+          const float fr_r = std::sin(v_n * 125.0f + sth * 60.0f) * fr_e;
+          disp_g = std::clamp((bat_r * 0.00018f + ol_r * 0.00020f - an_r * 0.00016f + fr_r * 0.00014f) * ger_90 * hs,
+                              -0.00028f, 0.00028f);
+          ao_g = (bat_e * 0.020f + ol_e * 0.032f + an_r * 0.038f + std::max(0.0f, -fr_r) * 0.015f) * ger_90;
         }
         if (std::fabs(disp_g) > 1e-6f && std::isfinite(disp_g)) {
           part.positions[i * 3u]      += n.x * disp_g;
           part.positions[i * 3u + 1u] += n.y * disp_g;
           part.positions[i * 3u + 2u] += n.z * disp_g;
-          any_disp = true;
+          loc_disp = true;
         }
         if (ao_g > 0.003f) {
           const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
@@ -757,7 +798,9 @@ void apply_body_and_limb_skin_atlas_and_relief(
         }
       }
     }
-    if (any_disp) recompute_interior_normals(part, locked);
+    if (loc_disp) any_disp.store(true, std::memory_order_relaxed);
+    }, 256u);
+    if (any_disp.load(std::memory_order_relaxed)) recompute_interior_normals(part, locked);
 
     const size_t nt = part.indices.size() / 3u;
     std::vector<uint8_t> arm_tris(nt, 0u), leg_tris(nt, 0u);
@@ -875,8 +918,10 @@ void apply_body_and_limb_skin_atlas_and_relief(
     std::vector<float> skin_u(nv, tile.u0 + 0.5f * tile.uW);
     std::vector<float> skin_v(nv, tile.v0 + 0.5f * tile.vH);
     std::vector<float> raw_tu(nv, 0.5f);
-    bool any_disp = false;
-    for (size_t i = 0u; i < nv; ++i) {
+    std::atomic<bool> any_disp{false};
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    bool loc_disp = false;
+    for (size_t i = b; i < e; ++i) {
       const auto& f = ef[side_id[i]];
       const Vec3 p = read_pos(part, i);
       const Vec3 n = read_nrm(part, i);
@@ -895,26 +940,76 @@ void apply_body_and_limb_skin_atlas_and_relief(
 
       if (!locked[i]) {
         const float cth = std::cos(th);
+        const float sth = std::sin(th);
         const float dors_w = smoothstep01(0.10f, 0.65f, cth);
         float disp_m = 0.0f;
         float ao_drop = 0.0f;
         if (is_hands) {
-          // Delicate dorsal PIP, DIP & MCP transverse knuckle creases + subtle palmar crease AO
+          // Dorsal PIP/DIP/MCP creases + bilaterally symmetric metacarpal extensor tendons, MCP domes & ulnar styloid
           const float pip_e = std::exp(-std::pow((v_n - 0.295f) / 0.040f, 2.0f)) * dors_w;
           const float dip_e = std::exp(-std::pow((v_n - 0.135f) / 0.030f, 2.0f)) * dors_w;
           const float mcp_e = std::exp(-std::pow((v_n - 0.485f) / 0.046f, 2.0f)) * dors_w;
           const float kn_w = std::sin((v_n - 0.295f) * 145.0f) * pip_e +
                              std::sin((v_n - 0.135f) * 165.0f) * dip_e * 0.80f +
                              std::sin((v_n - 0.485f) * 115.0f) * mcp_e * 0.70f;
-          disp_m = kn_w * (0.00012f + 0.00008f * age_01) * hs;
+          const float pl_s = (vdot(rc, f.axis_lat) * (side_id[i] == 0u ? 1.0f : -1.0f)) / hs;
+          const float ten_env = smoothstep01(0.41f, 0.48f, v_n) * (1.0f - smoothstep01(0.80f, 0.88f, v_n)) * dors_w;
+          const float t_fan = clamp01((0.84f - v_n) / 0.42f);
+          constexpr std::array<float, 4> kHandPl0{+0.011f, 0.000f, -0.010f, -0.020f};
+          constexpr std::array<float, 4> kHandPl1{+0.025f, 0.000f, -0.020f, -0.039f};
+          float ext_ten = 0.0f, mcp_dome = 0.0f, inter_val = 0.0f;
+          for (size_t d = 0u; d < 4u; ++d) {
+            const float pl_c = kHandPl0[d] + (kHandPl1[d] - kHandPl0[d]) * t_fan;
+            ext_ten = std::max(ext_ten, std::exp(-std::pow((pl_s - pl_c) / 0.0046f, 2.0f)));
+            mcp_dome = std::max(mcp_dome, std::exp(-std::pow((pl_s - kHandPl1[d]) / 0.0072f, 2.0f)));
+            if (d < 3u) {
+              const float pl_n = kHandPl0[d + 1u] + (kHandPl1[d + 1u] - kHandPl0[d + 1u]) * t_fan;
+              inter_val = std::max(inter_val, std::exp(-std::pow((pl_s - 0.5f * (pl_c + pl_n)) / 0.0045f, 2.0f)));
+            }
+          }
+          mcp_dome *= std::exp(-std::pow((v_n - 0.425f) / 0.036f, 2.0f)) * dors_w;
+          const float uln_sty = std::exp(-std::pow((v_n - 0.835f) / 0.042f, 2.0f)) *
+                                std::exp(-std::pow((pl_s + 0.022f) / 0.009f, 2.0f)) * dors_w;
+          disp_m = (kn_w * (0.00012f + 0.00008f * age_01) +
+                    ext_ten * ten_env * (0.00022f + 0.00010f * age_01) -
+                    inter_val * ten_env * 0.00012f + mcp_dome * 0.00024f + uln_sty * 0.00020f) * hs;
           const float palm_cr = std::exp(-std::pow((v_n - 0.54f) / 0.035f, 2.0f)) * smoothstep01(0.15f, 0.70f, -cth);
-          ao_drop = (pip_e * 0.034f + dip_e * 0.026f + mcp_e * 0.028f + palm_cr * 0.046f);
+          ao_drop = (pip_e * 0.034f + dip_e * 0.026f + mcp_e * 0.028f + palm_cr * 0.046f +
+                     inter_val * ten_env * 0.034f);
         } else {
-          // Subtle Achilles paratenon hollow & anterior-ankle retinacular crease AO
-          const float ach_h = smoothstep01(0.66f, 0.88f, v_n) * smoothstep01(0.35f, 0.80f, std::fabs(std::sin(th))) *
+          // Dorsal foot extensor tendons, medial/lateral ankle malleoli & Achilles paratenon hollows
+          const float pl_f = vdot(rc, f.axis_lat) / hs;
+          const float inst_env = smoothstep01(0.32f, 0.40f, s_d) * (1.0f - smoothstep01(0.74f, 0.82f, s_d)) * dors_w;
+          const float tf_fan = clamp01((s_d - 0.34f) / 0.44f);
+          constexpr std::array<float, 4> kFootPl0{-0.011f, -0.004f, +0.004f, +0.012f};
+          constexpr std::array<float, 4> kFootPl1{-0.033f, -0.014f, +0.002f, +0.017f};
+          float f_ten = 0.0f, f_val = 0.0f;
+          for (size_t d = 0u; d < 4u; ++d) {
+            const float pl_c = kFootPl0[d] + (kFootPl1[d] - kFootPl0[d]) * tf_fan;
+            f_ten = std::max(f_ten, std::exp(-std::pow((pl_f - pl_c) / 0.0048f, 2.0f)));
+            if (d < 3u) {
+              const float pl_n = kFootPl0[d + 1u] + (kFootPl1[d + 1u] - kFootPl0[d + 1u]) * tf_fan;
+              f_val = std::max(f_val, std::exp(-std::pow((pl_f - 0.5f * (pl_c + pl_n)) / 0.0048f, 2.0f)));
+            }
+          }
+          const float cuff_guard = 1.0f - smoothstep01(0.82f, 0.90f, s_u);
+          const float med_mal = std::exp(-std::pow((s_d - 0.22f) / 0.095f, 2.0f)) *
+                                std::exp(-std::pow((s_u - 0.68f) / 0.13f, 2.0f)) *
+                                smoothstep01(0.25f, 0.80f, -sth) * smoothstep01(-0.012f, -0.020f, pl_f) * cuff_guard;
+          const float lat_mal = std::exp(-std::pow((s_d - 0.20f) / 0.095f, 2.0f)) *
+                                std::exp(-std::pow((s_u - 0.58f) / 0.13f, 2.0f)) *
+                                smoothstep01(0.25f, 0.80f, sth) * smoothstep01(0.012f, 0.020f, pl_f) * cuff_guard;
+          const float post_f = (1.0f - smoothstep01(-0.08f, 0.42f, cth)) *
+                               (1.0f - smoothstep01(0.14f, 0.22f, s_d)) *
+                               smoothstep01(0.28f, 0.40f, s_u) * cuff_guard;
+          const float ach_c = std::exp(-std::pow(pl_f / 0.0085f, 2.0f)) * post_f;
+          const float ach_g = std::exp(-std::pow((std::fabs(pl_f) - 0.018f) / 0.0075f, 2.0f)) * post_f;
+          const float ach_h = smoothstep01(0.66f, 0.88f, v_n) * smoothstep01(0.35f, 0.80f, std::fabs(sth)) *
                               (1.0f - smoothstep01(0.05f, 0.50f, cth));
           const float ank_c = std::exp(-std::pow((v_n - 0.80f) / 0.042f, 2.0f)) * dors_w;
-          ao_drop = ach_h * 0.044f + ank_c * 0.036f;
+          disp_m = (f_ten * inst_env * (0.00025f + 0.00010f * age_01) - f_val * inst_env * 0.00014f +
+                    (med_mal + lat_mal) * 0.00032f + ach_c * 0.00026f - ach_g * 0.00026f) * hs;
+          ao_drop = ach_h * 0.044f + ank_c * 0.036f + f_val * inst_env * 0.036f + ach_g * 0.048f;
         }
         if (ger_90 > 0.0f) {
           if (is_hands) {
@@ -934,11 +1029,12 @@ void apply_body_and_limb_skin_atlas_and_relief(
             ao_drop += (ank_e * 0.054f + toe_e * 0.044f) * ger_90;
           }
         }
+        disp_m = std::clamp(disp_m, -0.00046f * hs, 0.00046f * hs);
         if (std::fabs(disp_m) > 1e-6f && std::isfinite(disp_m)) {
           part.positions[i * 3u]      += n.x * disp_m;
           part.positions[i * 3u + 1u] += n.y * disp_m;
           part.positions[i * 3u + 2u] += n.z * disp_m;
-          any_disp = true;
+          loc_disp = true;
         }
         if (ao_drop > 0.003f) {
           const float ao0 = static_cast<float>(part.vertex_ao[i]) / 255.0f;
@@ -946,7 +1042,9 @@ void apply_body_and_limb_skin_atlas_and_relief(
         }
       }
     }
-    if (any_disp) recompute_interior_normals(part, locked);
+    if (loc_disp) any_disp.store(true, std::memory_order_relaxed);
+    }, 256u);
+    if (any_disp.load(std::memory_order_relaxed)) recompute_interior_normals(part, locked);
 
     // Separate shared Skin<->Nail border vertices cleanly before writing skin UVs so nail UVs stay 100% intact!
     const size_t nt = part.indices.size() / 3u;
@@ -1035,42 +1133,15 @@ MicroDisplacementReport apply_head_micro_displacement(
     const size_t nv = p.positions.size() / 3u;
     if (p.normals.size() != nv * 3u) recompute_area_normals(p);
 
-    // Detect the full 360-deg open neck-collar boundary loop geometrically (BFAC0001 UV `v` spans [0.14..0.39]
-    // around the slanted neck collar; UV-only `v < 0.20` missed ~60% of lateral/posterior collar vertices!)
-    std::vector<uint64_t> edges;
-    edges.reserve(p.indices.size());
-    for (size_t t = 0u; t + 2u < p.indices.size(); t += 3u) {
-      const uint32_t tri[3] = {p.indices[t], p.indices[t + 1u], p.indices[t + 2u]};
-      for (int e = 0; e < 3; ++e) {
-        const uint32_t a = std::min(tri[e], tri[(e + 1) % 3]);
-        const uint32_t b = std::max(tri[e], tri[(e + 1) % 3]);
-        edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
-      }
-    }
-    std::sort(edges.begin(), edges.end());
-    std::vector<uint8_t> is_neck_open(nv, 0u);
+    // Detect the full 360-deg open neck-collar boundary loop geometrically via shared boundary helper.
+    std::vector<uint8_t> is_neck_open;
+    (void)collect_open_boundary_lock(p, &is_neck_open);
     float neck_y_lo = 1e9f;
-    for (size_t e = 0u; e < edges.size();) {
-      size_t e2 = e + 1u;
-      while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
-      if (e2 - e == 1u) {
-        const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
-        const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
-        if (a < nv && !is_neck_open[a]) {
-          is_neck_open[a] = 1u;
-          neck_y_lo = std::min(neck_y_lo, p.positions[a * 3u + 1u]);
-        }
-        if (b < nv && !is_neck_open[b]) {
-          is_neck_open[b] = 1u;
-          neck_y_lo = std::min(neck_y_lo, p.positions[b * 3u + 1u]);
-        }
-      }
-      e = e2;
-    }
     std::vector<std::array<float, 3>> collar_pts;
     collar_pts.reserve(512u);
     for (size_t i = 0u; i < nv; ++i) {
       if (is_neck_open[i]) {
+        neck_y_lo = std::min(neck_y_lo, p.positions[i * 3u + 1u]);
         collar_pts.push_back({p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]});
       }
     }
@@ -1078,76 +1149,86 @@ MicroDisplacementReport apply_head_micro_displacement(
     std::vector<float> d_col_near;
     if (!collar_pts.empty() && neck_y_lo < 1e8f) {
       d_col_near.assign(nv, 1.0f);
-      for (size_t i = 0u; i < nv; ++i) {
-        const float py = p.positions[i * 3u + 1u];
-        if (py > neck_y_lo + 0.140f) continue;
-        const float px = p.positions[i * 3u], pz = p.positions[i * 3u + 2u];
-        float best_d2 = 1e9f;
-        for (const auto& cp : collar_pts) {
-          const float dx = px - cp[0], dy = py - cp[1], dz = pz - cp[2];
-          const float d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 < best_d2) best_d2 = d2;
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const float py = p.positions[i * 3u + 1u];
+          if (py > neck_y_lo + 0.140f) continue;
+          const float px = p.positions[i * 3u], pz = p.positions[i * 3u + 2u];
+          float best_d2 = 1e9f;
+          for (const auto& cp : collar_pts) {
+            const float dx = px - cp[0], dy = py - cp[1], dz = pz - cp[2];
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < best_d2) best_d2 = d2;
+          }
+          d_col_near[i] = std::sqrt(best_d2);
         }
-        d_col_near[i] = std::sqrt(best_d2);
-      }
+      }, 256u);
     }
 
     const float age_w = clamp01((opt.age_years - 35.0f) / 55.0f);
     const float ger_90_h = smoothstep01(58.0f, 92.0f, opt.age_years);
-    const float furrow_amp_m = std::min(opt.max_disp_mm, 0.38f + 0.44f * std::max(age_w, opt.elastosis_01)) * 0.001f;
+    const float furrow_amp_m = std::min(opt.max_disp_mm, 0.38f + 0.12f * std::max(age_w, opt.elastosis_01)) * 0.001f;
     const float max_clamp_m = std::max(0.0001f, opt.max_disp_mm * 0.001f);
 
-    for (size_t i = 0u; i < nv; ++i) {
-      const float u = p.vertex_uv[i * 2u];
-      const float v = p.vertex_uv[i * 2u + 1u];
-      if ((u + v) <= 0.002f) continue;
+    std::mutex max_mtx;
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      float loc_max = 0.0f;
+      for (size_t i = b; i < e; ++i) {
+        const float u = p.vertex_uv[i * 2u];
+        const float v = p.vertex_uv[i * 2u + 1u];
+        if ((u + v) <= 0.002f) continue;
 
-      // Protect thin eyelid margin rim, inner nostril opening & lower neck/chin stitch seam from cracking!
-      const float adu = std::fabs(u - 0.50f);
-      const float eye_guard = std::exp(-std::pow((adu - 0.056f) / 0.028f, 2.0f)) *
-                              std::exp(-std::pow((v - 0.568f) / 0.018f, 2.0f));
-      // Keep the entire 360-deg welded neck-collar ring 100% locked to `Skin_IntegumentTorso` (ZERO seam crack!)
-      const float d_col = is_neck_open[i] ? 0.0f : (i < d_col_near.size() ? d_col_near[i] : 1.0f);
-      if (v < 0.18f || d_col < 0.015f) continue;
-      const float col_fade = (i < d_col_near.size()) ? smoothstep01(0.015f, 0.078f, d_col) : 1.0f;
-      const float neck_fade = col_fade * (1.0f - clamp01((v - 0.84f) / 0.08f));
-      const float mask = (1.0f - 0.85f * eye_guard) * neck_fade;
-      if (mask < 0.02f) continue;
+        // Protect thin eyelid margin rim, inner nostril opening & lower neck/chin stitch seam from cracking!
+        const float adu = std::fabs(u - 0.50f);
+        const float eye_guard = std::exp(-std::pow((adu - 0.056f) / 0.028f, 2.0f)) *
+                                std::exp(-std::pow((v - 0.568f) / 0.018f, 2.0f));
+        // Keep the entire 360-deg welded neck-collar ring 100% locked to `Skin_IntegumentTorso` (ZERO seam crack!)
+        const float d_col = is_neck_open[i] ? 0.0f : (i < d_col_near.size() ? d_col_near[i] : 1.0f);
+        if (v < 0.18f || d_col < 0.015f) continue;
+        const float col_fade = (i < d_col_near.size()) ? smoothstep01(0.015f, 0.078f, d_col) : 1.0f;
+        const float neck_fade = col_fade * (1.0f - clamp01((v - 0.84f) / 0.08f));
+        const float mask = (1.0f - 0.85f * eye_guard) * neck_fade;
+        if (mask < 0.02f) continue;
 
-      const auto ch = sample_map_bilinear(maps.face_chromo_rgba, maps.face_res, u, v);
-      const auto mi = sample_map_bilinear(maps.face_micro_rgba, maps.face_res, u, v);
-      const float mel_delta = (ch[0] - 0.5f) * 2.0f;
-      const float lip_mask  = ch[3];
-      const float cav_occ   = mi[2];
+        const auto ch = sample_map_bilinear(maps.face_chromo_rgba, maps.face_res, u, v);
+        const auto mi = sample_map_bilinear(maps.face_micro_rgba, maps.face_res, u, v);
+        const float mel_delta = (ch[0] - 0.5f) * 2.0f;
+        const float lip_mask  = ch[3];
+        const float cav_occ   = mi[2];
 
-      // 1. Sculpted 3D Cupid's-bow vermilion white-roll border ridge (+0.36 mm catchlight ridge!)
-      const float lip_border = 4.0f * lip_mask * (1.0f - lip_mask);
-      float disp_m = 0.00036f * lip_border;
+        // 1. Sculpted 3D Cupid's-bow vermilion white-roll border ridge (+0.36 mm catchlight ridge!)
+        const float lip_border = 4.0f * lip_mask * (1.0f - lip_mask);
+        float disp_m = 0.00036f * lip_border;
 
-      // 2. Real 3D geometric furrows inside deep wrinkles, pores, nasolabial & glabellar grooves!
-      if (cav_occ < 0.90f) {
-        disp_m -= ((0.90f - cav_occ) / 0.90f) * furrow_amp_m;
-      } else if (cav_occ > 0.95f) {
-        disp_m += ((cav_occ - 0.95f) / 0.05f) * 0.00014f;
+        // 2. Real 3D geometric furrows inside deep wrinkles, pores, nasolabial & glabellar grooves!
+        if (cav_occ < 0.90f) {
+          disp_m -= ((0.90f - cav_occ) / 0.90f) * furrow_amp_m;
+        } else if (cav_occ > 0.95f) {
+          disp_m += ((cav_occ - 0.95f) / 0.05f) * 0.00014f;
+        }
+
+        // 3. Subtle raised healed fibrotic scar tissue (`mel_delta < -0.20` outside lips)
+        if (mel_delta < -0.22f && lip_mask < 0.1f) {
+          disp_m += clamp01((-mel_delta - 0.22f) / 0.45f) * 0.00022f;
+        }
+
+        disp_m = std::clamp(disp_m * mask, -max_clamp_m, max_clamp_m);
+        if (std::fabs(disp_m) > 1e-6f) {
+          p.positions[i * 3u]      += p.normals[i * 3u] * disp_m;
+          p.positions[i * 3u + 1u] += p.normals[i * 3u + 1u] * disp_m;
+          p.positions[i * 3u + 2u] += p.normals[i * 3u + 2u] * disp_m;
+          loc_max = std::max(loc_max, std::fabs(disp_m) * 1000.0f);
+        }
+        if (ger_90_h > 0.0f && cav_occ < 0.78f && i < p.vertex_ao.size()) {
+          const float ao0 = static_cast<float>(p.vertex_ao[i]) / 255.0f;
+          write_ao(p, i, clamp01(ao0 - (0.78f - cav_occ) * 0.08f * ger_90_h * mask), 96L, 252L);
+        }
       }
-
-      // 3. Subtle raised healed fibrotic scar tissue (`mel_delta < -0.20` outside lips)
-      if (mel_delta < -0.22f && lip_mask < 0.1f) {
-        disp_m += clamp01((-mel_delta - 0.22f) / 0.45f) * 0.00022f;
+      if (loc_max > 0.0f) {
+        std::lock_guard<std::mutex> lk(max_mtx);
+        rep.max_disp_mm = std::max(rep.max_disp_mm, loc_max);
       }
-
-      disp_m = std::clamp(disp_m * mask, -max_clamp_m, max_clamp_m);
-      if (std::fabs(disp_m) > 1e-6f) {
-        p.positions[i * 3u]      += p.normals[i * 3u] * disp_m;
-        p.positions[i * 3u + 1u] += p.normals[i * 3u + 1u] * disp_m;
-        p.positions[i * 3u + 2u] += p.normals[i * 3u + 2u] * disp_m;
-        rep.max_disp_mm = std::max(rep.max_disp_mm, std::fabs(disp_m) * 1000.0f);
-      }
-      if (ger_90_h > 0.0f && cav_occ < 0.78f && i < p.vertex_ao.size()) {
-        const float ao0 = static_cast<float>(p.vertex_ao[i]) / 255.0f;
-        write_ao(p, i, clamp01(ao0 - (0.78f - cav_occ) * 0.22f * ger_90_h * mask), 48L, 252L);
-      }
-    }
+    }, 512u);
 
     recompute_area_normals(p);
 
@@ -1163,63 +1244,26 @@ MicroDisplacementReport apply_head_micro_displacement(
       }
     }
     if (live_torso != nullptr) {
-      struct V3d { float x, y, z; };
-      auto sub3 = [](V3d a, V3d b) -> V3d { return {a.x - b.x, a.y - b.y, a.z - b.z}; };
-      auto add3 = [](V3d a, V3d b) -> V3d { return {a.x + b.x, a.y + b.y, a.z + b.z}; };
-      auto mul3 = [](V3d a, float s) -> V3d { return {a.x * s, a.y * s, a.z * s}; };
-      auto dot3 = [](V3d a, V3d b) -> float { return a.x * b.x + a.y * b.y + a.z * b.z; };
-      auto norm3 = [&](V3d a) -> V3d {
-        const float l = std::sqrt(std::max(0.0f, dot3(a, a)));
-        return (l > 1e-8f) ? mul3(a, 1.0f / l) : V3d{0.0f, 1.0f, 0.0f};
-      };
-      auto smooth01 = [](float e0, float e1, float x) -> float {
-        const float t = std::clamp((x - e0) / std::max(1e-6f, e1 - e0), 0.0f, 1.0f);
-        return t * t * (3.0f - 2.0f * t);
-      };
-
-      // 1. Reuse full 360-deg open neck-collar boundary vertices (`is_neck_open`, `neck_y_lo`)
-
-      // 2. Collect upper-neck INTERIOR triangles of live posed `Skin_IntegumentTorso` (excluding the hidden
-      //    overlapped `tor_cuff` open boundary ring so 4x-subdivided collar re-snap stays 100% on closed interior skin!)
-      struct TTri { V3d a, b, c, na, nb, nc; float aoa, aob, aoc; };
+      // Collect upper-neck INTERIOR triangles of live posed `Skin_IntegumentTorso` (excluding overlapped rim).
+      struct TTri { Vec3 a, b, c, na, nb, nc; float aoa, aob, aoc; };
       std::vector<TTri> t_tris;
       std::vector<TTri> t_tris_all;
       const size_t tnv = live_torso->positions.size() / 3u;
+      std::vector<uint8_t> tor_open_rim;
+      (void)collect_open_boundary_lock(*live_torso, &tor_open_rim);
       std::vector<uint8_t> is_tor_open(tnv, 0u);
-      {
-        std::vector<uint64_t> te;
-        te.reserve(live_torso->indices.size());
-        for (size_t t = 0u; t + 2u < live_torso->indices.size(); t += 3u) {
-          const uint32_t tr[3] = {live_torso->indices[t], live_torso->indices[t + 1u], live_torso->indices[t + 2u]};
-          for (int e = 0; e < 3; ++e) {
-            const uint32_t a = std::min(tr[e], tr[(e + 1) % 3]);
-            const uint32_t b = std::max(tr[e], tr[(e + 1) % 3]);
-            te.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
-          }
-        }
-        std::sort(te.begin(), te.end());
-        for (size_t e = 0u; e < te.size();) {
-          size_t e2 = e + 1u;
-          while (e2 < te.size() && te[e2] == te[e]) ++e2;
-          if (e2 - e == 1u) {
-            const uint32_t a = static_cast<uint32_t>(te[e] >> 32u);
-            const uint32_t b = static_cast<uint32_t>(te[e] & 0xFFFFFFFFu);
-            if (a < tnv && live_torso->positions[a * 3u + 1u] >= neck_y_lo - 0.045f &&
-                std::fabs(live_torso->positions[a * 3u]) < 0.095f) is_tor_open[a] = 1u;
-            if (b < tnv && live_torso->positions[b * 3u + 1u] >= neck_y_lo - 0.045f &&
-                std::fabs(live_torso->positions[b * 3u]) < 0.095f) is_tor_open[b] = 1u;
-          }
-          e = e2;
+      for (size_t i = 0u; i < tnv; ++i) {
+        if (tor_open_rim[i] && live_torso->positions[i * 3u + 1u] >= neck_y_lo - 0.045f &&
+            std::fabs(live_torso->positions[i * 3u]) < 0.095f) {
+          is_tor_open[i] = 1u;
         }
       }
       const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
       const bool has_tao = (live_torso->vertex_ao.size() == tnv);
-      auto rtp = [&](uint32_t j) -> V3d {
-        return {live_torso->positions[j * 3u], live_torso->positions[j * 3u + 1u], live_torso->positions[j * 3u + 2u]};
-      };
-      auto rtn = [&](uint32_t j) -> V3d {
-        return has_tn ? norm3({live_torso->normals[j * 3u], live_torso->normals[j * 3u + 1u], live_torso->normals[j * 3u + 2u]})
-                      : V3d{0.0f, 0.0f, 1.0f};
+      auto rtp = [&](uint32_t j) -> Vec3 { return read_pos(*live_torso, j); };
+      auto rtn = [&](uint32_t j) -> Vec3 {
+        return has_tn ? vnorm({live_torso->normals[j * 3u], live_torso->normals[j * 3u + 1u], live_torso->normals[j * 3u + 2u]})
+                      : Vec3{0.0f, 0.0f, 1.0f};
       };
       auto rtao = [&](uint32_t j) -> float {
         return has_tao ? (static_cast<float>(live_torso->vertex_ao[j]) / 255.0f) : 0.90f;
@@ -1227,7 +1271,7 @@ MicroDisplacementReport apply_head_micro_displacement(
       for (size_t t = 0u; t + 2u < live_torso->indices.size(); t += 3u) {
         const uint32_t ia = live_torso->indices[t], ib = live_torso->indices[t + 1u], ic = live_torso->indices[t + 2u];
         if (ia >= tnv || ib >= tnv || ic >= tnv) continue;
-        const V3d a = rtp(ia), b = rtp(ib), c = rtp(ic);
+        const Vec3 a = rtp(ia), b = rtp(ib), c = rtp(ic);
         if (std::max({a.y, b.y, c.y}) < neck_y_lo - 0.085f) continue;
         const TTri rec{a, b, c, rtn(ia), rtn(ib), rtn(ic), rtao(ia), rtao(ib), rtao(ic)};
         t_tris_all.push_back(rec);
@@ -1235,15 +1279,15 @@ MicroDisplacementReport apply_head_micro_displacement(
       }
       if (t_tris.size() < 48u) t_tris = t_tris_all;
 
-      auto closest_tri = [&](V3d pt, const TTri& tr, V3d& out_q, V3d& out_n, float& out_ao) -> float {
-        const V3d ab = sub3(tr.b, tr.a), ac = sub3(tr.c, tr.a), ap = sub3(pt, tr.a);
-        const float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
+      auto closest_tri = [&](Vec3 pt, const TTri& tr, Vec3& out_q, Vec3& out_n, float& out_ao) -> float {
+        const Vec3 ab = tr.b - tr.a, ac = tr.c - tr.a, ap = pt - tr.a;
+        const float d1 = vdot(ab, ap), d2 = vdot(ac, ap);
         float u = 0.0f, v = 0.0f;
         if (d1 <= 0.0f && d2 <= 0.0f) {
           u = 0.0f; v = 0.0f;
         } else {
-          const V3d bp = sub3(pt, tr.b);
-          const float d3 = dot3(ab, bp), d4 = dot3(ac, bp);
+          const Vec3 bp = pt - tr.b;
+          const float d3 = vdot(ab, bp), d4 = vdot(ac, bp);
           if (d3 >= 0.0f && d4 <= d3) {
             u = 1.0f; v = 0.0f;
           } else {
@@ -1251,8 +1295,8 @@ MicroDisplacementReport apply_head_micro_displacement(
             if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
               u = d1 / std::max(1e-9f, d1 - d3); v = 0.0f;
             } else {
-              const V3d cp = sub3(pt, tr.c);
-              const float d5 = dot3(ab, cp), d6 = dot3(ac, cp);
+              const Vec3 cp = pt - tr.c;
+              const float d5 = vdot(ab, cp), d6 = vdot(ac, cp);
               if (d6 >= 0.0f && d5 <= d6) {
                 u = 0.0f; v = 1.0f;
               } else {
@@ -1274,65 +1318,72 @@ MicroDisplacementReport apply_head_micro_displacement(
           }
         }
         const float w = 1.0f - u - v;
-        out_q = add3(add3(mul3(tr.a, w), mul3(tr.b, u)), mul3(tr.c, v));
-        out_n = norm3(add3(add3(mul3(tr.na, w), mul3(tr.nb, u)), mul3(tr.nc, v)));
+        out_q = tr.a * w + tr.b * u + tr.c * v;
+        out_n = vnorm(tr.na * w + tr.nb * u + tr.nc * v);
         out_ao = tr.aoa * w + tr.aob * u + tr.aoc * v;
-        const V3d df = sub3(out_q, pt);
-        return dot3(df, df);
+        const Vec3 df = out_q - pt;
+        return vdot(df, df);
       };
 
-      struct NMatch { V3d orig; V3d delta; V3d tn; float tao; };
+      struct NMatch { Vec3 orig; Vec3 delta; Vec3 tn; float tao; };
       std::vector<NMatch> matches;
       matches.reserve(256u);
       if (!t_tris.empty()) {
+        std::vector<size_t> open_ids;
+        open_ids.reserve(512u);
         for (size_t i = 0u; i < nv; ++i) {
-          if (!is_neck_open[i]) continue;
-          const V3d pt{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          if (is_neck_open[i]) open_ids.push_back(i);
+        }
+        std::vector<NMatch> raw_m(open_ids.size());
+        std::vector<uint8_t> valid_m(open_ids.size(), 0u);
+        bs::parallel_for(0u, open_ids.size(), [&](size_t k) {
+          const size_t i = open_ids[k];
+          const Vec3 pt = read_pos(p, i);
           float best_d2 = 1e9f;
-          V3d best_q = pt, best_n{0.0f, 0.0f, 1.0f};
+          Vec3 best_q = pt, best_n{0.0f, 0.0f, 1.0f};
           float best_ao = 0.90f;
           for (const auto& tr : t_tris) {
-            V3d q{}, qn{};
+            Vec3 q{}, qn{};
             float qao = 0.90f;
             const float d2 = closest_tri(pt, tr, q, qn, qao);
             if (d2 < best_d2) { best_d2 = d2; best_q = q; best_n = qn; best_ao = qao; }
           }
           if (best_d2 < 0.040f * 0.040f) {
-            // Exact tangent-flush match on live torso surface; sub-surface bevel tuck is applied per vertex below
-            // so the very open rim dives -0.35 mm cleanly UNDER torso skin (zero overhanging shadow-ray cliff!)
-            matches.push_back({pt, sub3(best_q, pt), best_n, best_ao});
+            raw_m[k] = {pt, best_q - pt, best_n, best_ao};
+            valid_m[k] = 1u;
           }
+        }, 8u);
+        for (size_t k = 0u; k < open_ids.size(); ++k) {
+          if (valid_m[k]) matches.push_back(raw_m[k]);
         }
       }
       if (!matches.empty()) {
         constexpr float kFeatherPos = 0.032f;
         constexpr float kFeatherNrm = 0.026f;
         const bool has_pao = (p.vertex_ao.size() == nv);
-        for (size_t i = 0u; i < nv; ++i) {
+        bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
           if (p.positions[i * 3u + 1u] > neck_y_lo + 0.115f) continue;
-          const V3d pt{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          const Vec3 pt = read_pos(p, i);
           float best_d2 = kFeatherPos * kFeatherPos;
           const NMatch* best_m = nullptr;
           for (const auto& m : matches) {
-            const V3d df = sub3(pt, m.orig);
-            const float d2 = dot3(df, df);
+            const Vec3 df = pt - m.orig;
+            const float d2 = vdot(df, df);
             if (d2 < best_d2) { best_d2 = d2; best_m = &m; }
           }
           if (best_m != nullptr) {
             const float d = std::sqrt(best_d2);
-            const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
-            // Phase H74/v252 Monolithic Shingle Clearance: keep Skin_HeadFace a microscopic +0.04..+0.12 mm
-            // outside overlapped interior torso triangles (invisible geometrically, guarantees 0 Z-fighting AND
-            // 100% reliable inner-sheet detection in monolithic Random-Walk SSS!)
-            const float rim_clear = 0.00004f + 0.00008f * smooth01(0.005f, 0.015f, d);
+            const float wp = 1.0f - smoothstep01(0.0f, kFeatherPos, d);
+            const float rim_clear = 0.00004f + 0.00008f * smoothstep01(0.005f, 0.015f, d);
             const float tuck_n = rim_clear * wp;
             p.positions[i * 3u]      += best_m->delta.x * wp + best_m->tn.x * tuck_n;
             p.positions[i * 3u + 1u] += best_m->delta.y * wp + best_m->tn.y * tuck_n;
             p.positions[i * 3u + 2u] += best_m->delta.z * wp + best_m->tn.z * tuck_n;
             if (d < kFeatherNrm) {
-              const float wn = 1.0f - smooth01(0.0f, kFeatherNrm, d);
-              const V3d nn = norm3(add3(mul3({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]}, 1.0f - wn),
-                                        mul3(best_m->tn, wn)));
+              const float wn = 1.0f - smoothstep01(0.0f, kFeatherNrm, d);
+              const Vec3 nn = vnorm(Vec3{p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]} * (1.0f - wn) +
+                                    best_m->tn * wn);
               p.normals[i * 3u] = nn.x;
               p.normals[i * 3u + 1u] = nn.y;
               p.normals[i * 3u + 2u] = nn.z;
@@ -1344,30 +1395,30 @@ MicroDisplacementReport apply_head_micro_displacement(
             }
           }
         }
-        // Phase H71/v246 Wide Neighborhood-Max Hidden Upper-Neck Recess (`32 mm` XZ max + `>15 mm` above rim):
-        // Never recesses visible `Skin_IntegumentTorso` triangles straddling a steeply slanted posterior nape rim!
-        for (size_t j = 0u; j < tnv; ++j) {
-          const V3d tp = rtp(static_cast<uint32_t>(j));
+        }, 512u);
+        // Wide Neighborhood-Max Hidden Upper-Neck Recess (`32 mm` XZ max + `>15 mm` above rim)
+        bs::parallel_for_range(0u, tnv, [&](size_t b, size_t e) {
+        for (size_t j = b; j < e; ++j) {
+          const Vec3 tp = rtp(static_cast<uint32_t>(j));
           if (tp.y < neck_y_lo - 0.005f) continue;
           constexpr float kRadXz2 = 0.032f * 0.032f;
           float ref_y = -1e9f;
           for (const auto& m : matches) {
-            const float mx = m.orig.x + m.delta.x;
-            const float mz = m.orig.z + m.delta.z;
-            const float dx = tp.x - mx;
-            const float dz = tp.z - mz;
+            const float dx = tp.x - (m.orig.x + m.delta.x);
+            const float dz = tp.z - (m.orig.z + m.delta.z);
             if (dx * dx + dz * dz < kRadXz2) {
               ref_y = std::max(ref_y, m.orig.y + m.delta.y);
             }
           }
           if (ref_y > -1e8f && tp.y > ref_y + 0.015f) {
-            const float above_w = smooth01(0.015f, 0.028f, tp.y - ref_y);
-            const V3d tn = rtn(static_cast<uint32_t>(j));
+            const float above_w = smoothstep01(0.015f, 0.028f, tp.y - ref_y);
+            const Vec3 tn = rtn(static_cast<uint32_t>(j));
             live_torso->positions[j * 3u]      -= tn.x * (0.0055f * above_w);
             live_torso->positions[j * 3u + 1u] -= tn.y * (0.0055f * above_w);
             live_torso->positions[j * 3u + 2u] -= tn.z * (0.0055f * above_w);
           }
         }
+        }, 256u);
       }
     }
 

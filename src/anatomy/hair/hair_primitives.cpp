@@ -33,7 +33,10 @@ void emit_native_hair_curve(
   };
   float r_prev = 0.0f, ao_prev = 0.0f;
   eval_rad_ao(0u, r_prev, ao_prev);
-  dst.hair_curves.reserve(dst.hair_curves.size() + (n - 1u));
+  // Amortized O(1) geometric growth (avoid O(N^2) reserve(size() + n) per strand!).
+  if (dst.hair_curves.capacity() < dst.hair_curves.size() + (n - 1u)) {
+    dst.hair_curves.reserve(std::max<size_t>(dst.hair_curves.capacity() * 2u, dst.hair_curves.size() + (n - 1u)));
+  }
   for (size_t i = 0u; i + 1u < n; ++i) {
     float r_next = 0.0f, ao_next = 0.0f;
     eval_rad_ao(i + 1u, r_next, ao_next);

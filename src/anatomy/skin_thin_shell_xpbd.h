@@ -37,8 +37,8 @@ struct SkinThinShellOptions {
   int substeps = 22;                    // XPBD gravitational relaxation substeps
   float dt_s = 0.013f;                  // Integration timestep per substep
   float gravity_m_s2 = 9.81f;
-  std::array<float, 3> gravity_dir = {0.0f, -1.0f, 0.0f};  // Pose-aware world gravity vector (standing/bent/supine!)
-  float max_drape_displacement_mm = 92.0f;  // Hard physical stability cap (allows authentic 90y Grade IV ptosis & drape)
+  std::array<float, 3> gravity_dir = {0.0f, -1.0f, 0.0f};  // Vertical rest-pose gravity vector (post-pose gravity handled by geriatric_ptosis_physics)
+  float max_drape_displacement_mm = 24.0f;  // Smooth bounded dermal laxity cap (prevents triangular corduroy buckling)
   float asymmetry_strength_01 = 1.0f;   // 1.0 = natural non-mirror L/R geriatric aging asymmetry
   uint32_t asymmetry_seed = 0x90F1A3u;
 };

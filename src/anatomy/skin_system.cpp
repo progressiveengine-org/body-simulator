@@ -71,8 +71,8 @@ inline float eval_regional_skin_thickness_m(
   mm_torso = mm_torso + (t.gluteal_mm - mm_torso) * glute_w;
   mm_torso = mm_torso + (t.neck_mm - mm_torso) * neck_w;
   mm_torso = mm_torso + (1.15f - mm_torso) * peri_w;
-  const float neck_cuff = smoothstep01(1.50f, 1.58f, y);
-  mm_torso *= (1.0f - 0.58f * neck_cuff);
+  const float neck_cuff = smoothstep01(1.475f, 1.585f, y);
+  mm_torso *= (1.0f - 0.44f * neck_cuff);
 
   // Upper limb continuous thickness (blends smoothly outward across deltoid/axilla ax = 0.14..0.20)
   const float arm_w = smoothstep01(0.145f, 0.205f, ax) * smoothstep01(0.76f, 0.90f, y);
@@ -105,6 +105,8 @@ void build_skin_layer_from_sat_pair(
     float st_scale,
     bool is_male,
     float lean_01,
+    float age_y,
+    bool is_hannah,
     bool hemisect_mode,
     bool include_torso,
     bool include_limbs,
@@ -183,53 +185,77 @@ void build_skin_layer_from_sat_pair(
     }
 
     // Displace each SAT vertex outward along the smoothed unified normal by continuous regional skin thickness
+    const float inv_sc = 1.0f / std::max(0.5f, st_scale);
+    const float youth_sculpt = 1.0f - smoothstep01(52.0f, 78.0f, age_y);
+    const float hannah_k = is_hannah ? 1.0f : 0.0f;
     for (size_t i = 0; i < nv; ++i) {
       const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
       const V3 n_u = ext_n[i];
+      const float yn = p0.y * inv_sc;
+      const float axn = std::fabs(p0.x) * inv_sc;
+      const float zn = p0.z * inv_sc;
 
       float d_skin = eval_regional_skin_thickness_m(p0, n_u, thick_mm, st_scale);
-      if (p0.y > 1.15f * st_scale && p0.y < 1.48f * st_scale && p0.z > 0.04f * st_scale && std::fabs(p0.x) < 0.16f * st_scale) {
-        d_skin = std::max(d_skin, 0.0018f * st_scale);  // Zero sternal/clavicular SAT poke-through!
-      }
+      // Pure C1 smooth sternal/clavicular SAT clearance floor (replaces hard y<1.48 cutoff -> ZERO horizontal mid-neck band!)
+      const float chest_floor_w = smoothstep01(1.13f, 1.19f, yn) *
+                                  (1.0f - smoothstep01(1.432f, 1.492f, yn)) *
+                                  smoothstep01(0.018f, 0.056f, zn) *
+                                  (1.0f - smoothstep01(0.145f, 0.180f, axn));
+      d_skin = std::max(d_skin, (0.00080f + 0.00105f * chest_floor_w) * st_scale);
       // Smoothly maintain >= 1.9 mm dermal floor across superior shoulder ridge (C1 smoothstep -> ZERO step folds!)
-      const float sh_floor_w = smoothstep01(1.33f * st_scale, 1.41f * st_scale, p0.y) *
-                               (1.0f - smoothstep01(1.47f * st_scale, 1.52f * st_scale, p0.y)) *
-                               (1.0f - smoothstep01(0.18f * st_scale, 0.24f * st_scale, std::fabs(p0.x))) *
+      const float sh_floor_w = smoothstep01(1.33f, 1.41f, yn) *
+                               (1.0f - smoothstep01(1.468f, 1.520f, yn)) *
+                               (1.0f - smoothstep01(0.18f, 0.24f, axn)) *
                                smoothstep01(0.10f, 0.45f, n_u.y);
-      d_skin = std::max(d_skin, (0.0012f + 0.0008f * sh_floor_w) * st_scale);
-      // Phase L&H-8 Anatomical Anterior Neck & Clavicle Surface Relief (strictly outward >= SAT clearance, ZERO poke-through!):
-      // Sculpts V-shaped sternocleidomastoid (SCM) cords, slender clavicle crests & subtle male laryngeal prominence!
+      d_skin = std::max(d_skin, (0.00118f + 0.00082f * sh_floor_w) * st_scale);
+      // Phase L&H-8/v259 Anatomical Anterior Neck, Delicate Clavicle, Suprasternal Notch & Gentle SCM Relief:
+      // Pure C1 smooth envelopes strictly >= 0.78 mm over SAT (ZERO horizontal neck step, ZERO SAT poke-through!).
       float neck_hollow_ao = 0.0f;
-      if (is_torso_part && !is_shared_seam[i] && n_u.z > 0.15f &&
-          p0.y > 1.37f * st_scale && p0.y < 1.56f * st_scale && std::fabs(p0.x) < 0.145f * st_scale) {
-        const float yn = p0.y / std::max(0.5f, st_scale);
-        const float axn = std::fabs(p0.x) / std::max(0.5f, st_scale);
-        const float front_w = smoothstep01(0.15f, 0.58f, n_u.z);
-        const float rel_amp = (0.45f + 0.55f * lean_01) * front_w;
-        // Twin V-shaped sternocleidomastoid (SCM) cords descending from mastoid to sternum,
-        // fading smoothly out BEFORE `Skin_HeadFace` anterior collar (`yn = 1.495`) so torso SCM ridges never poke through head skin!
-        const float t_scm = std::clamp((yn - 1.418f) / 0.092f, 0.0f, 1.0f);
-        const float x_scm = 0.015f + 0.032f * t_scm;
-        const float scm_w = std::exp(-std::pow((axn - x_scm) / 0.0115f, 2.0f)) *
-                            smoothstep01(1.408f, 1.428f, yn) * (1.0f - smoothstep01(1.455f, 1.488f, yn));
-        // Slender horizontal-S clavicular bony ridges (`y ~ 1.422 + 0.014 * smoothstep(0.03..0.13)`)
-        const float y_clav = 1.420f + 0.015f * smoothstep01(0.025f, 0.125f, axn);
-        const float clav_w = std::exp(-std::pow((yn - y_clav) / 0.011f, 2.0f)) *
-                             smoothstep01(0.022f, 0.042f, axn) * (1.0f - smoothstep01(0.115f, 0.142f, axn));
+      float crest_ao_lift = 0.0f;
+      if (is_torso_part && !is_shared_seam[i] && n_u.z > 0.08f &&
+          yn > 1.355f && yn < 1.565f && axn < 0.165f) {
+        const float front_w = smoothstep01(0.08f, 0.54f, n_u.z);
+        const float rel_amp = (0.46f + 0.54f * lean_01 + 0.22f * hannah_k) * front_w;
+        const float collar_env = smoothstep01(1.362f, 1.392f, yn) * (1.0f - smoothstep01(1.462f, 1.498f, yn)) *
+                                 (1.0f - smoothstep01(0.132f, 0.160f, axn));
+        // Twin graceful V-shaped sternocleidomastoid (SCM) cords descending from mastoid to sternum,
+        // fading smoothly out BEFORE `Skin_HeadFace` anterior collar (`yn = 1.488`) so torso SCM never forms a neck step!
+        const float t_scm = std::clamp((yn - 1.418f) / 0.088f, 0.0f, 1.0f);
+        const float x_scm = 0.015f + 0.030f * t_scm;
+        const float scm_w = std::exp(-std::pow((axn - x_scm) / 0.0112f, 2.0f)) *
+                            smoothstep01(1.408f, 1.426f, yn) * (1.0f - smoothstep01(1.454f, 1.486f, yn));
+        // Slender athletic horizontal-S clavicular bony ridges + medial sternoclavicular heads
+        // (aligned 1:1 with `adipose_mammary_and_assembly.cpp` `y_clav = 1.418 + 0.015 * smoothstep(0.024..0.132)`!)
+        const float y_clav = 1.418f + 0.015f * smoothstep01(0.024f, 0.132f, axn);
+        const float clav_taper = 1.0f - 0.20f * smoothstep01(0.072f, 0.132f, axn);
+        const float clav_w = std::exp(-std::pow((yn - y_clav) / 0.0098f, 2.0f)) *
+                             smoothstep01(0.018f, 0.036f, axn) * (1.0f - smoothstep01(0.125f, 0.154f, axn)) * clav_taper;
+        const float sc_head = std::exp(-std::pow((axn - 0.024f) / 0.0095f, 2.0f)) *
+                              std::exp(-std::pow((yn - 1.418f) / 0.0095f, 2.0f));
         // Subtle male thyroid cartilage ("Adam's apple") at anterior midline (`y ~ 1.498, ax < 0.015`)
         const float adam_w = is_male
                                  ? (std::exp(-std::pow(axn / 0.012f, 2.0f)) * std::exp(-std::pow((yn - 1.498f) / 0.013f, 2.0f)))
                                  : 0.0f;
-        d_skin += (0.0020f * scm_w + 0.0022f * clav_w + 0.0018f * adam_w) * rel_amp * st_scale;
-        // Soft suprasternal jugular notch & supraclavicular fossa contact shading!
-        const float jug_w = std::exp(-std::pow(axn / 0.016f, 2.0f)) * std::exp(-std::pow((yn - 1.418f) / 0.015f, 2.0f));
-        const float sup_w = std::exp(-std::pow((yn - (y_clav + 0.019f)) / 0.013f, 2.0f)) *
-                            smoothstep01(0.038f, 0.062f, axn) * (1.0f - smoothstep01(0.105f, 0.132f, axn));
-        neck_hollow_ao = (0.16f * jug_w + 0.12f * sup_w) * rel_amp;
+        // Authentic suprasternal (jugular) notch, supraclavicular & delicate infraclavicular concavities
+        const float jug_w = std::exp(-std::pow(axn / 0.017f, 2.0f)) * std::exp(-std::pow((yn - 1.419f) / 0.0145f, 2.0f));
+        const float sup_w = std::exp(-std::pow((yn - (y_clav + 0.0195f)) / 0.0135f, 2.0f)) *
+                            smoothstep01(0.034f, 0.056f, axn) * (1.0f - smoothstep01(0.106f, 0.134f, axn));
+        const float inf_w = std::exp(-std::pow((yn - (y_clav - 0.022f)) / 0.0165f, 2.0f)) *
+                            smoothstep01(0.026f, 0.048f, axn) * (1.0f - smoothstep01(0.112f, 0.138f, axn));
+        const float ath_relief = (0.42f + 0.58f * hannah_k) * youth_sculpt;
+        const float base_lift = 0.00048f * ath_relief * collar_env * front_w;
+        const float ridge_lift = (0.00205f * scm_w + (0.00230f + 0.00045f * hannah_k) * clav_w +
+                                  0.00105f * ath_relief * sc_head + 0.00180f * adam_w) * rel_amp;
+        const float hollow_carve = (0.00118f * jug_w + 0.00096f * sup_w + 0.00042f * inf_w) * ath_relief * rel_amp;
+        d_skin = std::max(d_skin + (base_lift + ridge_lift - hollow_carve) * st_scale, 0.00078f * st_scale);
+        neck_hollow_ao = ((0.18f + 0.06f * hannah_k) * jug_w + (0.14f + 0.05f * hannah_k) * sup_w +
+                          0.07f * ath_relief * inf_w) * rel_amp;
+        crest_ao_lift = (0.035f * clav_w + 0.025f * scm_w) * ath_relief * rel_amp;
       }
-      if (neck_hollow_ao > 0.005f) {
+      if (neck_hollow_ao > 0.004f || crest_ao_lift > 0.004f) {
         const float ao0 = static_cast<float>(dst.vertex_ao[i]) / 255.0f;
-        dst.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround((ao0 - neck_hollow_ao) * 255.0f), 92L, 255L));
+        dst.vertex_ao[i] = static_cast<uint8_t>(
+            std::clamp(std::lround((ao0 - neck_hollow_ao + crest_ao_lift) * 255.0f), 92L, 255L));
       }
       // In HemisectedLayerDissection mode, peel skin cleanly off the Right anatomical side (`x < 0`)
       // by tapering thickness to 0 right at the midline and filtering triangles strictly on x >= -0.002 m!
@@ -257,6 +283,190 @@ void build_skin_layer_from_sat_pair(
       dst.positions[i * 3u + 2u] = p_out.z;
     }
 
+    // 2B. Upper-neck C2 surface fairing strictly on non-boundary torso neck interior (yn in 1.452..1.575):
+    //     dissolves any residual mid/upper-neck horizontal band while strictly pinning open collar & preserving >= 0.72 mm SAT clearance!
+    std::vector<std::vector<uint32_t>> neck_adj;
+    std::vector<uint8_t> neck_open_bnd;
+    if (is_torso_part && !hemisect_mode) {
+      std::unordered_map<uint64_t, uint32_t> e_cnt;
+      e_cnt.reserve(dst.indices.size());
+      auto pe = [](uint32_t a, uint32_t b) noexcept -> uint64_t {
+        return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
+      };
+      neck_adj.resize(nv);
+      for (size_t t = 0; t + 2u < dst.indices.size(); t += 3u) {
+        const uint32_t i0 = dst.indices[t], i1 = dst.indices[t + 1u], i2 = dst.indices[t + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+        const float ym = std::max({src->positions[i0 * 3u + 1u], src->positions[i1 * 3u + 1u], src->positions[i2 * 3u + 1u]}) * inv_sc;
+        if (ym < 1.435f) continue;
+        ++e_cnt[pe(i0, i1)]; ++e_cnt[pe(i1, i2)]; ++e_cnt[pe(i2, i0)];
+        neck_adj[i0].push_back(i1); neck_adj[i0].push_back(i2);
+        neck_adj[i1].push_back(i0); neck_adj[i1].push_back(i2);
+        neck_adj[i2].push_back(i0); neck_adj[i2].push_back(i1);
+      }
+      neck_open_bnd.assign(nv, 0u);
+      for (const auto& kv : e_cnt) {
+        if (kv.second == 1u) {
+          neck_open_bnd[static_cast<uint32_t>(kv.first >> 32u)] = 1u;
+          neck_open_bnd[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 1u;
+        }
+      }
+      const float min_clr = 0.00072f * st_scale;
+      const float sm_gain = is_hannah ? 0.34f : 0.22f;
+      for (int pass = 0; pass < 2; ++pass) {
+        std::vector<float> nxt = dst.positions;
+        for (size_t i = 0; i < nv; ++i) {
+          if (is_shared_seam[i] || neck_open_bnd[i] || neck_adj[i].empty()) continue;
+          const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+          const float yn = p0.y * inv_sc;
+          const float w_sm = smoothstep01(1.450f, 1.482f, yn) * (1.0f - smoothstep01(1.545f, 1.578f, yn));
+          if (w_sm < 0.01f) continue;
+          V3 avg{0.0f, 0.0f, 0.0f};
+          for (uint32_t nb : neck_adj[i]) {
+            avg.x += dst.positions[nb * 3u];
+            avg.y += dst.positions[nb * 3u + 1u];
+            avg.z += dst.positions[nb * 3u + 2u];
+          }
+          avg = avg * (1.0f / static_cast<float>(neck_adj[i].size()));
+          const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
+          V3 p_new = cur + (avg - cur) * (sm_gain * w_sm);
+          const float dn = dot3(p_new - p0, ext_n[i]);
+          if (dn < min_clr) p_new = p_new + ext_n[i] * (min_clr - dn);
+          if (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) {
+            nxt[i * 3u] = p_new.x; nxt[i * 3u + 1u] = p_new.y; nxt[i * 3u + 2u] = p_new.z;
+          }
+        }
+        dst.positions.swap(nxt);
+      }
+      // Posterior upper-neck C2 spline fairing strictly on young Hannah (`age < 35`): settles the high
+      // posterolateral interior rim tooth (`yn ~ 1.528`, `|x| ~ 28 mm`) & midline dermal bulge onto the smooth
+      // cervical curve while preserving >= 0.78 mm SAT clearance (eliminates the profile nape spike!).
+      if (is_hannah && age_y < 35.0f) {
+        const float nape_clr = 0.00078f * st_scale;
+        for (size_t i = 0; i < nv; ++i) {
+          if (is_shared_seam[i] || neck_adj[i].empty()) continue;
+          const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+          const float yn = p0.y * inv_sc;
+          const float axn = std::fabs(p0.x) * inv_sc;
+          const float zn = p0.z * inv_sc;
+          if (yn < 1.495f || yn > 1.555f || zn > -0.012f || axn > 0.044f || ext_n[i].z > -0.25f) continue;
+          const float w_post = smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn));
+          V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
+          // Gently taper excess upper-nape dermal offset toward the cervical cuff floor (0.86 mm)
+          const float w_cap = smoothstep01(1.505f, 1.524f, yn) * w_post;
+          if (w_cap > 0.01f) {
+            const float dn = dot3(cur - p0, ext_n[i]);
+            const float d_tgt = 0.00086f * st_scale;
+            if (dn > d_tgt) cur = cur - ext_n[i] * ((dn - d_tgt) * (0.85f * w_cap));
+          }
+          // Settle elevated posterolateral interior tooth (`yn > 1.522`) cleanly onto the level collar ring
+          if (!neck_open_bnd[i]) {
+            const float w_tooth = smoothstep01(1.521f, 1.528f, yn) * w_post;
+            if (w_tooth > 0.01f) {
+              cur.y -= 0.0036f * st_scale * w_tooth;
+            }
+          }
+          const float dn_post = dot3(cur - p0, ext_n[i]);
+          if (dn_post < nape_clr) cur = cur + ext_n[i] * (nape_clr - dn_post);
+          if (std::isfinite(cur.x) && std::isfinite(cur.y) && std::isfinite(cur.z)) {
+            dst.positions[i * 3u] = cur.x; dst.positions[i * 3u + 1u] = cur.y; dst.positions[i * 3u + 2u] = cur.z;
+          }
+        }
+        for (int pass = 0; pass < 4; ++pass) {
+          std::vector<float> nxt = dst.positions;
+          for (size_t i = 0; i < nv; ++i) {
+            if (is_shared_seam[i] || neck_open_bnd[i] || neck_adj[i].empty()) continue;
+            const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+            const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
+            const float w = smoothstep01(1.495f, 1.514f, yn) * (1.0f - smoothstep01(1.536f, 1.552f, yn)) *
+                            smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn)) *
+                            smoothstep01(-0.25f, -0.60f, ext_n[i].z);
+            if (w < 0.01f) continue;
+            V3 avg{0.0f, 0.0f, 0.0f};
+            for (uint32_t nb : neck_adj[i]) {
+              avg.x += dst.positions[nb * 3u];
+              avg.y += dst.positions[nb * 3u + 1u];
+              avg.z += dst.positions[nb * 3u + 2u];
+            }
+            avg = avg * (1.0f / static_cast<float>(neck_adj[i].size()));
+            const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
+            V3 p_new = cur + (avg - cur) * (0.35f * w);
+            const float dn = dot3(p_new - p0, ext_n[i]);
+            if (dn < nape_clr) p_new = p_new + ext_n[i] * (nape_clr - dn);
+            if (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) {
+              nxt[i * 3u] = p_new.x; nxt[i * 3u + 1u] = p_new.y; nxt[i * 3u + 2u] = p_new.z;
+            }
+          }
+          dst.positions.swap(nxt);
+        }
+      }
+    }
+
+    // 2C. Posterior upper-arm & axillary fold C2 outward-biased fairing strictly on young Hannah (`age < 35`):
+    //     eliminates the vertical medial-triceps crease while pinning shared seams & keeping >= 0.76 mm SAT clearance!
+    const bool do_arm_fair = (is_hannah && age_y < 35.0f && !hemisect_mode);
+    std::vector<std::vector<uint32_t>> arm_adj;
+    std::vector<uint8_t> arm_open_bnd;
+    if (do_arm_fair) {
+      std::unordered_map<uint64_t, uint32_t> e_cnt;
+      e_cnt.reserve(dst.indices.size());
+      auto pe = [](uint32_t a, uint32_t b) noexcept -> uint64_t {
+        return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
+      };
+      arm_adj.resize(nv);
+      for (size_t t = 0; t + 2u < dst.indices.size(); t += 3u) {
+        const uint32_t i0 = dst.indices[t], i1 = dst.indices[t + 1u], i2 = dst.indices[t + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+        const float ym = std::max({src->positions[i0 * 3u + 1u], src->positions[i1 * 3u + 1u], src->positions[i2 * 3u + 1u]}) * inv_sc;
+        const float xm = std::max({std::fabs(src->positions[i0 * 3u]), std::fabs(src->positions[i1 * 3u]), std::fabs(src->positions[i2 * 3u])}) * inv_sc;
+        if (ym < 0.96f || ym > 1.44f || xm < 0.105f) continue;
+        ++e_cnt[pe(i0, i1)]; ++e_cnt[pe(i1, i2)]; ++e_cnt[pe(i2, i0)];
+        arm_adj[i0].push_back(i1); arm_adj[i0].push_back(i2);
+        arm_adj[i1].push_back(i0); arm_adj[i1].push_back(i2);
+        arm_adj[i2].push_back(i0); arm_adj[i2].push_back(i1);
+      }
+      arm_open_bnd.assign(nv, 0u);
+      for (const auto& kv : e_cnt) {
+        if (kv.second == 1u) {
+          arm_open_bnd[static_cast<uint32_t>(kv.first >> 32u)] = 1u;
+          arm_open_bnd[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 1u;
+        }
+      }
+      if (!is_torso_part) {
+        const float min_clr = 0.00078f * st_scale;
+        for (int pass = 0; pass < 8; ++pass) {
+          std::vector<float> nxt = dst.positions;
+          for (size_t i = 0; i < nv; ++i) {
+            if (is_shared_seam[i] || arm_open_bnd[i] || arm_adj[i].empty()) continue;
+            const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+            const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc;
+            const float w = smoothstep01(1.00f, 1.06f, yn) * (1.0f - smoothstep01(1.33f, 1.39f, yn)) *
+                            smoothstep01(0.115f, 0.132f, axn) * (1.0f - smoothstep01(0.195f, 0.230f, axn)) *
+                            smoothstep01(0.35f, -0.05f, ext_n[i].z);
+            if (w < 0.01f) continue;
+            V3 avg{0.0f, 0.0f, 0.0f};
+            for (uint32_t nb : arm_adj[i]) {
+              avg.x += dst.positions[nb * 3u];
+              avg.y += dst.positions[nb * 3u + 1u];
+              avg.z += dst.positions[nb * 3u + 2u];
+            }
+            avg = avg * (1.0f / static_cast<float>(arm_adj[i].size()));
+            const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
+            const V3 diff = avg - cur;
+            const float dn_d = dot3(diff, ext_n[i]);
+            const V3 tan_d = diff - ext_n[i] * dn_d;
+            V3 p_new = cur + tan_d * (0.42f * w) + ext_n[i] * (dn_d * ((dn_d > 0.0f ? 0.55f : 0.18f) * w));
+            const float dn = dot3(p_new - p0, ext_n[i]);
+            if (dn < min_clr) p_new = p_new + ext_n[i] * (min_clr - dn);
+            if (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) {
+              nxt[i * 3u] = p_new.x; nxt[i * 3u + 1u] = p_new.y; nxt[i * 3u + 2u] = p_new.z;
+            }
+          }
+          dst.positions.swap(nxt);
+        }
+      }
+    }
+
     // 3. Recompute crisp outward smooth normals on the displaced skin shell
     std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
     for (size_t t = 0; t + 2u < dst.indices.size(); t += 3u) {
@@ -278,6 +488,82 @@ void build_skin_layer_from_sat_pair(
       dst.normals[i * 3u] = nn.x;
       dst.normals[i * 3u + 1u] = nn.y;
       dst.normals[i * 3u + 2u] = nn.z;
+    }
+    if (do_arm_fair && is_torso_part && !neck_adj.empty()) {
+      // Align posterior upper-neck normals cleanly onto the upward-concave cervical spline strictly on young Hannah
+      // (removes open-cuff downward normal tilt so neck collar welding & K5 clearance stay 100% bump-free!).
+      for (size_t i = 0; i < nv; ++i) {
+        if (is_shared_seam[i] || neck_adj[i].empty()) continue;
+        const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+        const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
+        const float w_pn = smoothstep01(1.504f, 1.520f, yn) * smoothstep01(-0.012f, -0.022f, zn) *
+                           (1.0f - smoothstep01(0.032f, 0.044f, axn)) *
+                           smoothstep01(-0.35f, -0.70f, dst.normals[i * 3u + 2u]);
+        if (w_pn < 0.01f) continue;
+        V3 nn{dst.normals[i * 3u], dst.normals[i * 3u + 1u], dst.normals[i * 3u + 2u]};
+        const float ny_tgt = 0.22f + 0.14f * smoothstep01(1.518f, 1.534f, yn);
+        if (nn.y < ny_tgt) nn.y = nn.y + (ny_tgt - nn.y) * w_pn;
+        nn.x *= (1.0f - 0.22f * w_pn * smoothstep01(1.520f, 1.532f, yn));
+        nn = norm3(nn);
+        dst.normals[i * 3u] = nn.x; dst.normals[i * 3u + 1u] = nn.y; dst.normals[i * 3u + 2u] = nn.z;
+      }
+      for (int pass = 0; pass < 3; ++pass) {
+        std::vector<float> nxt_n = dst.normals;
+        for (size_t i = 0; i < nv; ++i) {
+          if (is_shared_seam[i] || neck_open_bnd[i] || neck_adj[i].empty()) continue;
+          const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+          const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
+          const float w = smoothstep01(1.498f, 1.514f, yn) * (1.0f - smoothstep01(1.538f, 1.552f, yn)) *
+                          smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn)) *
+                          smoothstep01(-0.30f, -0.65f, ext_n[i].z);
+          if (w < 0.01f) continue;
+          V3 navg{0.0f, 0.0f, 0.0f};
+          for (uint32_t nb : neck_adj[i]) {
+            navg.x += dst.normals[nb * 3u]; navg.y += dst.normals[nb * 3u + 1u]; navg.z += dst.normals[nb * 3u + 2u];
+          }
+          const float inv_c = 1.0f / static_cast<float>(neck_adj[i].size());
+          const V3 ncur{dst.normals[i * 3u], dst.normals[i * 3u + 1u], dst.normals[i * 3u + 2u]};
+          const V3 nnew = norm3(ncur * (1.0f - 0.50f * w) + (navg * inv_c) * (0.50f * w));
+          nxt_n[i * 3u] = nnew.x; nxt_n[i * 3u + 1u] = nnew.y; nxt_n[i * 3u + 2u] = nnew.z;
+        }
+        dst.normals.swap(nxt_n);
+      }
+    }
+    if (do_arm_fair) {
+      // Smooth posterior upper-arm & axillary shading normals and AO strictly on young Hannah (0 vertical stripe!)
+      const int n_passes = is_torso_part ? 3 : 5;
+      for (int pass = 0; pass < n_passes; ++pass) {
+        std::vector<float> nxt_n = dst.normals;
+        std::vector<uint8_t> nxt_ao = dst.vertex_ao;
+        for (size_t i = 0; i < nv; ++i) {
+          if (is_shared_seam[i] || arm_open_bnd[i] || arm_adj[i].empty()) continue;
+          const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+          const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc;
+          const float y_lo = is_torso_part ? 1.24f : 1.00f;
+          const float x_hi = is_torso_part ? 0.195f : 0.230f;
+          const float w = smoothstep01(y_lo, y_lo + 0.05f, yn) * (1.0f - smoothstep01(1.34f, 1.40f, yn)) *
+                          smoothstep01(0.115f, 0.132f, axn) * (1.0f - smoothstep01(x_hi - 0.030f, x_hi, axn)) *
+                          smoothstep01(0.35f, -0.05f, ext_n[i].z);
+          if (w < 0.01f) continue;
+          V3 navg{0.0f, 0.0f, 0.0f};
+          float ao_avg = 0.0f;
+          for (uint32_t nb : arm_adj[i]) {
+            navg.x += dst.normals[nb * 3u];
+            navg.y += dst.normals[nb * 3u + 1u];
+            navg.z += dst.normals[nb * 3u + 2u];
+            ao_avg += static_cast<float>(dst.vertex_ao[nb]);
+          }
+          const float inv_cnt = 1.0f / static_cast<float>(arm_adj[i].size());
+          const V3 ncur{dst.normals[i * 3u], dst.normals[i * 3u + 1u], dst.normals[i * 3u + 2u]};
+          const V3 nnew = norm3(ncur * (1.0f - 0.55f * w) + (navg * inv_cnt) * (0.55f * w));
+          nxt_n[i * 3u] = nnew.x; nxt_n[i * 3u + 1u] = nnew.y; nxt_n[i * 3u + 2u] = nnew.z;
+          const float ao_cur = static_cast<float>(dst.vertex_ao[i]);
+          const float ao_new = ao_cur + (ao_avg * inv_cnt - ao_cur) * (0.50f * w);
+          nxt_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new), 92L, 255L));
+        }
+        dst.normals.swap(nxt_n);
+        dst.vertex_ao.swap(nxt_ao);
+      }
     }
 
     // 4. Hemisected anatomical dissection window (Left +X keeps Living Skin; Right -X exposes SAT/Fascia/Muscles!)
@@ -390,6 +676,13 @@ SkinBuildResult attach_skin_to_skeleton(
   const float st_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
   const bool is_male = (genome.sex == BiologicalSex::Male);
   const float lean_01 = std::clamp((0.32f - static_cast<float>(genome.metabolic.body_fat_fraction)) / 0.18f, 0.0f, 1.0f);
+  const float age_y = static_cast<float>(std::clamp(genome.age_years, 18.0, 95.0));
+  CharacterGenotypePreset skin_cp{};
+  const bool is_hannah =
+      (parse_character_genotype_preset(genotype.preset_id, skin_cp) ||
+       parse_character_genotype_preset(genome.preset_id, skin_cp)) &&
+      skin_cp == CharacterGenotypePreset::HannahMoeller &&
+      age_y < 50.0f;
   const bool hemi = (opt.view_mode == SkinViewMode::HemisectedLayerDissection);
   const bool do_tor = opt.include_torso_skin;
   const bool do_lmb = opt.include_limbs_skin && (opt.view_mode != SkinViewMode::TorsoFocus);
@@ -397,7 +690,7 @@ SkinBuildResult attach_skin_to_skeleton(
   ProceduralBoneMesh skin_tor{};
   ProceduralBoneMesh skin_lmb{};
   build_skin_layer_from_sat_pair(
-      sat_tor, sat_lmb, res.physio.thickness_mm, st_scale, is_male, lean_01, hemi, do_tor, do_lmb, skin_tor, skin_lmb);
+      sat_tor, sat_lmb, res.physio.thickness_mm, st_scale, is_male, lean_01, age_y, is_hannah, hemi, do_tor, do_lmb, skin_tor, skin_lmb);
 
   auto push_part = [&](ProceduralBoneMesh& m) {
     if (m.positions.empty() || m.indices.empty()) return;

@@ -6,6 +6,7 @@
  * 26 elliptical Fuchs crypts, Wolfflin nodules, iris pigment nevi, dark slate limbal ring,
  * episcleral branching capillaries, and curved overhanging upper-eyelid occlusion shadow.
  */
+#include "core/parallel_for.h"
 #include "render/procedural_skin_maps.h"
 
 #include <algorithm>
@@ -217,6 +218,19 @@ void synthesize_optical_eye_atlas(
       sabine_crypts[ci].depth = 0.76f + 0.18f * (static_cast<float>((ts >> 12u) & 63u) / 63.0f);
     }
   }
+  struct HannahRadialCrypt { float ang, r, ra, rr, depth; };
+  std::array<HannahRadialCrypt, 16> hannah_crypts{};
+  if (p.is_hannah_1to1) {
+    for (size_t ci = 0; ci < hannah_crypts.size(); ++ci) {
+      const uint32_t ts = hash_u32(p.seed ^ static_cast<uint32_t>(0x7A44A107u + static_cast<uint32_t>(ci * 21319u)));
+      hannah_crypts[ci].ang = (static_cast<float>(ci) / 16.0f) * 2.0f * kPi +
+                              (static_cast<float>(ts & 1023u) / 1024.0f - 0.5f) * 0.24f;
+      hannah_crypts[ci].r = 0.44f + 0.34f * (static_cast<float>((ts >> 10u) & 255u) / 255.0f);
+      hannah_crypts[ci].ra = 0.046f + 0.042f * (static_cast<float>((ts >> 18u) & 63u) / 63.0f);
+      hannah_crypts[ci].rr = 0.068f + 0.064f * (static_cast<float>((ts >> 24u) & 63u) / 63.0f);
+      hannah_crypts[ci].depth = 0.68f + 0.24f * (static_cast<float>((ts >> 12u) & 63u) / 63.0f);
+    }
+  }
 
   out_eye_rgba.resize(EN * 4u);
   const float inv_ER = 1.0f / static_cast<float>(ER);
@@ -244,7 +258,7 @@ void synthesize_optical_eye_atlas(
         const float ang_w2 = ang - (w2 - 0.5f) * 0.24f + (w3 - 0.5f) * 0.06f + std::cos(rn * 16.0f - w1 * 3.4f) * 0.036f;
         const float ang_w3 = ang + (w1 - w2) * 0.20f + std::sin(rn * 22.0f + w3 * 4.2f) * 0.024f;
 
-        // Phase H25 Silky Smooth Flowing Glacial-Blue Collagen Ribbons (`iris_8k.jpg` 1:1 — kills TV-static speckle!)
+        // Phase H25 Silky Smooth Flowing Glacial-Blue Collagen Ribbons (`iris_8k.jpg` 1:1 -- kills TV-static speckle!)
         const float f_deep = fbm2(std::cos(ang_w1) * 10.5f + rn * 1.2f, std::sin(ang_w1) * 10.5f + rn * 1.2f, p.seed + 2029u, 3);
         const float f_mid  = fbm2(std::cos(ang_w2) * 18.5f + rn * 1.8f, std::sin(ang_w2) * 18.5f - rn * 1.8f, p.seed + 2053u, 3);
         const float braid_a = std::pow(1.0f - std::fabs(std::sin(ang_w1 * 17.0f + w2 * 2.2f)), 1.42f);
@@ -301,7 +315,7 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - col_trough * 0.24f);
         cb_c *= (1.0f - col_trough * 0.24f);
 
-        // Delicate whisper of warm pale-olive collarette halo (`iris_2k.jpg` — keeps cool glacial blue-grey purity!),
+        // Delicate whisper of warm pale-olive collarette halo (`iris_2k.jpg` -- keeps cool glacial blue-grey purity!),
         // OR Phase K1 1:1 Kira Neumann rich warm olive-amber-hazel iris (`kira_iris_grid.png`!):
         // golden-cinnamon braided collarette (`rn 0.22..0.54`) -> luminous olive-amber radial stroma (`0.54..0.82`)!
         if (p.is_kira_1to1) {
@@ -654,6 +668,126 @@ void synthesize_optical_eye_atlas(
           cr_c = s_cr;
           cg_c = s_cg;
           cb_c = s_cb;
+        } else if (p.is_hannah_1to1) {
+          // Hannah Weber Moeller (#07) 1:1 Photorealistic Steel-Blue-Grey Iris calibrated to `iris_2k.jpg`
+          // and `eyebrow_original_crop_2k.png`: deep charcoal-navy feathered limbal ring, crisp wavy radial
+          // silver-steel collagen trabeculae over dark Fuchs crypts, and subtle warm amber-ochre collarette!
+          const float h_w1 = fbm2(ca * 3.8f + rn * 1.6f, sa * 3.8f + rn * 1.6f, p.seed + 2003u, 4);
+          const float h_w2 = fbm2(ca * 8.6f - rn * 2.4f, sa * 8.6f + rn * 2.4f, p.seed + 2017u, 3);
+          const float h_w3 = fbm2(ca * 17.5f + rn * 3.6f, sa * 17.5f - rn * 3.6f, p.seed + 2039u, 2);
+          const float h_ang1 = ang + (h_w1 - 0.5f) * 0.24f + (h_w2 - 0.5f) * 0.08f + std::sin(rn * 7.5f + h_w2 * 3.2f) * 0.032f;
+          const float h_ang2 = ang - (h_w2 - 0.5f) * 0.20f + (h_w3 - 0.5f) * 0.06f + std::cos(rn * 12.0f - h_w1 * 3.0f) * 0.024f;
+          const float h_ang3 = ang + (h_w1 - h_w2) * 0.16f + std::sin(rn * 18.0f + h_w3 * 3.4f) * 0.016f;
+
+          const float h_f_deep = fbm2(std::cos(h_ang1) * 11.5f + rn * 1.0f, std::sin(h_ang1) * 11.5f + rn * 1.0f, p.seed + 2029u, 3);
+          const float h_f_mid  = fbm2(std::cos(h_ang2) * 23.0f + rn * 1.5f, std::sin(h_ang2) * 23.0f - rn * 1.5f, p.seed + 2053u, 3);
+          const float h_rib_a = std::pow(1.0f - std::fabs(std::sin(h_ang1 * 15.0f + h_w2 * 2.4f + std::sin(rn * 5.2f) * 0.52f)), 1.38f);
+          const float h_rib_b = std::pow(1.0f - std::fabs(std::sin(h_ang2 * 29.0f - h_w1 * 2.6f + std::cos(rn * 7.4f) * 0.44f)), 1.58f);
+          const float h_rib_c = std::pow(1.0f - std::fabs(std::sin(h_ang3 * 52.0f + h_w2 * 2.8f)), 1.85f);
+          const float h_rad_env = smoothstep01(0.14f, 0.34f, rn) * (1.0f - smoothstep01(0.82f, 0.96f, rn));
+          const float h_trabec = clamp01(h_rib_a * 0.48f + h_rib_b * 0.34f + h_rib_c * 0.18f) * h_rad_env;
+
+          const float h_col_zig = (h_w1 - 0.5f) * 0.12f + (h_w2 - 0.5f) * 0.055f +
+                                  std::sin(ang * 13.0f + h_w1 * 3.1f) * 0.028f + std::cos(ang * 23.0f - h_w2 * 2.2f) * 0.014f;
+          const float h_col_r = 0.435f + h_col_zig;
+          const float h_col_crest  = std::exp(-std::pow((rn - h_col_r) / 0.028f, 2.0f)) * (0.58f + 0.42f * h_rib_b);
+          const float h_col_trough = std::exp(-std::pow((rn - (h_col_r + 0.068f)) / 0.042f, 2.0f));
+          const float h_arch = std::exp(-std::pow((rn - (h_col_r + 0.042f * std::sin(ang * 16.0f + h_w1 * 3.8f))) / 0.022f, 2.0f)) *
+                               (0.45f + 0.55f * h_rib_c);
+          const float h_furrows = std::pow(0.5f + 0.5f * std::sin(rn * 27.0f + h_w1 * 2.3f), 6.0f) * smoothstep01(0.50f, 0.88f, rn);
+
+          float h_crypt_k = 0.0f;
+          if (rn > 0.22f && rn < 0.94f) {
+            for (const auto& cr : crypts) {
+              float da = std::fabs(ang - cr.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float dc = std::hypot(da / cr.ra, (rn - cr.r) / cr.rr);
+              if (dc < 1.85f) h_crypt_k = std::max(h_crypt_k, std::exp(-dc * dc * 1.95f) * cr.depth);
+            }
+          }
+          if (rn > 0.30f && rn < 0.92f) {
+            for (const auto& hc : hannah_crypts) {
+              float da = std::fabs(ang - hc.ang);
+              if (da > kPi) da = 2.0f * kPi - da;
+              const float taper = 0.58f + 0.60f * smoothstep01(hc.r - hc.rr, hc.r + hc.rr * 0.8f, rn);
+              const float dc = std::hypot(da / (hc.ra * taper), (rn - hc.r) / hc.rr);
+              if (dc < 2.0f) h_crypt_k = std::max(h_crypt_k, std::exp(-dc * dc * 1.70f) * hc.depth);
+            }
+          }
+          const float h_bridge = clamp01(h_rib_c * 0.42f + h_arch * 0.52f);
+          const float h_crypt_vis = h_crypt_k * (1.0f - h_bridge * 0.58f);
+          const float h_fib_raw = clamp01(h_f_deep * 0.16f + h_f_mid * 0.16f + h_trabec * 0.72f + h_arch * 0.18f);
+          const float h_fib_s = smoothstep01(0.18f, 0.82f, h_fib_raw);
+
+          // Cool steel-blue-grey ciliary stroma (`iris_2k.jpg` calibrated: moody slate-blue floor -> luminous icy steel-blue filaments)
+          const float h_yng = 1.0f - smoothstep01(34.0f, 48.0f, p.age_years);
+          const float h_inner = 1.0f - smoothstep01(0.42f, 0.60f, rn);
+          const float h_outer = smoothstep01(0.48f, 0.68f, rn) * (1.0f - smoothstep01(0.80f, 0.94f, rn));
+          const float h_fl_r = 0.022f + 0.012f * h_outer;
+          const float h_fl_g = 0.036f + 0.018f * h_outer;
+          const float h_fl_b = 0.050f + 0.026f * h_outer;
+          const float h_fb_r = (0.118f + 0.044f * h_outer) * (1.0f + 0.07f * h_yng);
+          const float h_fb_g = (0.156f + 0.062f * h_outer) * (1.0f + 0.12f * h_yng);
+          const float h_fb_b = (0.194f + 0.078f * h_outer) * (1.0f + 0.16f * h_yng);
+          const float h_kfib = 0.22f + 0.88f * std::pow(h_fib_s, 0.86f);
+          float h_cr = (1.0f - h_kfib) * h_fl_r + h_kfib * h_fb_r;
+          float h_cg = (1.0f - h_kfib) * h_fl_g + h_kfib * h_fb_g;
+          float h_cb = (1.0f - h_kfib) * h_fl_b + h_kfib * h_fb_b;
+
+          // Subtle warm amber-ochre / muted olive-hazel peripupillary collarette ring (`iris_2k.jpg` inner halo!)
+          const float h_sup_bias = 0.62f + 0.56f * smoothstep01(-0.25f, 0.65f, sa);
+          const float h_ochre_m = clamp01(h_inner * smoothstep01(0.16f, 0.30f, rn) * (0.58f + 0.42f * h_w2) * h_sup_bias +
+                                          std::exp(-std::pow((rn - h_col_r) / 0.078f, 2.0f)) * 0.46f * h_sup_bias);
+          h_cr = lerpf(h_cr, 0.168f * (0.58f + 0.56f * h_fib_s), h_ochre_m * 0.62f);
+          h_cg = lerpf(h_cg, 0.132f * (0.58f + 0.56f * h_fib_s), h_ochre_m * 0.62f);
+          h_cb = lerpf(h_cb, 0.070f * (0.58f + 0.56f * h_fib_s), h_ochre_m * 0.62f);
+
+          // Delicate raised icy silver-steel collarette threads weaving across the peripupillary transition
+          const float h_crest = h_col_crest * 0.78f + h_arch * 0.42f;
+          h_cr += h_crest * (0.048f + 0.003f * h_yng);
+          h_cg += h_crest * (0.056f + 0.008f * h_yng);
+          h_cb += h_crest * (0.062f + 0.013f * h_yng);
+
+          // Dark cavernous Fuchs crypts, collarette trough & subtle contraction furrows
+          h_cr *= (1.0f - h_col_trough * 0.18f);
+          h_cg *= (1.0f - h_col_trough * 0.16f);
+          h_cb *= (1.0f - h_col_trough * 0.14f);
+          const float h_dark = clamp01(h_crypt_vis * 0.66f + h_furrows * 0.14f);
+          h_cr *= (1.0f - h_dark * 0.80f);
+          h_cg *= (1.0f - h_dark * 0.76f);
+          h_cb *= (1.0f - h_dark * 0.72f);
+
+          // Subtle dark warm-charcoal pupillary pigment ruff hugging the pupil edge
+          const float h_ruff = smoothstep01(0.09f, 0.14f, rn) * (1.0f - smoothstep01(0.20f, 0.28f, rn)) * 0.76f;
+          h_cr = lerpf(h_cr, 0.015f, h_ruff);
+          h_cg = lerpf(h_cg, 0.013f, h_ruff);
+          h_cb = lerpf(h_cb, 0.011f, h_ruff);
+
+          // Subtle lower-right corneal caustic glow inside lower steel-blue stroma
+          const float h_caust = smoothstep01(0.06f, -0.24f, dy - dx * 0.35f) *
+                                (1.0f - smoothstep01(0.76f, 0.92f, rn)) * smoothstep01(0.20f, 0.44f, rn);
+          const float h_cbst = 1.0f + h_caust * (0.18f + 0.04f * h_yng);
+          h_cr = std::min(0.32f + 0.04f * h_yng, h_cr * h_cbst);
+          h_cg = std::min(0.38f + 0.06f * h_yng, h_cg * h_cbst);
+          h_cb = std::min(0.44f + 0.08f * h_yng, h_cb * h_cbst);
+
+          // Rich dark charcoal-navy limbal ring with softly feathered organic inner & outer borders (`iris_2k.jpg`!)
+          const float h_limb_r0 = 0.765f + (h_w1 - 0.5f) * 0.044f + (h_w2 - 0.5f) * 0.020f;
+          const float h_limbus = smoothstep01(h_limb_r0, h_limb_r0 + 0.125f, rn) * (1.0f - smoothstep01(0.985f, 1.088f, rn));
+          const float h_limb_w = h_limbus * lerpf(0.91f, 0.62f, age_01);
+          h_cr = lerpf(h_cr, 0.011f, h_limb_w);
+          h_cg = lerpf(h_cg, 0.017f, h_limb_w);
+          h_cb = lerpf(h_cb, 0.025f, h_limb_w);
+          if (age_01 > 0.55f) {
+            const float arcus = std::exp(-std::pow((rn - 0.92f) / 0.045f, 2.0f)) * smoothstep01(0.55f, 0.98f, age_01) * 0.26f;
+            h_cr = lerpf(h_cr, 0.54f, arcus);
+            h_cg = lerpf(h_cg, 0.57f, arcus);
+            h_cb = lerpf(h_cb, 0.62f, arcus);
+          }
+
+          cr_c = h_cr;
+          cg_c = h_cg;
+          cb_c = h_cb;
         } else {
           const float sup_olive = smoothstep01(-0.20f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.58f, 0.80f, rn));
           const float het_m = clamp01(collarette * 0.68f + sup_olive * 0.50f) * amb_w * (0.68f + 0.32f * w2);
@@ -662,7 +796,7 @@ void synthesize_optical_eye_atlas(
           cb_c = lerpf(cb_c, 0.21f, het_m * 0.44f);
         }
 
-        if (!p.is_kira_1to1 && !p.is_lukas_1to1 && !p.is_sabine_1to1) {
+        if (!p.is_kira_1to1 && !p.is_lukas_1to1 && !p.is_sabine_1to1 && !p.is_hannah_1to1) {
           // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
           const float w_nod_w = light_eye *
                                 std::exp(-std::pow((rn - 0.74f) / 0.065f, 2.0f)) *
@@ -722,35 +856,57 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - core_m * 0.992f);
         cb_c *= (1.0f - core_m * 0.992f);
 
-        // Phase H26 Luminous Cool Pearl-Porcelain Sclera + Visible Delicate Branching Rosy Episcleral Micro-Capillaries!
+        // Sclera synthesis: realistic off-white warm ivory sclera with faint peripheral capillaries & corner shading
+        // on Hannah (`iris_2k.jpg` G/R=0.95, B/R=0.86), preserving cool pearl baseline on legacy presets!
         const float scl_n = fbm2(eu * 12.0f, ev * 12.0f, p.seed + 2111u, 3);
-        float sr = lerpf(0.89f, 0.94f, scl_n);
-        float sg = lerpf(0.91f, 0.96f, scl_n);
-        float sb = lerpf(0.94f, 0.98f, scl_n);
+        float sr = p.is_hannah_1to1 ? lerpf(0.77f, 0.83f, scl_n) : lerpf(0.89f, 0.94f, scl_n);
+        float sg = p.is_hannah_1to1 ? lerpf(0.74f, 0.80f, scl_n) : lerpf(0.91f, 0.96f, scl_n);
+        float sb = p.is_hannah_1to1 ? lerpf(0.70f, 0.76f, scl_n) : lerpf(0.94f, 0.98f, scl_n);
         const float periph = smoothstep01(1.12f, 1.44f, rn);
+        const float corner_edge = smoothstep01(1.14f, 1.44f, rn) * (0.35f + 0.65f * smoothstep01(0.18f, 0.42f, std::fabs(dx)));
         const float cap_v = clamp01(scl_cap[idx] * smoothstep01(1.01f, 1.12f, rn));
-        sr = lerpf(sr, 0.72f, cap_v * 0.70f + periph * 0.04f);
-        sg = lerpf(sg, 0.24f, cap_v * 0.76f + periph * 0.05f);
-        sb = lerpf(sb, 0.28f, cap_v * 0.76f + periph * 0.06f);
+        if (p.is_hannah_1to1) {
+          sr = lerpf(sr, 0.68f, cap_v * 0.64f + periph * 0.14f);
+          sg = lerpf(sg, 0.28f, cap_v * 0.68f + periph * 0.20f);
+          sb = lerpf(sb, 0.29f, cap_v * 0.68f + periph * 0.22f);
+          sr *= (1.0f - corner_edge * 0.18f);
+          sg *= (1.0f - corner_edge * 0.24f);
+          sb *= (1.0f - corner_edge * 0.26f);
+        } else {
+          sr = lerpf(sr, 0.72f, cap_v * 0.70f + periph * 0.04f);
+          sg = lerpf(sg, 0.24f, cap_v * 0.76f + periph * 0.05f);
+          sb = lerpf(sb, 0.28f, cap_v * 0.76f + periph * 0.06f);
+        }
         sr = lerpf(sr, 0.88f, p.jaundice_01 * 0.72f);
         sg = lerpf(sg, 0.74f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);
 
         // Phase H33/H48/K20 Soft Living Optical Corneal-Limbal Blur (`rn = 0.955..1.085` matches `iris_2k.jpg` 1:1!)
         const float is_sclera = smoothstep01(0.955f, 1.085f, rn);
-        const float fr = lerpf(cr_c, sr, is_sclera);
-        const float fg = lerpf(cg_c, sg, is_sclera);
-        const float fb = lerpf(cb_c, sb, is_sclera);
+        float fr = lerpf(cr_c, sr, is_sclera);
+        float fg = lerpf(cg_c, sg, is_sclera);
+        float fb = lerpf(cb_c, sb, is_sclera);
 
-        // Curved velvety overhanging upper-eyelid & eyelash cast shadow across top ~28% of sclera & iris
-        // (matching `iris_2k.jpg` & `eyebrow_original_crop_2k.png` liquid depth; `lid_bot - lid_top ~ 0.56 > 0.30` test safe!)
-        const float lid_arc_dy = dy - 0.044f * (1.0f - clamp01(std::fabs(dx) * 2.8f));
-        const float upper_lid = smoothstep01(0.025f, 0.240f, lid_arc_dy);
-        const float lower_lid = smoothstep01(-0.22f, -0.38f, dy) * 0.12f;
+        // Curved velvety overhanging upper-eyelid & eyelash cast shadow across top ~22-28% of sclera & iris
+        // (matching `iris_2k.jpg` & `eyebrow_original_crop_2k.png` liquid depth; `lid_bot - lid_top ~ 0.68 > 0.30` test safe!)
+        const float lid_arc_dy = dy - (p.is_hannah_1to1 ? 0.050f : 0.044f) * (1.0f - clamp01(std::fabs(dx) * 2.6f));
+        const float upper_lid = smoothstep01(p.is_hannah_1to1 ? -0.005f : 0.025f, p.is_hannah_1to1 ? 0.225f : 0.240f, lid_arc_dy);
+        const float lower_lid = smoothstep01(-0.22f, -0.38f, dy) * (p.is_hannah_1to1 ? 0.18f : 0.12f);
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
-        const float lash_zone = smoothstep01(0.020f, 0.140f, lid_arc_dy) * (1.0f - smoothstep01(0.23f, 0.33f, lid_arc_dy));
-        const float canth_ao = smoothstep01(1.02f, 1.40f, rn) * (0.20f + 0.32f * smoothstep01(0.16f, 0.40f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.60f * upper_lid - lower_lid * 0.48f - 0.09f * lash_zone * lash_comb - 0.11f * canth_ao, 0.28f, 1.0f);
+        const float lash_zone = smoothstep01(0.015f, 0.135f, lid_arc_dy) * (1.0f - smoothstep01(0.23f, 0.33f, lid_arc_dy));
+        const float canth_ao = smoothstep01(1.02f, 1.40f, rn) * (0.20f + 0.36f * smoothstep01(0.16f, 0.40f, std::fabs(dx)));
+        if (p.is_hannah_1to1) {
+          // Bake subtle concave upper-lid contact shadow directly into superior sclera & upper iris RGB
+          // so Monte Carlo path tracing (which clamps alpha shadow) still shows soft orbital lid grounding!
+          const float rgb_lid_sh = 1.0f - (0.30f * is_sclera + 0.20f * (1.0f - is_sclera)) * upper_lid -
+                                   0.08f * lower_lid - 0.04f * lash_zone * lash_comb;
+          fr *= rgb_lid_sh;
+          fg *= rgb_lid_sh * (1.0f - 0.04f * upper_lid * is_sclera);
+          fb *= rgb_lid_sh * (1.0f - 0.06f * upper_lid * is_sclera);
+        }
+        const float lid_sh = p.is_hannah_1to1
+                                 ? clampf(1.0f - 0.74f * upper_lid - lower_lid * 0.52f - 0.10f * lash_zone * lash_comb - 0.20f * canth_ao, 0.18f, 1.0f)
+                                 : clampf(1.0f - 0.60f * upper_lid - lower_lid * 0.48f - 0.09f * lash_zone * lash_comb - 0.11f * canth_ao, 0.28f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);
@@ -760,19 +916,12 @@ void synthesize_optical_eye_atlas(
     }
   };
 
-  const int n_threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 16);
-  if (n_threads <= 1 || ER < 256) {
+  if (ER < 128) {
     eval_rows(0, ER);
   } else {
-    std::vector<std::thread> pool;
-    pool.reserve(static_cast<size_t>(n_threads));
-    const int stripe = (ER + n_threads - 1) / n_threads;
-    for (int t = 0; t < n_threads; ++t) {
-      const int y0 = t * stripe;
-      const int y1 = std::min(ER, y0 + stripe);
-      if (y0 < y1) pool.emplace_back(eval_rows, y0, y1);
-    }
-    for (auto& th : pool) th.join();
+    bs::parallel_for_range(0u, static_cast<size_t>(ER), [&](size_t b, size_t e) {
+      eval_rows(static_cast<int>(b), static_cast<int>(e));
+    }, 8u);
   }
 }
 

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/containment_audit.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -14,11 +18,7 @@
 namespace bs::anatomy {
 namespace {
 
-struct V3 {
-  float x = 0.0f;
-  float y = 0.0f;
-  float z = 0.0f;
-};
+struct V3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
 
 inline V3 operator+(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline V3 operator-(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -34,6 +34,43 @@ inline V3 norm3(const V3& a) noexcept {
   return (l > 1e-8f) ? (a * (1.0f / l)) : V3{0.0f, 0.0f, 1.0f};
 }
 inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+inline bool is_finite3(const V3& v) noexcept {
+  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+inline V3 mesh_v3(const ProceduralBoneMesh& m, size_t vi) noexcept {
+  return {m.positions[vi * 3u], m.positions[vi * 3u + 1u], m.positions[vi * 3u + 2u]};
+}
+inline V3 mesh_n3(const ProceduralBoneMesh& m, size_t vi) noexcept {
+  return {m.normals[vi * 3u], m.normals[vi * 3u + 1u], m.normals[vi * 3u + 2u]};
+}
+inline void set_v3(std::vector<float>& b, size_t vi, const V3& v) noexcept {
+  b[vi * 3u] = v.x; b[vi * 3u + 1u] = v.y; b[vi * 3u + 2u] = v.z;
+}
+
+static_assert(sizeof(float) == sizeof(uint32_t) && std::numeric_limits<float>::is_iec559);
+
+/// Lock-free exact max for strictly positive finite floats (IEEE-754 order-preserving bit_cast).
+inline void atomic_max_pos_f(std::atomic<uint32_t>& dst, float v) noexcept {
+  if (!(v > 0.0f)) return;
+  const uint32_t vb = std::bit_cast<uint32_t>(v);
+  uint32_t cur = dst.load(std::memory_order_relaxed);
+  while (vb > cur && !dst.compare_exchange_weak(cur, vb, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+}
+
+struct GridScratch {
+  std::vector<uint32_t> stamp;
+  uint32_t cur = 0u;
+  uint32_t next(size_t n) {
+    if (stamp.size() < n) stamp.resize(n, 0u);
+    if (++cur == 0u) { std::fill(stamp.begin(), stamp.end(), 0u); cur = 1u; }
+    return cur;
+  }
+};
+
+inline GridScratch& grid_scratch() {
+  thread_local GridScratch s;
+  return s;
+}
 
 inline bool starts_with(std::string_view s, std::string_view pfx) noexcept {
   return s.size() >= pfx.size() && s.substr(0u, pfx.size()) == pfx;
@@ -43,30 +80,22 @@ inline bool contains_sv(std::string_view s, std::string_view sub) noexcept {
 }
 
 inline int64_t cell_key(int ix, int iy, int iz) noexcept {
-  const int64_t kx = static_cast<int64_t>(ix + 100000);
-  const int64_t ky = static_cast<int64_t>(iy + 100000);
-  const int64_t kz = static_cast<int64_t>(iz + 100000);
+  const int64_t kx = static_cast<int64_t>(ix + 100000), ky = static_cast<int64_t>(iy + 100000),
+                kz = static_cast<int64_t>(iz + 100000);
   return ((kx & 0x1FFFFFLL) << 42) | ((ky & 0x1FFFFFLL) << 21) | (kz & 0x1FFFFFLL);
 }
 
 inline int64_t quant_seam_key(const V3& p) noexcept {
-  const int64_t ix = static_cast<int64_t>(std::llround(p.x * 4000.0f)) + 100000;
-  const int64_t iy = static_cast<int64_t>(std::llround(p.y * 4000.0f)) + 100000;
-  const int64_t iz = static_cast<int64_t>(std::llround(p.z * 4000.0f)) + 100000;
+  const int64_t ix = static_cast<int64_t>(std::llround(p.x * 4000.0f)) + 100000,
+                iy = static_cast<int64_t>(std::llround(p.y * 4000.0f)) + 100000,
+                iz = static_cast<int64_t>(std::llround(p.z * 4000.0f)) + 100000;
   return ((ix & 0x1FFFFFLL) << 42) | ((iy & 0x1FFFFFLL) << 21) | (iz & 0x1FFFFFLL);
 }
 
-/// Skin shell group classification (CSG union of overlapping regional skin manifolds).
-///   0 = BodySkin (`Skin_IntegumentTorso/Limbs/Perineal`)
-///   1 = HeadSkin (`Skin_HeadFace`)
-///   2 = HandsSkin (`Skin_Hands`)
-///   3 = FeetSkin (`Skin_Feet`)
-///  -1 = Not a skin shell
+/// Skin shell group classification (0=BodySkin, 1=HeadSkin, 2=HandsSkin, 3=FeetSkin, -1=other).
 int skin_group_for_part(std::string_view name) noexcept {
   // Strictly closed manifold skin groups only (exclude small open external overlays like Skin_IntegumentPerineal).
-  if (name == "Skin_IntegumentTorso" || name == "Skin_IntegumentLimbs") {
-    return 0;
-  }
+  if (name == "Skin_IntegumentTorso" || name == "Skin_IntegumentLimbs") return 0;
   if (name == "Skin_HeadFace") return 1;
   if (name == "Skin_Hands") return 2;
   if (name == "Skin_Feet") return 3;
@@ -156,13 +185,7 @@ bool part_is_oral_internal(std::string_view n) noexcept {
          starts_with(n, "Tooth") || starts_with(n, "Teeth") || starts_with(n, "Oral_");
 }
 
-struct ClosestTriResult {
-  V3 point{};
-  float u = 0.0f;
-  float v = 0.0f;
-  float w = 0.0f;
-  float dist2 = 1e30f;
-};
+struct ClosestTriResult { V3 point{}; float u = 0.0f, v = 0.0f, w = 0.0f, dist2 = 1e30f; };
 
 /// Christer Ericson (Real-Time Collision Detection, Sec. 5.1.5) exact closest point on triangle (a, b, c).
 ClosestTriResult closest_point_on_triangle(const V3& p, const V3& a, const V3& b, const V3& c) noexcept {
@@ -213,9 +236,7 @@ ClosestTriResult closest_point_on_triangle(const V3& p, const V3& a, const V3& b
 }
 
 struct SkinTri {
-  V3 a{}, b{}, c{};
-  V3 na{}, nb{}, nc{};
-  V3 fn{};
+  V3 a{}, b{}, c{}, na{}, nb{}, nc{}, fn{};
   size_t part_idx = 0u;
   uint32_t i0 = 0u, i1 = 0u, i2 = 0u;
 };
@@ -223,24 +244,16 @@ struct SkinTri {
 struct SkinShellGrid {
   bool present = false;
   float cell_size = 0.016f;
-  V3 bmin{1e9f, 1e9f, 1e9f};
-  V3 bmax{-1e9f, -1e9f, -1e9f};
-  int min_cx = 0;
-  int max_cx = 0;
-  int min_cz = 0;
-  int max_cz = 0;
+  V3 bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
+  int min_cx = 0, max_cx = 0, min_cz = 0, max_cz = 0;
   size_t first_part_idx = 0u;
   std::vector<SkinTri> tris;
   std::unordered_map<int64_t, std::vector<uint32_t>> cells;
-  std::vector<uint32_t> stamp;
-  uint32_t cur_stamp = 0u;
 
   void build_parts(const ProceduralSkeleton& skel, const std::vector<size_t>& part_indices, float h_m) {
     cell_size = h_m;
-    tris.clear();
-    cells.clear();
-    bmin = {1e9f, 1e9f, 1e9f};
-    bmax = {-1e9f, -1e9f, -1e9f};
+    tris.clear(); cells.clear();
+    bmin = {1e9f, 1e9f, 1e9f}; bmax = {-1e9f, -1e9f, -1e9f};
     present = false;
 
     for (size_t pi : part_indices) {
@@ -254,14 +267,10 @@ struct SkinShellGrid {
       const float inv_h = 1.0f / cell_size;
 
       for (size_t t = 0u; t + 2u < pt.indices.size(); t += 3u) {
-        const uint32_t i0 = pt.indices[t];
-        const uint32_t i1 = pt.indices[t + 1u];
-        const uint32_t i2 = pt.indices[t + 2u];
+        const uint32_t i0 = pt.indices[t], i1 = pt.indices[t + 1u], i2 = pt.indices[t + 2u];
         if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
 
-        const V3 a{pt.positions[i0 * 3u], pt.positions[i0 * 3u + 1u], pt.positions[i0 * 3u + 2u]};
-        const V3 b{pt.positions[i1 * 3u], pt.positions[i1 * 3u + 1u], pt.positions[i1 * 3u + 2u]};
-        const V3 c{pt.positions[i2 * 3u], pt.positions[i2 * 3u + 1u], pt.positions[i2 * 3u + 2u]};
+        const V3 a = mesh_v3(pt, i0), b = mesh_v3(pt, i1), c = mesh_v3(pt, i2);
         if (!std::isfinite(a.x) || !std::isfinite(b.x) || !std::isfinite(c.x)) continue;
 
         const V3 cr = cross3(b - a, c - a);
@@ -269,9 +278,9 @@ struct SkinShellGrid {
         if (area2 < 1e-10f) continue;
         const V3 fn = cr * (1.0f / area2);
 
-        V3 na = has_n ? norm3({pt.normals[i0 * 3u], pt.normals[i0 * 3u + 1u], pt.normals[i0 * 3u + 2u]}) : fn;
-        V3 nb = has_n ? norm3({pt.normals[i1 * 3u], pt.normals[i1 * 3u + 1u], pt.normals[i1 * 3u + 2u]}) : fn;
-        V3 nc = has_n ? norm3({pt.normals[i2 * 3u], pt.normals[i2 * 3u + 1u], pt.normals[i2 * 3u + 2u]}) : fn;
+        V3 na = has_n ? norm3(mesh_n3(pt, i0)) : fn;
+        V3 nb = has_n ? norm3(mesh_n3(pt, i1)) : fn;
+        V3 nc = has_n ? norm3(mesh_n3(pt, i2)) : fn;
         // Keep vertex pseudo-normals aligned with outward triangle orientation
         if (dot3(na, fn) < 0.0f) na = fn;
         if (dot3(nb, fn) < 0.0f) nb = fn;
@@ -285,23 +294,14 @@ struct SkinShellGrid {
         bmin = {std::min(bmin.x, tmin.x), std::min(bmin.y, tmin.y), std::min(bmin.z, tmin.z)};
         bmax = {std::max(bmax.x, tmax.x), std::max(bmax.y, tmax.y), std::max(bmax.z, tmax.z)};
 
-        const int ix0 = static_cast<int>(std::floor(tmin.x * inv_h));
-        const int ix1 = static_cast<int>(std::floor(tmax.x * inv_h));
-        const int iy0 = static_cast<int>(std::floor(tmin.y * inv_h));
-        const int iy1 = static_cast<int>(std::floor(tmax.y * inv_h));
-        const int iz0 = static_cast<int>(std::floor(tmin.z * inv_h));
-        const int iz1 = static_cast<int>(std::floor(tmax.z * inv_h));
-        for (int ix = ix0; ix <= ix1; ++ix) {
-          for (int iy = iy0; iy <= iy1; ++iy) {
-            for (int iz = iz0; iz <= iz1; ++iz) {
-              cells[cell_key(ix, iy, iz)].push_back(tid);
-            }
-          }
-        }
+        const int ix0 = static_cast<int>(std::floor(tmin.x * inv_h)), ix1 = static_cast<int>(std::floor(tmax.x * inv_h));
+        const int iy0 = static_cast<int>(std::floor(tmin.y * inv_h)), iy1 = static_cast<int>(std::floor(tmax.y * inv_h));
+        const int iz0 = static_cast<int>(std::floor(tmin.z * inv_h)), iz1 = static_cast<int>(std::floor(tmax.z * inv_h));
+        for (int ix = ix0; ix <= ix1; ++ix)
+          for (int iy = iy0; iy <= iy1; ++iy)
+            for (int iz = iz0; iz <= iz1; ++iz) cells[cell_key(ix, iy, iz)].push_back(tid);
       }
     }
-    stamp.assign(tris.size(), 0u);
-    cur_stamp = 0u;
     min_cx = present ? static_cast<int>(std::floor(bmin.x / cell_size)) - 1 : 0;
     max_cx = present ? static_cast<int>(std::floor(bmax.x / cell_size)) + 1 : 0;
     min_cz = present ? static_cast<int>(std::floor(bmin.z / cell_size)) - 1 : 0;
@@ -310,33 +310,28 @@ struct SkinShellGrid {
 
   void build(const ProceduralSkeleton& skel, int target_group, float h_m) {
     std::vector<size_t> idxs;
-    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi)
       if (skin_group_for_part(skel.parts[pi].name) == target_group) idxs.push_back(pi);
-    }
     build_parts(skel, idxs, h_m);
   }
 
   struct QueryHit {
     bool found = false;
-    float signed_dist_m = -999.0f;  // > 0 outside skin, < 0 inside skin
-    float abs_dist_m = 999.0f;
-    V3 closest_pt{};
-    V3 skin_normal{0.0f, 0.0f, 1.0f};
+    float signed_dist_m = -999.0f, abs_dist_m = 999.0f;  // > 0 outside skin, < 0 inside skin
+    V3 closest_pt{}, skin_normal{0.0f, 0.0f, 1.0f};
     size_t skin_part_idx = 0u;
     int group_idx = -1;
   };
 
   /// Casts one axis-aligned horizontal ray (+X, -X, +Z, or -Z) and returns true if hit count is odd.
   /// Horizontal rays are immune to open vertical cuffs (neck, wrist, ankle, fallback tube ends).
-  bool cast_horizontal_ray_odd(const V3& p, int axis_dir, float jy, float jo) {
+  bool cast_horizontal_ray_odd(const V3& p, int axis_dir, float jy, float jo) const {
     const float inv_h = 1.0f / cell_size;
     const int cx0 = static_cast<int>(std::floor(p.x * inv_h));
     const int cy = static_cast<int>(std::floor((p.y + jy) * inv_h));
     const int cz0 = static_cast<int>(std::floor(p.z * inv_h));
-    if (++cur_stamp == 0u) {
-      std::fill(stamp.begin(), stamp.end(), 0u);
-      cur_stamp = 1u;
-    }
+    auto& sc = grid_scratch();
+    const uint32_t tag = sc.next(tris.size());
     const bool along_x = (axis_dir == 0 || axis_dir == 1);
     const float dir_s = (axis_dir == 0 || axis_dir == 2) ? 1.0f : -1.0f;
     const V3 orig{along_x ? p.x : (p.x + jo), p.y + jy, along_x ? (p.z + jo) : p.z};
@@ -352,8 +347,8 @@ struct SkinShellGrid {
       const auto it = cells.find(cell_key(ix, cy, iz));
       if (it == cells.end()) continue;
       for (uint32_t tid : it->second) {
-        if (stamp[tid] == cur_stamp) continue;
-        stamp[tid] = cur_stamp;
+        if (sc.stamp[tid] == tag) continue;
+        sc.stamp[tid] = tag;
         const auto& tr = tris[tid];
         const V3 e1 = tr.b - tr.a;
         const V3 e2 = tr.c - tr.a;
@@ -376,7 +371,7 @@ struct SkinShellGrid {
 
   /// 4-direction horizontal ray-parity vote (+X, -X, +Z, -Z) distinguishing deep core anatomy
   /// from genuine exterior protrusions even across open neck/wrist/ankle cuffs and adjacent limbs!
-  int count_horizontal_inside_votes(const V3& p) {
+  int count_horizontal_inside_votes(const V3& p) const {
     if (!present) return 0;
     if (p.x < bmin.x || p.x > bmax.x || p.y < bmin.y || p.y > bmax.y || p.z < bmin.z || p.z > bmax.z) {
       return 0;
@@ -389,11 +384,11 @@ struct SkinShellGrid {
     return votes;
   }
 
-  bool is_inside_ray_parity(const V3& p) {
+  bool is_inside_ray_parity(const V3& p) const {
     return count_horizontal_inside_votes(p) >= 2;
   }
 
-  QueryHit query_local(const V3& p, int group_id, int max_ring = 2) {
+  QueryHit query_local(const V3& p, int group_id, int max_ring = 2) const {
     QueryHit out{};
     out.group_idx = group_id;
     if (!present) return out;
@@ -409,10 +404,8 @@ struct SkinShellGrid {
     const int cy = static_cast<int>(std::floor(p.y * inv_h));
     const int cz = static_cast<int>(std::floor(p.z * inv_h));
 
-    if (++cur_stamp == 0u) {
-      std::fill(stamp.begin(), stamp.end(), 0u);
-      cur_stamp = 1u;
-    }
+    auto& sc = grid_scratch();
+    const uint32_t tag = sc.next(tris.size());
 
     float best_d2 = 1e30f;
     uint32_t best_tid = 0u;
@@ -427,8 +420,8 @@ struct SkinShellGrid {
             const auto it = cells.find(cell_key(cx + dx, cy + dy, cz + dz));
             if (it == cells.end()) continue;
             for (uint32_t tid : it->second) {
-              if (stamp[tid] == cur_stamp) continue;
-              stamp[tid] = cur_stamp;
+              if (sc.stamp[tid] == tag) continue;
+              sc.stamp[tid] = tag;
               const auto& tr = tris[tid];
               const auto r = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
               if (r.dist2 < best_d2) {
@@ -454,7 +447,7 @@ struct SkinShellGrid {
 
     const auto& tr = tris[best_tid];
     const float dist = std::sqrt(std::max(0.0f, best_d2));
-    // Bærentzen-Aanæs angle-weighted pseudonormal: face normal in interior, smooth outward vertex normal on edges/verts
+    // Baerentzen-Aanaes angle-weighted pseudonormal: face normal in interior, smooth outward vertex normal on edges/verts
     const bool on_interior = (best_res.u > 1e-4f && best_res.v > 1e-4f && best_res.w > 1e-4f);
     const V3 n_pseudo = on_interior
                             ? tr.fn
@@ -478,7 +471,7 @@ struct SkinShellGrid {
   }
 
   /// Returns exact penetration depth in meters if `p` is strictly inside this closed mesh beyond `tol_m`, else 0.
-  float query_inside_depth_m(const V3& p, float tol_m, int min_votes = 3) {
+  float query_inside_depth_m(const V3& p, float tol_m, int min_votes = 3) const {
     if (!present || p.x < bmin.x || p.x > bmax.x || p.y < bmin.y || p.y > bmax.y || p.z < bmin.z || p.z > bmax.z) {
       return 0.0f;
     }
@@ -522,8 +515,8 @@ struct EnvelopeIndex {
       }
     }
     const float cell_h[4] = {0.018f, 0.014f, 0.012f, 0.012f};
+    bs::parallel_for(0u, 4u, [&](size_t g) { groups[g].build(skel, static_cast<int>(g), cell_h[g]); }, 1u);
     for (int g = 0; g < 4; ++g) {
-      groups[static_cast<size_t>(g)].build(skel, g, cell_h[g]);
       const auto& gr = groups[static_cast<size_t>(g)];
       if (gr.present) {
         skin_tris += gr.tris.size();
@@ -537,11 +530,11 @@ struct EnvelopeIndex {
 
   /// Evaluates CSG-union signed distance `min_g SDF_g(p)` across all present overlapping skin manifolds.
   /// Negative = strictly inside skin envelope; Positive = protruding outside skin!
-  SkinShellGrid::QueryHit query_union(const V3& p) {
+  SkinShellGrid::QueryHit query_union(const V3& p) const {
     SkinShellGrid::QueryHit best{};
     bool any_local = false;
     for (int g = 0; g < 4; ++g) {
-      auto& gr = groups[static_cast<size_t>(g)];
+      const auto& gr = groups[static_cast<size_t>(g)];
       if (!gr.present) continue;
       const auto h = gr.query_local(p, g, 2);
       if (!h.found) continue;
@@ -614,24 +607,18 @@ bool should_audit_part(
   out_kind = classify_part_layer(pt);
   switch (out_kind) {
     case AnatomicalLayerKind::Bone:
-    case AnatomicalLayerKind::Cartilage:
-      return opt.check_bones_and_cartilage;
-    case AnatomicalLayerKind::Dentition:
-      return opt.check_dentition;
+    case AnatomicalLayerKind::Cartilage: return opt.check_bones_and_cartilage;
+    case AnatomicalLayerKind::Dentition: return opt.check_dentition;
     case AnatomicalLayerKind::Muscle:
-    case AnatomicalLayerKind::Ligament:
-      return opt.check_muscles_and_ligaments;
+    case AnatomicalLayerKind::Ligament: return opt.check_muscles_and_ligaments;
     case AnatomicalLayerKind::Vessel:
     case AnatomicalLayerKind::Nerve:
     case AnatomicalLayerKind::Lymphatic:
-    case AnatomicalLayerKind::Organ:
-      return opt.check_organs_vessels_nerves;
+    case AnatomicalLayerKind::Organ: return opt.check_organs_vessels_nerves;
     case AnatomicalLayerKind::Fascia:
-    case AnatomicalLayerKind::Adipose:
-      return opt.check_fascia_and_adipose;
+    case AnatomicalLayerKind::Adipose: return opt.check_fascia_and_adipose;
     case AnatomicalLayerKind::Other:
-    default:
-      return opt.check_bones_and_cartilage;
+    default: return opt.check_bones_and_cartilage;
   }
 }
 
@@ -641,9 +628,8 @@ bool vertex_outside_partial_skin_cuffs(const V3& p, const EnvelopeIndex& env) no
   const auto& body = env.groups[0];
   if (!env.groups[1].present && p.y > body.bmax.y - 0.018f) return true;  // Open neck cuff
   if (!env.groups[3].present && p.y < body.bmin.y + 0.025f) return true;  // Open ankle cuff
-  if (!env.groups[2].present && std::fabs(p.x) > 0.16f && p.y < body.bmin.y + 0.78f && p.y > body.bmin.y + 0.50f) {
-    // Open wrist cuff on arms when HandsSkin is absent
-    if (p.y < body.bmin.y + 0.74f && std::fabs(p.x) > 0.24f) return true;
+  if (!env.groups[2].present && std::fabs(p.x) > 0.24f && p.y < body.bmin.y + 0.74f && p.y > body.bmin.y + 0.50f) {
+    return true;  // Open wrist cuff on arms when HandsSkin is absent
   }
   return false;
 }
@@ -653,25 +639,14 @@ void recompute_smooth_normals(ProceduralBoneMesh& m) {
   if (nv == 0u || m.indices.size() < 3u) return;
   std::vector<V3> acc(nv, {0.0f, 0.0f, 0.0f});
   for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
-    const uint32_t i0 = m.indices[t];
-    const uint32_t i1 = m.indices[t + 1u];
-    const uint32_t i2 = m.indices[t + 2u];
+    const uint32_t i0 = m.indices[t], i1 = m.indices[t + 1u], i2 = m.indices[t + 2u];
     if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-    const V3 p0{m.positions[i0 * 3u], m.positions[i0 * 3u + 1u], m.positions[i0 * 3u + 2u]};
-    const V3 p1{m.positions[i1 * 3u], m.positions[i1 * 3u + 1u], m.positions[i1 * 3u + 2u]};
-    const V3 p2{m.positions[i2 * 3u], m.positions[i2 * 3u + 1u], m.positions[i2 * 3u + 2u]};
+    const V3 p0 = mesh_v3(m, i0), p1 = mesh_v3(m, i1), p2 = mesh_v3(m, i2);
     const V3 fn = cross3(p1 - p0, p2 - p0);
-    acc[i0] = acc[i0] + fn;
-    acc[i1] = acc[i1] + fn;
-    acc[i2] = acc[i2] + fn;
+    acc[i0] = acc[i0] + fn; acc[i1] = acc[i1] + fn; acc[i2] = acc[i2] + fn;
   }
   m.normals.resize(nv * 3u);
-  for (size_t i = 0u; i < nv; ++i) {
-    const V3 nn = norm3(acc[i]);
-    m.normals[i * 3u] = nn.x;
-    m.normals[i * 3u + 1u] = nn.y;
-    m.normals[i * 3u + 2u] = nn.z;
-  }
+  bs::parallel_for(0u, nv, [&](size_t i) { set_v3(m.normals, i, norm3(acc[i])); }, 512u);
 }
 
 void unify_torso_limb_seam_normals(ProceduralBoneMesh* tor, ProceduralBoneMesh* lmb) {
@@ -680,29 +655,20 @@ void unify_torso_limb_seam_normals(ProceduralBoneMesh* tor, ProceduralBoneMesh* 
   auto push_n = [&](const ProceduralBoneMesh& m) {
     const size_t nv = m.positions.size() / 3u;
     for (size_t i = 0u; i < nv; ++i) {
-      const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
-      const V3 n{m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]};
-      auto& a = seam_n[quant_seam_key(p)];
-      a = a + n;
+      auto& a = seam_n[quant_seam_key(mesh_v3(m, i))];
+      a = a + mesh_n3(m, i);
     }
   };
-  push_n(*tor);
-  push_n(*lmb);
+  push_n(*tor); push_n(*lmb);
   for (auto& kv : seam_n) kv.second = norm3(kv.second);
   auto apply_n = [&](ProceduralBoneMesh& m) {
-    const size_t nv = m.positions.size() / 3u;
-    for (size_t i = 0u; i < nv; ++i) {
-      const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
-      const auto it = seam_n.find(quant_seam_key(p));
-      if (it != seam_n.end()) {
-        m.normals[i * 3u] = it->second.x;
-        m.normals[i * 3u + 1u] = it->second.y;
-        m.normals[i * 3u + 2u] = it->second.z;
+    bs::parallel_for(0u, m.positions.size() / 3u, [&](size_t i) {
+      if (const auto it = seam_n.find(quant_seam_key(mesh_v3(m, i))); it != seam_n.end()) {
+        set_v3(m.normals, i, it->second);
       }
-    }
+    }, 512u);
   };
-  apply_n(*tor);
-  apply_n(*lmb);
+  apply_n(*tor); apply_n(*lmb);
 }
 
 inline float wendland_c2(float r01) noexcept {
@@ -712,11 +678,46 @@ inline float wendland_c2(float r01) noexcept {
   return q2 * q2 * (1.0f + 4.0f * r01);
 }
 
-inline bool is_finite3(const V3& v) noexcept {
-  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
-inline V3 mesh_v3(const ProceduralBoneMesh& m, size_t vi) noexcept {
-  return {m.positions[vi * 3u], m.positions[vi * 3u + 1u], m.positions[vi * 3u + 2u]};
+struct AuditPartRef {
+  size_t part_idx = 0u, nv = 0u, chunk_begin = 0u, chunk_end = 0u;
+  AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
+};
+struct AuditChunkTask { size_t part_slot = 0u, v_begin = 0u, v_end = 0u; };
+struct AuditWorkPlan {
+  std::vector<AuditPartRef> parts;
+  std::vector<AuditChunkTask> tasks;
+  std::vector<size_t> order;
+  size_t total_verts = 0u;
+};
+
+AuditWorkPlan build_audit_work(
+    const ProceduralSkeleton& skel, const EnvelopeIndex& env, const ContainmentAuditOptions& opt) {
+  AuditWorkPlan wp{};
+  for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
+    if (!should_audit_part(skel.parts[pi], env, opt, kind)) continue;
+    const size_t nv = skel.parts[pi].positions.size() / 3u;
+    if (nv == 0u) continue;
+    wp.parts.push_back({pi, nv, 0u, 0u, kind});
+    wp.total_verts += nv;
+  }
+  if (wp.parts.empty()) return wp;
+  const size_t nt = std::max<size_t>(1u, bs::default_num_threads());
+  const size_t chunk_v = std::clamp<size_t>(wp.total_verts / (nt * 12u), 256u, 1024u);
+  for (size_t ps = 0u; ps < wp.parts.size(); ++ps) {
+    auto& pr = wp.parts[ps];
+    pr.chunk_begin = wp.tasks.size();
+    for (size_t vb = 0u; vb < pr.nv; vb += chunk_v) {
+      wp.tasks.push_back({ps, vb, std::min(pr.nv, vb + chunk_v)});
+    }
+    pr.chunk_end = wp.tasks.size();
+  }
+  wp.order.resize(wp.tasks.size());
+  for (size_t i = 0u; i < wp.order.size(); ++i) wp.order[i] = i;
+  std::stable_sort(wp.order.begin(), wp.order.end(), [&](size_t a, size_t b) {
+    return (wp.tasks[a].v_end - wp.tasks[a].v_begin) > (wp.tasks[b].v_end - wp.tasks[b].v_begin);
+  });
+  return wp;
 }
 
 enum class OrganGroup : uint8_t {
@@ -892,51 +893,67 @@ ContainmentAuditReport audit_skin_containment(
 
   const float poke_tol_m = std::max(0.0f, opt.poke_tolerance_mm) * 0.001f;
   const float thin_warn_m = std::max(0.0f, opt.thin_warning_mm) * 0.001f;
+  const AuditWorkPlan wp = build_audit_work(skel, env, opt);
+  rep.parts_audited = wp.parts.size();
+  rep.vertices_audited = wp.total_verts;
 
-  for (const auto& pt : skel.parts) {
-    AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
-    if (!should_audit_part(pt, env, opt, kind)) continue;
+  struct alignas(64) AuditChunkOut {
+    size_t poke_verts = 0u, thin_verts = 0u;
+    size_t worst_skin_part_idx = std::numeric_limits<size_t>::max();
+    float max_poke_mm = 0.0f, worst_sd_m = -999.0f;
+    V3 worst_pos{}, worst_normal{0.0f, 0.0f, 1.0f};
+  };
+  std::vector<AuditChunkOut> chunks(wp.tasks.size());
 
-    const size_t nv = pt.positions.size() / 3u;
-    if (nv == 0u) continue;
-    ++rep.parts_audited;
-    rep.vertices_audited += nv;
-
-    PartContainmentIssue iss{};
-    iss.part_name = pt.name;
-    iss.layer_kind = kind;
-    iss.total_vertices = nv;
-    iss.min_clearance_mm = 999.0f;
-    float worst_sd_m = -999.0f;
-
-    for (size_t i = 0u; i < nv; ++i) {
-      const V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
-      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-      if (vertex_outside_partial_skin_cuffs(p, env)) continue;
-
+  bs::parallel_for(0u, wp.order.size(), [&](size_t oi) {
+    const size_t ti = wp.order[oi];
+    const auto& tk = wp.tasks[ti];
+    const auto& pt = skel.parts[wp.parts[tk.part_slot].part_idx];
+    AuditChunkOut loc{};
+    for (size_t i = tk.v_begin; i < tk.v_end; ++i) {
+      const V3 p = mesh_v3(pt, i);
+      if (!is_finite3(p) || vertex_outside_partial_skin_cuffs(p, env)) continue;
       const auto h = env.query_union(p);
       if (!h.found) continue;
       const float sd_m = h.signed_dist_m;  // > 0 outside skin, < 0 inside skin
-      const float clr_mm = -sd_m * 1000.0f;
-
       if (sd_m > poke_tol_m) {
-        ++iss.poke_through_vertices;
-        iss.max_poke_mm = std::max(iss.max_poke_mm, sd_m * 1000.0f);
+        ++loc.poke_verts;
+        loc.max_poke_mm = std::max(loc.max_poke_mm, sd_m * 1000.0f);
       } else if (sd_m > -thin_warn_m) {
-        ++iss.thin_clearance_vertices;
+        ++loc.thin_verts;
       }
+      if (sd_m > loc.worst_sd_m) {
+        loc.worst_sd_m = sd_m;
+        loc.worst_pos = p;
+        loc.worst_normal = h.skin_normal;
+        loc.worst_skin_part_idx = h.skin_part_idx;
+      }
+    }
+    chunks[ti] = loc;
+  }, 1u);
 
-      if (sd_m > worst_sd_m) {
-        worst_sd_m = sd_m;
-        iss.min_clearance_mm = clr_mm;
-        iss.worst_pos_m = {p.x, p.y, p.z};
-        iss.worst_skin_normal = {h.skin_normal.x, h.skin_normal.y, h.skin_normal.z};
-        if (h.skin_part_idx < skel.parts.size()) {
-          iss.nearest_skin_part = skel.parts[h.skin_part_idx].name;
+  for (const auto& pr : wp.parts) {
+    PartContainmentIssue iss{};
+    iss.part_name = skel.parts[pr.part_idx].name;
+    iss.layer_kind = pr.kind;
+    iss.total_vertices = pr.nv;
+    iss.min_clearance_mm = 999.0f;
+    float worst_sd_m = -999.0f;
+    for (size_t ti = pr.chunk_begin; ti < pr.chunk_end; ++ti) {
+      const auto& c = chunks[ti];
+      iss.poke_through_vertices += c.poke_verts;
+      iss.thin_clearance_vertices += c.thin_verts;
+      iss.max_poke_mm = std::max(iss.max_poke_mm, c.max_poke_mm);
+      if (c.worst_sd_m > worst_sd_m) {
+        worst_sd_m = c.worst_sd_m;
+        iss.min_clearance_mm = -c.worst_sd_m * 1000.0f;
+        iss.worst_pos_m = {c.worst_pos.x, c.worst_pos.y, c.worst_pos.z};
+        iss.worst_skin_normal = {c.worst_normal.x, c.worst_normal.y, c.worst_normal.z};
+        if (c.worst_skin_part_idx < skel.parts.size()) {
+          iss.nearest_skin_part = skel.parts[c.worst_skin_part_idx].name;
         }
       }
     }
-
     rep.global_min_clearance_mm = std::min(rep.global_min_clearance_mm, iss.min_clearance_mm);
     if (iss.poke_through_vertices > 0u) {
       iss.severity = ContainmentSeverity::PokeThroughError;
@@ -992,10 +1009,7 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
   const int passes = std::clamp(opt.max_passes, 1, 3);
 
   // Locate SAT counterparts for synchronized sub-dermal clearance when requested
-  ProceduralBoneMesh* sat_tor = nullptr;
-  ProceduralBoneMesh* sat_lmb = nullptr;
-  ProceduralBoneMesh* skin_tor = nullptr;
-  ProceduralBoneMesh* skin_lmb = nullptr;
+  ProceduralBoneMesh *sat_tor = nullptr, *sat_lmb = nullptr, *skin_tor = nullptr, *skin_lmb = nullptr;
   for (auto& pt : skel.parts) {
     if (pt.name == "Adipose_TorsoSubcutaneous") sat_tor = &pt;
     else if (pt.name == "Adipose_LimbsGluteal") sat_lmb = &pt;
@@ -1020,13 +1034,13 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
     struct SkinVertGrid {
       size_t part_idx = 0u;
       int group_id = -1;
-      float radius_m = 0.024f;
-      float cell_h = 0.024f;
+      float radius_m = 0.024f, cell_h = 0.024f;
       std::unordered_map<int64_t, std::vector<uint32_t>> vcells;
       std::vector<float> push_m;
+      std::unique_ptr<std::atomic<uint32_t>[]> push_bits;
     };
     std::vector<SkinVertGrid> sgrids;
-    std::unordered_map<size_t, size_t> part_to_sg;
+    std::vector<size_t> part_to_sg(skel.parts.size(), std::numeric_limits<size_t>::max());
     for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
       const int g = skin_group_for_part(skel.parts[pi].name);
       if (g < 0 || skel.parts[pi].positions.empty()) continue;
@@ -1037,57 +1051,59 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
                              : ((g == 1) ? (opt.head_smooth_radius_mm * 0.001f)
                                          : (opt.extremity_smooth_radius_mm * 0.001f));
       sg.cell_h = std::max(0.006f, sg.radius_m);
-      const float inv_h = 1.0f / sg.cell_h;
-      const size_t nv = skel.parts[pi].positions.size() / 3u;
-      sg.push_m.assign(nv, 0.0f);
-      for (size_t vi = 0u; vi < nv; ++vi) {
-        const float x = skel.parts[pi].positions[vi * 3u];
-        const float y = skel.parts[pi].positions[vi * 3u + 1u];
-        const float z = skel.parts[pi].positions[vi * 3u + 2u];
-        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
-        const int ix = static_cast<int>(std::floor(x * inv_h));
-        const int iy = static_cast<int>(std::floor(y * inv_h));
-        const int iz = static_cast<int>(std::floor(z * inv_h));
-        sg.vcells[cell_key(ix, iy, iz)].push_back(static_cast<uint32_t>(vi));
-      }
       part_to_sg[pi] = sgrids.size();
       sgrids.push_back(std::move(sg));
     }
-
-    bool any_splat = false;
-    for (const auto& pt : skel.parts) {
-      AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
-      if (!should_audit_part(pt, env, aopt, kind)) continue;
-      const bool is_rigid = (kind == AnatomicalLayerKind::Bone ||
-                             kind == AnatomicalLayerKind::Cartilage ||
-                             kind == AnatomicalLayerKind::Dentition);
-      const float target_m = (is_rigid ? opt.target_bone_clearance_mm : opt.target_soft_tissue_clearance_mm) * 0.001f;
+    bs::parallel_for(0u, sgrids.size(), [&](size_t si) {
+      auto& sg = sgrids[si];
+      const auto& pt = skel.parts[sg.part_idx];
+      const float inv_h = 1.0f / sg.cell_h;
       const size_t nv = pt.positions.size() / 3u;
-      for (size_t i = 0u; i < nv; ++i) {
-        const V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
-        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-        if (vertex_outside_partial_skin_cuffs(p, env)) continue;
+      sg.push_m.assign(nv, 0.0f);
+      sg.push_bits = std::make_unique<std::atomic<uint32_t>[]>(nv);
+      for (size_t vi = 0u; vi < nv; ++vi) {
+        sg.push_bits[vi].store(0u, std::memory_order_relaxed);
+        const V3 p = mesh_v3(pt, vi);
+        if (!is_finite3(p)) continue;
+        sg.vcells[cell_key(static_cast<int>(std::floor(p.x * inv_h)),
+                           static_cast<int>(std::floor(p.y * inv_h)),
+                           static_cast<int>(std::floor(p.z * inv_h)))].push_back(static_cast<uint32_t>(vi));
+      }
+    }, 1u);
+
+    const AuditWorkPlan wp = build_audit_work(skel, env, aopt);
+    const float pass_gain = (pass == 0) ? 1.06f : 1.04f;
+    bs::parallel_for(0u, wp.order.size(), [&](size_t oi) {
+      const auto& tk = wp.tasks[wp.order[oi]];
+      const auto& pr = wp.parts[tk.part_slot];
+      const auto& pt = skel.parts[pr.part_idx];
+      const bool is_rigid = (pr.kind == AnatomicalLayerKind::Bone ||
+                             pr.kind == AnatomicalLayerKind::Cartilage ||
+                             pr.kind == AnatomicalLayerKind::Dentition);
+      const float target_m = (is_rigid ? opt.target_bone_clearance_mm : opt.target_soft_tissue_clearance_mm) * 0.001f;
+      for (size_t i = tk.v_begin; i < tk.v_end; ++i) {
+        const V3 p = mesh_v3(pt, i);
+        if (!is_finite3(p) || vertex_outside_partial_skin_cuffs(p, env)) continue;
 
         const auto h = env.query_union(p);
-        // Only apply local conformal splatting for genuine near-surface breaches (<= max safe_r 36 mm) —
+        // Only apply local conformal splatting for genuine near-surface breaches (<= max safe_r 36 mm) --
         // never distort unrelated skin toward a far-outside detached fallback coordinate!
         if (!h.found || h.signed_dist_m <= -target_m || h.abs_dist_m > 0.0365f) continue;
-        const auto sgit = part_to_sg.find(h.skin_part_idx);
-        if (sgit == part_to_sg.end()) continue;
+        if (h.skin_part_idx >= part_to_sg.size()) continue;
+        const size_t sg_idx = part_to_sg[h.skin_part_idx];
+        if (sg_idx == std::numeric_limits<size_t>::max()) continue;
 
-        auto& sg = sgrids[sgit->second];
+        auto& sg = sgrids[sg_idx];
         const auto& smesh = skel.parts[sg.part_idx];
         const bool has_n = (smesh.normals.size() == smesh.positions.size());
-        const float need_m = std::min(max_push_m, (h.signed_dist_m + target_m) * (pass == 0 ? 1.06f : 1.04f));
+        const float need_m = std::min(max_push_m, (h.signed_dist_m + target_m) * pass_gain);
         if (need_m <= 1e-5f) continue;
 
-        const V3 q = h.closest_pt;
-        const V3 push_dir = norm3(h.skin_normal);
-        const float inv_h = 1.0f / sg.cell_h;
-        const int cx = static_cast<int>(std::floor(q.x * inv_h));
-        const int cy = static_cast<int>(std::floor(q.y * inv_h));
-        const int cz = static_cast<int>(std::floor(q.z * inv_h));
-        const float inv_r = 1.0f / sg.radius_m;
+        const V3 q = h.closest_pt, push_dir = norm3(h.skin_normal);
+        const float inv_h = 1.0f / sg.cell_h, inv_r = 1.0f / sg.radius_m;
+        const int cx = static_cast<int>(std::floor(q.x * inv_h)),
+                  cy = static_cast<int>(std::floor(q.y * inv_h)),
+                  cz = static_cast<int>(std::floor(q.z * inv_h));
 
         for (int dx = -1; dx <= 1; ++dx) {
           for (int dy = -1; dy <= 1; ++dy) {
@@ -1095,24 +1111,29 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
               const auto cit = sg.vcells.find(cell_key(cx + dx, cy + dy, cz + dz));
               if (cit == sg.vcells.end()) continue;
               for (uint32_t vi : cit->second) {
-                const V3 sv{smesh.positions[vi * 3u], smesh.positions[vi * 3u + 1u], smesh.positions[vi * 3u + 2u]};
-                const float d = len3(sv - q);
+                const float d = len3(mesh_v3(smesh, vi) - q);
                 if (d >= sg.radius_m) continue;
                 float align = 1.0f;
                 if (has_n) {
-                  const V3 sn = norm3({smesh.normals[vi * 3u], smesh.normals[vi * 3u + 1u], smesh.normals[vi * 3u + 2u]});
-                  align = clamp01((dot3(sn, push_dir) - 0.15f) / 0.85f);
+                  align = clamp01((dot3(norm3(mesh_n3(smesh, vi)), push_dir) - 0.15f) / 0.85f);
                   if (align <= 0.01f) continue;
                 }
                 const float w = wendland_c2(d * inv_r) * align;
-                const float cand = need_m * w;
-                if (cand > sg.push_m[vi]) {
-                  sg.push_m[vi] = cand;
-                  any_splat = true;
-                }
+                atomic_max_pos_f(sg.push_bits[vi], need_m * w);
               }
             }
           }
+        }
+      }
+    }, 1u);
+
+    bool any_splat = false;
+    for (auto& sg : sgrids) {
+      for (size_t vi = 0u; vi < sg.push_m.size(); ++vi) {
+        const uint32_t bits = sg.push_bits[vi].load(std::memory_order_relaxed);
+        if (bits != 0u) {
+          sg.push_m[vi] = std::bit_cast<float>(bits);
+          any_splat = true;
         }
       }
     }
@@ -1126,57 +1147,59 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
       const size_t nv = sm.positions.size() / 3u;
       for (size_t vi = 0u; vi < nv; ++vi) {
         if (sg.push_m[vi] <= 0.0f) continue;
-        const V3 p{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
-        const int64_t k = quant_seam_key(p);
+        const int64_t k = quant_seam_key(mesh_v3(sm, vi));
         auto it = seam_push.find(k);
         if (it == seam_push.end() || sg.push_m[vi] > it->second) seam_push[k] = sg.push_m[vi];
       }
     }
-    for (auto& sg : sgrids) {
-      if (sg.group_id != 0) continue;
+    auto apply_seam_push = [&](SkinVertGrid& sg) {
+      if (sg.group_id != 0 || seam_push.empty()) return;
       const auto& sm = skel.parts[sg.part_idx];
-      const size_t nv = sm.positions.size() / 3u;
-      for (size_t vi = 0u; vi < nv; ++vi) {
-        const V3 p{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
-        const auto it = seam_push.find(quant_seam_key(p));
+      bs::parallel_for(0u, sm.positions.size() / 3u, [&](size_t vi) {
+        const auto it = seam_push.find(quant_seam_key(mesh_v3(sm, vi)));
         if (it != seam_push.end()) sg.push_m[vi] = std::max(sg.push_m[vi], it->second);
-      }
-    }
+      }, 512u);
+    };
+    for (auto& sg : sgrids) apply_seam_push(sg);
 
     // Apply C1/C2 Laplacian smoothing of displacement field & displace vertices cleanly along outward normals
+    const int smooth_iters = std::max(0, opt.laplacian_smooth_iters);
     for (auto& sg : sgrids) {
       auto& sm = skel.parts[sg.part_idx];
       const size_t nv = sm.positions.size() / 3u;
       if (nv == 0u || sm.normals.size() != sm.positions.size()) continue;
-      for (int it = 0; it < std::max(0, opt.laplacian_smooth_iters); ++it) {
-        std::vector<float> sum(nv, 0.0f);
-        std::vector<uint32_t> deg(nv, 0u);
+      if (smooth_iters > 0 && sm.indices.size() >= 3u) {
+        std::vector<uint32_t> off(nv + 1u, 0u);
         for (size_t t = 0u; t + 2u < sm.indices.size(); t += 3u) {
-          const uint32_t i0 = sm.indices[t];
-          const uint32_t i1 = sm.indices[t + 1u];
-          const uint32_t i2 = sm.indices[t + 2u];
+          const uint32_t i0 = sm.indices[t], i1 = sm.indices[t + 1u], i2 = sm.indices[t + 2u];
           if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-          sum[i0] += sg.push_m[i1] + sg.push_m[i2]; deg[i0] += 2u;
-          sum[i1] += sg.push_m[i0] + sg.push_m[i2]; deg[i1] += 2u;
-          sum[i2] += sg.push_m[i0] + sg.push_m[i1]; deg[i2] += 2u;
+          ++off[i0 + 1u]; ++off[i1 + 1u]; ++off[i2 + 1u];
         }
-        for (size_t vi = 0u; vi < nv; ++vi) {
-          if (deg[vi] > 0u) {
-            const float avg = sum[vi] / static_cast<float>(deg[vi]);
+        for (size_t vi = 0u; vi < nv; ++vi) off[vi + 1u] += off[vi];
+        std::vector<std::array<uint32_t, 2>> adj(off[nv]);
+        std::vector<uint32_t> cur(off.begin(), off.begin() + static_cast<ptrdiff_t>(nv));
+        for (size_t t = 0u; t + 2u < sm.indices.size(); t += 3u) {
+          const uint32_t i0 = sm.indices[t], i1 = sm.indices[t + 1u], i2 = sm.indices[t + 2u];
+          if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+          adj[cur[i0]++] = {i1, i2}; adj[cur[i1]++] = {i0, i2}; adj[cur[i2]++] = {i0, i1};
+        }
+        std::vector<float> next_push(nv, 0.0f);
+        for (int it = 0; it < smooth_iters; ++it) {
+          bs::parallel_for(0u, nv, [&](size_t vi) {
+            const uint32_t b = off[vi], e = off[vi + 1u];
+            if (b == e) { next_push[vi] = sg.push_m[vi]; return; }
+            float s = 0.0f;
+            for (uint32_t k = b; k < e; ++k) s += sg.push_m[adj[k][0]] + sg.push_m[adj[k][1]];
+            const float avg = s / static_cast<float>((e - b) * 2u);
             // Preserve local clearance peaks while feathering skirts smoothly!
-            sg.push_m[vi] = std::max(sg.push_m[vi] * 0.90f, 0.55f * sg.push_m[vi] + 0.45f * avg);
-          }
+            next_push[vi] = std::max(sg.push_m[vi] * 0.90f, 0.55f * sg.push_m[vi] + 0.45f * avg);
+          }, 512u);
+          sg.push_m.swap(next_push);
         }
       }
 
       // Re-weld torso/limb seams after smoothing so shared boundary vertices stay bit-exact!
-      if (sg.group_id == 0) {
-        for (size_t vi = 0u; vi < nv; ++vi) {
-          const V3 p{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
-          const auto it = seam_push.find(quant_seam_key(p));
-          if (it != seam_push.end()) sg.push_m[vi] = std::max(sg.push_m[vi], it->second);
-        }
-      }
+      apply_seam_push(sg);
 
       ProceduralBoneMesh* sat_match = nullptr;
       if (opt.also_update_underlying_sat) {
@@ -1184,34 +1207,30 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
         if (&sm == skin_lmb && sat_lmb && sat_lmb->positions.size() == sm.positions.size()) sat_match = sat_lmb;
       }
 
-      bool part_modified = false;
-      for (size_t vi = 0u; vi < nv; ++vi) {
-        const float rem_cap = std::max(0.0f, max_push_m - total_push_per_part[sg.part_idx][vi]);
-        const float dp = std::min(sg.push_m[vi], rem_cap);
-        if (dp <= 1e-6f) continue;
-        const V3 n = norm3({sm.normals[vi * 3u], sm.normals[vi * 3u + 1u], sm.normals[vi * 3u + 2u]});
-        const V3 p_sk_old{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
-        const V3 p_sk_new = p_sk_old + n * dp;
-        if (sat_match) {
-          const V3 p_sat_old{sat_match->positions[vi * 3u], sat_match->positions[vi * 3u + 1u], sat_match->positions[vi * 3u + 2u]};
-          const V3 d_orig = p_sk_old - p_sat_old;
-          const float sat_dp = dp * 0.85f;
-          V3 p_sat_new = p_sat_old + n * sat_dp;
-          // Preserve >= original dermal thickness so sharp geriatric creases never compress Skin-to-SAT clearance!
-          if (len2_3(p_sk_new - p_sat_new) < len2_3(d_orig)) {
-            p_sat_new = p_sk_new - d_orig;
+      auto& total_push = total_push_per_part[sg.part_idx];
+      std::atomic<uint8_t> part_modified{0u};
+      bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+        bool mod = false;
+        for (size_t vi = vb; vi < ve; ++vi) {
+          const float rem_cap = std::max(0.0f, max_push_m - total_push[vi]);
+          const float dp = std::min(sg.push_m[vi], rem_cap);
+          if (dp <= 1e-6f) continue;
+          const V3 n = norm3(mesh_n3(sm, vi));
+          const V3 p_sk_old = mesh_v3(sm, vi), p_sk_new = p_sk_old + n * dp;
+          if (sat_match) {
+            const V3 p_sat_old = mesh_v3(*sat_match, vi), d_orig = p_sk_old - p_sat_old;
+            V3 p_sat_new = p_sat_old + n * (dp * 0.85f);
+            // Preserve >= original dermal thickness so sharp geriatric creases never compress Skin-to-SAT clearance!
+            if (len2_3(p_sk_new - p_sat_new) < len2_3(d_orig)) p_sat_new = p_sk_new - d_orig;
+            set_v3(sat_match->positions, vi, p_sat_new);
           }
-          sat_match->positions[vi * 3u] = p_sat_new.x;
-          sat_match->positions[vi * 3u + 1u] = p_sat_new.y;
-          sat_match->positions[vi * 3u + 2u] = p_sat_new.z;
+          set_v3(sm.positions, vi, p_sk_new);
+          total_push[vi] += dp;
+          mod = true;
         }
-        sm.positions[vi * 3u] = p_sk_new.x;
-        sm.positions[vi * 3u + 1u] = p_sk_new.y;
-        sm.positions[vi * 3u + 2u] = p_sk_new.z;
-        total_push_per_part[sg.part_idx][vi] += dp;
-        part_modified = true;
-      }
-      if (part_modified) {
+        if (mod) part_modified.store(1u, std::memory_order_relaxed);
+      }, 512u);
+      if (part_modified.load(std::memory_order_relaxed) != 0u) {
         recompute_smooth_normals(sm);
         if (sat_match) recompute_smooth_normals(*sat_match);
         ever_adjusted_part[sg.part_idx] = 1u;
@@ -1293,16 +1312,25 @@ InternalOrganPackingAuditReport audit_internal_organ_packing(
     const V3 ext = oe.bmax - oe.bmin;
     oe.grid.build_parts(skel, {oe.part_idx}, std::clamp(std::max({ext.x, ext.y, ext.z}) * 0.10f, 0.006f, 0.022f));
   };
-  auto check_verts_in_grid = [&](const ProceduralBoneMesh& src, SkinShellGrid& dst, int min_votes,
+  auto check_verts_in_grid = [&](const ProceduralBoneMesh& src, const SkinShellGrid& dst, int min_votes,
                                  size_t& hit_verts, float& max_d_m) {
     if (!dst.present) return;
     const size_t nv = src.positions.size() / 3u;
-    for (size_t vi = 0u; vi < nv; ++vi) {
-      const V3 p = mesh_v3(src, vi);
-      if (!is_finite3(p)) continue;
-      const float d_m = dst.query_inside_depth_m(p, tol_m, min_votes);
-      if (d_m > 0.0f) { ++hit_verts; max_d_m = std::max(max_d_m, d_m); }
-    }
+    std::atomic<size_t> a_hits{0u};
+    std::atomic<uint32_t> a_max{0u};
+    bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+      size_t lh = 0u;
+      float lm = 0.0f;
+      for (size_t vi = vb; vi < ve; ++vi) {
+        const V3 p = mesh_v3(src, vi);
+        if (!is_finite3(p)) continue;
+        const float d_m = dst.query_inside_depth_m(p, tol_m, min_votes);
+        if (d_m > 0.0f) { ++lh; lm = std::max(lm, d_m); }
+      }
+      if (lh > 0u) { a_hits.fetch_add(lh, std::memory_order_relaxed); atomic_max_pos_f(a_max, lm); }
+    }, 256u);
+    hit_verts += a_hits.load(std::memory_order_relaxed);
+    max_d_m = std::max(max_d_m, std::bit_cast<float>(a_max.load(std::memory_order_relaxed)));
   };
 
   // 1. Inter-organ 3D interpenetration audit (exempting intra-organ sub-parts).

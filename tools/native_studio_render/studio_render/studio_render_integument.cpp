@@ -79,7 +79,7 @@ void eval_skin(
     bs::anatomy::ProceduralSkeleton& sk) {
   // Aliases onto the shared state (auto& keeps every const qualification).
   auto& skin_mode = ctx.opts.skin_mode; auto& skin_phys_in = ctx.opts.skin_phys_in;
-  auto& pose_name = ctx.opts.pose_name; auto& active_skin_uniforms = ctx.assets.active_skin_uniforms;
+  auto& active_skin_uniforms = ctx.assets.active_skin_uniforms;
   auto& g = ctx.g; auto& gt_inst = ctx.gt_inst; auto& active_clin_panel = ctx.active_clin_panel;
   auto& has_clinical_disease = ctx.has_clinical_disease; auto& active_skp = ctx.active_skp;
 
@@ -107,16 +107,14 @@ void eval_skin(
       const auto skrep = bs::anatomy::attach_skin_to_skeleton(sk, g, gt_inst, skopt);
       if (g.age_years >= 62.0 || g.ecm.elastin_factor < 0.85) {
         // Phase G1 Physical XPBD Thin-Shell Cutaneous Draping & 4x Subdivision for geriatric/elastotic studio renders!
+        // Always simulate in standing vertical gravity {0, -1, 0} BEFORE skeletal posing; post-pose tilted gravity
+        // (leaning forward, seated thigh contact, supine splay, overhead arms) is handled cleanly by
+        // `apply_geriatric_gravity_ptosis_pose_deform` AFTER skinning.
         bs::anatomy::SkinThinShellOptions ts_opt{};
         ts_opt.subdivide_4x = (g.age_years >= 74.0);
-        ts_opt.substeps = (g.age_years >= 74.0) ? 20 : 14;
-        if (bs::physics::is_geriatric_90y_pose_name(pose_name) || pose_name == "parkinson_stooped") {
-          // Exact chest-local world gravity vector for the target pose (`leaning_forward` -> +0.914 Z,
-          // `supine` -> -0.942 Z, `standing_side` -> +0.620 Z, `standing_front` -> +0.422 Z)!
-          const auto gf = bs::physics::describe_geriatric_pose_gravity(
-              pose_name, static_cast<float>(g.age_years), static_cast<float>(g.height_m));
-          ts_opt.gravity_dir = gf.chest_local_gravity_dir;
-        }
+        ts_opt.substeps = (g.age_years >= 74.0) ? 16 : 12;
+        ts_opt.gravity_dir = {0.0f, -1.0f, 0.0f};
+        ts_opt.max_drape_displacement_mm = 22.0f;
         const auto ts_rep = bs::anatomy::simulate_skin_thin_shell_xpbd(sk, g, ts_opt);
         if (ts_rep.executed) {
           std::printf("[bs_studio_render] Phase G1 XPBD Thin-Shell Skin Draping (age=%.0fy, 4x=%d): tris=%zu, max=%.1fmm, asym=%.2fmm, sc=%zu\n",
@@ -344,9 +342,8 @@ void eval_head(
         fopt.facs.au25_lips_part = std::max(fopt.facs.au25_lips_part, t_art.jaw_open_01 * 0.94f);
       }
       const auto frep = bs::anatomy::attach_face_head_to_skeleton(sk, g, gt_inst, fopt);
-      if (g.age_years >= 68.0) {
-        bs::anatomy::apply_geriatric_head_face_sculpt(sk, g, 1.0f);
-      }
+      // Note: geriatric craniofacial & anterior cervical aging is already applied smoothly inside
+      // `face_geriatric_90y.h` during `attach_face_head_to_skeleton`; do not double-stack legacy sculpt.
       active_face_uniforms = frep.shader;
       // Resolve effective resting/overridden mouth-opening FACS so open Duchenne smiles (e.g. Kira!)
       // ALWAYS seat `UpperDentition16`/`LowerDentition16` cleanly behind live BFAC0001 lips & keep teeth visible!
@@ -539,6 +536,66 @@ void eval_head(
           bs::anatomy::HairStylePreset hsp{};
           if (bs::anatomy::parse_hairstyle_preset(hairstyle_slug, hsp)) hopt.style = hsp;
         }
+        // Apply optional granular AppearanceControlsSpec overrides (`--appearance-json` / `--appearance key=val`)
+        const bool has_app_ov = !ctx.opts.appearance_json_path.empty() || !ctx.opts.appearance_kvs.empty();
+        bs::anatomy::BodyHairGeometryParams custom_body_hair{};
+        if (has_app_ov) {
+          bs::AppearanceControlsSpec app_spec = bs::make_default_appearance_controls(g, gt_inst);
+          if (!ctx.opts.appearance_json_path.empty()) {
+            std::ifstream jf(ctx.opts.appearance_json_path);
+            if (jf) {
+              const std::string jtxt((std::istreambuf_iterator<char>(jf)), std::istreambuf_iterator<char>());
+              (void)bs::parse_appearance_controls_json(jtxt, app_spec);
+            }
+          }
+          for (const auto& kv : ctx.opts.appearance_kvs) (void)bs::apply_appearance_cli_arg(app_spec, kv);
+          bs::enforce_edition_appearance_controls(app_spec);
+          const auto gp_ov = bs::evaluate_human_genotype(gt_inst);
+          custom_body_hair = bs::anatomy::make_default_body_hair_params(g, gt_inst, gp_ov);
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+          custom_body_hair.pubic.shape = static_cast<bs::anatomy::PubicHairShapePreset>(app_spec.pubic_hair.shape_preset);
+          custom_body_hair.pubic.density_01 = app_spec.pubic_hair.density_01;
+          custom_body_hair.pubic.abundance_01 = app_spec.pubic_hair.abundance_01;
+          custom_body_hair.pubic.coarseness_um = app_spec.pubic_hair.coarseness_um;
+          custom_body_hair.pubic.curl_tightness_01 = app_spec.pubic_hair.curl_tightness_01;
+          custom_body_hair.pubic.length_mm = app_spec.pubic_hair.length_mm;
+          custom_body_hair.pubic.superior_extent_01 = app_spec.pubic_hair.superior_extent_01;
+          custom_body_hair.pubic.lateral_width_01 = app_spec.pubic_hair.lateral_width_01;
+          custom_body_hair.pubic.labial_inferior_extent_01 = app_spec.pubic_hair.labial_inferior_extent_01;
+          custom_body_hair.pubic.center_offset_x_mm = app_spec.pubic_hair.center_offset_x_mm;
+          custom_body_hair.pubic.vertical_offset_mm = app_spec.pubic_hair.vertical_offset_mm;
+          custom_body_hair.pubic.graying_01 = bs::resolve_pubic_hair_graying_01(app_spec.pubic_hair, gt_inst);
+          custom_body_hair.pubic.graying_override = (app_spec.pubic_hair.graying_01 >= 0.0f);
+          custom_body_hair.pubic.melanin_shift = app_spec.pubic_hair.melanin_shift;
+          custom_body_hair.pubic.custom_mask = app_spec.pubic_hair.custom_mask;
+          custom_body_hair.pubic.custom_mask_active = app_spec.pubic_hair.custom_mask_active;
+          custom_body_hair.pubic.auto_age_senescence = false;
+#endif
+          custom_body_hair.axillary.density_01 = app_spec.body_hair.axillary.density_01 * (1.0f - app_spec.body_hair.axillary.shaved_01);
+          custom_body_hair.axillary.length_mm = bs::resolve_effective_axillary_length_mm(app_spec.body_hair.axillary);
+          custom_body_hair.axillary.coarseness_um = app_spec.body_hair.axillary.coarseness_um;
+          custom_body_hair.forearms_hands.density_01 = app_spec.body_hair.forearms_hands.density_01;
+          custom_body_hair.forearms_hands.length_mm = app_spec.body_hair.forearms_hands.length_mm;
+          custom_body_hair.forearms_hands.coarseness_um = app_spec.body_hair.forearms_hands.coarseness_um;
+          custom_body_hair.lower_legs_thighs.density_01 = app_spec.body_hair.lower_legs_thighs.density_01;
+          custom_body_hair.lower_legs_thighs.length_mm = app_spec.body_hair.lower_legs_thighs.length_mm;
+          custom_body_hair.lower_legs_thighs.coarseness_um = app_spec.body_hair.lower_legs_thighs.coarseness_um;
+          custom_body_hair.chest_abdomen.density_01 = app_spec.body_hair.chest_abdomen.density_01;
+          custom_body_hair.chest_abdomen.length_mm = app_spec.body_hair.chest_abdomen.length_mm;
+          custom_body_hair.chest_abdomen.coarseness_um = app_spec.body_hair.chest_abdomen.coarseness_um;
+          custom_body_hair.back_lumbar.density_01 = app_spec.body_hair.back_lumbar.density_01;
+          custom_body_hair.back_lumbar.length_mm = app_spec.body_hair.back_lumbar.length_mm;
+          custom_body_hair.back_lumbar.coarseness_um = app_spec.body_hair.back_lumbar.coarseness_um;
+          custom_body_hair.eyebrows.density_scale = std::clamp(app_spec.body_hair.eyebrows.density_01 / 0.72f, 0.0f, 2.0f);
+          custom_body_hair.eyebrows.thickness_scale = std::clamp(0.40f + 1.20f * app_spec.body_hair.eyebrows.thickness_01, 0.35f, 2.0f);
+          custom_body_hair.eyebrows.arch_height_bias = (app_spec.body_hair.eyebrows.arch_height_01 - 0.50f) * 2.0f;
+          custom_body_hair.eyebrows.tail_extent_01 = app_spec.body_hair.eyebrows.tail_length_01;
+          custom_body_hair.eyelashes.density_scale = std::clamp(app_spec.body_hair.eyelashes.density_01 / 0.72f, 0.0f, 2.0f);
+          custom_body_hair.eyelashes.length_scale = std::clamp(app_spec.body_hair.eyelashes.upper_length_mm / 9.5f, 0.35f, 2.0f);
+          custom_body_hair.eyelashes.curl_scale = std::clamp(0.35f + 1.18f * app_spec.body_hair.eyelashes.curl_01, 0.25f, 2.0f);
+          custom_body_hair.vellus.facial_density_scale = std::clamp(app_spec.body_hair.facial_vellus_01 / 0.35f, 0.0f, 2.0f);
+        }
+        bs::anatomy::ScopedBodyHairParamsOverride bh_guard(has_app_ov ? &custom_body_hair : nullptr);
         const auto hrep = bs::anatomy::attach_hair_to_skeleton(sk, g, gt_inst, hopt);
         active_hair_uniforms = hrep.shader;
         std::printf("[bs_studio_render] Attached Stage 3/4.12 Physical Hair (%s, style=%u, scalp=%zu, brow=%zu, lash=%zu, beard=%zu, vellus=%zu, xpbd=%zu, strain=%.2f%%): %zu tris\n",

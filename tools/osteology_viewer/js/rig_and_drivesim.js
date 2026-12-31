@@ -1059,6 +1059,12 @@ function updateDriveSimCockpitGpu(meta) {
   cockpitGpu.numIndices = idx.length;
 }
 
+function tickRealtimeRigPose(dt) {
+  if (typeof window !== "undefined" && typeof window.bsRealtimeActionTick === "function") {
+    window.bsRealtimeActionTick(dt);
+  }
+}
+
 // Forward kinematics for the 20-joint C++26 CT rig with interpolated Sex & Age joint pivots,
 // continuous 12-station White & Panjabi spinal distribution, Codman 2:1 scapulo-humeral rhythm,
 // parametric DriveSim multi-vehicle IK + 38-bone 5-finger wrapping, and physical floor contact grounding!
@@ -1076,12 +1082,40 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
     return { packed, spinePacked, spineBounds, spineZ, mats, worldPivots };
   }
 
+  const rtActive = (typeof window !== "undefined" && typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive());
+  const aptWorld = (typeof window !== "undefined" && window.bsApartmentWorld && typeof window.bsApartmentWorld.isEnabled === "function" && window.bsApartmentWorld.isEnabled())
+    ? window.bsApartmentWorld : null;
+  const aptPoseOv = (!rtActive && aptWorld && typeof aptWorld.getPoseOverride === "function")
+    ? aptWorld.getPoseOverride() : null;
+  const aptOvActive = Boolean(aptPoseOv && aptPoseOv.active);
   const preset = POSE_PRESETS[state.poseName] || POSE_PRESETS.standing;
-  const isDriveSim = (preset.anim === "drivesim" && m.key === "FullSkeleton206");
-  const anim = state.playing ? preset.anim : "none";
+  const isDriveSim = (!rtActive && !aptOvActive && preset.anim === "drivesim" && m.key === "FullSkeleton206");
+  const anim = (!rtActive && !aptOvActive && state.playing) ? preset.anim : "none";
   const effEuler = state.jointEuler.map(e => [e[0], e[1], e[2]]);
-  let rootTx = 0, rootTy = state.rootY, rootTz = 0;
+  const rtOff = (rtActive && typeof window.bsRealtimeActionRootOffset === "function") ? window.bsRealtimeActionRootOffset() : null;
+  let rootTx = rtOff ? rtOff[0] : 0, rootTy = state.rootY, rootTz = rtOff ? rtOff[2] : 0;
   let rootRx = state.rootRot[0], rootRy = state.rootRot[1], rootRz = state.rootRot[2];
+  let aptFallbackAirY = 0.0;
+  if (aptOvActive) {
+    if (Array.isArray(aptPoseOv.rootRot) && aptPoseOv.rootRot.length >= 3) {
+      rootRx = aptPoseOv.rootRot[0] || 0; rootRy = aptPoseOv.rootRot[1] || 0; rootRz = aptPoseOv.rootRot[2] || 0;
+    }
+    const oj = aptPoseOv.jointEuler;
+    if (oj) {
+      for (const k in oj) {
+        const ji = parseInt(k, 10), v = oj[k];
+        if (ji >= 0 && ji < NUM_JOINTS && Array.isArray(v) && v.length >= 3) {
+          effEuler[ji] = [v[0] || 0, v[1] || 0, v[2] || 0];
+        }
+      }
+    }
+    const sy = Number.isFinite(aptPoseOv.seatY) ? aptPoseOv.seatY : 0;
+    if (sy > 0.001) {
+      const ap = typeof aptWorld.getPhysiologyState === "function" ? aptWorld.getPhysiologyState() : null;
+      const seated = ap ? ap.seatedObject : null;
+      aptFallbackAirY = (seated === "bed" || seated === "pullup_bar" || seated === "yoga_mat") ? sy : Math.max(0.0, sy - 0.43);
+    }
+  }
 
   // Interpolate exact 3D anatomical pivots smoothly with sexMorph & ageMorph!
   const pivots = m.rig.map(j => [
@@ -1092,7 +1126,7 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
 
   // Subtle physiological breathing on Thorax + Clavicles (damped by rigid Ankylosing Spondylitis!)
   const pathoImp = getPathologyImpact();
-  const breathWave = (state.breathing && state.playing) ? (Math.sin(tSec * 1.65) * pathoImp.spinalRom) : 0.0;
+  const breathWave = (!rtActive && state.breathing && state.playing) ? (Math.sin(tSec * 1.65) * pathoImp.spinalRom) : 0.0;
   if (!isDriveSim && breathWave !== 0.0) {
     effEuler[2][0] += breathWave * 1.3;
     effEuler[6][2] += breathWave * 1.1;
@@ -1793,7 +1827,8 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
       if (wy < minContactY) minContactY = wy;
     }
     if (minContactY < 1e8) floorSnapY = -minContactY;
-    hier = evalHierarchy(floorSnapY);
+    const rtAirY = (rtActive && typeof window.bsRealtimeActionAirY === "function") ? window.bsRealtimeActionAirY() : aptFallbackAirY;
+    hier = evalHierarchy(floorSnapY + rtAirY);
   }
 
   // Apply True Anatomical Kapandji Pronation: Radius orbits anteriorly over Ulna around `(RadHead -> UlnHead)`

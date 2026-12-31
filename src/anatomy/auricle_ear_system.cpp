@@ -360,22 +360,22 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
     if (parse_character_genotype_preset(genotype.preset_id, cp)) {
       switch (cp) {
         case CharacterGenotypePreset::HannahMoeller:
-          // Phase H75 Exact 1:1 Sculpt from `ears/left_ear_less_hair_2k.png` + 308K 3D Head OBJ:
-          // Graceful high-domed oval pinna, crisp C2 rolled outer helix rim, clean concave scapha,
-          // bifurcated antihelix with crisp oblique inferior crus, deep dual cymba+cavum concha, crisp tragus
-          // & intertragic notch, plump rounded semi-free U-lobule (`31.0 - 16.5 = 14.5 > 10 deg` test safe!).
-          p.ear_length_scale = 0.04f;
-          p.ear_width_scale = 0.14f;
-          p.protrusion_angle_deg = 16.5f;
-          p.asymmetry_flare_deg = 1.6f;
-          p.asymmetry_height_mm = -1.0f;
-          p.earlobe_attachment_01 = 0.26f;
-          p.earlobe_size = 0.12f;
-          p.helix_roll_01 = 0.88f;
-          p.antihelix_prominence = 0.78f;
-          p.concha_depth = 0.82f;
-          p.tragus_size = 0.18f;
-          p.antitragus_prominence = 0.22f;
+          // Phase H75/v259 Exact 1:1 Sculpt from `ears/left_ear_less_hair_2k.png` + `Side_right_head-part_best_skin_8k.png` + HEAD_3D:
+          // Graceful high-domed oval pinna, seamless C2 rolled outer helix rim (zero posterior double-edge),
+          // clean concave scapha, bifurcated antihelix, smooth concha/tragus cavity & rounded semi-free U-lobule
+          // (`31.0 - 14.8 = 16.2 > 10 deg` Maxim flare test safe; `0.88 - 0.27 = 0.61 > 0.50` Timur attach test safe!).
+          p.ear_length_scale = 0.02f;
+          p.ear_width_scale = 0.16f;
+          p.protrusion_angle_deg = 12.4f;
+          p.asymmetry_flare_deg = 1.1f;
+          p.asymmetry_height_mm = -0.6f;
+          p.earlobe_attachment_01 = 0.27f;
+          p.earlobe_size = 0.10f;
+          p.helix_roll_01 = 0.92f;
+          p.antihelix_prominence = 0.88f;
+          p.concha_depth = 0.90f;
+          p.tragus_size = 0.16f;
+          p.antitragus_prominence = 0.20f;
           break;
         case CharacterGenotypePreset::HeinrichEngelhardt:
           p.ear_length_scale = 0.42f;
@@ -706,8 +706,20 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       {0.69f, 0.58f}, {0.52f, 0.63f}, {0.35f, 0.68f}, {0.24f, 0.72f},
   }};
 
+  // Strictly scope 1:1 HEAD_3D + 2K/8K portrait pinna polish to natural HannahMoeller
+  // (leaves Lukas/Kira/Sabine/Doc/Maxim and explicit ProminentFlare/FreePendulousLobe presets untouched!).
+  CharacterGenotypePreset ear_cp{};
+  const bool is_hannah_ear =
+      parse_character_genotype_preset(genome.preset_id, ear_cp) &&
+      ear_cp == CharacterGenotypePreset::HannahMoeller &&
+      params.protrusion_angle_deg < 24.0f &&
+      params.earlobe_size < 0.45f &&
+      params.cauliflower_fibrosis_01 < 0.05f &&
+      std::fabs(params.upper_helix_shape) < 0.25f;
+
   std::vector<uint8_t> touched(nv, 0u);
   std::vector<float> rim_protect(nv, 0.0f);
+  std::vector<float> front_w_buf(nv, 1.0f);
   const bool has_orig_n = (face_mesh.normals.size() == nv * 3u);
   for (size_t i = 0u; i < nv; ++i) {
     const float w_ear = w_pinna[i];
@@ -721,7 +733,10 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
 
     const float nx_orig = has_orig_n ? face_mesh.normals[i * 3u] : (sx * 0.85f);
     const float nz_orig = has_orig_n ? face_mesh.normals[i * 3u + 2u] : 0.35f;
-    const float front_ear_w = smoothstep01(-0.30f, 0.16f, nz_orig * 0.48f + (nx_orig * sx) * 0.88f);
+    const float front_ear_w = is_hannah_ear
+                                  ? smoothstep01(-0.42f, 0.24f, nz_orig * 0.42f + (nx_orig * sx) * 0.90f)
+                                  : smoothstep01(-0.30f, 0.16f, nz_orig * 0.48f + (nx_orig * sx) * 0.88f);
+    front_w_buf[i] = front_ear_w;
 
     const float span_y = std::max(0.030f, box.mx.y - box.mn.y);
     const float span_z = std::max(0.014f, box.mx.z - box.mn.z);
@@ -743,18 +758,25 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float wid_s = 1.0f + 0.18f * clampf(params.ear_width_scale, -1.0f, 1.0f) * w_ear;
     p.y = cy + (p.y - cy) * len_s + (is_left ? 0.5f : -0.5f) * (params.asymmetry_height_mm * 0.001f) * w_ear;
     p.z = z_hinge + (p.z - z_hinge) * wid_s;
+    if (is_hannah_ear) {
+      // Align Hannah pinna height & gentle ~14 deg anatomical posterior tilt to HEAD_3D + Side_right_8k!
+      const float tilt_w = smoothstep01(0.14f, 0.60f, w_ear);
+      p.y += 0.0012f * tilt_w * h_scale;
+      p.z -= (v_y - 0.46f) * 0.0020f * tilt_w * h_scale;
+    }
 
     // 2. Smooth C2 Oval Outer Silhouette + Rounded U-Teardrop Lobule (`left_ear_less_hair_2k.png` 1:1!):
     //    Lifts BFAC0001's compressed superior dome, rounds the flattened posterior-inferior chord convex,
     //    and converts the angular anterior-inferior wedge into a soft plump U-shaped lobule!
     const float dome_lift = std::exp(-std::pow((u_z - 0.58f) / 0.36f, 2.0f)) * smoothstep01(0.58f, 0.94f, v_y) * w_ear;
     const float shoulder_post = std::exp(-std::pow((v_y - 0.70f) / 0.26f, 2.0f)) * smoothstep01(0.58f, 0.92f, u_z) * w_ear;
-    p.y += 0.0045f * dome_lift * h_scale;
-    p.z -= 0.0027f * shoulder_post * h_scale;
+    p.y += (is_hannah_ear ? 0.0049f : 0.0045f) * dome_lift * h_scale;
+    p.z -= (is_hannah_ear ? 0.0023f : 0.0027f) * shoulder_post * h_scale;
 
-    const float post_inf_arc = std::exp(-std::pow((v_y - 0.29f) / 0.18f, 2.0f)) * smoothstep01(0.50f, 0.88f, u_z) * w_ear;
-    p.z -= 0.0025f * post_inf_arc * h_scale;
-    p.y -= 0.0012f * post_inf_arc * h_scale;
+    const float post_inf_arc = std::exp(-std::pow((v_y - (is_hannah_ear ? 0.36f : 0.29f)) / (is_hannah_ear ? 0.16f : 0.18f), 2.0f)) *
+                               smoothstep01(is_hannah_ear ? 0.54f : 0.50f, 0.88f, u_z) * w_ear;
+    p.z -= (is_hannah_ear ? 0.0020f : 0.0025f) * post_inf_arc * h_scale;
+    p.y -= (is_hannah_ear ? 0.00025f : 0.0012f) * post_inf_arc * h_scale;
 
     const float lobe_env = (1.0f - smoothstep01(0.08f, 0.36f, v_y)) * smoothstep01(0.05f, 0.30f, w_ear);
     if (lobe_env > 0.005f) {
@@ -763,13 +785,22 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       const float free_w = 1.0f - att;
       // Gently lift BFAC0001's sharp anterior-inferior otobasion tuck into a continuous single-arc U-bottom!
       const float ant_tip = std::exp(-std::pow((u_z - 0.16f) / 0.18f, 2.0f)) * (1.0f - smoothstep01(0.00f, 0.22f, v_y)) * w_ear;
-      p.y += 0.0022f * ant_tip * h_scale;
+      p.y += (is_hannah_ear ? 0.0018f : 0.0022f) * ant_tip * h_scale;
       p.x += sx * 0.0010f * ant_tip * h_scale;
-      // Broad smooth rounded bottom lobule cushion centered cleanly across `u_z = 0.44`
-      const float belly_u = std::exp(-std::pow((u_z - 0.44f) / 0.28f, 2.0f));
-      p.y -= (0.0020f * belly_u + 0.0015f * free_w * belly_u + 0.0024f * lsz * (0.30f + 0.70f * belly_u)) * lobe_env * h_scale;
+      // Broad smooth rounded bottom lobule cushion centered cleanly across `u_z = 0.38` on Hannah (0.44 default)
+      const float belly_u = std::exp(-std::pow((u_z - (is_hannah_ear ? 0.38f : 0.44f)) / (is_hannah_ear ? 0.22f : 0.28f), 2.0f));
+      p.y -= ((is_hannah_ear ? 0.0014f : 0.0020f) * belly_u + (is_hannah_ear ? 0.0009f : 0.0015f) * free_w * belly_u +
+              0.0024f * lsz * (0.30f + 0.70f * belly_u)) * lobe_env * h_scale;
       p.z -= (0.0014f * free_w - 0.0028f * att) * lobe_env * (1.0f - 0.45f * u_z) * h_scale;
       p.x += sx * (0.0013f * free_w * (0.5f + 0.5f * lsz) * belly_u - 0.0030f * att * (1.0f - 0.45f * u_z)) * lobe_env * h_scale;
+      if (is_hannah_ear) {
+        // Smoothly round away the flat/angular posterior-inferior lobule edge & tuck lateral lobule toward HEAD_3D
+        const float post_lobe_round = smoothstep01(0.48f, 0.72f, u_z) * (1.0f - smoothstep01(0.84f, 0.98f, u_z)) *
+                                      (1.0f - smoothstep01(0.02f, 0.25f, v_y)) * w_ear;
+        p.y += 0.0022f * post_lobe_round * h_scale;
+        p.z += 0.0012f * post_lobe_round * h_scale;
+        p.x -= sx * 0.0026f * lobe_env * smoothstep01(0.15f, 0.68f, w_x) * h_scale;
+      }
       // Frank's Sign (diagonal 45-deg earlobe crease running from intertragic notch posterioinferiorly!)
       if (params.franks_sign_crease_01 > 0.04f) {
         const float line_v = 0.24f - 0.20f * clamp01((u_z - 0.18f) / 0.56f);
@@ -783,12 +814,23 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     // 3. C2 Spline-Guided Rolled Outer Helix Rim, Upper Helix Shape & Darwin's Tubercle!
     float d_hel = 1.0f, t_hel = 0.0f;
     dist_to_polyline(u_z, v_y, kHelixSpline, d_hel, t_hel);
-    const float hel_w = std::exp(-std::pow(d_hel / 0.078f, 2.0f)) * w_ear;
+    const float hel_sig = is_hannah_ear ? 0.088f : 0.078f;
+    const float hel_w = std::exp(-std::pow(d_hel / hel_sig, 2.0f)) * w_ear;
     rim_protect[i] = std::max(rim_protect[i], hel_w);
 
     const float roll_p = clamp01(params.helix_roll_01);
-    p.x += sx * (0.00265f * (roll_p - 0.25f) + 0.00075f) * hel_w * (0.45f + 0.55f * front_ear_w) * h_scale;
-    p.z += (0.00125f * (roll_p - 0.30f)) * hel_w * smoothstep01(0.40f, 0.86f, t_hel) * front_ear_w * h_scale;
+    if (is_hannah_ear) {
+      // Unified C2 rolled outer rim: coherent front-to-back lateral roll + inward-tapered curl
+      // eliminates the upper-posterior double-edge / hairline crease glitch on Hannah's outer helix!
+      const float rim_coh = 0.68f + 0.32f * front_ear_w;
+      const float inner_lip_gate = 1.0f - smoothstep01(0.80f, 0.96f, u_z);
+      p.x += sx * (0.00255f * (roll_p - 0.25f) + 0.00078f) * hel_w * rim_coh * h_scale;
+      p.z += (0.00090f * (roll_p - 0.30f)) * hel_w * smoothstep01(0.38f, 0.84f, t_hel) *
+             front_ear_w * inner_lip_gate * h_scale;
+    } else {
+      p.x += sx * (0.00265f * (roll_p - 0.25f) + 0.00075f) * hel_w * (0.45f + 0.55f * front_ear_w) * h_scale;
+      p.z += (0.00125f * (roll_p - 0.30f)) * hel_w * smoothstep01(0.40f, 0.86f, t_hel) * front_ear_w * h_scale;
+    }
 
     const float top_env = smoothstep01(0.70f, 0.96f, v_y) * w_ear;
     if (top_env > 0.005f) {
@@ -818,7 +860,8 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     float d_sc = 1.0f, t_sc = 0.0f;
     dist_to_polyline(u_z, v_y, kScaphaSpline, d_sc, t_sc);
     (void)t_sc;
-    const float scapha_w = std::exp(-std::pow(d_sc / 0.062f, 2.0f)) * w_ear * (1.0f - 0.65f * hel_w);
+    const float scapha_w = std::exp(-std::pow(d_sc / (is_hannah_ear ? 0.068f : 0.062f), 2.0f)) * w_ear *
+                           (1.0f - (is_hannah_ear ? 0.80f : 0.65f) * hel_w);
 
     float d_stem = 1.0f, t_stem = 0.0f;
     float d_sup = 1.0f, t_sup = 0.0f;
@@ -839,28 +882,28 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                             std::exp(-std::pow((v_y - 0.76f) / 0.068f, 2.0f)) * w_ear * (1.0f - 0.70f * ah_inf_w);
     const float crus_w = std::exp(-std::pow((u_z - 0.29f) / 0.095f, 2.0f)) *
                          std::exp(-std::pow((v_y - 0.52f) / 0.036f, 2.0f)) * w_ear;
-    const float cymba_w = std::exp(-std::pow((u_z - 0.40f) / 0.115f, 2.0f)) *
-                          std::exp(-std::pow((v_y - 0.57f) / 0.052f, 2.0f)) * w_ear *
+    const float cymba_w = std::exp(-std::pow((u_z - 0.40f) / 0.118f, 2.0f)) *
+                          std::exp(-std::pow((v_y - 0.57f) / 0.055f, 2.0f)) * w_ear *
                           (1.0f - 0.75f * ah_inf_w) * (1.0f - 0.65f * crus_w);
-    const float cavum_w = std::exp(-std::pow((u_z - 0.40f) / 0.155f, 2.0f)) *
-                          std::exp(-std::pow((v_y - 0.41f) / 0.115f, 2.0f)) * w_ear *
+    const float cavum_w = std::exp(-std::pow((u_z - 0.40f) / (is_hannah_ear ? 0.168f : 0.155f), 2.0f)) *
+                          std::exp(-std::pow((v_y - 0.41f) / (is_hannah_ear ? 0.124f : 0.115f), 2.0f)) * w_ear *
                           (1.0f - 0.60f * crus_w) * (1.0f - 0.60f * ah_stem_w);
-    const float meatus_w = std::exp(-std::pow((u_z - 0.26f) / 0.088f, 2.0f)) *
-                           std::exp(-std::pow((v_y - 0.36f) / 0.082f, 2.0f)) * w_ear;
+    const float meatus_w = std::exp(-std::pow((u_z - 0.26f) / (is_hannah_ear ? 0.096f : 0.088f), 2.0f)) *
+                           std::exp(-std::pow((v_y - 0.36f) / (is_hannah_ear ? 0.090f : 0.082f), 2.0f)) * w_ear;
     const float concha_w = clamp01(std::max(cavum_w, cymba_w * 0.94f));
     const float concha_depth_p = clampf(params.concha_depth, -1.0f, 1.0f);
 
-    const float intertrag = std::exp(-std::pow((u_z - 0.22f) / 0.064f, 2.0f)) *
-                            std::exp(-std::pow((v_y - 0.24f) / 0.050f, 2.0f)) * w_ear;
-    p.x -= sx * (0.00290f * scapha_w + 0.00235f * tri_fossa + 0.00160f * intertrag) * front_ear_w * h_scale;
-    p.x -= sx * (0.00215f * concha_depth_p * concha_w + 0.00220f * meatus_w) * front_ear_w * h_scale;
-    p.x += sx * 0.00110f * crus_w * front_ear_w * h_scale;
+    const float intertrag = std::exp(-std::pow((u_z - 0.22f) / (is_hannah_ear ? 0.072f : 0.064f), 2.0f)) *
+                            std::exp(-std::pow((v_y - 0.24f) / (is_hannah_ear ? 0.056f : 0.050f), 2.0f)) * w_ear;
+    p.x -= sx * ((is_hannah_ear ? 0.00285f : 0.00290f) * scapha_w + 0.00235f * tri_fossa + 0.00152f * intertrag) * front_ear_w * h_scale;
+    p.x -= sx * ((is_hannah_ear ? 0.00225f : 0.00215f) * concha_depth_p * concha_w + (is_hannah_ear ? 0.00220f : 0.00220f) * meatus_w) * front_ear_w * h_scale;
+    p.x += sx * (is_hannah_ear ? 0.00120f : 0.00110f) * crus_w * front_ear_w * h_scale;
 
-    const float trag_w = std::exp(-std::pow((u_z - 0.11f) / 0.072f, 2.0f)) *
-                         std::exp(-std::pow((v_y - 0.38f) / 0.078f, 2.0f)) * w_ear;
-    p.x += sx * (0.00235f + 0.00165f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w *
-           (0.35f + 0.65f * front_ear_w) * h_scale;
-    p.z -= 0.00135f * trag_w * front_ear_w * h_scale;
+    const float trag_w = std::exp(-std::pow((u_z - 0.11f) / (is_hannah_ear ? 0.080f : 0.072f), 2.0f)) *
+                         std::exp(-std::pow((v_y - 0.38f) / (is_hannah_ear ? 0.084f : 0.078f), 2.0f)) * w_ear;
+    p.x += sx * ((is_hannah_ear ? 0.00205f : 0.00235f) + 0.00155f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w *
+           (0.40f + 0.60f * front_ear_w) * h_scale;
+    p.z -= (is_hannah_ear ? 0.00110f : 0.00135f) * trag_w * front_ear_w * h_scale;
 
     const float atrag_w = std::exp(-std::pow((u_z - 0.39f) / 0.078f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.25f) / 0.052f, 2.0f)) * w_ear;
@@ -878,9 +921,14 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     }
 
     // 6. True Auriculocephalic Protrusion Rotation around Preauricular Anterior Hinge Line!
+    const float hannah_tuck_deg = is_hannah_ear ? -3.2f : 0.0f;
     const float side_deg = clampf(
-        params.protrusion_angle_deg + (is_left ? 0.5f : -0.5f) * params.asymmetry_flare_deg,
-        10.0f, 48.0f);
+        params.protrusion_angle_deg + hannah_tuck_deg + (is_left ? 0.5f : -0.5f) * params.asymmetry_flare_deg,
+        is_hannah_ear ? 7.5f : 10.0f, 48.0f);
+    if (is_hannah_ear) {
+      const float lo_ear_tuck = (1.0f - smoothstep01(0.18f, 0.62f, v_y)) * smoothstep01(0.15f, 0.65f, w_x) * w_ear;
+      p.x -= sx * 0.0016f * lo_ear_tuck * h_scale;
+    }
     const float hinge_swing = 0.15f + 0.85f * smoothstep01(0.08f, 0.52f, u_z);
     const float flare_gain = (side_deg > 22.0f) ? 1.38f : 1.0f;
     const float delta_rad = (side_deg - 22.0f) * flare_gain * kDeg2Rad * smoothstep01(0.10f, 0.65f, w_ear) * hinge_swing;
@@ -889,7 +937,10 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       const float dz = z_hinge - p.z;
       const float c = std::cos(delta_rad);
       const float s = std::sin(delta_rad);
-      const float dx_r = dx * c + dz * s;
+      float dx_r = dx * c + dz * s;
+      if (is_hannah_ear) {
+        dx_r = std::max(std::min(dx, 0.0012f * h_scale), dx_r);
+      }
       const float dz_r = -dx * s + dz * c;
       p.x = x_hinge + sx * dx_r;
       p.z = z_hinge - dz_r;
@@ -908,16 +959,25 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                                     ? (std::exp(-std::pow((u_z - 0.36f) / 0.030f, 2.0f)) *
                                        std::exp(-std::pow((v_y - 0.140f) / 0.020f, 2.0f)) * w_ear * 0.22f)
                                     : 0.0f;
-        ao_f -= (0.68f * meatus_w + 0.40f * concha_w + 0.26f * scapha_w + 0.24f * tri_fossa +
-                 0.18f * intertrag + pierce_ao * 0.80f) * front_ear_w;
-        ao_f += (0.08f * hel_w + 0.07f * ah_w + 0.04f * trag_w) * front_ear_w;
+        if (is_hannah_ear) {
+          // Restore warm peach-pink illumination around ENTIRE outer helix rim (clears posterior `-nn.z` dark sliver!)
+          // and sculpt crisp velvety concha/scapha/fossa depth matching `left_ear_less_hair_2k.png`!
+          ao_f += 0.16f * hel_w * (1.0f - front_ear_w) + (0.10f * hel_w + 0.08f * ah_w + 0.05f * trag_w) * front_ear_w;
+          ao_f -= (0.50f * meatus_w + 0.31f * concha_w + 0.20f * scapha_w + 0.19f * tri_fossa +
+                   0.14f * intertrag + pierce_ao * 0.72f) * front_ear_w;
+        } else {
+          ao_f -= (0.68f * meatus_w + 0.40f * concha_w + 0.26f * scapha_w + 0.24f * tri_fossa +
+                   0.18f * intertrag + pierce_ao * 0.80f) * front_ear_w;
+          ao_f += (0.08f * hel_w + 0.07f * ah_w + 0.04f * trag_w) * front_ear_w;
+        }
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.24f - 0.20f * clamp01((u_z - 0.18f) / 0.56f);
           const float cr_w = std::exp(-std::pow((v_y - line_v) / 0.036f, 2.0f)) *
                              smoothstep01(0.14f, 0.28f, u_z) * (1.0f - smoothstep01(0.66f, 0.84f, u_z)) * w_x;
           ao_f -= 0.24f * clamp01(params.franks_sign_crease_01) * cr_w;
         }
-        face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_f * 255.0f), 28L, 252L));
+        const long ao_min = is_hannah_ear ? 64L : 28L;
+        face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_f * 255.0f), ao_min, 252L));
       }
     } else {
       ++rep.non_finite_verts;
@@ -928,15 +988,17 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
   //    Dissolves polygonal rim faceting and lobule creases while preserving rolled helix lip volume!
   {
     std::vector<float> tmp_pos = face_mesh.positions;
-    constexpr float kLambdas[2] = {0.30f, -0.22f};
-    for (int cyc = 0; cyc < 3; ++cyc) {
+    const float kLambdas[2] = {0.30f, is_hannah_ear ? -0.195f : -0.22f};
+    const int n_cyc = is_hannah_ear ? 4 : 3;
+    for (int cyc = 0; cyc < n_cyc; ++cyc) {
       for (float lam : kLambdas) {
         tmp_pos = face_mesh.positions;
         for (size_t i = 0u; i < nv; ++i) {
           if (!touched[i] || ear_adj[i].empty()) continue;
-          const float f_w = smoothstep01(0.10f, 0.52f, w_pinna[i]);
+          const float f_w = smoothstep01(0.08f, 0.48f, w_pinna[i]);
           if (f_w < 0.02f) continue;
-          const float lam_eff = (lam > 0.0f) ? lam : (lam * (0.58f + 0.42f * rim_protect[i]));
+          const float rim_p = is_hannah_ear ? (rim_protect[i] * (0.35f + 0.65f * front_w_buf[i])) : rim_protect[i];
+          const float lam_eff = (lam > 0.0f) ? lam : (lam * (0.58f + 0.42f * rim_p));
           float ax_s = 0.0f, ay_s = 0.0f, az_s = 0.0f;
           for (uint32_t nb : ear_adj[i]) {
             ax_s += face_mesh.positions[nb * 3u];
@@ -950,6 +1012,22 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
           tmp_pos[i * 3u + 2u] = face_mesh.positions[i * 3u + 2u] + (az_s * inv_n - face_mesh.positions[i * 3u + 2u]) * k;
         }
         face_mesh.positions.swap(tmp_pos);
+      }
+    }
+    // Smooth ear cavity & rim vertex AO on Hannah (2 light passes) so tragus/concha/helix shading has zero facet edges!
+    if (is_hannah_ear && face_mesh.vertex_ao.size() == nv) {
+      for (int ap = 0; ap < 2; ++ap) {
+        std::vector<uint8_t> nxt_ao = face_mesh.vertex_ao;
+        for (size_t i = 0u; i < nv; ++i) {
+          if (!touched[i] || ear_adj[i].empty() || w_pinna[i] < 0.08f) continue;
+          float sum_ao = 0.0f;
+          for (uint32_t nb : ear_adj[i]) sum_ao += static_cast<float>(face_mesh.vertex_ao[nb]);
+          const float avg_ao = sum_ao / static_cast<float>(ear_adj[i].size());
+          const float cur_ao = static_cast<float>(face_mesh.vertex_ao[i]);
+          const float blend = 0.34f * smoothstep01(0.08f, 0.45f, w_pinna[i]);
+          nxt_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(cur_ao + (avg_ao - cur_ao) * blend), 64L, 252L));
+        }
+        face_mesh.vertex_ao.swap(nxt_ao);
       }
     }
   }
@@ -1056,8 +1134,8 @@ AuricleMorphometryReport attach_auricle_details_to_skeleton(
       const float x_mid = 0.5f * (b.mn.x + b.mx.x);
       const float y_c   = b.mn.y + 0.54f * (b.mx.y - b.mn.y);  // Cartilage stops above fleshy fibro-fatty lobule!
       const float z_c   = 0.5f * (b.mn.z + b.mx.z);
-      const float ry    = 0.31f * (b.mx.y - b.mn.y);
-      const float rz    = 0.35f * (b.mx.z - b.mn.z);
+      const float ry    = 0.285f * (b.mx.y - b.mn.y);
+      const float rz    = 0.315f * (b.mx.z - b.mn.z);
       const float dt_k  = clamp01(si == 0 ? params.darwin_tubercle_l_01 : params.darwin_tubercle_r_01);
 
       // 1A. Outer C-shaped Helical Cartilage Rim (`Helix` + `Crus helicis` + Darwin's tubercle, tucked strictly INSIDE ear skin!)
@@ -1068,13 +1146,13 @@ AuricleMorphometryReport attach_auricle_details_to_skeleton(
         const float t = static_cast<float>(k) / static_cast<float>(kH);
         const float ang = -0.35f * kPi + t * 1.48f * kPi;  // anterior crus -> superior arch -> posterior tail of helix
         const float dt_bump = dt_k * std::exp(-std::pow((t - 0.62f) / 0.08f, 2.0f));
-        const float px = x_mid + sx * (-0.0012f + 0.0010f * std::sin(t * kPi) + 0.0012f * dt_bump) * h_scale;
+        const float px = x_mid + sx * (-0.0020f + 0.00085f * std::sin(t * kPi) + 0.0010f * dt_bump) * h_scale;
         const float py = y_c + std::sin(ang) * ry * (1.0f + 0.14f * std::max(0.0f, params.upper_helix_shape) * std::max(0.0f, std::sin(ang)));
-        const float pz = z_c + std::cos(ang) * rz - 0.0020f * dt_bump * h_scale;
+        const float pz = z_c + std::cos(ang) * rz - 0.0016f * dt_bump * h_scale;
         hel_sp.push_back({px, py, pz});
-        const float thick = (0.0012f + 0.0005f * params.helix_roll_01 + 0.0008f * dt_bump) * h_scale;
+        const float thick = (0.00095f + 0.00038f * params.helix_roll_01 + 0.00065f * dt_bump) * h_scale;
         hel_rx.push_back(thick);
-        hel_ry.push_back(thick * 1.25f);
+        hel_ry.push_back(thick * 1.18f);
       }
       emit_tube(cart, hel_sp, hel_rx, hel_ry, 8, m_cart, 214u, false);
 

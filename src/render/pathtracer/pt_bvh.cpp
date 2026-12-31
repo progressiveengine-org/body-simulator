@@ -2,6 +2,7 @@
 /**
  * Phase RT1: 8-Bin Surface Area Heuristic (SAH) Flat BVH Builder & Watertight Ray-Triangle Traversal.
  */
+#include "core/parallel_for.h"
 #include "render/pathtracer/pt_environments.h"
 #include "render/pathtracer/pt_math_bvh.h"
 
@@ -37,23 +38,28 @@ struct SahBin {
   uint32_t count = 0u;
 };
 
-void build_bvh_recursive(
-    PtScene& sc,
+// Single-node 8-bin SAH split and in-place Hoare partition.
+// Returns true and outputs child indices `(out_left, out_right)` if split, false if leaf.
+bool split_bvh_node(
+    std::vector<PtBvhNode>& nodes,
+    std::vector<uint32_t>& tri_indices,
     const std::vector<V3>& centroids,
     const std::vector<Aabb>& tri_aabbs,
-    uint32_t node_idx) {
-  PtBvhNode& node = sc.nodes[node_idx];
+    uint32_t node_idx,
+    uint32_t& out_left,
+    uint32_t& out_right) {
+  PtBvhNode& node = nodes[node_idx];
   Aabb nb{};
   Aabb cb{};
   for (uint32_t i = 0u; i < node.tri_count; ++i) {
-    const uint32_t ti = sc.tri_indices[node.left_first + i];
+    const uint32_t ti = tri_indices[node.left_first + i];
     nb.grow(tri_aabbs[ti]);
     cb.grow(centroids[ti]);
   }
   node.bmin = {nb.mn.x, nb.mn.y, nb.mn.z};
   node.bmax = {nb.mx.x, nb.mx.y, nb.mx.z};
 
-  if (node.tri_count <= 4u) return;
+  if (node.tri_count <= 4u) return false;
 
   // 8-bin Surface Area Heuristic split search across all 3 axes
   constexpr int kBins = 8;
@@ -71,7 +77,7 @@ void build_bvh_recursive(
     SahBin bins[kBins]{};
     const float scale = static_cast<float>(kBins) / span;
     for (uint32_t i = 0u; i < node.tri_count; ++i) {
-      const uint32_t ti = sc.tri_indices[node.left_first + i];
+      const uint32_t ti = tri_indices[node.left_first + i];
       const V3& c = centroids[ti];
       const float cv = (axis == 0) ? c.x : ((axis == 1) ? c.y : c.z);
       const int bi = std::clamp(static_cast<int>((cv - cmin_a[axis]) * scale), 0, kBins - 1);
@@ -108,43 +114,135 @@ void build_bvh_recursive(
     }
   }
 
-  if (best_axis < 0) return;
+  if (best_axis < 0) return false;
 
   // In-place Hoare partition around SAH split plane
   uint32_t i = node.left_first;
   uint32_t j = node.left_first + node.tri_count - 1u;
   while (i <= j) {
-    const V3& c = centroids[sc.tri_indices[i]];
+    const V3& c = centroids[tri_indices[i]];
     const float cv = (best_axis == 0) ? c.x : ((best_axis == 1) ? c.y : c.z);
     if (cv < best_split) {
       ++i;
     } else {
-      std::swap(sc.tri_indices[i], sc.tri_indices[j]);
+      std::swap(tri_indices[i], tri_indices[j]);
       if (j == 0u) break;
       --j;
     }
   }
   const uint32_t left_count = i - node.left_first;
-  if (left_count == 0u || left_count == node.tri_count) return;
+  if (left_count == 0u || left_count == node.tri_count) return false;
 
   const uint32_t first_orig = node.left_first;
   const uint32_t total_orig = node.tri_count;
-  const uint32_t left_idx = static_cast<uint32_t>(sc.nodes.size());
+  const uint32_t left_idx = static_cast<uint32_t>(nodes.size());
   const uint32_t right_idx = left_idx + 1u;
-  sc.nodes.emplace_back();
-  sc.nodes.emplace_back();
+  nodes.emplace_back();
+  nodes.emplace_back();
 
-  sc.nodes[left_idx].left_first = first_orig;
-  sc.nodes[left_idx].tri_count = left_count;
-  sc.nodes[right_idx].left_first = i;
-  sc.nodes[right_idx].tri_count = total_orig - left_count;
+  nodes[left_idx].left_first = first_orig;
+  nodes[left_idx].tri_count = left_count;
+  nodes[right_idx].left_first = i;
+  nodes[right_idx].tri_count = total_orig - left_count;
 
   // Update parent after `emplace_back` (avoid invalidated reference!)
-  sc.nodes[node_idx].left_first = left_idx;
-  sc.nodes[node_idx].tri_count = 0u;
+  nodes[node_idx].left_first = left_idx;
+  nodes[node_idx].tri_count = 0u;
+  out_left = left_idx;
+  out_right = right_idx;
+  return true;
+}
 
-  build_bvh_recursive(sc, centroids, tri_aabbs, left_idx);
-  build_bvh_recursive(sc, centroids, tri_aabbs, right_idx);
+void build_bvh_recursive(
+    std::vector<PtBvhNode>& nodes,
+    std::vector<uint32_t>& tri_indices,
+    const std::vector<V3>& centroids,
+    const std::vector<Aabb>& tri_aabbs,
+    uint32_t node_idx) {
+  uint32_t left_idx = 0u;
+  uint32_t right_idx = 0u;
+  if (!split_bvh_node(nodes, tri_indices, centroids, tri_aabbs, node_idx, left_idx, right_idx)) {
+    return;
+  }
+  build_bvh_recursive(nodes, tri_indices, centroids, tri_aabbs, left_idx);
+  build_bvh_recursive(nodes, tri_indices, centroids, tri_aabbs, right_idx);
+}
+
+void build_bvh_parallel(
+    PtScene& sc,
+    const std::vector<V3>& centroids,
+    const std::vector<Aabb>& tri_aabbs) {
+  const size_t n_threads = bs::default_num_threads();
+  const uint32_t total_prims = sc.nodes[0].tri_count;
+  if (n_threads <= 1u || total_prims < 4096u) {
+    build_bvh_recursive(sc.nodes, sc.tri_indices, centroids, tri_aabbs, 0u);
+    return;
+  }
+
+  // Top-down balanced frontier split: always split the largest subtree until we have
+  // enough disjoint subtrees to saturate all worker threads cleanly.
+  const size_t target_frontier = std::clamp<size_t>(n_threads * 8u, 16u, 64u);
+  std::vector<uint32_t> frontier;
+  frontier.reserve(target_frontier + 2u);
+  frontier.push_back(0u);
+
+  while (frontier.size() < target_frontier) {
+    size_t best_pos = frontier.size();
+    uint32_t best_cnt = 2048u;
+    for (size_t k = 0u; k < frontier.size(); ++k) {
+      const uint32_t c = sc.nodes[frontier[k]].tri_count;
+      if (c > best_cnt) {
+        best_cnt = c;
+        best_pos = k;
+      }
+    }
+    if (best_pos == frontier.size()) break;
+
+    const uint32_t node_idx = frontier[best_pos];
+    uint32_t left_idx = 0u;
+    uint32_t right_idx = 0u;
+    if (split_bvh_node(sc.nodes, sc.tri_indices, centroids, tri_aabbs, node_idx, left_idx, right_idx)) {
+      frontier[best_pos] = left_idx;
+      frontier.push_back(right_idx);
+    } else {
+      // Cannot split further (already finalized as leaf); remove from active frontier.
+      frontier.erase(frontier.begin() + static_cast<std::ptrdiff_t>(best_pos));
+      if (frontier.empty()) break;
+    }
+  }
+
+  if (frontier.empty()) return;
+
+  // Build each disjoint frontier subtree in parallel into its own local node buffer.
+  // Every subtree owns a strictly disjoint slice of `sc.tri_indices`, so partitioning is race-free.
+  std::vector<std::vector<PtBvhNode>> sub_trees(frontier.size());
+  bs::parallel_for(0u, frontier.size(), [&](size_t k) {
+    auto& local_nodes = sub_trees[k];
+    const PtBvhNode root_k = sc.nodes[frontier[k]];
+    local_nodes.reserve(static_cast<size_t>(root_k.tri_count) * 2u);
+    local_nodes.push_back(root_k);
+    build_bvh_recursive(local_nodes, sc.tri_indices, centroids, tri_aabbs, 0u);
+  }, 1u);
+
+  // Deterministically stitch local subtrees into `sc.nodes` preserving adjacent `(left, left+1)` child pairs.
+  for (size_t k = 0u; k < frontier.size(); ++k) {
+    const uint32_t f_idx = frontier[k];
+    const auto& sub = sub_trees[k];
+    if (sub.empty()) continue;
+    if (sub.size() == 1u) {
+      sc.nodes[f_idx] = sub[0];
+      continue;
+    }
+    const uint32_t base = static_cast<uint32_t>(sc.nodes.size()) - 1u;
+    PtBvhNode patched_root = sub[0];
+    if (patched_root.tri_count == 0u) patched_root.left_first += base;
+    sc.nodes[f_idx] = patched_root;
+    for (size_t m = 1u; m < sub.size(); ++m) {
+      PtBvhNode n = sub[m];
+      if (n.tri_count == 0u) n.left_first += base;
+      sc.nodes.push_back(n);
+    }
+  }
 }
 
 inline float intersect_aabb_dist(const PtBvhNode& n, const Ray& r, float max_t) noexcept {
@@ -277,31 +375,38 @@ PtScene build_pathtracer_scene_from_primitives(
 
   std::vector<V3> centroids(np);
   std::vector<Aabb> prim_aabbs(np);
+  bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      const V3 a = to_v3(sc.tris[i].p0);
+      const V3 b_p = to_v3(sc.tris[i].p1);
+      const V3 c = to_v3(sc.tris[i].p2);
+      centroids[i] = (a + b_p + c) * (1.0f / 3.0f);
+      Aabb box{};
+      box.grow(a);
+      box.grow(b_p);
+      box.grow(c);
+      prim_aabbs[i] = box;
+    }
+  }, 2048u);
+  bs::parallel_for_range(0u, nh, [&](size_t b, size_t e) {
+    for (size_t j = b; j < e; ++j) {
+      const auto& seg = sc.hair_segs[j];
+      const V3 a = to_v3(seg.p0);
+      const V3 b_p = to_v3(seg.p1);
+      const float ra = seg.r0 + 1.5e-5f;
+      const float rb = seg.r1 + 1.5e-5f;
+      const size_t pi = nt + j;
+      centroids[pi] = (a + b_p) * 0.5f;
+      Aabb box{};
+      box.grow(a - V3{ra, ra, ra});
+      box.grow(a + V3{ra, ra, ra});
+      box.grow(b_p - V3{rb, rb, rb});
+      box.grow(b_p + V3{rb, rb, rb});
+      prim_aabbs[pi] = box;
+    }
+  }, 2048u);
   Aabb glob{};
-  for (size_t i = 0u; i < nt; ++i) {
-    const V3 a = to_v3(sc.tris[i].p0);
-    const V3 b = to_v3(sc.tris[i].p1);
-    const V3 c = to_v3(sc.tris[i].p2);
-    centroids[i] = (a + b + c) * (1.0f / 3.0f);
-    prim_aabbs[i].grow(a);
-    prim_aabbs[i].grow(b);
-    prim_aabbs[i].grow(c);
-    glob.grow(prim_aabbs[i]);
-  }
-  for (size_t j = 0u; j < nh; ++j) {
-    const auto& seg = sc.hair_segs[j];
-    const V3 a = to_v3(seg.p0);
-    const V3 b = to_v3(seg.p1);
-    const float ra = seg.r0 + 1.5e-5f;
-    const float rb = seg.r1 + 1.5e-5f;
-    const size_t pi = nt + j;
-    centroids[pi] = (a + b) * 0.5f;
-    prim_aabbs[pi].grow(a - V3{ra, ra, ra});
-    prim_aabbs[pi].grow(a + V3{ra, ra, ra});
-    prim_aabbs[pi].grow(b - V3{rb, rb, rb});
-    prim_aabbs[pi].grow(b + V3{rb, rb, rb});
-    glob.grow(prim_aabbs[pi]);
-  }
+  for (size_t i = 0u; i < np; ++i) glob.grow(prim_aabbs[i]);
   sc.bmin = {glob.mn.x, glob.mn.y, glob.mn.z};
   sc.bmax = {glob.mx.x, glob.mx.y, glob.mx.z};
 
@@ -310,13 +415,18 @@ PtScene build_pathtracer_scene_from_primitives(
   root.left_first = 0u;
   root.tri_count = static_cast<uint32_t>(np);
   sc.nodes.push_back(root);
-  build_bvh_recursive(sc, centroids, prim_aabbs, 0u);
+  build_bvh_parallel(sc, centroids, prim_aabbs);
 
   // Tag native hair curve indices with `kHairSegFlag` after SAH partitioning so `build_bvh_recursive` stays branchless!
-  for (uint32_t& idx : sc.tri_indices) {
-    if (idx >= static_cast<uint32_t>(nt)) {
-      idx = kHairSegFlag | (idx - static_cast<uint32_t>(nt));
-    }
+  if (nh > 0u) {
+    const uint32_t nt32 = static_cast<uint32_t>(nt);
+    bs::parallel_for_range(0u, sc.tri_indices.size(), [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        if (sc.tri_indices[i] >= nt32) {
+          sc.tri_indices[i] = kHairSegFlag | (sc.tri_indices[i] - nt32);
+        }
+      }
+    }, 4096u);
   }
 
   const auto t1 = std::chrono::steady_clock::now();
@@ -334,47 +444,48 @@ PtScene build_pathtracer_scene(
     const bs::anatomy::ProceduralSkeleton& skel,
     PtEnvPreset env_preset,
     float floor_y_m) {
-  std::vector<PtTriangle> tris;
-  std::vector<PtHairSeg> hair_segs;
-  size_t est_tris = 0u;
-  size_t est_hair = 0u;
-  for (const auto& p : skel.parts) {
-    est_hair += p.hair_curves.size();
-    est_tris += p.hair_curves.empty() ? (p.indices.size() / 3u) : static_cast<size_t>(p.hair_base_cap_tri_count + 256u);
-  }
-  tris.reserve(est_tris + (env_preset == PtEnvPreset::None ? 0u : 2200u));
-  hair_segs.reserve(est_hair);
-
   using M = bs::anatomy::BoneMaterialKind;
-  for (const auto& p : skel.parts) {
-    const bool use_native_curves = !p.hair_curves.empty();
-    if (use_native_curves) {
-      for (const auto& cs : p.hair_curves) {
-        const V3 a = to_v3(cs.p0);
-        const V3 b = to_v3(cs.p1);
-        if (!is_finite3(a) || !is_finite3(b)) continue;
-        if (len3(b - a) < 1e-6f) continue;
-        PtHairSeg hs{};
-        hs.p0 = cs.p0;
-        hs.p1 = cs.p1;
-        hs.r0 = std::max(1.5e-5f, cs.r0);
-        hs.r1 = std::max(1.5e-5f, cs.r1);
-        hs.ao0 = cs.ao0;
-        hs.ao1 = cs.ao1;
-        hs.mat_id = cs.mat_id;
-        hair_segs.push_back(hs);
-      }
+  const size_t n_parts = skel.parts.size();
+
+  auto extract_hair_range = [](const bs::anatomy::ProceduralBoneMesh& p,
+                               size_t hb, size_t he,
+                               std::vector<PtHairSeg>& out) {
+    out.reserve(he - hb);
+    for (size_t hi = hb; hi < he; ++hi) {
+      const auto& cs = p.hair_curves[hi];
+      const V3 a = to_v3(cs.p0);
+      const V3 b = to_v3(cs.p1);
+      if (!is_finite3(a) || !is_finite3(b)) continue;
+      if (len3(b - a) < 1e-6f) continue;
+      PtHairSeg hs{};
+      hs.p0 = cs.p0;
+      hs.p1 = cs.p1;
+      hs.r0 = std::max(1.5e-5f, cs.r0);
+      hs.r1 = std::max(1.5e-5f, cs.r1);
+      hs.ao0 = cs.ao0;
+      hs.ao1 = cs.ao1;
+      hs.mat_id = cs.mat_id;
+      out.push_back(hs);
     }
+  };
+
+  auto extract_tri_range = [](const bs::anatomy::ProceduralBoneMesh& p,
+                              bool use_native_curves,
+                              size_t tb, size_t te,
+                              std::vector<PtTriangle>& out) {
     const size_t nv = p.positions.size() / 3u;
-    if (nv < 3u || p.indices.size() < 3u) continue;
+    if (nv < 3u || te <= tb) return;
     const bool has_n = (p.normals.size() == nv * 3u);
     const bool has_ao = (p.vertex_ao.size() == nv);
     const bool has_vm = (p.vertex_material.size() == nv);
     const bool has_fib = (p.vertex_fiber_oct.size() == nv * 2u);
     const bool has_uv = (p.vertex_uv.size() == nv * 2u);
     const uint8_t def_m = static_cast<uint8_t>(p.material);
+    out.reserve(use_native_curves ? std::min<size_t>(te - tb, static_cast<size_t>(p.hair_base_cap_tri_count) + 256u)
+                                  : (te - tb));
 
-    for (size_t t = 0u; t + 2u < p.indices.size(); t += 3u) {
+    for (size_t tri_idx = tb; tri_idx < te; ++tri_idx) {
+      const size_t t = tri_idx * 3u;
       const uint32_t ia = p.indices[t];
       const uint32_t ib = p.indices[t + 1u];
       const uint32_t ic = p.indices[t + 2u];
@@ -386,7 +497,7 @@ PtScene build_pathtracer_scene(
       if (mat_id == static_cast<uint8_t>(M::EyeOcclusionShell)) continue;
       // When Phase H3 native cylindrical hair curves are active on this part, replace coarse 3-sided strand prisms
       // while preserving the scalp follicular under-base cap & non-keratin accessories (elastic ponytail tie)!
-      if (use_native_curves && (t / 3u) >= p.hair_base_cap_tri_count &&
+      if (use_native_curves && tri_idx >= p.hair_base_cap_tri_count &&
           (mat_id == static_cast<uint8_t>(M::HairStrand) ||
            mat_id == static_cast<uint8_t>(M::HairStrandGray) ||
            mat_id == static_cast<uint8_t>(M::HairVellusPeachFuzz))) {
@@ -431,9 +542,121 @@ PtScene build_pathtracer_scene(
       tr.ao1 = has_ao ? (static_cast<float>(p.vertex_ao[ib]) / 255.0f) : 0.90f;
       tr.ao2 = has_ao ? (static_cast<float>(p.vertex_ao[ic]) / 255.0f) : 0.90f;
       tr.mat_id = mat_id;
-      tris.push_back(tr);
+      out.push_back(tr);
+    }
+  };
+
+  // Assign deterministic output batch slots per part in exact `0..n_parts-1` order.
+  // Large parts (>20K tris or >50K hair curves) split into multi-threaded chunk slots;
+  // regular parts extract in parallel across `skel.parts`.
+  const size_t n_chunks = std::clamp<size_t>(bs::default_num_threads() * 4u, 4u, 64u);
+  constexpr size_t kLargeTriThresh = 20000u;
+  constexpr size_t kLargeHairThresh = 50000u;
+
+  struct PartSlot {
+    size_t part_idx = 0u;
+    size_t tri_slot_beg = 0u;
+    size_t tri_slot_cnt = 0u;
+    size_t hair_slot_beg = 0u;
+    size_t hair_slot_cnt = 0u;
+  };
+  std::vector<PartSlot> small_parts;
+  std::vector<PartSlot> large_parts;
+  small_parts.reserve(n_parts);
+  size_t total_tri_slots = 0u;
+  size_t total_hair_slots = 0u;
+
+  for (size_t pi = 0u; pi < n_parts; ++pi) {
+    const auto& p = skel.parts[pi];
+    const size_t p_tris = p.indices.size() / 3u;
+    const size_t p_hairs = p.hair_curves.size();
+    const bool big_tri = (p_tris > kLargeTriThresh);
+    const bool big_hair = (p_hairs > kLargeHairThresh);
+    PartSlot ps{};
+    ps.part_idx = pi;
+    ps.tri_slot_beg = total_tri_slots;
+    ps.tri_slot_cnt = (p_tris == 0u) ? 0u : (big_tri ? n_chunks : 1u);
+    ps.hair_slot_beg = total_hair_slots;
+    ps.hair_slot_cnt = (p_hairs == 0u) ? 0u : (big_hair ? n_chunks : 1u);
+    total_tri_slots += ps.tri_slot_cnt;
+    total_hair_slots += ps.hair_slot_cnt;
+    if (big_tri || big_hair) large_parts.push_back(ps);
+    else if (ps.tri_slot_cnt > 0u || ps.hair_slot_cnt > 0u) small_parts.push_back(ps);
+  }
+
+  std::vector<std::vector<PtTriangle>> tri_batches(total_tri_slots);
+  std::vector<std::vector<PtHairSeg>> hair_batches(total_hair_slots);
+
+  if (!small_parts.empty()) {
+    bs::parallel_for(0u, small_parts.size(), [&](size_t si) {
+      const PartSlot& ps = small_parts[si];
+      const auto& p = skel.parts[ps.part_idx];
+      const bool use_native_curves = !p.hair_curves.empty();
+      if (ps.hair_slot_cnt == 1u) {
+        extract_hair_range(p, 0u, p.hair_curves.size(), hair_batches[ps.hair_slot_beg]);
+      }
+      if (ps.tri_slot_cnt == 1u) {
+        extract_tri_range(p, use_native_curves, 0u, p.indices.size() / 3u, tri_batches[ps.tri_slot_beg]);
+      }
+    }, 1u);
+  }
+
+  for (const PartSlot& ps : large_parts) {
+    const auto& p = skel.parts[ps.part_idx];
+    const bool use_native_curves = !p.hair_curves.empty();
+    if (ps.hair_slot_cnt > 1u) {
+      const size_t nh = p.hair_curves.size();
+      const size_t cnt = ps.hair_slot_cnt;
+      bs::parallel_for(0u, cnt, [&](size_t ci) {
+        const size_t hb = (nh * ci) / cnt;
+        const size_t he = (nh * (ci + 1u)) / cnt;
+        extract_hair_range(p, hb, he, hair_batches[ps.hair_slot_beg + ci]);
+      }, 1u);
+    } else if (ps.hair_slot_cnt == 1u) {
+      extract_hair_range(p, 0u, p.hair_curves.size(), hair_batches[ps.hair_slot_beg]);
+    }
+    if (ps.tri_slot_cnt > 1u) {
+      const size_t nt = p.indices.size() / 3u;
+      const size_t cnt = ps.tri_slot_cnt;
+      bs::parallel_for(0u, cnt, [&](size_t ci) {
+        const size_t tb = (nt * ci) / cnt;
+        const size_t te = (nt * (ci + 1u)) / cnt;
+        extract_tri_range(p, use_native_curves, tb, te, tri_batches[ps.tri_slot_beg + ci]);
+      }, 1u);
+    } else if (ps.tri_slot_cnt == 1u) {
+      extract_tri_range(p, use_native_curves, 0u, p.indices.size() / 3u, tri_batches[ps.tri_slot_beg]);
     }
   }
+
+  std::vector<size_t> tri_off(total_tri_slots + 1u, 0u);
+  for (size_t i = 0u; i < total_tri_slots; ++i) tri_off[i + 1u] = tri_off[i] + tri_batches[i].size();
+  std::vector<size_t> hair_off(total_hair_slots + 1u, 0u);
+  for (size_t i = 0u; i < total_hair_slots; ++i) hair_off[i + 1u] = hair_off[i] + hair_batches[i].size();
+
+  const size_t total_tris = tri_off[total_tri_slots];
+  const size_t total_hairs = hair_off[total_hair_slots];
+  std::vector<PtTriangle> tris;
+  tris.reserve(total_tris + (env_preset == PtEnvPreset::None ? 0u : 2200u));
+  tris.resize(total_tris);
+  std::vector<PtHairSeg> hair_segs(total_hairs);
+
+  if (total_tri_slots > 0u) {
+    bs::parallel_for(0u, total_tri_slots, [&](size_t i) {
+      if (!tri_batches[i].empty()) {
+        std::copy(tri_batches[i].begin(), tri_batches[i].end(),
+                  tris.begin() + static_cast<std::ptrdiff_t>(tri_off[i]));
+      }
+    }, 1u);
+  }
+  if (total_hair_slots > 0u) {
+    bs::parallel_for(0u, total_hair_slots, [&](size_t i) {
+      if (!hair_batches[i].empty()) {
+        std::copy(hair_batches[i].begin(), hair_batches[i].end(),
+                  hair_segs.begin() + static_cast<std::ptrdiff_t>(hair_off[i]));
+      }
+    }, 1u);
+  }
+
   if (env_preset != PtEnvPreset::None) {
     append_pt_environment_triangles(env_preset, floor_y_m, tris);
   }
@@ -676,12 +899,13 @@ bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) n
           continue;
         }
         const uint8_t m = scene.tris[raw_i].mat_id;
-        // Transparent refractive cornea/tear/lens shells & translucent 40-um vellus peach-fuzz transmit direct shadow rays!
+        // Transparent refractive cornea/tear/lens shells, clear architectural glass (244) & 40-um vellus transmit shadow rays!
         if (m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome) ||
             m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
             m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TearDropletRefractive) ||
             m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::GearOpticalLens) ||
-            m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HairVellusPeachFuzz)) {
+            m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HairVellusPeachFuzz) ||
+            m == 244u) {
           continue;
         }
         float th = 0.0f, u = 0.0f, v = 0.0f;
@@ -768,7 +992,8 @@ V3 eval_shadow_transmittance_bvh(
             m == static_cast<uint8_t>(M::EyeTearMeniscus) ||
             m == static_cast<uint8_t>(M::TearDropletRefractive) ||
             m == static_cast<uint8_t>(M::GearOpticalLens) ||
-            m == static_cast<uint8_t>(M::HairVellusPeachFuzz)) {
+            m == static_cast<uint8_t>(M::HairVellusPeachFuzz) ||
+            m == 244u) {
           continue;
         }
         float th = 0.0f, u = 0.0f, v = 0.0f;

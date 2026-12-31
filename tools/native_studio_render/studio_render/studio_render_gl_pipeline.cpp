@@ -122,69 +122,130 @@ GLuint make_tex(int w, int h, GLint int_fmt, GLenum fmt, GLenum type, GLint filt
 }
 
 GlSession create_gl_context() {
-  // 2. Initialize headless EGL 1.5 + OpenGL ES 3.2 context (surfaceless Mesa/GPU first, pbuffer fallback!)
-  EGLDisplay dpy = EGL_NO_DISPLAY;
+  // 2. Initialize headless EGL 1.5 + OpenGL ES 3.2 context:
+  //    Prefer REAL hardware GPU via `eglQueryDevicesEXT` + `EGL_PLATFORM_DEVICE_EXT` (e.g. Intel Iris Xe,
+  //    AMD RDNA, NVIDIA RTX), skipping software `llvmpipe`/`swrast` whenever hardware DRM render nodes exist,
+  //    then cleanly falling back to `EGL_PLATFORM_SURFACELESS_MESA` -> `EGL_DEFAULT_DISPLAY` on headless CI!
+  using QueryDevicesFn = EGLBoolean (*)(EGLint, void**, EGLint*);
   using GetPlatformDisplayFn = EGLDisplay (*)(EGLenum, void*, const EGLAttrib*);
+  using GetPlatformDisplayExtFn = EGLDisplay (*)(EGLenum, void*, const EGLint*);
+  auto query_devices = reinterpret_cast<QueryDevicesFn>(eglGetProcAddress("eglQueryDevicesEXT"));
   auto get_plat_dpy = reinterpret_cast<GetPlatformDisplayFn>(eglGetProcAddress("eglGetPlatformDisplay"));
+  auto get_plat_dpy_ext = reinterpret_cast<GetPlatformDisplayExtFn>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
   constexpr EGLenum kPlatformSurfacelessMesa = 0x31DDu;
   constexpr EGLenum kPlatformDeviceExt = 0x313Fu;
-  (void)kPlatformDeviceExt;
+
+  auto try_init_display = [](EGLDisplay dpy, GlSession& out_sess, bool& out_is_sw) -> bool {
+    if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, nullptr, nullptr)) return false;
+    eglBindAPI(EGL_OPENGL_ES_API);
+    EGLConfig cfg = nullptr;
+    EGLint ncfg = 0;
+    const EGLint cfg_surfaceless[] = {
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+        EGL_NONE,
+    };
+    const EGLint cfg_pbuf[] = {
+        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+        EGL_NONE,
+    };
+    bool use_pbuffer = false;
+    if (!eglChooseConfig(dpy, cfg_surfaceless, &cfg, 1, &ncfg) || ncfg < 1) {
+      if (!eglChooseConfig(dpy, cfg_pbuf, &cfg, 1, &ncfg) || ncfg < 1) {
+        eglTerminate(dpy);
+        return false;
+      }
+      use_pbuffer = true;
+    }
+    const EGLint ctx_attr[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    EGLContext ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctx_attr);
+    EGLSurface surf = EGL_NO_SURFACE;
+    bool ctx_current = false;
+    if (ctx != EGL_NO_CONTEXT && !use_pbuffer) {
+      ctx_current = (eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx) == EGL_TRUE);
+    }
+    if (!ctx_current) {
+      const EGLint pb_attr[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+      surf = eglCreatePbufferSurface(dpy, cfg, pb_attr);
+      if (ctx == EGL_NO_CONTEXT || surf == EGL_NO_SURFACE || !eglMakeCurrent(dpy, surf, surf, ctx)) {
+        if (surf != EGL_NO_SURFACE) eglDestroySurface(dpy, surf);
+        if (ctx != EGL_NO_CONTEXT) eglDestroyContext(dpy, ctx);
+        eglTerminate(dpy);
+        return false;
+      }
+    }
+    const char* ren = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    std::string rstr = ren ? ren : "";
+    for (char& c : rstr) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    out_is_sw = (rstr.find("llvmpipe") != std::string::npos ||
+                 rstr.find("softpipe") != std::string::npos ||
+                 rstr.find("swrast") != std::string::npos);
+    out_sess = GlSession{dpy, ctx, surf};
+    return true;
+  };
+
+  auto destroy_sess = [](GlSession& s) {
+    if (s.dpy != EGL_NO_DISPLAY) {
+      eglMakeCurrent(s.dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+      if (s.surf != EGL_NO_SURFACE) eglDestroySurface(s.dpy, s.surf);
+      if (s.ctx != EGL_NO_CONTEXT) eglDestroyContext(s.dpy, s.ctx);
+      eglTerminate(s.dpy);
+    }
+    s = GlSession{};
+  };
+
+  GlSession sw_fallback{};
+  if (query_devices && (get_plat_dpy || get_plat_dpy_ext)) {
+    void* devs[16]{};
+    EGLint ndev = 0;
+    if (query_devices(16, devs, &ndev) && ndev > 0) {
+      for (EGLint i = 0; i < ndev; ++i) {
+        EGLDisplay d = get_plat_dpy ? get_plat_dpy(kPlatformDeviceExt, devs[i], nullptr)
+                                    : get_plat_dpy_ext(kPlatformDeviceExt, devs[i], nullptr);
+        GlSession cand{};
+        bool is_sw = true;
+        if (try_init_display(d, cand, is_sw)) {
+          if (!is_sw) {
+            destroy_sess(sw_fallback);
+            return cand;
+          }
+          if (sw_fallback.dpy == EGL_NO_DISPLAY) sw_fallback = cand;
+          else destroy_sess(cand);
+        }
+      }
+    }
+  }
+  if (sw_fallback.dpy != EGL_NO_DISPLAY) {
+    eglMakeCurrent(sw_fallback.dpy, sw_fallback.surf, sw_fallback.surf, sw_fallback.ctx);
+    return sw_fallback;
+  }
+
   if (get_plat_dpy) {
-    dpy = get_plat_dpy(kPlatformSurfacelessMesa, EGL_DEFAULT_DISPLAY, nullptr);
-  }
-  if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, nullptr, nullptr)) {
-    dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, nullptr, nullptr)) {
-      std::fprintf(stderr, "[bs_studio_render] Failed to initialize EGL display.\n");
-      return GlSession{};
+    GlSession cand{};
+    bool is_sw = true;
+    if (try_init_display(get_plat_dpy(kPlatformSurfacelessMesa, EGL_DEFAULT_DISPLAY, nullptr), cand, is_sw)) {
+      return cand;
     }
   }
-  eglBindAPI(EGL_OPENGL_ES_API);
-  EGLConfig cfg = nullptr;
-  EGLint ncfg = 0;
-  const EGLint cfg_surfaceless[] = {
-      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-      EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-      EGL_NONE,
-  };
-  const EGLint cfg_pbuf[] = {
-      EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
-      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-      EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-      EGL_NONE,
-  };
-  bool use_pbuffer = false;
-  if (!eglChooseConfig(dpy, cfg_surfaceless, &cfg, 1, &ncfg) || ncfg < 1) {
-    if (!eglChooseConfig(dpy, cfg_pbuf, &cfg, 1, &ncfg) || ncfg < 1) {
-      std::fprintf(stderr, "[bs_studio_render] No compatible EGL GLES3 config.\n");
-      return GlSession{};
-    }
-    use_pbuffer = true;
+  GlSession cand{};
+  bool is_sw = true;
+  if (try_init_display(eglGetDisplay(EGL_DEFAULT_DISPLAY), cand, is_sw)) {
+    return cand;
   }
-  const EGLint ctx_attr[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-  EGLContext ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctx_attr);
-  EGLSurface surf = EGL_NO_SURFACE;
-  bool ctx_current = false;
-  if (ctx != EGL_NO_CONTEXT && !use_pbuffer) {
-    ctx_current = (eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx) == EGL_TRUE);
-  }
-  if (!ctx_current) {
-    const EGLint pb_attr[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
-    surf = eglCreatePbufferSurface(dpy, cfg, pb_attr);
-    if (ctx == EGL_NO_CONTEXT || surf == EGL_NO_SURFACE || !eglMakeCurrent(dpy, surf, surf, ctx)) {
-      std::fprintf(stderr, "[bs_studio_render] Failed to make EGL GLES3 context current.\n");
-      return GlSession{};
-    }
-  }
-  return GlSession{dpy, ctx, surf};
+  std::fprintf(stderr, "[bs_studio_render] Failed to initialize EGL GLES3 context.\n");
+  return GlSession{};
 }
 
 GlPrograms create_gl_programs(
-    bool xray_mode) {
+    bool xray_mode,
+    bool exterior_fast) {
   // 3. Compile shared C++26 studio shaders
   const auto sh = bs::render::studio_gles3_shaders();
   const GLuint p_shadow = compile_prog(sh.shadow_vs, sh.shadow_fs, "shadow");
-  const GLuint p_bone   = compile_prog(sh.bone_vs, sh.bone_fs, "bone");
+  const char* bone_fs_src = (exterior_fast && sh.exterior_bone_fs != nullptr) ? sh.exterior_bone_fs : sh.bone_fs;
+  const GLuint p_bone   = compile_prog(sh.bone_vs, bone_fs_src, exterior_fast ? "bone_exterior" : "bone");
   const GLuint p_bg     = compile_prog(sh.quad_vs, sh.bg_fs, "bg");
   const GLuint p_floor  = compile_prog(sh.floor_vs, sh.floor_fs, "floor");
   const GLuint p_ssao   = compile_prog(sh.quad_vs, sh.ssao_fs, "ssao");
@@ -219,15 +280,21 @@ GlMesh create_gl_mesh(
   glGenVertexArrays(1, &floor_vao);
 
   glBindVertexArray(mesh_vao);
-  auto up_buf = [](GLuint loc, const std::vector<float>& arr, GLint comps) {
+  auto up_buf = [](GLuint loc, const std::vector<float>& arr, GLint comps) -> GLuint {
     GLuint b = 0;
     glGenBuffers(1, &b);
     glBindBuffer(GL_ARRAY_BUFFER, b);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(arr.size() * sizeof(float)), arr.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(loc);
     glVertexAttribPointer(loc, comps, GL_FLOAT, GL_FALSE, 0, nullptr);
+    return b;
   };
-  up_buf(0, vpos, 3); up_buf(1, vnrm, 3); up_buf(2, vmat, 1); up_buf(3, vao, 1); up_buf(4, vfib, 2); up_buf(5, vuv, 2);
+  const GLuint vbo_pos = up_buf(0, vpos, 3);
+  const GLuint vbo_nrm = up_buf(1, vnrm, 3);
+  const GLuint vbo_mat = up_buf(2, vmat, 1);
+  const GLuint vbo_ao  = up_buf(3, vao, 1);
+  const GLuint vbo_fib = up_buf(4, vfib, 2);
+  const GLuint vbo_uv  = up_buf(5, vuv, 2);
   GLuint ibo = 0, ibo_trans = 0;
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
@@ -276,8 +343,33 @@ GlMesh create_gl_mesh(
     std::printf("[bs_studio_render] Synthesized 11-layer procedural skin (%dx%d) & optical eye (%dx%d) mipmapped maps\n",
                 pack.face_res, pack.face_res, pack.eye_res, pack.eye_res);
   }
-  return GlMesh{mesh_vao, quad_vao, floor_vao, ibo, ibo_trans, tex_face_chromo,
-                 tex_face_micro, tex_eye, has_gpu_skin_maps};
+  return GlMesh{mesh_vao, quad_vao, floor_vao, vbo_pos, vbo_nrm, vbo_mat, vbo_ao, vbo_fib, vbo_uv,
+                ibo, ibo_trans, tex_face_chromo, tex_face_micro, tex_eye, has_gpu_skin_maps};
+}
+
+void update_gl_mesh_buffers(GlMesh& mesh, const MeshBuffers& mb) {
+  auto stream_f = [](GLuint vbo, const std::vector<float>& arr) {
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(arr.size() * sizeof(float)), arr.data(), GL_STREAM_DRAW);
+  };
+  stream_f(mesh.vbo_pos, mb.vpos);
+  stream_f(mesh.vbo_nrm, mb.vnrm);
+  stream_f(mesh.vbo_mat, mb.vmat);
+  stream_f(mesh.vbo_ao,  mb.vao);
+  stream_f(mesh.vbo_fib, mb.vfib);
+  stream_f(mesh.vbo_uv,  mb.vuv);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+  glBindVertexArray(mesh.mesh_vao);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ibo);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(mb.idxs.size() * sizeof(uint32_t)), mb.idxs.data(), GL_STREAM_DRAW);
+  glBindVertexArray(0);
+  if (!mb.idxs_trans.empty()) {
+    if (mesh.ibo_trans == 0u) glGenBuffers(1, &mesh.ibo_trans);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ibo_trans);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(mb.idxs_trans.size() * sizeof(uint32_t)), mb.idxs_trans.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  }
 }
 
 RenderTargets create_render_targets(

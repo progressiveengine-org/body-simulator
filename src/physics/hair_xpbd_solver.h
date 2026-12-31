@@ -42,6 +42,8 @@ struct HairHeadSphereShell {
   int n_phi = 0;
   int n_theta = 0;
   const float* r_grid = nullptr;
+  // Optional column-major 3x3 world rotation of the head frame (maps rest-local -> world; default = identity).
+  std::array<float, 9> head_rot{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
 };
 
 /// Complete multi-body anatomical collider for dynamic hair draping over skull, face, neck, shoulders & chest.
@@ -69,6 +71,7 @@ struct HairPhysicsParams {
   float strand_clearance_m = 0.0022f;                     // Minimum clearance above skin/skull/shoulders
   int substeps = 18;                                      // Quasi-static equilibrium or transient XPBD integration steps
   float dt_s = 0.016f;                                    // Integration timestep per substep (s)
+  float velocity_damping_override = -1.0f;                // <0 uses legacy static 0.74x retention; [0..1] for live dynamics
 };
 
 /// One simulated Cosserat/XPBD guide strand with rest-shape memory and live displaced positions/velocities.

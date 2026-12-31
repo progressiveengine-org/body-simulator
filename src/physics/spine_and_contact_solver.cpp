@@ -2,11 +2,27 @@
 #include "physics/spine_and_contact_solver.h"
 #include "physics/geriatric_90y_poses.h"
 #include "anatomy/muscle_system.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <tuple>
+
+namespace bs::anatomy {
+void smooth_body_skin_weights(ProceduralSkeleton& skel, const SkeletonRig& rig);
+std::array<float, 3> blend_deep_hip_flex_lbs(
+    uint8_t ja, uint8_t jb, float wa, const std::array<float, 3>& p_rest, const std::array<float, 3>& wp_dqs,
+    const std::array<float, 16>& ma, const std::array<float, 16>& mb, const SkeletonRig& rig) noexcept;
+void apply_post_pose_joint_crease_fairing(
+    ProceduralSkeleton& skel, const SkeletonRig& rig,
+    const std::array<std::array<float, 3>, kRigJointCount>& joint_euler_deg,
+    const std::array<std::array<float, 16>, kRigJointCount>& joint_mats, float floor_shift_y);
+void apply_posed_hair_gravity_drape(
+    ProceduralSkeleton& skel, const ProceduralBoneMesh& rest_scalp, const SkeletonRig& rig,
+    const std::array<std::array<float, 16>, kRigJointCount>& joint_mats, float floor_shift_y);
+}  // namespace bs::anatomy
 
 namespace bs::physics {
 
@@ -322,16 +338,17 @@ Spine24Solution solve_distributed_spine_24(
     }
 
     const bool is_cerv = (k >= 17u);
-    float rx = (is_cerv ? n_flex  : tot_flex)  * kWFlex[k]  * age_rom_scale;
+    const bool s_curve = (!is_cerv && e[1][0] * e[2][0] < 0.0f);
+    const bool c_curve = (is_cerv && e[3][0] * e[4][0] < 0.0f);
+    const float w_fx = s_curve ? ((k < 5u) ? (e[1][0] * (kWFlex[k] / 0.505f))
+                                           : (e[2][0] * (0.010f + 0.013333f * static_cast<float>(k - 5u))))
+                               : (c_curve ? ((k < 23u) ? (e[3][0] * (kWFlex[k] / 0.850f)) : e[4][0])
+                                          : ((is_cerv ? n_flex : tot_flex) * kWFlex[k]));
+    float rx = w_fx * age_rom_scale;
     float ry = (is_cerv ? n_twist : tot_twist) * kWTwist[k] * age_rom_scale;
     float rz = (is_cerv ? n_bend  : tot_bend)  * kWBend[k]  * age_rom_scale;
-
     // Fryette / Lovett physiological lateral-bend <-> axial-twist coupling!
-    if (is_cerv) {
-      ry += rz * 0.12f;
-    } else if (k >= 5u) {
-      ry -= rz * 0.08f;
-    }
+    if (is_cerv) ry += rz * 0.12f; else if (k >= 5u) ry -= rz * 0.08f;
 
     seg.local_euler_deg = {rx, ry, rz};
     const auto& pk = seg.rest_pivot_m;
@@ -716,16 +733,18 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_vertical_split" || preset_name == "vertical_split") {
-    // Reference-locked gymnastic standing vertical split (`vertical_split_white_2k.png`):
-    // steep trunk fold parallel to standing leg, smooth cervical extension (no chin bunching), ballet pointe!
-    out_root_rot_deg  = {128.0f,   0.0f,  0.0f};
-    out_euler_deg[1]  = { 30.0f,   0.0f,  0.0f}; out_euler_deg[2]  = { 14.0f,   0.0f,  0.0f};
-    out_euler_deg[3]  = {-34.0f,   0.0f,  0.0f}; out_euler_deg[4]  = {-24.0f,   0.0f,  0.0f};
-    out_euler_deg[6]  = {-12.0f,   0.0f,  6.0f}; out_euler_deg[7]  = {-12.0f,   0.0f, -6.0f};
-    out_euler_deg[8]  = {-94.0f, -14.0f,  4.0f}; out_euler_deg[9]  = {-94.0f,  14.0f, -4.0f};
-    out_euler_deg[10] = { -6.0f,   0.0f,  0.0f}; out_euler_deg[11] = { -6.0f,   0.0f,  0.0f};
-    out_euler_deg[14] = {-128.0f,  0.0f,  1.0f}; out_euler_deg[15] = { 55.0f,  -6.0f, -2.0f};
-    out_euler_deg[19] = { 44.0f,   0.0f,  0.0f};
+    // 3-view reference-locked vertical split (squared 0-deg yaw pelvis, sleek pike, comfortable uncrushed neck,
+    // plumb 180-deg straight legs with raised R patella/dorsal facing -Z and plantar sole/heel facing +Z).
+    out_root_rot_deg  = {138.00f,   0.00f,  -2.00f};
+    out_euler_deg[1]  = { 18.00f,   0.00f,   1.20f}; out_euler_deg[2]  = {-44.00f,   0.00f,   0.80f};
+    out_euler_deg[3]  = {-64.00f,   0.00f,   0.00f}; out_euler_deg[4]  = {-16.00f,   0.00f,   0.00f};
+    out_euler_deg[6]  = {  4.00f,   8.00f,   4.00f}; out_euler_deg[7]  = {  4.00f, -10.00f,  -4.00f};
+    out_euler_deg[8]  = {-64.00f, -26.00f,  46.00f}; out_euler_deg[9]  = {-70.00f,  32.00f, -66.00f};
+    out_euler_deg[10] = {-26.00f,  32.00f,   0.00f}; out_euler_deg[11] = {-28.00f, -22.00f,   0.00f};
+    out_euler_deg[12] = { 24.00f,  18.00f,   4.00f}; out_euler_deg[13] = { 48.00f, -18.00f, -32.00f};
+    out_euler_deg[14] = {-138.00f,  0.00f,  -2.20f}; out_euler_deg[15] = { 42.00f, -10.00f,  -4.20f};
+    out_euler_deg[17] = {  0.00f,   0.00f,   0.00f};
+    out_euler_deg[18] = {  0.00f,   0.00f,   0.20f}; out_euler_deg[19] = { 56.00f,   0.00f,   0.00f};
     return true;
   }
   if (preset_name == "squat" || preset_name == "ergonomic_squat") {
@@ -1073,7 +1092,7 @@ bool fill_named_body_pose(
   }
   if (preset_name == "hannah_clinic_hip_clipboard" || preset_name == "hannah_ref1" || preset_name == "hannah_hip") {
     // Reference Photo 2 (#07 Hannah Moeller #1) & 1:1 2K macro: calm frontal infirmary stance, poised level gaze
-    // (0.3 deg roll, -1.5 deg yaw, +2.6 deg subtle chin tuck — eliminates the -4.6 mm crooked eye tilt!),
+    // (0.3 deg roll, -1.5 deg yaw, +2.6 deg subtle chin tuck -- eliminates the -4.6 mm crooked eye tilt!),
     // right arm relaxed along hip beside blue nitrile gloves, left arm cradling aluminum clipboard!
     out_root_rot_deg  = { 0.3f,  0.5f, -0.3f};
     out_euler_deg[1]  = { 0.0f, -0.3f,  0.2f};
@@ -1156,6 +1175,9 @@ void apply_posed_kinematics_to_skeleton(
     const std::array<float, 3>& root_rot_deg,
     bool snap_to_floor,
     const BodyGenome* genome_opt) {
+  // Ensure continuous harmonic joint weights across Torso/Limbs/Hands/Feet/Neck seams before DQS skinning!
+  anatomy::smooth_body_skin_weights(skel, rig);
+
   std::array<Mat4, anatomy::kRigJointCount> jmats{};
   Spine24Solution sp{};
   compute_full_rig_and_spine_matrices(rig, e, root_rot_deg, {0.0f, 0.0f, 0.0f}, jmats, sp, genome_opt);
@@ -1203,7 +1225,8 @@ void apply_posed_kinematics_to_skeleton(
   auto sample_spine_mat_by_y = [&](float y, float z, bool is_thorax_anterior) -> Mat4 {
     float ye = y;
     if (is_thorax_anterior && z > zSpine + 0.015f) {
-      ye += std::clamp((z - zSpine) * 0.28f, 0.0f, 0.085f);
+      const float top_fade = 1.0f - smooth01_f(yC - 0.085f, yC - 0.015f, y);
+      ye = std::min(yC - 0.008f, y + std::clamp((z - zSpine) * 0.28f, 0.0f, 0.085f) * top_fade);
     }
     float sf = 0.0f;
     if (ye <= yT) {
@@ -1219,7 +1242,24 @@ void apply_posed_kinematics_to_skeleton(
                             sp.segments[static_cast<size_t>(i0 + 1)].world_mat, fr);
   };
 
-  float min_y = 1e9f;
+  const V3 head_up_chk = norm3(xform_dir(jmats[4], {0.0f, 1.0f, 0.0f}));
+  const V3 thx_up_chk = norm3(xform_dir(jmats[2], {0.0f, 1.0f, 0.0f}));
+  const bool need_hair_drape = (head_up_chk.y < 0.92f || thx_up_chk.y < 0.35f);
+  anatomy::ProceduralBoneMesh rest_scalp_snap{};
+  if (need_hair_drape) {
+    for (const auto& pt : skel.parts) {
+      if (pt.name == "Hair_Scalp" && (!pt.hair_curves.empty() || !pt.positions.empty())) {
+        rest_scalp_snap = pt;
+        break;
+      }
+    }
+  }
+
+  std::atomic<float> min_y_a{1e9f};
+  auto merge_min_y = [&](float v) noexcept {
+    float cur = min_y_a.load(std::memory_order_relaxed);
+    while (v < cur && !min_y_a.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {}
+  };
   for (auto& part : skel.parts) {
     const size_t nv = part.positions.size() / 3u;
     if (nv == 0u && part.hair_curves.empty()) continue;
@@ -1243,56 +1283,102 @@ void apply_posed_kinematics_to_skeleton(
       return jmats[cj];
     };
 
-    for (size_t i = 0u; i < nv; ++i) {
-      const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      Mat4 m;
-      if (exact_v >= 0) {
-        m = sp.segments[static_cast<size_t>(exact_v)].world_mat;
-      } else if (exact_rib_v >= 0) {
-        m = sp.segments[static_cast<size_t>(exact_rib_v)].world_mat;
-      } else if (is_pat_l) {
-        m = pat_l;
-      } else if (is_pat_r) {
-        m = pat_r;
-      } else if (is_spline_part) {
-        m = sample_spine_mat_by_y(p.y, p.z, is_sternum_cc);
-      } else if (has_lbs) {
-        const uint8_t ja = part.vertex_joint_id[i];
-        const uint8_t jb = part.vertex_joint_id_b[i];
-        const float wa = std::clamp(part.vertex_joint_w_a[i], 0.0f, 1.0f);
+    bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+      float loc_min_y = 1e9f;
+      for (size_t i = vb; i < ve; ++i) {
+        const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+        Mat4 m;
+        if (exact_v >= 0) {
+          m = sp.segments[static_cast<size_t>(exact_v)].world_mat;
+        } else if (exact_rib_v >= 0) {
+          m = sp.segments[static_cast<size_t>(exact_rib_v)].world_mat;
+        } else if (is_pat_l) {
+          m = pat_l;
+        } else if (is_pat_r) {
+          m = pat_r;
+        } else if (is_spline_part) {
+          m = sample_spine_mat_by_y(p.y, p.z, is_sternum_cc);
+        } else if (has_lbs) {
+          const uint8_t ja = part.vertex_joint_id[i];
+          const uint8_t jb = part.vertex_joint_id_b[i];
+          const float wa = std::clamp(part.vertex_joint_w_a[i], 0.0f, 1.0f);
 
-        // Exact Patellofemoral Tracking for Anterior Knee Extensor Mechanism (`PatellarTendon` + distal
-        // `Quadriceps` in `Muscles_HipThigh`): tracks `Thigh -> Patella -> LowerLeg` smoothly so bent knees
-        // at 90-100 deg never detach the patellar tendon or overlap chaotic layers behind the patella!
-        const bool is_knee_l = (ja == 14u && jb == 16u) || (ja == 16u && jb == 14u) ||
-                               (ja == 14u && ja == jb && p.y < pat_c_l.y + 0.075f && p.y > pat_c_l.y - 0.075f && p.x > 0.0f);
-        const bool is_knee_r = (ja == 15u && jb == 17u) || (ja == 17u && jb == 15u) ||
-                               (ja == 15u && ja == jb && p.y < pat_c_r.y + 0.075f && p.y > pat_c_r.y - 0.075f && p.x < 0.0f);
-        if (part.name == "Muscles_HipThigh" && (is_knee_l || is_knee_r)) {
-          const bool is_l = is_knee_l;
-          const float kflex = std::fabs(e[is_l ? 16u : 17u][0]);
-          const V3& pk = is_l ? V3{rig.joints[16].pivot[0], rig.joints[16].pivot[1], rig.joints[16].pivot[2]}
-                              : V3{rig.joints[17].pivot[0], rig.joints[17].pivot[1], rig.joints[17].pivot[2]};
-          const V3& pc = is_l ? pat_c_l : pat_c_r;
-          if (kflex > 3.0f && p.z > pk.z + 0.008f && std::fabs(p.y - pc.y) < 0.095f && std::fabs(p.x - pc.x) < 0.055f) {
-            const Mat4& m_th = jmats[is_l ? 14u : 15u];
-            const Mat4& m_lg = jmats[is_l ? 16u : 17u];
-            const Mat4& m_pt = is_l ? pat_l : pat_r;
+          // Exact Patellofemoral Tracking for Anterior Knee Extensor Mechanism (`PatellarTendon` + distal
+          // `Quadriceps` in `Muscles_HipThigh`): tracks `Thigh -> Patella -> LowerLeg` smoothly so bent knees
+          // at 90-100 deg never detach the patellar tendon or overlap chaotic layers behind the patella!
+          const bool is_knee_l = (ja == 14u && jb == 16u) || (ja == 16u && jb == 14u) ||
+                                 (ja == 14u && ja == jb && p.y < pat_c_l.y + 0.075f && p.y > pat_c_l.y - 0.075f && p.x > 0.0f);
+          const bool is_knee_r = (ja == 15u && jb == 17u) || (ja == 17u && jb == 15u) ||
+                                 (ja == 15u && ja == jb && p.y < pat_c_r.y + 0.075f && p.y > pat_c_r.y - 0.075f && p.x < 0.0f);
+          if (part.name == "Muscles_HipThigh" && (is_knee_l || is_knee_r)) {
+            const bool is_l = is_knee_l;
+            const float kflex = std::fabs(e[is_l ? 16u : 17u][0]);
+            const V3& pk = is_l ? V3{rig.joints[16].pivot[0], rig.joints[16].pivot[1], rig.joints[16].pivot[2]}
+                                : V3{rig.joints[17].pivot[0], rig.joints[17].pivot[1], rig.joints[17].pivot[2]};
+            const V3& pc = is_l ? pat_c_l : pat_c_r;
+            if (kflex > 3.0f && p.z > pk.z + 0.008f && std::fabs(p.y - pc.y) < 0.095f && std::fabs(p.x - pc.x) < 0.055f) {
+              const Mat4& m_th = jmats[is_l ? 14u : 15u];
+              const Mat4& m_lg = jmats[is_l ? 16u : 17u];
+              const Mat4& m_pt = is_l ? pat_l : pat_r;
+              const V3 n_in = has_n ? V3{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]} : V3{0.0f, 1.0f, 0.0f};
+              V3 wp{}, wn{};
+              if (p.y >= pc.y) {
+                // Above patella center: 1.0 at patella top -> 0.0 on distal thigh (strictly e0 < e1!)
+                const float t_pat = 1.0f - smooth01_f(pc.y + 0.012f, pc.y + 0.088f, p.y);
+                wp = dq_xform_pt_and_dir(m_th, m_pt, 1.0f - t_pat, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
+              } else {
+                // Below patella center: 0.0 at patella bottom -> 1.0 at tibial tuberosity (strictly e0 < e1!)
+                const float t_leg = 1.0f - smooth01_f(pc.y - 0.078f, pc.y - 0.010f, p.y);
+                wp = dq_xform_pt_and_dir(m_pt, m_lg, 1.0f - t_leg, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
+              }
+              part.positions[i * 3u + 0u] = wp.x;
+              part.positions[i * 3u + 1u] = wp.y;
+              part.positions[i * 3u + 2u] = wp.z;
+              loc_min_y = std::min(loc_min_y, wp.y);
+              if (has_n) {
+                part.normals[i * 3u + 0u] = wn.x;
+                part.normals[i * 3u + 1u] = wn.y;
+                part.normals[i * 3u + 2u] = wn.z;
+              }
+              if (has_fib) {
+                const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
+                const V3 fin{df[0], df[1], df[2]};
+                V3 wf{};
+                if (p.y >= pc.y) {
+                  const float t_pat = 1.0f - smooth01_f(pc.y + 0.012f, pc.y + 0.088f, p.y);
+                  (void)dq_xform_pt_and_dir(m_th, m_pt, 1.0f - t_pat, p, &fin, &wf);
+                } else {
+                  const float t_leg = 1.0f - smooth01_f(pc.y - 0.078f, pc.y - 0.010f, p.y);
+                  (void)dq_xform_pt_and_dir(m_pt, m_lg, 1.0f - t_leg, p, &fin, &wf);
+                }
+                const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
+                part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
+                part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
+              }
+              continue;
+            }
+          }
+
+          const Mat4 ma = mat_for_joint(ja, p);
+          if (ja == jb || wa >= 0.999f) {
+            m = ma;
+          } else if (wa <= 0.001f) {
+            m = mat_for_joint(jb, p);
+          } else {
+            // Volume-preserving Dual-Quaternion Skinning (Kavan et al. 2007): eliminates candy-wrapper
+            // pinch & bowstring collapse across 100+ deg elbow/knee/shoulder flexion!
+            const Mat4 mb = mat_for_joint(jb, p);
+            V3 wn{};
             const V3 n_in = has_n ? V3{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]} : V3{0.0f, 1.0f, 0.0f};
-            V3 wp{}, wn{};
-            if (p.y >= pc.y) {
-              // Above patella center: 1.0 at patella top -> 0.0 on distal thigh (strictly e0 < e1!)
-              const float t_pat = 1.0f - smooth01_f(pc.y + 0.012f, pc.y + 0.088f, p.y);
-              wp = dq_xform_pt_and_dir(m_th, m_pt, 1.0f - t_pat, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
-            } else {
-              // Below patella center: 0.0 at patella bottom -> 1.0 at tibial tuberosity (strictly e0 < e1!)
-              const float t_leg = 1.0f - smooth01_f(pc.y - 0.078f, pc.y - 0.010f, p.y);
-              wp = dq_xform_pt_and_dir(m_pt, m_lg, 1.0f - t_leg, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
+            V3 wp = dq_xform_pt_and_dir(ma, mb, wa, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
+            if ((ja == 0u && (jb == 14u || jb == 15u)) || (jb == 0u && (ja == 14u || ja == 15u))) {
+              const auto hb = anatomy::blend_deep_hip_flex_lbs(ja, jb, wa, {p.x, p.y, p.z}, {wp.x, wp.y, wp.z}, ma, mb, rig);
+              wp = {hb[0], hb[1], hb[2]};
             }
             part.positions[i * 3u + 0u] = wp.x;
             part.positions[i * 3u + 1u] = wp.y;
             part.positions[i * 3u + 2u] = wp.z;
-            min_y = std::min(min_y, wp.y);
+            loc_min_y = std::min(loc_min_y, wp.y);
             if (has_n) {
               part.normals[i * 3u + 0u] = wn.x;
               part.normals[i * 3u + 1u] = wn.y;
@@ -1302,77 +1388,39 @@ void apply_posed_kinematics_to_skeleton(
               const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
               const V3 fin{df[0], df[1], df[2]};
               V3 wf{};
-              if (p.y >= pc.y) {
-                const float t_pat = 1.0f - smooth01_f(pc.y + 0.012f, pc.y + 0.088f, p.y);
-                (void)dq_xform_pt_and_dir(m_th, m_pt, 1.0f - t_pat, p, &fin, &wf);
-              } else {
-                const float t_leg = 1.0f - smooth01_f(pc.y - 0.078f, pc.y - 0.010f, p.y);
-                (void)dq_xform_pt_and_dir(m_pt, m_lg, 1.0f - t_leg, p, &fin, &wf);
-              }
+              (void)dq_xform_pt_and_dir(ma, mb, wa, p, &fin, &wf);
               const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
               part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
               part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
             }
             continue;
           }
-        }
-
-        const Mat4 ma = mat_for_joint(ja, p);
-        if (ja == jb || wa >= 0.999f) {
-          m = ma;
-        } else if (wa <= 0.001f) {
-          m = mat_for_joint(jb, p);
         } else {
-          // Volume-preserving Dual-Quaternion Skinning (Kavan et al. 2007): eliminates candy-wrapper
-          // pinch & bowstring collapse across 100+ deg elbow/knee/shoulder flexion!
-          const Mat4 mb = mat_for_joint(jb, p);
-          V3 wn{};
-          const V3 n_in = has_n ? V3{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]} : V3{0.0f, 1.0f, 0.0f};
-          const V3 wp = dq_xform_pt_and_dir(ma, mb, wa, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
-          part.positions[i * 3u + 0u] = wp.x;
-          part.positions[i * 3u + 1u] = wp.y;
-          part.positions[i * 3u + 2u] = wp.z;
-          min_y = std::min(min_y, wp.y);
-          if (has_n) {
-            part.normals[i * 3u + 0u] = wn.x;
-            part.normals[i * 3u + 1u] = wn.y;
-            part.normals[i * 3u + 2u] = wn.z;
-          }
-          if (has_fib) {
-            const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
-            const V3 fin{df[0], df[1], df[2]};
-            V3 wf{};
-            (void)dq_xform_pt_and_dir(ma, mb, wa, p, &fin, &wf);
-            const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
-            part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
-            part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
-          }
-          continue;
+          const uint8_t jid = has_jid ? std::min<uint8_t>(part.vertex_joint_id[i], anatomy::kRigJointCount - 1u) : def_jid;
+          m = mat_for_joint(jid, p);
         }
-      } else {
-        const uint8_t jid = has_jid ? std::min<uint8_t>(part.vertex_joint_id[i], anatomy::kRigJointCount - 1u) : def_jid;
-        m = mat_for_joint(jid, p);
+        const V3 wp = xform_pt(m, p);
+        part.positions[i * 3u + 0u] = wp.x;
+        part.positions[i * 3u + 1u] = wp.y;
+        part.positions[i * 3u + 2u] = wp.z;
+        loc_min_y = std::min(loc_min_y, wp.y);
+        if (has_n) {
+          const V3 n{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]};
+          const V3 wn = norm3(xform_dir(m, n));
+          part.normals[i * 3u + 0u] = wn.x;
+          part.normals[i * 3u + 1u] = wn.y;
+          part.normals[i * 3u + 2u] = wn.z;
+        }
+        if (has_fib) {
+          const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
+          const V3 wf = norm3(xform_dir(m, {df[0], df[1], df[2]}));
+          const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
+          part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
+          part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
+        }
       }
-      const V3 wp = xform_pt(m, p);
-      part.positions[i * 3u + 0u] = wp.x;
-      part.positions[i * 3u + 1u] = wp.y;
-      part.positions[i * 3u + 2u] = wp.z;
-      min_y = std::min(min_y, wp.y);
-      if (has_n) {
-        const V3 n{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]};
-        const V3 wn = norm3(xform_dir(m, n));
-        part.normals[i * 3u + 0u] = wn.x;
-        part.normals[i * 3u + 1u] = wn.y;
-        part.normals[i * 3u + 2u] = wn.z;
-      }
-      if (has_fib) {
-        const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
-        const V3 wf = norm3(xform_dir(m, {df[0], df[1], df[2]}));
-        const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
-        part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
-        part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
-      }
-    }
+      merge_min_y(loc_min_y);
+    }, 256u);
     if (!part.hair_curves.empty()) {
       auto xform_curve_pt = [&](const V3& pt, uint8_t ja, uint8_t jb, float wa) -> V3 {
         const Mat4 ma = mat_for_joint(ja, pt);
@@ -1381,26 +1429,43 @@ void apply_posed_kinematics_to_skeleton(
         const Mat4 mb = mat_for_joint(jb, pt);
         return dq_xform_pt_and_dir(ma, mb, wa, pt, nullptr, nullptr);
       };
-      for (auto& seg : part.hair_curves) {
-        const V3 p0 = xform_curve_pt({seg.p0[0], seg.p0[1], seg.p0[2]}, seg.joint_a, seg.joint_b, seg.joint_wa);
-        const V3 p1 = xform_curve_pt({seg.p1[0], seg.p1[1], seg.p1[2]}, seg.joint_a, seg.joint_b, seg.joint_wa);
-        seg.p0 = {p0.x, p0.y, p0.z};
-        seg.p1 = {p1.x, p1.y, p1.z};
-        min_y = std::min(min_y, std::min(p0.y, p1.y));
-      }
+      bs::parallel_for_range(0u, part.hair_curves.size(), [&](size_t hb, size_t he) {
+        float loc_min_y = 1e9f;
+        for (size_t hi = hb; hi < he; ++hi) {
+          auto& seg = part.hair_curves[hi];
+          const V3 p0 = xform_curve_pt({seg.p0[0], seg.p0[1], seg.p0[2]}, seg.joint_a, seg.joint_b, seg.joint_wa);
+          const V3 p1 = xform_curve_pt({seg.p1[0], seg.p1[1], seg.p1[2]}, seg.joint_a, seg.joint_b, seg.joint_wa);
+          seg.p0 = {p0.x, p0.y, p0.z};
+          seg.p1 = {p1.x, p1.y, p1.z};
+          loc_min_y = std::min(loc_min_y, std::min(p0.y, p1.y));
+        }
+        merge_min_y(loc_min_y);
+      }, 256u);
     }
   }
 
-  if (snap_to_floor && min_y < 1e8f && std::fabs(min_y) > 1e-6f) {
+  const float min_y = min_y_a.load(std::memory_order_relaxed);
+  const float floor_shift_y = (snap_to_floor && min_y < 1e8f && std::fabs(min_y) > 1e-6f) ? min_y : 0.0f;
+  if (floor_shift_y != 0.0f) {
     for (auto& part : skel.parts) {
-      for (size_t i = 1u; i < part.positions.size(); i += 3u) {
-        part.positions[i] -= min_y;
-      }
-      for (auto& seg : part.hair_curves) {
-        seg.p0[1] -= min_y;
-        seg.p1[1] -= min_y;
-      }
+      const size_t nv = part.positions.size() / 3u;
+      bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+        for (size_t i = vb; i < ve; ++i) part.positions[i * 3u + 1u] -= floor_shift_y;
+      }, 1024u);
+      bs::parallel_for_range(0u, part.hair_curves.size(), [&](size_t hb, size_t he) {
+        for (size_t i = hb; i < he; ++i) {
+          part.hair_curves[i].p0[1] -= floor_shift_y;
+          part.hair_curves[i].p1[1] -= floor_shift_y;
+        }
+      }, 1024u);
     }
+  }
+
+  // Systemic pose-aware crease fairing & anti-self-fold unfolding across exterior skin, synchronized SAT,
+  // extremities, neck collar, AND Muscles_HipThigh before internal muscle-vs-bone clearance!
+  anatomy::apply_post_pose_joint_crease_fairing(skel, rig, e, jmats, floor_shift_y);
+  if (need_hair_drape && (!rest_scalp_snap.hair_curves.empty() || !rest_scalp_snap.positions.empty())) {
+    anatomy::apply_posed_hair_gravity_drape(skel, rest_scalp_snap, rig, jmats, floor_shift_y);
   }
 
   // Systemic post-pose muscle-vs-bone cortical clearance + same-facing ITB/fascia drape solver:
@@ -1411,53 +1476,6 @@ void apply_posed_kinematics_to_skeleton(
     if (part.name.rfind("Muscles_", 0) == 0) { has_muscles = true; break; }
   }
   if (has_muscles) {
-    // 1. Chord-weighted soft-tissue crease fairing on flexed hip/thigh joints (inspired by
-    //    kinematic longitudinal crease fairing) to eliminate sharp flexion ridges before contact resolution!
-    const float max_hip_flex = std::max(std::fabs(e[14][0]), std::fabs(e[15][0]));
-    if (max_hip_flex > 10.0f) {
-      const float fair_w = std::clamp((max_hip_flex - 10.0f) / 70.0f, 0.0f, 1.0f) * 0.28f;
-      for (auto& part : skel.parts) {
-        if (part.name != "Muscles_HipThigh") continue;
-        const size_t nv = part.positions.size() / 3u;
-        if (nv == 0u || part.vertex_joint_id.size() != nv || part.vertex_joint_id_b.size() != nv) continue;
-        std::vector<std::vector<uint32_t>> adj(nv);
-        for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
-          const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
-          if (a < nv && b < nv && c < nv) {
-            adj[a].push_back(b); adj[a].push_back(c);
-            adj[b].push_back(a); adj[b].push_back(c);
-            adj[c].push_back(a); adj[c].push_back(b);
-          }
-        }
-        std::vector<float> next_pos = part.positions;
-        for (size_t i = 0; i < nv; ++i) {
-          const uint8_t ja = part.vertex_joint_id[i], jb = part.vertex_joint_id_b[i];
-          const float wa = part.vertex_joint_w_a[i];
-          const bool is_hip_crease = ((ja == 0u && (jb == 14u || jb == 15u)) || (jb == 0u && (ja == 14u || ja == 15u))) &&
-                                     (wa > 0.04f && wa < 0.96f);
-          if (!is_hip_crease || adj[i].empty()) continue;
-          const float env = 4.0f * wa * (1.0f - wa) * fair_w;
-          double sx = 0.0, sy = 0.0, sz = 0.0, sw = 0.0;
-          const double px = part.positions[i * 3u], py = part.positions[i * 3u + 1u], pz = part.positions[i * 3u + 2u];
-          for (uint32_t nb : adj[i]) {
-            const double dx = part.positions[nb * 3u] - px;
-            const double dy = part.positions[nb * 3u + 1u] - py;
-            const double dz = part.positions[nb * 3u + 2u] - pz;
-            const double w = 1.0 / (std::sqrt(dx * dx + dy * dy + dz * dz) + 0.004);
-            sx += part.positions[nb * 3u] * w;
-            sy += part.positions[nb * 3u + 1u] * w;
-            sz += part.positions[nb * 3u + 2u] * w;
-            sw += w;
-          }
-          if (sw > 1e-6) {
-            next_pos[i * 3u + 0u] = static_cast<float>(px + (sx / sw - px) * env);
-            next_pos[i * 3u + 1u] = static_cast<float>(py + (sy / sw - py) * env);
-            next_pos[i * 3u + 2u] = static_cast<float>(pz + (sz / sw - pz) * env);
-          }
-        }
-        part.positions = std::move(next_pos);
-      }
-    }
     (void)anatomy::resolve_muscle_bone_penetrations(skel, 1.4f, 3);
     (void)anatomy::resolve_muscle_muscle_contacts(skel, 0.4f, 2);
     (void)anatomy::resolve_muscle_bone_penetrations(skel, 1.2f, 1);

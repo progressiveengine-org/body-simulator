@@ -90,6 +90,7 @@ struct StudioShaderSources {
   const char* shadow_fs = nullptr;
   const char* bone_vs = nullptr;
   const char* bone_fs = nullptr;
+  const char* exterior_bone_fs = nullptr;
   const char* quad_vs = nullptr;
   const char* bg_fs = nullptr;
   const char* floor_vs = nullptr;

@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -15,6 +18,7 @@
 #include "anatomy/containment_audit.h"
 #include "anatomy/visceral_packing_solver.h"
 #include "anatomy/volumetric_cavity_warp.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 namespace {
@@ -202,6 +206,29 @@ struct ShellTri {
   V3 fn{};
 };
 
+struct StampScratch {
+  std::vector<uint32_t> stamp;
+  uint32_t cur = 0u;
+
+  uint32_t next(size_t n) {
+    if (stamp.size() < n) {
+      stamp.assign(n, 0u);
+      cur = 1u;
+      return cur;
+    }
+    if (++cur == 0u) {
+      std::fill(stamp.begin(), stamp.end(), 0u);
+      cur = 1u;
+    }
+    return cur;
+  }
+};
+
+inline StampScratch& tls_shell_stamp() {
+  thread_local StampScratch s;
+  return s;
+}
+
 struct ShellGrid {
   bool present = false;
   float cell_size = 0.018f;
@@ -213,8 +240,6 @@ struct ShellGrid {
   int max_cz = 0;
   std::vector<ShellTri> tris;
   std::unordered_map<int64_t, std::vector<uint32_t>> cells;
-  std::vector<uint32_t> stamp;
-  uint32_t cur_stamp = 0u;
 
   void build(const ProceduralSkeleton& skel, int target_group, float h_m) {
     cell_size = h_m;
@@ -278,8 +303,6 @@ struct ShellGrid {
         }
       }
     }
-    stamp.assign(tris.size(), 0u);
-    cur_stamp = 0u;
     min_cx = present ? static_cast<int>(std::floor(bmin.x / cell_size)) - 1 : 0;
     max_cx = present ? static_cast<int>(std::floor(bmax.x / cell_size)) + 1 : 0;
     min_cz = present ? static_cast<int>(std::floor(bmin.z / cell_size)) - 1 : 0;
@@ -296,15 +319,16 @@ struct ShellGrid {
     int group_idx = -1;
   };
 
-  bool cast_horizontal_ray_odd(const V3& p, int axis_dir, float jy, float jo) {
+  bool cast_horizontal_ray_odd(const V3& p, int axis_dir, float jy, float jo) const {
+    if (tris.empty()) return false;
     const float inv_h = 1.0f / cell_size;
     const int cx0 = static_cast<int>(std::floor(p.x * inv_h));
     const int cy = static_cast<int>(std::floor((p.y + jy) * inv_h));
     const int cz0 = static_cast<int>(std::floor(p.z * inv_h));
-    if (++cur_stamp == 0u) {
-      std::fill(stamp.begin(), stamp.end(), 0u);
-      cur_stamp = 1u;
-    }
+    auto& scratch = tls_shell_stamp();
+    const uint32_t tag = scratch.next(tris.size());
+    uint32_t* stamp = scratch.stamp.data();
+
     const bool along_x = (axis_dir == 0 || axis_dir == 1);
     const float dir_s = (axis_dir == 0 || axis_dir == 2) ? 1.0f : -1.0f;
     const V3 orig{along_x ? p.x : (p.x + jo), p.y + jy, along_x ? (p.z + jo) : p.z};
@@ -320,8 +344,8 @@ struct ShellGrid {
       const auto it = cells.find(cell_key(ix, cy, iz));
       if (it == cells.end()) continue;
       for (uint32_t tid : it->second) {
-        if (stamp[tid] == cur_stamp) continue;
-        stamp[tid] = cur_stamp;
+        if (stamp[tid] == tag) continue;
+        stamp[tid] = tag;
         const auto& tr = tris[tid];
         const V3 e1 = tr.b - tr.a;
         const V3 e2 = tr.c - tr.a;
@@ -342,8 +366,8 @@ struct ShellGrid {
     return (hits & 1) != 0;
   }
 
-  int count_horizontal_inside_votes(const V3& p) {
-    if (!present) return 0;
+  int count_horizontal_inside_votes(const V3& p) const {
+    if (!present || tris.empty()) return 0;
     if (p.x < bmin.x || p.x > bmax.x || p.y < bmin.y || p.y > bmax.y || p.z < bmin.z || p.z > bmax.z) {
       return 0;
     }
@@ -355,12 +379,12 @@ struct ShellGrid {
     return votes;
   }
 
-  bool is_inside_ray_parity(const V3& p) { return count_horizontal_inside_votes(p) >= 2; }
+  bool is_inside_ray_parity(const V3& p) const { return count_horizontal_inside_votes(p) >= 2; }
 
-  Hit query_local(const V3& p, int group_id, int max_ring = 3) {
+  Hit query_local(const V3& p, int group_id, int max_ring = 3) const {
     Hit out{};
     out.group_idx = group_id;
-    if (!present) return out;
+    if (!present || tris.empty()) return out;
     const float margin = static_cast<float>(max_ring + 1) * cell_size;
     if (p.x < bmin.x - margin || p.x > bmax.x + margin ||
         p.y < bmin.y - margin || p.y > bmax.y + margin ||
@@ -373,39 +397,40 @@ struct ShellGrid {
     const int cy = static_cast<int>(std::floor(p.y * inv_h));
     const int cz = static_cast<int>(std::floor(p.z * inv_h));
 
-    if (++cur_stamp == 0u) {
-      std::fill(stamp.begin(), stamp.end(), 0u);
-      cur_stamp = 1u;
-    }
-
     float best_d2 = 1e30f;
     uint32_t best_tid = 0u;
     ClosestTriResult best_res{};
     bool any = false;
 
-    for (int ring = 1; ring <= max_ring; ++ring) {
-      for (int dx = -ring; dx <= ring; ++dx) {
-        for (int dy = -ring; dy <= ring; ++dy) {
-          for (int dz = -ring; dz <= ring; ++dz) {
-            if (ring > 1 && std::abs(dx) < ring && std::abs(dy) < ring && std::abs(dz) < ring) continue;
-            const auto it = cells.find(cell_key(cx + dx, cy + dy, cz + dz));
-            if (it == cells.end()) continue;
-            for (uint32_t tid : it->second) {
-              if (stamp[tid] == cur_stamp) continue;
-              stamp[tid] = cur_stamp;
-              const auto& tr = tris[tid];
-              const auto r = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
-              if (r.dist2 < best_d2) {
-                best_d2 = r.dist2;
-                best_tid = tid;
-                best_res = r;
-                any = true;
+    {
+      auto& scratch = tls_shell_stamp();
+      const uint32_t tag = scratch.next(tris.size());
+      uint32_t* stamp = scratch.stamp.data();
+
+      for (int ring = 1; ring <= max_ring; ++ring) {
+        for (int dx = -ring; dx <= ring; ++dx) {
+          for (int dy = -ring; dy <= ring; ++dy) {
+            for (int dz = -ring; dz <= ring; ++dz) {
+              if (ring > 1 && std::abs(dx) < ring && std::abs(dy) < ring && std::abs(dz) < ring) continue;
+              const auto it = cells.find(cell_key(cx + dx, cy + dy, cz + dz));
+              if (it == cells.end()) continue;
+              for (uint32_t tid : it->second) {
+                if (stamp[tid] == tag) continue;
+                stamp[tid] = tag;
+                const auto& tr = tris[tid];
+                const auto r = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
+                if (r.dist2 < best_d2) {
+                  best_d2 = r.dist2;
+                  best_tid = tid;
+                  best_res = r;
+                  any = true;
+                }
               }
             }
           }
         }
+        if (any && best_d2 < cell_size * cell_size * static_cast<float>(ring * ring) * 0.85f) break;
       }
-      if (any && best_d2 < cell_size * cell_size * static_cast<float>(ring * ring) * 0.85f) break;
     }
 
     if (!any) return out;
@@ -513,8 +538,17 @@ struct ShellUnionIndex {
     global_bmin = {1e9f, 1e9f, 1e9f};
     global_bmax = {-1e9f, -1e9f, -1e9f};
     const float cell_h[4] = {0.018f, 0.014f, 0.012f, 0.012f};
+    bs::parallel_for(
+        0u, 5u,
+        [&](size_t task) {
+          if (task < 4u) {
+            groups[task].build(skel, static_cast<int>(task), cell_h[task]);
+          } else {
+            centerline.build(skel);
+          }
+        },
+        1u);
     for (int g = 0; g < 4; ++g) {
-      groups[static_cast<size_t>(g)].build(skel, g, cell_h[g]);
       const auto& gr = groups[static_cast<size_t>(g)];
       if (gr.present) {
         skin_tris += gr.tris.size();
@@ -524,14 +558,13 @@ struct ShellUnionIndex {
                        std::max(global_bmax.z, gr.bmax.z)};
       }
     }
-    centerline.build(skel);
   }
 
-  ShellGrid::Hit query_union(const V3& p) {
+  ShellGrid::Hit query_union(const V3& p) const {
     ShellGrid::Hit best{};
     bool any_local = false;
     for (int g = 0; g < 4; ++g) {
-      auto& gr = groups[static_cast<size_t>(g)];
+      const auto& gr = groups[static_cast<size_t>(g)];
       if (!gr.present) continue;
       const auto h = gr.query_local(p, g, 3);
       if (!h.found) continue;
@@ -609,13 +642,18 @@ void recompute_smooth_normals(ProceduralBoneMesh& part) {
       part.normals[idx * 3u + 2u] += fn.z;
     }
   }
-  for (size_t i = 0u; i < nv; ++i) {
-    const V3 n{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]};
-    const V3 u = norm3(n);
-    part.normals[i * 3u] = u.x;
-    part.normals[i * 3u + 1u] = u.y;
-    part.normals[i * 3u + 2u] = u.z;
-  }
+  bs::parallel_for_range(
+      0u, nv,
+      [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const V3 n{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]};
+          const V3 u = norm3(n);
+          part.normals[i * 3u] = u.x;
+          part.normals[i * 3u + 1u] = u.y;
+          part.normals[i * 3u + 2u] = u.z;
+        }
+      },
+      2048u);
 }
 
 bool select_tier_clearance(
@@ -663,20 +701,46 @@ bool select_tier_clearance(
   }
 }
 
-void build_part_adjacency(const ProceduralBoneMesh& part, std::vector<std::vector<uint32_t>>& adj) {
+struct FlatAdjacency {
+  std::vector<uint32_t> offsets;
+  std::vector<uint32_t> neighbors;
+
+  bool empty() const noexcept { return neighbors.empty(); }
+};
+
+void build_part_adjacency(const ProceduralBoneMesh& part, FlatAdjacency& adj) {
   const size_t nv = part.positions.size() / 3u;
-  adj.assign(nv, {});
+  adj.offsets.assign(nv + 1u, 0u);
+  adj.neighbors.clear();
+  if (nv == 0u || part.indices.size() < 3u) return;
+
   for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
     const uint32_t a = part.indices[t];
     const uint32_t b = part.indices[t + 1u];
     const uint32_t c = part.indices[t + 2u];
     if (a >= nv || b >= nv || c >= nv) continue;
-    adj[a].push_back(b);
-    adj[a].push_back(c);
-    adj[b].push_back(a);
-    adj[b].push_back(c);
-    adj[c].push_back(a);
-    adj[c].push_back(b);
+    adj.offsets[a + 1u] += 2u;
+    adj.offsets[b + 1u] += 2u;
+    adj.offsets[c + 1u] += 2u;
+  }
+  for (size_t i = 0u; i < nv; ++i) {
+    adj.offsets[i + 1u] += adj.offsets[i];
+  }
+  adj.neighbors.resize(adj.offsets[nv]);
+  if (adj.neighbors.empty()) return;
+
+  std::vector<uint32_t> cursor(adj.offsets.begin(), adj.offsets.begin() + static_cast<std::ptrdiff_t>(nv));
+  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+    const uint32_t a = part.indices[t];
+    const uint32_t b = part.indices[t + 1u];
+    const uint32_t c = part.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    adj.neighbors[cursor[a]++] = b;
+    adj.neighbors[cursor[a]++] = c;
+    adj.neighbors[cursor[b]++] = a;
+    adj.neighbors[cursor[b]++] = c;
+    adj.neighbors[cursor[c]++] = a;
+    adj.neighbors[cursor[c]++] = b;
   }
 }
 
@@ -685,7 +749,7 @@ void build_part_adjacency(const ProceduralBoneMesh& part, std::vector<std::vecto
 /// cavity walls pinch the organ, keeping authentic organ volume and morphology before local fairing!
 float pack_visceral_organ_into_cavity(
     ProceduralBoneMesh& part,
-    ShellUnionIndex& shell,
+    const ShellUnionIndex& shell,
     float target_clr_m,
     float min_organ_scale,
     float max_shift_m) {
@@ -703,23 +767,48 @@ float pack_visceral_organ_into_cavity(
   if (finite_cnt == 0u) return 0.0f;
   centroid = centroid * (1.0f / static_cast<float>(finite_cnt));
 
-  // Pass 1: Sample organ vertices to determine mean inward push direction & worst wall penetration
+  // Pass 1: Sample organ vertices in parallel and reduce deterministically in original index order
   const size_t stride = (nv > 1500u) ? 2u : 1u;
+  const size_t n_samples = (nv + stride - 1u) / stride;
+  struct OrganSample {
+    V3 push_vec{};
+    float viol = 0.0f;
+    float rad = 0.0f;
+    uint8_t is_viol = 0u;
+  };
+  std::vector<OrganSample> samples(n_samples);
+  bs::parallel_for_range(
+      0u, n_samples,
+      [&](size_t sb, size_t se) {
+        for (size_t s = sb; s < se; ++s) {
+          const size_t i = s * stride;
+          const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+          if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+          OrganSample rec{};
+          rec.rad = len3(p - centroid);
+          const auto hit = shell.query_union(p);
+          if (hit.found) {
+            const float viol = hit.signed_dist_m + target_clr_m;
+            if (viol > 0.0f) {
+              rec.push_vec = hit.skin_normal * (-viol);
+              rec.viol = viol;
+              rec.is_viol = 1u;
+            }
+          }
+          samples[s] = rec;
+        }
+      },
+      64u);
+
   V3 push_sum{0.0f, 0.0f, 0.0f};
   float max_viol = 0.0f;
   size_t viol_cnt = 0u;
   float max_rad = 1e-4f;
-
-  for (size_t i = 0u; i < nv; i += stride) {
-    const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-    max_rad = std::max(max_rad, len3(p - centroid));
-    const auto hit = shell.query_union(p);
-    if (!hit.found) continue;
-    const float viol = hit.signed_dist_m + target_clr_m;
-    if (viol > 0.0f) {
-      push_sum = push_sum + (hit.skin_normal * (-viol));
-      max_viol = std::max(max_viol, viol);
+  for (const auto& rec : samples) {
+    if (rec.rad > max_rad) max_rad = rec.rad;
+    if (rec.is_viol) {
+      push_sum = push_sum + rec.push_vec;
+      if (rec.viol > max_viol) max_viol = rec.viol;
       ++viol_cnt;
     }
   }
@@ -735,31 +824,48 @@ float pack_visceral_organ_into_cavity(
   if (push_len > 1e-4f) {
     const V3 push_dir = mean_push * (1.0f / push_len);
     float min_lead_dist = 999.0f;
-    for (size_t i = 0u; i < nv; i += stride) {
-      const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-      if (dot3(p - centroid, push_dir) <= 0.10f * max_rad) continue;
-      const auto hit = shell.query_union(p);
-      if (!hit.found) continue;
-      if (hit.has_surface) {
-        const float opp_cos = dot3(hit.skin_normal, push_dir);
-        if (opp_cos <= 0.15f) continue;  // Moving away from or tangent to this wall
-        const float margin = -(hit.signed_dist_m + target_clr_m);
-        min_lead_dist = std::min(min_lead_dist, margin / opp_cos);
-      } else {
-        const float margin = -(hit.signed_dist_m + target_clr_m);
-        min_lead_dist = std::min(min_lead_dist, margin);
-      }
-    }
+    std::mutex lead_mtx;
+    bs::parallel_for_range(
+        0u, n_samples,
+        [&](size_t sb, size_t se) {
+          float loc_min = 999.0f;
+          for (size_t s = sb; s < se; ++s) {
+            const size_t i = s * stride;
+            const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+            if (dot3(p - centroid, push_dir) <= 0.10f * max_rad) continue;
+            const auto hit = shell.query_union(p);
+            if (!hit.found) continue;
+            if (hit.has_surface) {
+              const float opp_cos = dot3(hit.skin_normal, push_dir);
+              if (opp_cos <= 0.15f) continue;  // Moving away from or tangent to this wall
+              const float margin = -(hit.signed_dist_m + target_clr_m);
+              loc_min = std::min(loc_min, margin / opp_cos);
+            } else {
+              const float margin = -(hit.signed_dist_m + target_clr_m);
+              loc_min = std::min(loc_min, margin);
+            }
+          }
+          if (loc_min < 999.0f) {
+            std::lock_guard<std::mutex> lk(lead_mtx);
+            min_lead_dist = std::min(min_lead_dist, loc_min);
+          }
+        },
+        64u);
     const float headroom = (min_lead_dist > 900.0f) ? (max_viol * 1.05f) : std::max(0.0f, min_lead_dist * 0.90f);
     const float shift_mag = std::min({max_viol * 1.02f, headroom, max_shift_m * 0.90f});
     if (shift_mag > 1e-4f) {
       const V3 shift = push_dir * shift_mag;
-      for (size_t i = 0u; i < nv; ++i) {
-        part.positions[i * 3u] += shift.x;
-        part.positions[i * 3u + 1u] += shift.y;
-        part.positions[i * 3u + 2u] += shift.z;
-      }
+      bs::parallel_for_range(
+          0u, nv,
+          [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
+              part.positions[i * 3u] += shift.x;
+              part.positions[i * 3u + 1u] += shift.y;
+              part.positions[i * 3u + 2u] += shift.z;
+            }
+          },
+          2048u);
       centroid = centroid + shift;
       peak_applied = std::max(peak_applied, shift_mag);
     }
@@ -767,30 +873,279 @@ float pack_visceral_organ_into_cavity(
 
   // Step 1B: Re-check if bilateral cavity walls still pinch; apply physiologically bounded scale around centroid
   float post_viol = 0.0f;
-  for (size_t i = 0u; i < nv; i += stride) {
-    const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-    const auto hit = shell.query_union(p);
-    if (hit.found) {
-      post_viol = std::max(post_viol, hit.signed_dist_m + target_clr_m);
-    }
-  }
+  std::mutex pv_mtx;
+  bs::parallel_for_range(
+      0u, n_samples,
+      [&](size_t sb, size_t se) {
+        float loc_max = 0.0f;
+        for (size_t s = sb; s < se; ++s) {
+          const size_t i = s * stride;
+          const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+          if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+          const auto hit = shell.query_union(p);
+          if (hit.found) {
+            loc_max = std::max(loc_max, hit.signed_dist_m + target_clr_m);
+          }
+        }
+        if (loc_max > 0.0f) {
+          std::lock_guard<std::mutex> lk(pv_mtx);
+          post_viol = std::max(post_viol, loc_max);
+        }
+      },
+      64u);
   if (post_viol > 0.0005f && max_rad > 0.005f) {
     const float req_scale = std::clamp(1.0f - (post_viol / max_rad), std::clamp(min_organ_scale, 0.65f, 1.0f), 1.0f);
     if (req_scale < 0.999f) {
-      for (size_t i = 0u; i < nv; ++i) {
-        const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-        const V3 np = centroid + (p - centroid) * req_scale;
-        const float d = len3(np - p);
-        if (d > peak_applied) peak_applied = d;
-        part.positions[i * 3u] = np.x;
-        part.positions[i * 3u + 1u] = np.y;
-        part.positions[i * 3u + 2u] = np.z;
-      }
+      std::mutex pk_mtx;
+      bs::parallel_for_range(
+          0u, nv,
+          [&](size_t b, size_t e) {
+            float loc_pk = 0.0f;
+            for (size_t i = b; i < e; ++i) {
+              const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+              const V3 np = centroid + (p - centroid) * req_scale;
+              const float d = len3(np - p);
+              if (d > loc_pk) loc_pk = d;
+              part.positions[i * 3u] = np.x;
+              part.positions[i * 3u + 1u] = np.y;
+              part.positions[i * 3u + 2u] = np.z;
+            }
+            if (loc_pk > 0.0f) {
+              std::lock_guard<std::mutex> lk(pk_mtx);
+              if (loc_pk > peak_applied) peak_applied = loc_pk;
+            }
+          },
+          2048u);
     }
   }
 
   return peak_applied;
+}
+
+struct PartAdaptStats {
+  AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
+  size_t non_finite_verts = 0u;
+  size_t pokes_before = 0u;
+  size_t pokes_after = 0u;
+  size_t verts_moved = 0u;
+  float max_shift_mm = 0.0f;
+};
+
+PartAdaptStats adapt_one_part(
+    ProceduralBoneMesh& part,
+    const ShellUnionIndex& shell,
+    AnatomicalLayerKind kind,
+    float target_clr_m,
+    float max_shift_m,
+    int outer_iters,
+    int smooth_passes,
+    const VolumetricShellAdaptOptions& opt) {
+  PartAdaptStats st{};
+  st.kind = kind;
+  const size_t nv = part.positions.size() / 3u;
+  if (nv == 0u) return st;
+
+  const bool cache_iter0 = (kind != AnatomicalLayerKind::Organ);
+  std::vector<V3> orig_pos(nv);
+  std::vector<V3> init_delta;
+  std::vector<uint8_t> init_has_viol;
+  if (cache_iter0) {
+    init_delta.assign(nv, {0.0f, 0.0f, 0.0f});
+    init_has_viol.assign(nv, 0u);
+  }
+
+  std::atomic<size_t> init_nf{0u};
+  std::atomic<size_t> init_pokes{0u};
+  std::atomic<bool> part_needs_work{false};
+
+  bs::parallel_for_range(
+      0u, nv,
+      [&](size_t b, size_t e) {
+        size_t loc_nf = 0u;
+        size_t loc_pokes = 0u;
+        bool loc_needs = false;
+        for (size_t i = b; i < e; ++i) {
+          const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+          orig_pos[i] = p;
+          if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+            ++loc_nf;
+            continue;
+          }
+          const auto h = shell.query_union(p);
+          if (h.found) {
+            if (h.signed_dist_m > 0.00005f) ++loc_pokes;
+            const float viol = h.signed_dist_m + target_clr_m;
+            if (viol > 0.0f) {
+              loc_needs = true;
+              if (cache_iter0) {
+                const float push_m = std::min(viol * 1.06f, max_shift_m);
+                init_delta[i] = h.skin_normal * (-push_m);
+                init_has_viol[i] = 1u;
+              }
+            }
+          }
+        }
+        if (loc_nf > 0u) init_nf.fetch_add(loc_nf, std::memory_order_relaxed);
+        if (loc_pokes > 0u) init_pokes.fetch_add(loc_pokes, std::memory_order_relaxed);
+        if (loc_needs) part_needs_work.store(true, std::memory_order_relaxed);
+      },
+      64u);
+
+  st.non_finite_verts = init_nf.load(std::memory_order_relaxed);
+  st.pokes_before = init_pokes.load(std::memory_order_relaxed);
+  if (!part_needs_work.load(std::memory_order_relaxed)) return st;
+
+  // Stage 1: Cavity-level coherent packing for visceral organs before local fairing
+  if (kind == AnatomicalLayerKind::Organ) {
+    (void)pack_visceral_organ_into_cavity(part, shell, target_clr_m, opt.min_organ_scale, max_shift_m);
+  }
+
+  // Stage 2: Smooth C2 graph-faired inward conformal adaptation strictly inside skin shell
+  FlatAdjacency adj;
+  if (smooth_passes > 0 && part.indices.size() >= 3u) {
+    build_part_adjacency(part, adj);
+  }
+
+  std::vector<V3> delta;
+  std::vector<uint8_t> has_viol;
+  std::vector<V3> nxt;
+  if (!adj.empty() && smooth_passes > 0) {
+    nxt.resize(nv);
+  }
+
+  bool broke_clean = false;
+  for (int iter = 0; iter < outer_iters; ++iter) {
+    bool any_viol = false;
+    if (iter == 0 && cache_iter0) {
+      delta.swap(init_delta);
+      has_viol.swap(init_has_viol);
+      any_viol = true;
+    } else {
+      delta.assign(nv, {0.0f, 0.0f, 0.0f});
+      has_viol.assign(nv, 0u);
+      std::atomic<bool> iter_any{false};
+      bs::parallel_for_range(
+          0u, nv,
+          [&](size_t b, size_t e) {
+            bool loc_any = false;
+            for (size_t i = b; i < e; ++i) {
+              const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+              if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+              const auto h = shell.query_union(p);
+              if (!h.found) continue;
+              const float viol = h.signed_dist_m + target_clr_m;
+              if (viol > 0.0f) {
+                // Slight +6% safety headroom ensures harmonic smoothing never lets the crest drift back outside
+                const float push_m = std::min(viol * 1.06f, max_shift_m);
+                delta[i] = h.skin_normal * (-push_m);
+                has_viol[i] = 1u;
+                loc_any = true;
+              }
+            }
+            if (loc_any) iter_any.store(true, std::memory_order_relaxed);
+          },
+          64u);
+      any_viol = iter_any.load(std::memory_order_relaxed);
+    }
+    if (!any_viol) {
+      broke_clean = true;
+      break;
+    }
+
+    // Inward-dominant harmonic fairing spreads transition smoothly over neighbors without losing clearance!
+    if (!adj.empty() && smooth_passes > 0) {
+      for (int sp = 0; sp < smooth_passes; ++sp) {
+        bs::parallel_for_range(
+            0u, nv,
+            [&](size_t b, size_t e) {
+              for (size_t i = b; i < e; ++i) {
+                const uint32_t nb0 = adj.offsets[i];
+                const uint32_t nb1 = adj.offsets[i + 1u];
+                if (nb0 == nb1) {
+                  nxt[i] = delta[i];
+                  continue;
+                }
+                V3 avg = delta[i];
+                for (uint32_t k = nb0; k < nb1; ++k) avg = avg + delta[adj.neighbors[k]];
+                avg = avg * (1.0f / static_cast<float>((nb1 - nb0) + 1u));
+                if (has_viol[i]) {
+                  // Keep full required inward magnitude on violating vertices while aligning direction smoothly
+                  nxt[i] = (len2_3(avg) > len2_3(delta[i])) ? avg : (delta[i] * 0.88f + avg * 0.12f);
+                } else {
+                  nxt[i] = delta[i] * 0.35f + avg * 0.65f;
+                }
+              }
+            },
+            512u);
+        delta.swap(nxt);
+      }
+    }
+
+    bs::parallel_for_range(
+        0u, nv,
+        [&](size_t b, size_t e) {
+          for (size_t i = b; i < e; ++i) {
+            const V3 cur{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+            V3 cand = cur + delta[i];
+            // Enforce cumulative per-vertex retraction cap relative to original rest pose
+            const V3 total_d = cand - orig_pos[i];
+            const float td_len = len3(total_d);
+            if (td_len > max_shift_m && td_len > 1e-8f) {
+              cand = orig_pos[i] + total_d * (max_shift_m / td_len);
+            }
+            if (std::isfinite(cand.x) && std::isfinite(cand.y) && std::isfinite(cand.z)) {
+              part.positions[i * 3u] = cand.x;
+              part.positions[i * 3u + 1u] = cand.y;
+              part.positions[i * 3u + 2u] = cand.z;
+            }
+          }
+        },
+        1024u);
+  }
+
+  if (opt.recompute_normals && part.indices.size() >= 3u) {
+    recompute_smooth_normals(part);
+  }
+
+  // Measure post-adaptation shift & residual pokes for this part
+  const bool skip_post_query = (broke_clean && target_clr_m >= 0.0f);
+  std::mutex post_mtx;
+  bs::parallel_for_range(
+      0u, nv,
+      [&](size_t b, size_t e) {
+        size_t loc_nf = 0u;
+        size_t loc_moved = 0u;
+        size_t loc_pokes = 0u;
+        float loc_max_mm = 0.0f;
+        for (size_t i = b; i < e; ++i) {
+          const V3 np{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+          if (!std::isfinite(np.x) || !std::isfinite(np.y) || !std::isfinite(np.z)) {
+            ++loc_nf;
+            continue;
+          }
+          const float d_mm = len3(np - orig_pos[i]) * 1000.0f;
+          if (d_mm > 0.02f) {
+            ++loc_moved;
+            if (d_mm > loc_max_mm) loc_max_mm = d_mm;
+          }
+          if (!skip_post_query) {
+            const auto h = shell.query_union(np);
+            if (h.found && h.signed_dist_m > 0.00005f) {
+              ++loc_pokes;
+            }
+          }
+        }
+        if (loc_nf > 0u || loc_moved > 0u || loc_pokes > 0u) {
+          std::lock_guard<std::mutex> lk(post_mtx);
+          st.non_finite_verts += loc_nf;
+          st.verts_moved += loc_moved;
+          st.pokes_after += loc_pokes;
+          if (loc_max_mm > st.max_shift_mm) st.max_shift_mm = loc_max_mm;
+        }
+      },
+      skip_post_query ? 1024u : 64u);
+
+  return st;
 }
 
 }  // namespace
@@ -838,7 +1193,18 @@ VolumetricShellAdaptReport adapt_internal_anatomy_to_skin_shell(
   const int outer_iters = std::clamp(opt.max_outer_iters, 1, 4);
   const int smooth_passes = std::clamp(opt.smooth_passes, 0, 8);
 
-  for (auto& part : skel.parts) {
+  struct EligiblePart {
+    size_t part_idx = 0u;
+    AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
+    float target_clr_m = 0.0f;
+    float max_shift_m = 0.0f;
+    size_t nv = 0u;
+  };
+
+  std::vector<EligiblePart> eligible;
+  eligible.reserve(skel.parts.size());
+  for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    const auto& part = skel.parts[pi];
     if (part.positions.empty()) continue;
     if (is_external_or_exempt(part.name, part.material)) continue;
     if (!shell.groups[1].present && part_is_cranial_head(part.name)) continue;
@@ -853,149 +1219,80 @@ VolumetricShellAdaptReport adapt_internal_anatomy_to_skin_shell(
     target_clr_m *= h_scale;
     max_shift_m *= h_scale;
 
-    const size_t nv = part.positions.size() / 3u;
-    std::vector<V3> orig_pos(nv);
-    size_t part_pokes_before = 0u;
-    bool part_needs_work = false;
-    for (size_t i = 0u; i < nv; ++i) {
-      const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      orig_pos[i] = p;
-      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
-        ++rep.non_finite_verts;
-        continue;
-      }
-      const auto h = shell.query_union(p);
-      if (h.found) {
-        if (h.signed_dist_m > 0.00005f) ++part_pokes_before;
-        if (h.signed_dist_m + target_clr_m > 0.0f) part_needs_work = true;
-      }
+    eligible.push_back({pi, kind, target_clr_m, max_shift_m, part.positions.size() / 3u});
+  }
+
+  constexpr size_t kLargePartVertThreshold = 4096u;
+  std::vector<size_t> small_order;
+  std::vector<size_t> large_order;
+  small_order.reserve(eligible.size());
+  for (size_t ei = 0u; ei < eligible.size(); ++ei) {
+    if (eligible[ei].nv >= kLargePartVertThreshold) {
+      large_order.push_back(ei);
+    } else {
+      small_order.push_back(ei);
     }
-    rep.pokes_before += part_pokes_before;
-    if (!part_needs_work) continue;
+  }
+  // Longest-processing-time-first ordering minimizes tail imbalance across small/medium parts.
+  std::sort(small_order.begin(), small_order.end(), [&](size_t a, size_t b) {
+    if (eligible[a].nv != eligible[b].nv) return eligible[a].nv > eligible[b].nv;
+    return a < b;
+  });
 
-    // Stage 1: Cavity-level coherent packing for visceral organs before local fairing
-    if (kind == AnatomicalLayerKind::Organ) {
-      (void)pack_visceral_organ_into_cavity(part, shell, target_clr_m, opt.min_organ_scale, max_shift_m);
-    }
+  const ShellUnionIndex& const_shell = shell;
+  std::vector<PartAdaptStats> part_stats(eligible.size());
+  bs::parallel_for(
+      0u, small_order.size(),
+      [&](size_t idx) {
+        const size_t ei = small_order[idx];
+        const auto& ep = eligible[ei];
+        part_stats[ei] = adapt_one_part(
+            skel.parts[ep.part_idx], const_shell, ep.kind, ep.target_clr_m, ep.max_shift_m,
+            outer_iters, smooth_passes, opt);
+      },
+      1u);
 
-    // Stage 2: Smooth C2 graph-faired inward conformal adaptation strictly inside skin shell
-    std::vector<std::vector<uint32_t>> adj;
-    if (smooth_passes > 0 && part.indices.size() >= 3u) {
-      build_part_adjacency(part, adj);
-    }
+  // Process large parts sequentially at the outer level so inner per-vertex parallel_for_range
+  // saturates all threads on 20K-60K vertex muscles/adipose without single-thread stragglers.
+  for (size_t ei : large_order) {
+    const auto& ep = eligible[ei];
+    part_stats[ei] = adapt_one_part(
+        skel.parts[ep.part_idx], const_shell, ep.kind, ep.target_clr_m, ep.max_shift_m,
+        outer_iters, smooth_passes, opt);
+  }
 
-    for (int iter = 0; iter < outer_iters; ++iter) {
-      std::vector<V3> delta(nv, {0.0f, 0.0f, 0.0f});
-      std::vector<uint8_t> has_viol(nv, 0u);
-      bool any_viol = false;
-
-      for (size_t i = 0u; i < nv; ++i) {
-        const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-        const auto h = shell.query_union(p);
-        if (!h.found) continue;
-        const float viol = h.signed_dist_m + target_clr_m;
-        if (viol > 0.0f) {
-          // Slight +6% safety headroom ensures harmonic smoothing never lets the crest drift back outside
-          const float push_m = std::min(viol * 1.06f, max_shift_m);
-          delta[i] = h.skin_normal * (-push_m);
-          has_viol[i] = 1u;
-          any_viol = true;
-        }
-      }
-      if (!any_viol) break;
-
-      // Inward-dominant harmonic fairing spreads transition smoothly over neighbors without losing clearance!
-      if (!adj.empty() && smooth_passes > 0) {
-        std::vector<V3> nxt(nv);
-        for (int sp = 0; sp < smooth_passes; ++sp) {
-          for (size_t i = 0u; i < nv; ++i) {
-            if (adj[i].empty()) {
-              nxt[i] = delta[i];
-              continue;
-            }
-            V3 avg = delta[i];
-            for (uint32_t nb : adj[i]) avg = avg + delta[nb];
-            avg = avg * (1.0f / static_cast<float>(adj[i].size() + 1u));
-            if (has_viol[i]) {
-              // Keep full required inward magnitude on violating vertices while aligning direction smoothly
-              nxt[i] = (len2_3(avg) > len2_3(delta[i])) ? avg : (delta[i] * 0.88f + avg * 0.12f);
-            } else {
-              nxt[i] = delta[i] * 0.35f + avg * 0.65f;
-            }
-          }
-          delta.swap(nxt);
-        }
-      }
-
-      for (size_t i = 0u; i < nv; ++i) {
-        const V3 cur{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-        V3 cand = cur + delta[i];
-        // Enforce cumulative per-vertex retraction cap relative to original rest pose
-        const V3 total_d = cand - orig_pos[i];
-        const float td_len = len3(total_d);
-        if (td_len > max_shift_m && td_len > 1e-8f) {
-          cand = orig_pos[i] + total_d * (max_shift_m / td_len);
-        }
-        if (std::isfinite(cand.x) && std::isfinite(cand.y) && std::isfinite(cand.z)) {
-          part.positions[i * 3u] = cand.x;
-          part.positions[i * 3u + 1u] = cand.y;
-          part.positions[i * 3u + 2u] = cand.z;
-        }
-      }
-    }
-
-    if (opt.recompute_normals && part.indices.size() >= 3u) {
-      recompute_smooth_normals(part);
-    }
-
-    // Measure post-adaptation shift & residual pokes for this part
-    float part_max_shift_mm = 0.0f;
-    size_t part_verts_moved = 0u;
-    for (size_t i = 0u; i < nv; ++i) {
-      const V3 np{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      if (!std::isfinite(np.x) || !std::isfinite(np.y) || !std::isfinite(np.z)) {
-        ++rep.non_finite_verts;
-        continue;
-      }
-      const float d_mm = len3(np - orig_pos[i]) * 1000.0f;
-      if (d_mm > 0.02f) {
-        ++part_verts_moved;
-        if (d_mm > part_max_shift_mm) part_max_shift_mm = d_mm;
-      }
-      const auto h = shell.query_union(np);
-      if (h.found && h.signed_dist_m > 0.00005f) {
-        ++rep.pokes_after;
-      }
-    }
-
-    if (part_verts_moved > 0u) {
-      rep.total_verts_adapted += part_verts_moved;
-      switch (kind) {
+  // Deterministic reduction into report in exact original part order.
+  for (const auto& st : part_stats) {
+    rep.non_finite_verts += st.non_finite_verts;
+    rep.pokes_before += st.pokes_before;
+    rep.pokes_after += st.pokes_after;
+    if (st.verts_moved > 0u) {
+      rep.total_verts_adapted += st.verts_moved;
+      switch (st.kind) {
         case AnatomicalLayerKind::Adipose:
         case AnatomicalLayerKind::Fascia:
           ++rep.sat_parts_adapted;
-          rep.max_sat_shift_mm = std::max(rep.max_sat_shift_mm, part_max_shift_mm);
+          rep.max_sat_shift_mm = std::max(rep.max_sat_shift_mm, st.max_shift_mm);
           break;
         case AnatomicalLayerKind::Muscle:
         case AnatomicalLayerKind::Ligament:
           ++rep.muscle_parts_adapted;
-          rep.max_muscle_shift_mm = std::max(rep.max_muscle_shift_mm, part_max_shift_mm);
+          rep.max_muscle_shift_mm = std::max(rep.max_muscle_shift_mm, st.max_shift_mm);
           break;
         case AnatomicalLayerKind::Organ:
           ++rep.viscera_parts_adapted;
-          rep.max_viscera_shift_mm = std::max(rep.max_viscera_shift_mm, part_max_shift_mm);
+          rep.max_viscera_shift_mm = std::max(rep.max_viscera_shift_mm, st.max_shift_mm);
           break;
         case AnatomicalLayerKind::Vessel:
         case AnatomicalLayerKind::Nerve:
         case AnatomicalLayerKind::Lymphatic:
           ++rep.vessel_nerve_parts_adapted;
-          rep.max_vessel_nerve_shift_mm = std::max(rep.max_vessel_nerve_shift_mm, part_max_shift_mm);
+          rep.max_vessel_nerve_shift_mm = std::max(rep.max_vessel_nerve_shift_mm, st.max_shift_mm);
           break;
         case AnatomicalLayerKind::Bone:
         case AnatomicalLayerKind::Cartilage:
           ++rep.bone_parts_adapted;
-          rep.max_bone_shift_mm = std::max(rep.max_bone_shift_mm, part_max_shift_mm);
+          rep.max_bone_shift_mm = std::max(rep.max_bone_shift_mm, st.max_shift_mm);
           break;
         default:
           break;

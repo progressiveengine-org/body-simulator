@@ -33,6 +33,8 @@ function toggleRuler() {
   if (state.activeTab === "cam") renderCamTab();
 }
 
+if (typeof state !== "undefined" && typeof state.showBones !== "boolean") state.showBones = true;
+
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
@@ -42,6 +44,7 @@ function resize() {
     overlay.width = canvas.clientWidth; overlay.height = canvas.clientHeight;
   }
 }
+window.addEventListener("resize", () => { if (typeof resize === "function") resize(); });
 
 function drawOverlay2D(mvp, m, scaleS) {
   const w = overlay.width, h = overlay.height;
@@ -227,6 +230,10 @@ function drawOverlay2D(mvp, m, scaleS) {
   } else {
     sb.classList.remove("show");
   }
+  if (typeof window.bsRealtimeDrawOverlay2D === "function" && m && mvp) {
+    const flLocal = (m.key === "FullSkeleton206") ? 0.0 : Math.min(m.bminF[1], m.bminM[1]);
+    window.bsRealtimeDrawOverlay2D(ctx2d, mvp, w, h, scaleS, (flLocal - m.center[1]) * scaleS - 0.002);
+  }
 }
 
 function frame(nowMs) {
@@ -235,6 +242,26 @@ function frame(nowMs) {
   state.lastFrameMs = nowMs;
   state.fpsSmoothed = state.fpsSmoothed * 0.92 + (1.0 / dt) * 0.08;
   if (state.playing) state.simTime += dt * state.animSpeed;
+  if (typeof tickRealtimeRigPose === "function") tickRealtimeRigPose(dt);
+  const rtActive = (typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive());
+  const aptWorld = (typeof window.bsApartmentWorld !== "undefined" && window.bsApartmentWorld) ? window.bsApartmentWorld : null;
+  const aptActive = Boolean(aptWorld && typeof aptWorld.isEnabled === "function" && aptWorld.isEnabled());
+  if (aptActive && typeof aptWorld.tick === "function") {
+    const rtCtrl = window.bsRealtimeActionController;
+    const isAi = Boolean(typeof aptWorld.isAutonomousAI === "function" && aptWorld.isAutonomousAI());
+    const charState = (rtActive && rtCtrl && !isAi)
+      ? { x: rtCtrl.worldX, z: rtCtrl.worldZ, yawDeg: rtCtrl.worldYawDeg }
+      : null;
+    aptWorld.tick(dt, charState);
+    if (rtActive && rtCtrl && charState && !isAi) {
+      const ap = typeof aptWorld.getPhysiologyState === "function" ? aptWorld.getPhysiologyState() : null;
+      if (!ap || !ap.seatedObject) {
+        rtCtrl.worldX = charState.x;
+        rtCtrl.worldZ = charState.z;
+        if (Number.isFinite(charState.yawDeg)) rtCtrl.worldYawDeg = charState.yawDeg;
+      }
+    }
+  }
 
   // Smoothly damp Orbit camera
   const damp = 1.0 - Math.exp(-dt * 14.0);
@@ -245,8 +272,8 @@ function frame(nowMs) {
   state.panY += (state.targetPanY - state.panY) * damp;
   state.panZ += (state.targetPanZ - state.panZ) * damp;
 
-  // Free-Fly 6-DoF WASD + Q/E navigation
-  if (state.keysDown.size > 0) {
+  // Free-Fly 6-DoF WASD + Q/E navigation (yields cleanly when Real-Time WASD Play Mode is active)
+  if (!rtActive && state.keysDown.size > 0) {
     if (state.camMode !== "fly") setCamMode("fly");
     const mult = (state.keysDown.has("ShiftLeft") || state.keysDown.has("ShiftRight")) ? 2.8
                : ((state.keysDown.has("AltLeft") || state.keysDown.has("AltRight")) ? 0.18 : 1.0);
@@ -316,8 +343,10 @@ function frame(nowMs) {
       }
     }
 
-    // Joint Lock-Follow target tracking!
-    if (state.camMode === "track" && m.rigged && rigF.worldPivots[state.trackJointId]) {
+    // Joint Lock-Follow target tracking & Real-Time Third-Person Follow Camera!
+    if (rtActive && typeof window.bsRealtimeActionApplyCamera === "function") {
+      window.bsRealtimeActionApplyCamera(dt, scaleS);
+    } else if (state.camMode === "track" && m.rigged && rigF.worldPivots[state.trackJointId]) {
       const jp = rigF.worldPivots[state.trackJointId];
       state.targetPanX = (jp[0] - m.center[0]) * scaleS;
       state.targetPanY = (jp[1] - m.center[1]) * scaleS;
@@ -395,14 +424,24 @@ function frame(nowMs) {
 
     // Stage 4.32 (v133) Camera-Fitted Dynamic Shadow Frustum:
     // Tightens shadow map resolution up to 4.8x when zooming in on faces, eyes, hands, or viscera!
-    const baseShHalf = isQuartet ? 2.45 : (isCompare ? 1.62 : 1.16);
+    let rtXform = (rtActive && typeof window.bsRealtimeActionTransform === "function") ? window.bsRealtimeActionTransform() : null;
+    if (!rtXform && aptActive && typeof aptWorld.getPhysiologyState === "function") {
+      const ap = aptWorld.getPhysiologyState();
+      rtXform = { active: true, x: ap.charX, y: 0, z: ap.charZ, yawDeg: ap.charYawDeg };
+    }
+    const posScale = aptActive ? 1.0 : scaleS;
+    const baseShHalf = isQuartet ? 2.45 : (isCompare ? 1.62 : (aptActive ? 2.10 : (rtActive ? 1.55 : 1.16)));
     let shadowHalf = baseShHalf;
-    let shCtr = [0, 0, 0];
+    let shCtr = (rtXform && !isQuartet && !isCompare) ? [rtXform.x * posScale, 0, rtXform.z * posScale] : [0, 0, 0];
     if (!isQuartet && !isCompare && state.camMode === "orbit") {
       const visH = state.dist * Math.tan(state.fovDeg * 0.5 * DEG2RAD) * Math.max(1.0, aspect);
-      shadowHalf = Math.min(1.16, Math.max(0.24, visH * 1.55 + 0.10));
+      shadowHalf = Math.min(baseShHalf, Math.max(0.24, visH * 1.55 + 0.10));
       const fBlend = Math.min(1.0, Math.max(0.0, (1.12 - shadowHalf) / 0.30));
-      shCtr = [lookCtr[0] * fBlend, lookCtr[1] * fBlend, lookCtr[2] * fBlend];
+      shCtr = [
+        shCtr[0] * (1.0 - fBlend) + lookCtr[0] * fBlend,
+        shCtr[1] * (1.0 - fBlend) + lookCtr[1] * fBlend,
+        shCtr[2] * (1.0 - fBlend) + lookCtr[2] * fBlend,
+      ];
     }
     const lightEye = [shCtr[0] + keyDir[0] * 3.4, shCtr[1] + keyDir[1] * 3.4, shCtr[2] + keyDir[2] * 3.4];
     const lightVP = mat4Mul(mat4Ortho(shadowHalf, 1.0, 0.5, 6.8), mat4LookAt(lightEye, shCtr, [0, 1, 0]));
@@ -439,11 +478,17 @@ function frame(nowMs) {
       const needFingerSplit = Boolean(m.rigged && rigData && rigData.fingerMats && rigData.fingerMats.size > 0 && jointMatLoc && m.parts && m.parts.length > 1);
       const hasFracSkip = Boolean(fCache && fCache.replacedParts && fCache.replacedParts.size > 0);
       const hasSurgSkip = Boolean(sCache && sCache.replacedParts && sCache.replacedParts.size > 0);
+      const isXrayDraw = (state.renderMode === 1);
+      const isPlayMode = (typeof window.bsGetWorkspaceMode === "function" && window.bsGetWorkspaceMode() !== "atlas");
+      const hasBonesHide = (state.showBones === false) && !isXrayDraw && !hideMusclesOverride;
+      const isPlayOpaqueSkin = isPlayMode && state.showSkin && !hideMusclesOverride && !isXrayDraw && (state.sliceNorm >= 1.02);
       const hasLigHide = !state.showLigaments;
       const hasMusHide = !state.showMuscles || Boolean(hideMusclesOverride);
       const hasFasHide = !state.showFascia || Boolean(hideMusclesOverride);
       const hasAdiHide = !state.showAdipose || Boolean(hideMusclesOverride);
       const hasSkinHide = !state.showSkin || Boolean(hideMusclesOverride);
+      const hasHairHide = !state.showHair || Boolean(hideMusclesOverride);
+      const hasClothHide = !state.showClothing || Boolean(hideMusclesOverride);
       const hasNrvHide = !state.showNerves;
       const hasOrgHide = !state.showOrgans;
       const hasLungHide = !state.showLungs;
@@ -455,7 +500,7 @@ function frame(nowMs) {
       const hasLymphHide = !state.showLymph;
       const hasVascHide = !state.showVessels;
       const hasReproSexSplit = Boolean(m.parts && m.parts.some(p => p.name === "Organ_ReproductiveFemale" || p.name === "Organ_ReproductiveMale"));
-      if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasFasHide && !hasAdiHide && !hasSkinHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasVascHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+      if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasBonesHide && !isPlayOpaqueSkin && !hasLigHide && !hasMusHide && !hasFasHide && !hasAdiHide && !hasSkinHide && !hasHairHide && !hasClothHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasVascHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
         gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
       } else {
         let runStart = -1, runCount = 0;
@@ -479,7 +524,7 @@ function frame(nowMs) {
         const workPacked = (needPatSplit || needFingerSplit) ? new Float32Array(rigData.packed) : null;
         for (let pi = 0; pi < m.parts.length; ++pi) {
           const pt = m.parts[pi];
-          const isOuterSkinPart = (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"));
+          const isOuterSkinPart = (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_") || pt.name.startsWith("Clothing_"));
           const wantSubdermalBias = (state.showSkin && !hideMusclesOverride && state.renderMode !== 1 && !isOuterSkinPart);
           const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_"));
           const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
@@ -491,13 +536,19 @@ function frame(nowMs) {
           const isVascPart = pt.name.startsWith("Vascular_");
           const isWrongSexRepro = (pt.name === "Organ_ReproductiveMale" && sexMorphVal < 0.5) || (pt.name === "Organ_ReproductiveFemale" && sexMorphVal >= 0.5);
           const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
+          const isNonBonePart = isOuterSkinPart || pt.name.startsWith("Ligaments_") || pt.name.startsWith("Muscles_") || pt.name.startsWith("Fascia_") || pt.name.startsWith("Adipose_") || pt.name.startsWith("Nerves_") || pt.name.startsWith("Organ_") || isRespPart || isHepPart || isGiPart || isRenalPart || isCnsPart || isEndoPart || isLymphPart || isVascPart;
+          const isBonePart = !isNonBonePart;
           if (state.hiddenParts.has(pt.name) ||
+              (hasBonesHide && isBonePart) ||
+              (isPlayOpaqueSkin && !isOuterSkinPart) ||
               (hasLigHide && pt.name.startsWith("Ligaments_")) ||
               (hasMusHide && pt.name.startsWith("Muscles_")) ||
               (hasFasHide && pt.name.startsWith("Fascia_")) ||
               (hasAdiHide && pt.name.startsWith("Adipose_")) ||
-              (state.showSkin && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Lacrimal_") || pt.name.startsWith("Auricle_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_") || pt.name.startsWith("Hand") || pt.name.startsWith("Foot") || pt.name.startsWith("Tal_") || pt.name.startsWith("Cal_") || pt.name.startsWith("Nav_") || pt.name.startsWith("Cub_") || pt.name.includes("Cun_") || pt.name === "Muscles_ForearmHand" || pt.name === "Muscles_LowerLegFoot")) ||
-              (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"))) ||
+              (state.showSkin && !isXrayDraw && state.sliceNorm >= 1.02 && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck" || pt.name === "Muscles_UpperLimb" || pt.name === "Muscles_LowerLeg" || pt.name === "Muscles_ForearmHand" || pt.name === "Muscles_LowerLegFoot" || pt.name === "Ligaments_ElbowForearm" || pt.name === "Ligaments_AnkleFoot" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Lacrimal_") || pt.name.startsWith("Auricle_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_") || pt.name.startsWith("Hand") || pt.name.startsWith("Foot") || pt.name.startsWith("Tal_") || pt.name.startsWith("Cal_") || pt.name.startsWith("Nav_") || pt.name.startsWith("Cub_") || pt.name.includes("Cun_") || pt.name === "Vascular_Arteries" || pt.name === "Vascular_Veins" || pt.name === "Nerves_CervicalBrachialPlexus" || pt.name === "Lymph_UpperLimbAxillary")) ||
+              (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_"))) ||
+              (hasHairHide && pt.name.startsWith("Hair_")) ||
+              (hasClothHide && pt.name.startsWith("Clothing_")) ||
               (hasNrvHide && pt.name.startsWith("Nerves_")) ||
               (hasOrgHide && isCardPart) ||
               (hasLungHide && isRespPart) ||
@@ -510,7 +561,12 @@ function frame(nowMs) {
               (hasVascHide && isVascPart) ||
               isWrongSexRepro ||
               (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
-              (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
+              (hasSurgSkip && sCache.replacedParts.has(pt.name)) ||
+              (rtActive && window.bsRealtimeActionController && window.bsRealtimeActionController.garment &&
+               window.bsRealtimeActionController.garment.state !== "worn" && pt.name.startsWith("Clothing_")) ||
+              (!hasClothHide && (!rtActive || !window.bsRealtimeActionController || !window.bsRealtimeActionController.garment ||
+               window.bsRealtimeActionController.garment.state === "worn") &&
+               (pt.name === "Skin_IntegumentPerineal" || pt.name === "Adipose_PerinealGenital"))) {
             flushRun();
             continue;
           }
@@ -578,7 +634,17 @@ function frame(nowMs) {
     };
 
     const prepInstance = (offsetX, sxMorph, rigData, hideMuscles = false) => {
-      const model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
+      let model;
+      if (rtXform && m.key === "FullSkeleton206") {
+        const yr = rtXform.yawDeg * DEG2RAD, cy = Math.cos(yr), sy = Math.sin(yr);
+        const cx = m.center[0], cyc = m.center[1], cz = m.center[2];
+        const tx = offsetX + rtXform.x * posScale - scaleS * (cy * cx + sy * cz);
+        const ty = -cyc * scaleS;
+        const tz = rtXform.z * posScale - scaleS * (-sy * cx + cy * cz);
+        model = new Float32Array([cy*scaleS, 0, -sy*scaleS, 0, 0, scaleS, 0, 0, sy*scaleS, 0, cy*scaleS, 0, tx, ty, tz, 1]);
+      } else {
+        model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
+      }
       const tumorOvs = (m.key === "FullSkeleton206" || m.key === "CraniumMandible" || m.key === "Mandible")
         ? getPathologyOverlays(m) : [];
       let lesionRest = state.activeLesionRest;
@@ -634,7 +700,9 @@ function frame(nowMs) {
       gl.uniform1i(sLoc.uSliceAxis, state.sliceAxis);
       gl.uniform1f(sLoc.uSliceVal, sliceVal);
       gl.uniform1f(sLoc.uSliceFlip, state.sliceFlip);
-      for (const inst of instances) {
+      const rtFloorY = ((m.key === "FullSkeleton206" ? 0.0 : Math.min(m.bminF[1], m.bminM[1])) - m.center[1]) * scaleS - 0.002;
+      for (let ii = 0; ii < instances.length; ++ii) {
+        const inst = instances[ii];
         gl.uniformMatrix4fv(sLoc.uModel, false, inst.model);
         gl.uniformMatrix4fv(sLoc.uJointMats, false, inst.rigData.packed);
         gl.uniformMatrix4fv(sLoc.uSpineMats, false, inst.rigData.spinePacked);
@@ -643,6 +711,10 @@ function frame(nowMs) {
         gl.uniform1f(sLoc.uSexMorph, inst.sxMorph);
         gl.uniform3f(sLoc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
         emitMeshTriangles(inst.tumorOvs, inst.rigData, sLoc.uJointMats, sLoc.uUseRig, inst.hideMuscles, inst.sxMorph);
+        if (rtActive && !inst.hideMuscles && typeof window.bsRealtimeDrawGarment === "function" &&
+            (ii === 0 || (window.bsRealtimeActionController && window.bsRealtimeActionController.garment.state !== "on_floor"))) {
+          window.bsRealtimeDrawGarment(gl, sLoc, inst, m, scaleS, rtFloorY, true);
+        }
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.colorMask(true, true, true, true);
@@ -683,7 +755,7 @@ function frame(nowMs) {
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
 
       // Physical Shadow-Receiving Studio Cyclorama Floor (pinned flush to Y == 0 under feet!)
-      if (state.showStudioFloor && state.poseName !== "microgravity") {
+      if (state.showStudioFloor && state.poseName !== "microgravity" && !aptActive) {
         const floorLocalY = (m.key === "FullSkeleton206") ? 0.0 : Math.min(m.bminF[1], m.bminM[1]);
         const floorY = (floorLocalY - m.center[1]) * scaleS - 0.002;
         gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -754,7 +826,9 @@ function frame(nowMs) {
     gl.uniform1fv(actLoc.uPathoMask, effPathoMask);
     gl.uniform4f(actLoc.uHideToothPt, hideTooth[0], hideTooth[1], hideTooth[2], hideTooth[3]);
 
-    for (const inst of instances) {
+    const rtMainFloorY = ((m.key === "FullSkeleton206" ? 0.0 : Math.min(m.bminF[1], m.bminM[1])) - m.center[1]) * scaleS - 0.002;
+    for (let ii = 0; ii < instances.length; ++ii) {
+      const inst = instances[ii];
       state.lastModel = inst.model;
       state.lastJointMats = inst.rigData.mats;
       state.lastPatMats = inst.rigData.patMats || null;
@@ -795,6 +869,18 @@ function frame(nowMs) {
         if (actLoc.uHairParams) gl.uniform4f(actLoc.uHairParams, skG.hairParams[0], skG.hairParams[1], skG.hairParams[2], skG.hairParams[3]);
       }
       emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig, inst.hideMuscles, inst.sxMorph);
+      if (rtActive && !inst.hideMuscles && typeof window.bsRealtimeDrawGarment === "function" &&
+          (ii === 0 || (window.bsRealtimeActionController && window.bsRealtimeActionController.garment.state !== "on_floor"))) {
+        window.bsRealtimeDrawGarment(gl, actLoc, inst, m, scaleS, rtMainFloorY, false);
+      }
+    }
+    if (!isXray && aptActive && typeof aptWorld.render === "function") {
+      aptWorld.render(gl, view, proj, camPos, {
+        floorY: rtMainFloorY,
+        directOut: (usePipeline || useXrayPipe) ? 0 : 1,
+        hdrEncode: HDR_ENCODE,
+        exposure: state.exposure,
+      });
     }
 
     // ---- PASS 3 & 4: 2-Pass DICOM GSDF X-Ray Post-Pass OR Dual-Scale SSAO + Bloom + AgX + FXAA ----
@@ -902,7 +988,12 @@ window.addEventListener("mousedown", e => {
 });
 canvas.addEventListener("mousedown", e => {
   if (e.button === 0) { state.lDownX = e.clientX; state.lDownY = e.clientY; }
-  if (e.button === 2) { state.rDownX = e.clientX; state.rDownY = e.clientY; }
+  if (e.button === 2) {
+    state.rDownX = e.clientX; state.rDownY = e.clientY;
+    const inPlay = (typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive()) ||
+      (typeof window.bsApartmentWorld !== "undefined" && window.bsApartmentWorld && window.bsApartmentWorld.isEnabled && window.bsApartmentWorld.isEnabled());
+    if (e.altKey && inPlay) return;
+  }
   if (state.rulerMode && e.button === 0) {
     const hit = pickMeshPoint3D(e.clientX, e.clientY);
     if (hit) {
@@ -937,6 +1028,8 @@ window.addEventListener("mouseup", e => {
     }
   }
   if (e.button === 2 && wasPan && e.target === canvas) {
+    const radialOpen = Boolean(window.bsRadialActionWheel && typeof window.bsRadialActionWheel.isOpen === "function" && window.bsRadialActionWheel.isOpen());
+    if (e.altKey || radialOpen) return;
     const moved = Math.hypot(e.clientX - state.rDownX, e.clientY - state.rDownY);
     if (moved < 5.0) {
       const hit = pickMeshPoint3D(e.clientX, e.clientY);
@@ -964,12 +1057,15 @@ canvas.addEventListener("wheel", e => {
   if (state.camMode === "fly") {
     state.flySpeed = Math.max(0.15, Math.min(6.0, state.flySpeed * (1.0 - e.deltaY * 0.001)));
   } else {
-    state.targetDist = Math.max(0.35, Math.min(9.0, state.targetDist * (1.0 + e.deltaY * 0.001)));
+    const maxDist = (typeof window.bsApartmentWorld !== "undefined" && window.bsApartmentWorld && window.bsApartmentWorld.isEnabled && window.bsApartmentWorld.isEnabled()) ? 13.5 : 9.0;
+    state.targetDist = Math.max(0.26, Math.min(maxDist, state.targetDist * (1.0 + e.deltaY * 0.001)));
   }
 }, { passive: false });
 
 window.addEventListener("keydown", e => {
-  if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) return;
+  if (typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive()) return;
   if (["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight","AltLeft","AltRight"].includes(e.code)) {
     state.keysDown.add(e.code);
   } else if (e.code === "Space") {
@@ -1029,11 +1125,15 @@ document.getElementById("mode-toggle").addEventListener("click", e => {
   const btn = e.target.closest("button"); if (!btn) return;
   state.renderMode = parseInt(btn.dataset.mode, 10);
   document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", b === btn));
+  const inPlay = (typeof window.bsGetWorkspaceMode === "function" && window.bsGetWorkspaceMode() !== "atlas");
+  if (state.renderMode === 1) state.showBones = true;
+  else if (inPlay && state.showSkin) state.showBones = false;
   if (state.renderMode === 2) {
     if (state.sliceNorm >= 1.0) { state.sliceNorm = 0.04; document.getElementById("slice-slider").value = "0.04"; document.getElementById("slice-val").textContent = "52%"; }
   } else {
     state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
   }
+  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
 });
 document.getElementById("btn-ligaments").addEventListener("click", e => {
   state.showLigaments = !state.showLigaments;
@@ -1042,22 +1142,49 @@ document.getElementById("btn-ligaments").addEventListener("click", e => {
 document.getElementById("btn-muscles").addEventListener("click", e => {
   state.showMuscles = !state.showMuscles;
   e.currentTarget.classList.toggle("active", state.showMuscles);
+  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
 });
 document.getElementById("btn-fascia").addEventListener("click", e => {
   state.showFascia = !state.showFascia;
   e.currentTarget.classList.toggle("active", state.showFascia);
+  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
 });
 document.getElementById("btn-adipose").addEventListener("click", e => {
   state.showAdipose = !state.showAdipose;
   e.currentTarget.classList.toggle("active", state.showAdipose);
+  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
 });
 document.getElementById("btn-skin").addEventListener("click", e => {
   state.showSkin = !state.showSkin;
+  const inPlay = (typeof window.bsGetWorkspaceMode === "function" && window.bsGetWorkspaceMode() !== "atlas");
+  if (inPlay) state.showBones = state.showSkin ? (state.renderMode === 1) : true;
   e.currentTarget.classList.toggle("active", state.showSkin);
   if (typeof updateContainmentPill === "function") updateContainmentPill();
   if (state.activeTab === "genotype") renderGenotypeTab();
   if (state.activeTab === "stats") renderStatsTab();
+  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
 });
+const btnHair = document.getElementById("btn-hair");
+if (btnHair) {
+  btnHair.addEventListener("click", e => {
+    state.showHair = !state.showHair;
+    e.currentTarget.classList.toggle("active", state.showHair);
+    if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
+  });
+}
+const btnClothing = document.getElementById("btn-clothing");
+if (btnClothing) {
+  btnClothing.addEventListener("click", e => {
+    state.showClothing = !state.showClothing;
+    e.currentTarget.classList.toggle("active", state.showClothing);
+    if (window.bsRealtimeActionController && window.bsRealtimeActionController.garment) {
+      window.bsRealtimeActionController.garment.enabled = state.showClothing;
+      const gv = document.getElementById("rt-garm-vis");
+      if (gv) gv.textContent = state.showClothing ? "Suit: On" : "Suit: Off";
+    }
+    if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
+  });
+}
 document.getElementById("btn-nerves").addEventListener("click", e => {
   state.showNerves = !state.showNerves;
   e.currentTarget.classList.toggle("active", state.showNerves);
@@ -1118,586 +1245,3 @@ document.getElementById("slice-reset").addEventListener("click", () => {
 document.getElementById("rough-slider").addEventListener("input", e => { state.reliefStrength = parseFloat(e.target.value); });
 document.getElementById("search-input").addEventListener("input", e => { state.searchText = e.target.value; renderBoneList(); });
 document.getElementById("btn-ruler").addEventListener("click", toggleRuler);
-
-document.querySelectorAll(".cam-btns button[data-cam]").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const c = btn.dataset.cam;
-    if (state.camMode === "fly") setCamMode("orbit");
-    state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
-    if (c === "iso") { state.targetYaw = 0.42; state.targetPitch = 0.16; state.targetDist = 2.85; }
-    else if (c === "front") { state.targetYaw = 0.0; state.targetPitch = 0.0; state.targetDist = 2.85; }
-    else if (c === "back") { state.targetYaw = Math.PI; state.targetPitch = 0.0; state.targetDist = 2.85; }
-    else if (c === "left") { state.targetYaw = Math.PI * 0.5; state.targetPitch = 0.0; state.targetDist = 2.85; }
-    else if (c === "right") { state.targetYaw = -Math.PI * 0.5; state.targetPitch = 0.0; state.targetDist = 2.85; }
-    else if (c === "top") { state.targetYaw = 0.0; state.targetPitch = 1.42; state.targetDist = 2.85; }
-    else if (c === "full") {
-      state.targetYaw = 0.24; state.targetPitch = 0.08; state.targetDist = 2.85;
-      selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
-      renderBoneList();
-    }
-  });
-});
-
-const APP_VERSION = "v191";
-const btnFastGpu = document.getElementById("btn-fast-gpu");
-if (btnFastGpu) {
-  btnFastGpu.classList.toggle("active", state.fastGpuMode);
-  btnFastGpu.addEventListener("click", () => {
-    state.fastGpuMode = !state.fastGpuMode;
-    try { localStorage.setItem("bs_fast_gpu", state.fastGpuMode ? "1" : "0"); } catch (_) {}
-    btnFastGpu.classList.toggle("active", state.fastGpuMode);
-    const h = startProg(VS, state.fastGpuMode ? FS_LITE : FS, state.fastGpuMode ? "PBR_LITE" : "PBR");
-    try {
-      prog = finishProg(h);
-      loc = getMainLocs(prog);
-    } catch (e) {
-      console.warn("Shader switch failed, keeping active program:", e);
-    }
-  });
-}
-const APP_BUILD_SHA = "__BS_BUILD_SHA__";
-const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
-const LOADER_VQ = `?v=${APP_VERSION}`;
-{
-  const hv = document.getElementById("hdr-version");
-  const lv = document.getElementById("load-ver-pill");
-  const lf = document.getElementById("load-ver-foot");
-  const bf = document.getElementById("load-build-foot");
-  if (hv) hv.textContent = APP_VERSION;
-  if (lv) lv.textContent = APP_BUILD_TAG;
-  if (lf) lf.textContent = `Body Simulator ${APP_BUILD_TAG}`;
-  if (bf) bf.textContent = "WebGL2 Studio · AGPL-3.0";
-}
-let loaderTimerId = null;
-let loaderStartedAt = 0;
-let loaderLastChunkAt = 0;
-let loaderAbortCtrl = null;
-let loaderPendingAction = null;
-// Pending network waits (id -> {label, attempt, attempts, since, limitMs}); shown live by the loader ticker
-// so a slow/hung CDN request can never look like a frozen page (elapsed clock + attempt counter always tick).
-const loaderWaits = new Map();
-let loaderWaitSeq = 0;
-const FETCH_HEADER_TIMEOUT_MS = 20000;
-const FETCH_MAX_ATTEMPTS = 3;
-const DOWNLOAD_STALL_ABORT_S = 30;
-
-function fmtDuration(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-}
-
-function fmtRate(bytesPerSec) {
-  if (!isFinite(bytesPerSec) || bytesPerSec <= 0) return "--";
-  if (bytesPerSec >= 1048576) return `${(bytesPerSec / 1048576).toFixed(2)} MiB/s`;
-  return `${(bytesPerSec / 1024).toFixed(0)} KiB/s`;
-}
-
-function setLoaderStep(idx, status, metaText) {
-  const el = document.getElementById(`lstep-${idx}`);
-  const m = document.getElementById(`lstep-${idx}-m`);
-  if (!el) return;
-  el.className = `load-step ${status || ""}`;
-  const ic = el.querySelector(".load-step-ic");
-  if (ic) {
-    ic.textContent = status === "done" ? "\u2713" : (status === "err" ? "!" : (status === "active" ? "\u25B6" : "\u2022"));
-  }
-  if (m && metaText !== undefined) m.textContent = metaText;
-}
-
-function showLoader(title, sub, allowCancel) {
-  const ov = document.getElementById("loading-overlay");
-  if (!ov) return;
-  ov.classList.remove("hidden");
-  document.getElementById("load-title").textContent = title;
-  document.getElementById("load-sub").textContent = sub;
-  document.getElementById("load-pct").textContent = "0%";
-  document.getElementById("load-bar-fill").style.width = "2%";
-  document.getElementById("load-bytes").textContent = "Preparing request...";
-  document.getElementById("load-speed-eta").textContent = "Elapsed 00:00";
-  document.getElementById("load-spin").className = "load-spin";
-  document.getElementById("load-dot").className = "load-dot";
-  document.getElementById("load-activity-txt").textContent = "Connecting to server...";
-  const errBox = document.getElementById("load-err-box");
-  errBox.className = "load-err-box";
-  errBox.textContent = "";
-  const acts = document.getElementById("load-actions");
-  acts.className = allowCancel ? "load-actions show" : "load-actions";
-  document.getElementById("load-retry-btn").style.display = "none";
-  document.getElementById("load-cancel-btn").style.display = allowCancel ? "inline-block" : "none";
-  loaderStartedAt = performance.now();
-  loaderLastChunkAt = loaderStartedAt;
-  loaderWaits.clear();
-  startLoaderTicker();
-}
-
-// Live 2 Hz ticker that runs from the very first moment (before any byte arrives): elapsed clock plus a
-// precise description of the oldest pending request, its attempt number and the time left before retry.
-function startLoaderTicker() {
-  if (loaderTimerId) clearInterval(loaderTimerId);
-  loaderTimerId = setInterval(() => {
-    const now = performance.now();
-    const elapsedEl = document.getElementById("load-speed-eta");
-    if (elapsedEl) elapsedEl.textContent = `Elapsed ${fmtDuration((now - loaderStartedAt) / 1000)}`;
-    if (loaderWaits.size === 0) return;
-    let oldest = null;
-    loaderWaits.forEach(w => { if (!oldest || w.since < oldest.since) oldest = w; });
-    const waitedS = (now - oldest.since) / 1000;
-    const bytesEl = document.getElementById("load-bytes");
-    if (bytesEl) {
-      bytesEl.textContent = `Waiting for server: ${oldest.label} \u00B7 attempt ${oldest.attempt}/${oldest.attempts} \u00B7 ${waitedS.toFixed(0)}s / ${(oldest.limitMs / 1000).toFixed(0)}s`;
-    }
-    updateLoaderProgress(Math.min(3, 1 + waitedS * 0.1), undefined, undefined,
-      waitedS > 6 ? "Server is slow to answer (GitHub Pages CDN may be redeploying). Auto-retrying..." : "Connecting to server...",
-      waitedS > 6);
-  }, 500);
-}
-
-// fetch() with a response-header timeout, bounded automatic retries with backoff and a cache-busting
-// query on retries. 404 fails fast (callers use it to fall back .bsz -> .bin). Links the caller's cancel
-// signal to the per-attempt controller and exposes it as `res.__bsCtrl` for stall aborts while streaming.
-async function fetchWithRetry(url, label, opts) {
-  const attempts = (opts && opts.attempts) || FETCH_MAX_ATTEMPTS;
-  const limitMs = (opts && opts.timeoutMs) || FETCH_HEADER_TIMEOUT_MS;
-  const outer = opts && opts.signal;
-  let lastErr = null;
-  for (let a = 1; a <= attempts; a++) {
-    const ctrl = new AbortController();
-    if (outer) {
-      if (outer.aborted) { const e = new Error("Aborted"); e.name = "AbortError"; throw e; }
-      outer.addEventListener("abort", () => ctrl.abort(), { once: true });
-    }
-    const waitId = ++loaderWaitSeq;
-    loaderWaits.set(waitId, { label, attempt: a, attempts, since: performance.now(), limitMs });
-    let timedOut = false;
-    const tm = setTimeout(() => { timedOut = true; ctrl.abort(); }, limitMs);
-    try {
-      const target = a > 1 ? `${url}${url.includes("?") ? "&" : "?"}r=${Date.now()}` : url;
-      const res = await fetch(target, { signal: ctrl.signal });
-      clearTimeout(tm);
-      loaderWaits.delete(waitId);
-      if (res.ok) { res.__bsCtrl = ctrl; return res; }
-      const err = new Error(`HTTP ${res.status} (${res.statusText || "Fetch failed"}) for ${url}`);
-      err.httpStatus = res.status;
-      if (res.status === 404 || res.status === 403) throw err;
-      lastErr = err;
-    } catch (e) {
-      clearTimeout(tm);
-      loaderWaits.delete(waitId);
-      if (e && e.httpStatus === 404) throw e;
-      if (outer && outer.aborted) throw e;
-      if (e && e.httpStatus === 403) throw e;
-      lastErr = timedOut
-        ? new Error(`No response from server within ${(limitMs / 1000).toFixed(0)} s for ${label}`)
-        : (e instanceof Error ? e : new Error(String(e)));
-    }
-    if (a < attempts) {
-      const backoffMs = 1200 * a;
-      updateLoaderProgress(undefined, undefined, undefined,
-        `${label}: attempt ${a}/${attempts} failed (${lastErr && lastErr.message ? lastErr.message : "network error"}). Retrying in ${(backoffMs / 1000).toFixed(1)}s...`, true);
-      await new Promise(r => setTimeout(r, backoffMs));
-    }
-  }
-  throw new Error(`${lastErr && lastErr.message ? lastErr.message : "Network error"} (gave up after ${attempts} attempts)`);
-}
-
-function updateLoaderProgress(pct, bytesTxt, speedTxt, activityTxt, isWait) {
-  const clamped = Math.max(0, Math.min(100, (typeof pct === "number" && isFinite(pct)) ? pct : 0));
-  const elPct = document.getElementById("load-pct");
-  const elBar = document.getElementById("load-bar-fill");
-  if (typeof pct === "number" && isFinite(pct)) {
-    if (elPct) elPct.textContent = `${Math.round(clamped)}%`;
-    if (elBar) elBar.style.width = `${Math.max(2, clamped).toFixed(1)}%`;
-  }
-  if (bytesTxt !== undefined) document.getElementById("load-bytes").textContent = bytesTxt;
-  if (speedTxt !== undefined) document.getElementById("load-speed-eta").textContent = speedTxt;
-  if (activityTxt !== undefined) document.getElementById("load-activity-txt").textContent = activityTxt;
-  const dot = document.getElementById("load-dot");
-  if (dot) dot.className = isWait ? "load-dot wait" : "load-dot";
-}
-
-function showLoaderError(errMsg, retryFn, allowCancel) {
-  if (loaderTimerId) { clearInterval(loaderTimerId); loaderTimerId = null; }
-  document.getElementById("load-spin").className = "load-spin err";
-  document.getElementById("load-dot").className = "load-dot err";
-  document.getElementById("load-activity-txt").textContent = `Loading paused due to an error (${APP_BUILD_TAG}).`;
-  const verMsg = (typeof errMsg === "string" && errMsg.includes(APP_VERSION))
-    ? errMsg
-    : `[Body Simulator ${APP_BUILD_TAG}] ${errMsg}`;
-  const errBox = document.getElementById("load-err-box");
-  errBox.textContent = verMsg;
-  errBox.className = "load-err-box show";
-  document.getElementById("load-actions").className = "load-actions show";
-  document.getElementById("load-retry-btn").style.display = "inline-block";
-  document.getElementById("load-cancel-btn").style.display = allowCancel ? "inline-block" : "none";
-  loaderPendingAction = retryFn;
-  const hud = document.getElementById("hud-info");
-  if (hud) hud.textContent = verMsg;
-}
-
-function hideLoader() {
-  if (loaderTimerId) { clearInterval(loaderTimerId); loaderTimerId = null; }
-  document.getElementById("load-spin").className = "load-spin done";
-  const ov = document.getElementById("loading-overlay");
-  if (ov) ov.classList.add("hidden");
-}
-
-document.getElementById("load-retry-btn").addEventListener("click", () => {
-  if (typeof loaderPendingAction === "function") loaderPendingAction();
-});
-document.getElementById("load-cancel-btn").addEventListener("click", () => {
-  if (loaderAbortCtrl) { loaderAbortCtrl.abort(); loaderAbortCtrl = null; }
-  hideLoader();
-});
-
-function nextFrame() {
-  return new Promise(resolve => requestAnimationFrame(() => resolve()));
-}
-
-async function streamDecompressGzip(chunks, expectedRawBytes, onProgress) {
-  const ds = new DecompressionStream("gzip");
-  let srcIdx = 0;
-  const srcStream = new ReadableStream({
-    pull(controller) {
-      if (srcIdx < chunks.length) {
-        controller.enqueue(chunks[srcIdx++]);
-      } else {
-        controller.close();
-      }
-    }
-  });
-  const outReader = srcStream.pipeThrough(ds).getReader();
-  const outChunks = [];
-  let outTotal = 0;
-  let lastUi = 0;
-  while (true) {
-    const { done, value } = await outReader.read();
-    if (done) break;
-    outChunks.push(value);
-    outTotal += value.byteLength;
-    const now = performance.now();
-    if (now - lastUi > 60) {
-      lastUi = now;
-      if (onProgress) onProgress(outTotal, expectedRawBytes);
-    }
-  }
-  if (onProgress) onProgress(outTotal, Math.max(outTotal, expectedRawBytes || 0));
-  const merged = new Uint8Array(outTotal);
-  let pos = 0;
-  for (const c of outChunks) {
-    merged.set(c, pos);
-    pos += c.byteLength;
-  }
-  return merged.buffer;
-}
-
-async function fetchBinaryWithProgress(url, isGzip, expectedRawBytes, label, signal) {
-  const res = await fetchWithRetry(url, label, { signal });
-  let stalled = false;
-  const total = parseInt(res.headers.get("Content-Length") || "0", 10);
-  const hud = document.getElementById("hud-info");
-  const dlStart = performance.now();
-  loaderLastChunkAt = dlStart;
-  let loaded = 0;
-  let smoothRate = 0;
-  let lastSampleT = dlStart;
-  let lastSampleB = 0;
-
-  if (loaderTimerId) clearInterval(loaderTimerId);
-  loaderTimerId = setInterval(() => {
-    const now = performance.now();
-    const elapsedS = (now - loaderStartedAt) / 1000;
-    const idleS = (now - loaderLastChunkAt) / 1000;
-    if (idleS >= DOWNLOAD_STALL_ABORT_S && loaded < (total || Infinity) && res.__bsCtrl && !stalled) {
-      stalled = true;
-      res.__bsCtrl.abort();
-    }
-    const speedTxt = smoothRate > 0 && total > 0 && loaded < total
-      ? `${fmtRate(smoothRate)} \u00B7 ETA ~${fmtDuration((total - loaded) / smoothRate)} \u00B7 ${fmtDuration(elapsedS)}`
-      : `${fmtRate(smoothRate)} \u00B7 Elapsed ${fmtDuration(elapsedS)}`;
-    if (idleS >= 4.0 && loaded < (total || Infinity)) {
-      updateLoaderProgress(
-        total > 0 ? (loaded / total) * 76 : 15,
-        undefined,
-        speedTxt,
-        `Waiting for network CDN burst (last packet ${Math.floor(idleS)}s ago, still connected)...`,
-        true
-      );
-    } else {
-      document.getElementById("load-speed-eta").textContent = speedTxt;
-    }
-  }, 500);
-
-  let chunks = [];
-  if (!res.body || typeof res.body.getReader !== "function") {
-    const buf = await res.arrayBuffer();
-    chunks = [new Uint8Array(buf)];
-    loaded = buf.byteLength;
-  } else {
-    const reader = res.body.getReader();
-    let lastUiT = 0;
-    while (true) {
-      let rd;
-      try {
-        rd = await reader.read();
-      } catch (e) {
-        if (stalled) throw new Error(`Download stalled: no data for ${DOWNLOAD_STALL_ABORT_S} s at ${(loaded / 1048576).toFixed(1)} MiB (network or CDN issue). Press Retry.`);
-        throw e;
-      }
-      const { done, value } = rd;
-      if (done) break;
-      chunks.push(value);
-      loaded += value.byteLength;
-      const now = performance.now();
-      loaderLastChunkAt = now;
-      const dt = (now - lastSampleT) / 1000;
-      if (dt >= 0.4) {
-        const instRate = (loaded - lastSampleB) / dt;
-        smoothRate = smoothRate > 0 ? (smoothRate * 0.65 + instRate * 0.35) : instRate;
-        lastSampleT = now;
-        lastSampleB = loaded;
-      }
-      if (now - lastUiT >= 80 || (total > 0 && loaded >= total)) {
-        lastUiT = now;
-        const mb = (loaded / 1048576).toFixed(1);
-        const dlPct = total > 0 ? Math.min(100, (loaded * 100) / total) : 0;
-        const totStr = total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB (${Math.round(dlPct)}%)` : " MiB";
-        const avgRate = loaded / Math.max(0.1, (now - dlStart) / 1000);
-        const rateUse = smoothRate > 0 ? smoothRate : avgRate;
-        const etaStr = (total > 0 && rateUse > 1024) ? ` \u00B7 ETA ~${fmtDuration((total - loaded) / rateUse)}` : "";
-        const elapsedStr = fmtDuration((now - loaderStartedAt) / 1000);
-        setLoaderStep(1, "active", `${mb}${total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB` : " MiB"}`);
-        updateLoaderProgress(
-          total > 0 ? (dlPct * 0.76) : Math.min(72, 10 + (loaded / 1048576) * 2),
-          `Downloaded ${mb}${totStr}`,
-          `${fmtRate(rateUse)}${etaStr} \u00B7 ${elapsedStr}`,
-          `Streaming ${label}... (${chunks.length} packets received)`,
-          false
-        );
-        if (hud) hud.innerHTML = `<strong>Downloading ${label}...</strong> ${mb}${totStr} &middot; ${fmtRate(rateUse)}`;
-      }
-    }
-  }
-  if (loaderTimerId) { clearInterval(loaderTimerId); loaderTimerId = null; }
-  setLoaderStep(1, "done", `${(loaded / 1048576).toFixed(1)} MiB`);
-
-  const first = chunks.length > 0 ? chunks[0] : new Uint8Array(0);
-  const isGzipBytes = (first.byteLength >= 2 && first[0] === 0x1f && first[1] === 0x8b);
-  if ((isGzip || isGzipBytes) && isGzipBytes) {
-    setLoaderStep(2, "active", "Streaming...");
-    updateLoaderProgress(
-      78,
-      `Decompressing ${(loaded / 1048576).toFixed(1)} MiB gzip archive...`,
-      `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
-      "Streaming gzip decompression via Web Streams API...",
-      false
-    );
-    if (hud) hud.innerHTML = `<strong>Decompressing ${label}...</strong>`;
-    await nextFrame();
-    const rawBuf = await streamDecompressGzip(chunks, expectedRawBytes, (doneB, expB) => {
-      const frac = expB > 0 ? Math.min(1, doneB / expB) : 0.5;
-      const pct = 78 + frac * 16;
-      const dMb = (doneB / 1048576).toFixed(1);
-      const eMb = expB > 0 ? ` / ${(expB / 1048576).toFixed(1)} MiB` : " MiB";
-      setLoaderStep(2, "active", `${dMb}${eMb}`);
-      updateLoaderProgress(
-        pct,
-        `Decompressed ${dMb}${eMb}`,
-        `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
-        "Unpacking quantized 16-bit CT vertices & morph targets...",
-        false
-      );
-    });
-    setLoaderStep(2, "done", `${(rawBuf.byteLength / 1048576).toFixed(1)} MiB`);
-    return rawBuf;
-  }
-
-  setLoaderStep(2, "done", "Raw binary");
-  const merged = new Uint8Array(loaded);
-  let pos = 0;
-  for (const c of chunks) { merged.set(c, pos); pos += c.byteLength; }
-  return merged.buffer;
-}
-
-async function ensureBundleLoaded(binFile, opts) {
-  if (state.meshBins.has(binFile)) return state.meshBins.get(binFile);
-  if (state.bundlePromises.has(binFile)) return state.bundlePromises.get(binFile);
-  const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
-  const useCompressed = !isLocalTools && (typeof DecompressionStream === "function");
-  const bszName = binFile.replace(/\.bin$/i, ".bsz");
-  const primaryUrl = useCompressed ? `./data/${bszName}${LOADER_VQ}` : `./data/${binFile}${LOADER_VQ}`;
-  const rawFallbackUrl = `./data/${binFile}${LOADER_VQ}`;
-  const bundleInfo = (state.meshIndex && state.meshIndex.bundles && state.meshIndex.bundles[binFile]) || null;
-  const expectedRaw = bundleInfo ? bundleInfo.raw_bytes : 0;
-  const label = (opts && opts.label) || binFile;
-
-  const p = (async () => {
-    loaderAbortCtrl = new AbortController();
-    let buf = null;
-    try {
-      buf = await fetchBinaryWithProgress(primaryUrl, useCompressed, expectedRaw, label, loaderAbortCtrl.signal);
-    } catch (err) {
-      if (err && err.name === "AbortError") throw err;
-      // Only fall back from `.bsz` to raw `.bin` if `.bsz` returned 404 (e.g. local http.server without gzip)!
-      if (useCompressed && err && err.httpStatus === 404) {
-        buf = await fetchBinaryWithProgress(rawFallbackUrl, false, expectedRaw, label, loaderAbortCtrl.signal);
-      } else {
-        throw err;
-      }
-    } finally {
-      loaderAbortCtrl = null;
-    }
-    state.meshBins.set(binFile, buf);
-    if (binFile === "osteology_full.bin" || !state.meshBin) state.meshBin = buf;
-    return buf;
-  })();
-  state.bundlePromises.set(binFile, p);
-  try {
-    return await p;
-  } catch (err) {
-    state.bundlePromises.delete(binFile);
-    throw err;
-  }
-}
-
-async function loadBundleAndSelect(binFile, meshKey, boneObj) {
-  const viewName = (boneObj && boneObj.name) || meshKey;
-  showLoader(
-    `Loading Regional View: ${viewName}`,
-    "Downloading 51 isolated regional & single-bone CT views (cached once loaded)...",
-    true
-  );
-  setLoaderStep(0, "done", "Cached");
-  setLoaderStep(1, "active", "Connecting...");
-  setLoaderStep(2, "", "Waiting");
-  setLoaderStep(3, "", "Waiting");
-  try {
-    await ensureBundleLoaded(binFile, { label: "51 Regional CT Views" });
-    setLoaderStep(3, "active", "Uploading VBOs...");
-    updateLoaderProgress(96, "Uploading WebGL2 GPU buffers...", undefined, `Decoding ${viewName}...`, false);
-    await nextFrame();
-    selectMeshKey(meshKey, boneObj);
-    setLoaderStep(3, "done", "Ready");
-    updateLoaderProgress(100, "Complete!", undefined, `${viewName} ready.`, false);
-    updateLoadedBytesBadge();
-    hideLoader();
-  } catch (err) {
-    if (err && err.name === "AbortError") return;
-    setLoaderStep(1, "err", "Failed");
-    showLoaderError(`Failed to load ${binFile}: ${err && err.message ? err.message : String(err)}`,
-                    () => loadBundleAndSelect(binFile, meshKey, boneObj), true);
-  }
-}
-
-function updateLoadedBytesBadge() {
-  if (!state.meshIndex) return;
-  let loadedBytes = 0;
-  state.meshBins.forEach(b => { loadedBytes += b.byteLength; });
-  const hasReg = state.meshBins.has("osteology_regions.bin");
-  const extraTag = hasReg ? "All 52 Views" : "Full Body Ready \u00B7 51 Regions On-Demand";
-  document.getElementById("hud-fps").innerHTML =
-    `${extraTag} &middot; 20-Joint GPU Rig (${(loadedBytes / 1048576).toFixed(1)} MiB)`;
-}
-
-window.addEventListener("error", ev => {
-  const ov = document.getElementById("loading-overlay");
-  if (ov && !ov.classList.contains("hidden")) {
-    showLoaderError(`Startup error: ${ev.message || "Unexpected runtime error"}`, () => location.reload(), false);
-  }
-});
-
-async function init() {
-  showLoader(
-    "Loading Body Simulator 3D Atlas",
-    "Progressive 2-stage loader: Full Body Quartet first (~27 MiB) with parallel GPU shader compile",
-    false
-  );
-  setLoaderStep(0, "active", "Fetching JSON...");
-  setLoaderStep(1, "", "Waiting");
-  setLoaderStep(2, "", "Waiting");
-  setLoaderStep(3, "", "Parallel compile");
-  try {
-    const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
-    const atlasUrl = isLocalTools
-      ? `../../research/osteology_206_reference_atlas.json${LOADER_VQ}`
-      : `./osteology_206_reference_atlas.json${LOADER_VQ}`;
-    setLoaderStep(0, "active", "Requesting 3 files...");
-    // Start metadata fetches FIRST at t=0ms, then kick off background parallel WebGL2 shader compilation
-    // so the 91 KB PBR shader compiles concurrently with the 27 MB BSZ download instead of freezing startup!
-    const metaPromise = Promise.all([
-      fetchWithRetry(atlasUrl, "clinical atlas JSON"),
-      fetchWithRetry(`./data/osteology_meshes_index.json${LOADER_VQ}`, "52-view mesh index"),
-      fetchWithRetry(`./data/entheses_atlas.json${LOADER_VQ}`, "entheses atlas", { attempts: 1, timeoutMs: 12000 }).catch(() => null),
-    ]);
-    await nextFrame();
-    kickoffShadersAsync();
-    const [atlasRes, idxRes, entRes] = await metaPromise;
-    setLoaderStep(0, "active", "Parsing JSON...");
-    updateLoaderProgress(3, "Metadata received, parsing...", undefined, "Parsing clinical atlas \u0026 mesh index...", false);
-    if (!atlasRes.ok || !idxRes.ok) {
-      throw new Error(`Metadata HTTP error (atlas=${atlasRes.status}, index=${idxRes.status}). Run tools/osteology_viewer/launch_viewer.sh locally.`);
-    }
-    state.atlas = await atlasRes.json();
-    state.meshIndex = await idxRes.json();
-    if (entRes && entRes.ok) {
-      try { state.enthesisAtlas = await entRes.json(); } catch (_) {}
-    }
-    setLoaderStep(0, "done", `${state.meshIndex.meshes.length} views`);
-    updateLoaderProgress(4, "Atlas metadata loaded", `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`, "Starting Full Body 3D mesh download...", false);
-
-    const fullRec = state.meshIndex.meshes.find(m => m.key === "FullSkeleton206");
-    const startupBin = (fullRec && fullRec.bin_file) || state.meshIndex.binary_file || "osteology_full.bin";
-    await ensureBundleLoaded(startupBin, { label: "Full Body Quartet (1.48M tris)" });
-
-    setLoaderStep(3, "active", "Finalizing shaders & VBOs...");
-    await waitForShadersReady();
-    updateLoaderProgress(
-      97,
-      "Decoding 20-joint GPU rig & uploading 1.81M triangles to WebGL2...",
-      `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
-      "Compiling geometry buffers & initial Quartet pose...",
-      false
-    );
-    await nextFrame();
-
-    updateLoadedBytesBadge();
-
-    const regions = ["All", ...new Set(state.atlas.bones.map(b => b.region))];
-    const rf = document.getElementById("region-filters");
-    rf.innerHTML = regions.map(r => `<button class="${r === "All" ? "active" : ""}" data-r="${r}">${r}</button>`).join("");
-    rf.querySelectorAll("button").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.regionFilter = btn.dataset.r;
-        rf.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === btn));
-        renderBoneList();
-      });
-    });
-
-    // Launch directly onto the Complete 206-Bone Rigged CT Skeleton so poses & camera shine immediately!
-    selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
-    if (typeof updateContainmentPill === "function") updateContainmentPill();
-    const contBtn = document.getElementById("btn-containment-inspect");
-    if (contBtn) {
-      contBtn.addEventListener("click", () => {
-        if (typeof switchTab === "function") switchTab("stats");
-      });
-    }
-    renderPoseTab();
-    renderAtlasTab(findBone("os_pubis"));
-    renderBoneList();
-    setLoaderStep(3, "done", "Ready");
-    updateLoaderProgress(100, "All 4 Quartet bodies ready!", `Loaded in ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`, "Rendering WebGL2 scene...", false);
-    requestAnimationFrame(frame);
-    setTimeout(hideLoader, 160);
-  } catch (err) {
-    let failedStep = 1;
-    for (let si = 3; si >= 0; --si) {
-      const el = document.getElementById(`lstep-${si}`);
-      if (el && el.classList.contains("active")) { failedStep = si; break; }
-    }
-    setLoaderStep(failedStep, "err", "Error");
-    showLoaderError(`[${APP_BUILD_TAG}] ${String(err && err.message ? err.message : err)}`, () => init(), false);
-  }
-}
-init();

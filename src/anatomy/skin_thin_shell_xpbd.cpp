@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skin_thin_shell_xpbd.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
 #include <array>
@@ -237,7 +238,10 @@ std::vector<float> compute_open_cuff_guard(
   for (const auto& [ek, cnt] : ecnt) {
     if (cnt != 1u) continue;
     const uint32_t a = static_cast<uint32_t>(ek >> 32u), b = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
-    if (!is_sv[a] && !is_sv[b]) { ring[a] = 0; ring[b] = 0; }
+    ring[a] = 0; ring[b] = 0;
+  }
+  for (size_t i = 0u; i < nv; ++i) {
+    if (is_sv[i]) ring[i] = 0;
   }
   for (int r = 1; r <= max_r; ++r) {
     for (size_t i = 0u; i < nv; ++i) {
@@ -305,7 +309,7 @@ CutaneousCompartment eval_cutaneous_compartment(
   const float shin_pin = smoothstep01(0.12f, 0.18f, yn) *
                          (1.0f - smoothstep01(pat_yn - 0.065f, pat_yn - 0.020f, yn)) * smoothstep01(0.45f, 0.88f, n.z);
   pin = std::max(pin, std::max({clav_pin * 0.88f, stern_pin * 0.84f, imf_pin * (is_male ? 0.62f : 0.90f),
-                                asis_pin * 0.78f, ing_pin * 0.84f, spine_pin * 0.86f, pat_pin * 0.90f, shin_pin * 0.84f}));
+                                asis_pin * 0.78f, ing_pin * 0.84f, spine_pin * 0.86f, pat_pin * 0.52f, shin_pin * 0.84f}));
 
   float excess = 0.0f, grav = 0.35f, bend_soft = 0.45f;
   auto apply_pocket = [&](float w, float p_lo, float p_span, float ex_g, float gr_g, float bs_g) {
@@ -316,13 +320,9 @@ CutaneousCompartment eval_cutaneous_compartment(
     bend_soft = std::max(bend_soft, bs_g * w);
   };
 
-  // 2A. Female Mammary Envelope (Regnault Grade IV pendulous drape)
-  if (!is_male && yn > imf_y + 0.005f && yn < 1.36f && z_rel > 0.015f && axn > 0.022f && axn < 0.178f) {
-    const float w_m = smoothstep01(imf_y + 0.005f, imf_y + 0.036f, yn) * (1.0f - smoothstep01(1.29f, 1.36f, yn)) *
-                      smoothstep01(0.022f, 0.050f, axn) * (1.0f - smoothstep01(0.145f, 0.178f, axn)) *
-                      smoothstep01(0.015f, 0.060f, z_rel) * ant_n;
-    apply_pocket(w_m, 0.03f, 0.14f, 0.340f * left_bias, 2.15f * left_bias, 0.98f);
-  }
+  // 2A. Female Mammary Envelope: breast shape and extreme pendulous ptosis are owned exclusively by
+  //     `adipose_mammary_and_assembly` + `geriatric_ptosis_physics` so thin-shell XPBD never shreds or
+  //     double-sculpts the breast surface into harsh triangular flaps.
   // 2B. Triceps Batwing Gravity Drape + Elbow & Forearm Crepe (live humerus & forearm axes)
   {
     const V3& sh = (sgn_x > 0.0f) ? lm.sh_l : lm.sh_r;
@@ -332,57 +332,57 @@ CutaneousCompartment eval_cutaneous_compartment(
     proj_segment(p, sh, el, u_ua, r_ua);
     proj_segment(p, el, wr, u_fa, r_fa);
     const float r_uan = r_ua * inv_s, r_fan = r_fa * inv_s;
-    if (u_ua > 0.12f && u_ua < 0.98f && r_uan < 0.095f && axn > 0.142f) {
+    if (u_ua > 0.14f && u_ua < 0.96f && r_uan < 0.095f && axn > 0.148f) {
       const float pm_dir = smoothstep01(-0.12f, 0.65f, -n.z * 0.72f - n.x * sgn_x * 0.60f);
-      const float w_bat = smoothstep01(0.14f, 0.30f, u_ua) * (1.0f - smoothstep01(0.84f, 0.98f, u_ua)) *
+      const float w_bat = smoothstep01(0.16f, 0.34f, u_ua) * (1.0f - smoothstep01(0.80f, 0.96f, u_ua)) *
                           (1.0f - smoothstep01(0.068f, 0.095f, r_uan)) * (0.35f + 0.65f * pm_dir) *
-                          smoothstep01(0.142f, 0.175f, axn);
-      apply_pocket(w_bat, 0.045f, 0.16f, 0.285f * (1.0f + 0.15f * asym), 1.95f, 0.97f);
+                          smoothstep01(0.148f, 0.180f, axn);
+      apply_pocket(w_bat, 0.24f, 0.30f, 0.028f * (1.0f + 0.15f * asym), 0.92f * left_bias, 0.65f);
     }
-    if (u_fa > -0.10f && u_fa < 0.78f && r_fan < 0.080f && axn > 0.145f) {
-      const float w_fa = smoothstep01(-0.10f, 0.08f, u_fa) * (1.0f - smoothstep01(0.60f, 0.78f, u_fa)) *
-                         (1.0f - smoothstep01(0.056f, 0.080f, r_fan)) * smoothstep01(0.145f, 0.175f, axn);
-      apply_pocket(w_fa, 0.16f, 0.24f, 0.135f * (1.0f + 0.14f * asym), 0.72f, 0.94f);
+    if (u_fa > -0.06f && u_fa < 0.76f && r_fan < 0.080f && axn > 0.150f) {
+      const float w_fa = smoothstep01(-0.06f, 0.12f, u_fa) * (1.0f - smoothstep01(0.58f, 0.76f, u_fa)) *
+                         (1.0f - smoothstep01(0.056f, 0.080f, r_fan)) * smoothstep01(0.150f, 0.180f, axn);
+      apply_pocket(w_fa, 0.38f, 0.32f, 0.015f * (1.0f + 0.14f * asym), 0.42f, 0.55f);
     }
   }
-  // 2C. Posterior Subscapular / Axillary Flank Wing Folds
+  // 2C. Posterior Subscapular / Axillary Flank Wing Folds (smooth low-excess dermal drape, zero corduroy)
   if (yn > 1.04f && yn < 1.31f && axn > 0.055f && axn < 0.190f && z_rel < -0.010f) {
-    const float w_sc = smoothstep01(1.04f, 1.11f, yn) * (1.0f - smoothstep01(1.24f, 1.31f, yn)) *
-                       smoothstep01(0.055f, 0.098f, axn) * (1.0f - smoothstep01(0.158f, 0.190f, axn)) * post_n;
-    apply_pocket(w_sc, 0.09f, 0.18f, 0.195f * (1.0f + 0.18f * asym), 1.24f, 0.90f);
+    const float w_sc = smoothstep01(1.04f, 1.12f, yn) * (1.0f - smoothstep01(1.23f, 1.31f, yn)) *
+                       smoothstep01(0.055f, 0.105f, axn) * (1.0f - smoothstep01(0.155f, 0.190f, axn)) * post_n;
+    apply_pocket(w_sc, 0.34f, 0.32f, 0.018f * (1.0f + 0.18f * asym), 0.52f * left_bias, 0.55f);
   }
   // 2D. Lax Abdominal Crepe Apron & Anterolateral Flank Folds
-  if (yn > 0.845f && yn < 1.155f && axn < 0.185f && z_rel > -0.025f) {
-    const float w_ab = smoothstep01(0.845f, 0.900f, yn) * (1.0f - smoothstep01(1.085f, 1.155f, yn)) *
-                       (1.0f - smoothstep01(0.135f, 0.185f, axn)) * std::max(ant_n, 0.65f * lat_n);
-    apply_pocket(w_ab, 0.07f, 0.17f, 0.230f * (1.0f + 0.16f * asym), 1.52f, 0.96f);
+  if (yn > 0.855f && yn < 1.135f && axn < 0.185f && z_rel > -0.025f) {
+    const float w_ab = smoothstep01(0.855f, 0.915f, yn) * (1.0f - smoothstep01(1.065f, 1.135f, yn)) *
+                       (1.0f - smoothstep01(0.130f, 0.185f, axn)) * std::max(ant_n, 0.60f * lat_n);
+    apply_pocket(w_ab, 0.28f, 0.32f, 0.024f * (1.0f + 0.16f * asym), 0.78f * left_bias, 0.62f);
   }
   // 2E. Double Subgluteal Banana-Fold Drapes, Lateral Hip Crepe & Medial Thigh Curtain
-  if (yn > pat_yn + 0.070f && yn < 0.96f && axn < 0.195f) {
-    const float w_gl = smoothstep01(lm.subgl_yn - 0.070f, lm.subgl_yn + 0.015f, yn) *
-                       (1.0f - smoothstep01(0.89f, 0.955f, yn)) * post_n;
-    const float w_mt = smoothstep01(pat_yn + 0.075f, pat_yn + 0.155f, yn) * (1.0f - smoothstep01(0.75f, 0.825f, yn)) *
-                       smoothstep01(0.10f, 0.62f, med_n * 0.82f + ant_n * 0.35f) * (1.0f - smoothstep01(0.065f, 0.125f, axn));
-    const float w_lh = smoothstep01(0.71f, 0.78f, yn) * (1.0f - smoothstep01(0.88f, 0.94f, yn)) * lat_n;
-    apply_pocket(w_gl, 0.07f, 0.18f, 0.235f * (1.0f + 0.14f * asym), 1.62f, 0.95f);
-    apply_pocket(w_mt, 0.08f, 0.18f, 0.220f * (1.0f + 0.15f * asym), 1.45f, 0.96f);
-    apply_pocket(w_lh, 0.14f, 0.22f, 0.145f * (1.0f + 0.15f * asym), 0.95f, 0.92f);
+  if (yn > pat_yn + 0.075f && yn < 0.955f && axn < 0.195f) {
+    const float w_gl = smoothstep01(lm.subgl_yn - 0.065f, lm.subgl_yn + 0.018f, yn) *
+                       (1.0f - smoothstep01(0.885f, 0.950f, yn)) * post_n;
+    const float w_mt = smoothstep01(pat_yn + 0.080f, pat_yn + 0.160f, yn) * (1.0f - smoothstep01(0.745f, 0.820f, yn)) *
+                       smoothstep01(0.12f, 0.64f, med_n * 0.82f + ant_n * 0.35f) * (1.0f - smoothstep01(0.065f, 0.125f, axn));
+    const float w_lh = smoothstep01(0.715f, 0.785f, yn) * (1.0f - smoothstep01(0.875f, 0.935f, yn)) * lat_n;
+    apply_pocket(w_gl, 0.28f, 0.32f, 0.024f * (1.0f + 0.14f * asym), 0.82f * left_bias, 0.62f);
+    apply_pocket(w_mt, 0.30f, 0.32f, 0.022f * (1.0f + 0.15f * asym), 0.70f * left_bias, 0.60f);
+    apply_pocket(w_lh, 0.38f, 0.32f, 0.016f * (1.0f + 0.15f * asym), 0.48f, 0.52f);
   }
   // 2F. Suprapatellar Knee Accordion Pouch & Lax Posterior Popliteal Folds
-  if (yn > pat_yn - 0.055f && yn < pat_yn + 0.135f && axn > 0.022f && axn < 0.195f) {
+  if (yn > pat_yn - 0.050f && yn < pat_yn + 0.130f && axn > 0.022f && axn < 0.195f) {
     const float dx_k = std::fabs(p.x - pat.x) * inv_s;
-    const float x_env = 1.0f - smoothstep01(0.055f, 0.092f, dx_k);
-    const float w_kp = smoothstep01(pat_yn + 0.004f, pat_yn + 0.032f, yn) *
-                       (1.0f - smoothstep01(pat_yn + 0.092f, pat_yn + 0.132f, yn)) * x_env * ant_n;
-    const float w_pop = smoothstep01(pat_yn - 0.052f, pat_yn - 0.012f, yn) *
-                        (1.0f - smoothstep01(pat_yn + 0.055f, pat_yn + 0.095f, yn)) * x_env * post_n;
-    apply_pocket(w_kp, 0.07f, 0.18f, 0.225f * (1.0f + 0.16f * asym), 1.48f, 0.97f);
-    apply_pocket(w_pop, 0.14f, 0.22f, 0.145f * (1.0f + 0.14f * asym), 0.92f, 0.94f);
+    const float x_env = 1.0f - smoothstep01(0.052f, 0.090f, dx_k);
+    const float w_kp = smoothstep01(pat_yn + 0.008f, pat_yn + 0.038f, yn) *
+                       (1.0f - smoothstep01(pat_yn + 0.088f, pat_yn + 0.128f, yn)) * x_env * ant_n;
+    const float w_pop = smoothstep01(pat_yn - 0.048f, pat_yn - 0.012f, yn) *
+                        (1.0f - smoothstep01(pat_yn + 0.052f, pat_yn + 0.092f, yn)) * x_env * post_n;
+    apply_pocket(w_kp, 0.42f, 0.30f, 0.010f * (1.0f + 0.14f * asym), 0.34f * left_bias, 0.52f);
+    apply_pocket(w_pop, 0.42f, 0.30f, 0.011f * (1.0f + 0.14f * asym), 0.36f, 0.50f);
   }
   // 2G. Upper-Chest Decolletage Crepe
-  if (yn > 1.32f && yn < 1.40f && z_rel > 0.015f && axn > 0.018f && axn < 0.145f) {
-    const float w_dc = smoothstep01(1.32f, 1.35f, yn) * (1.0f - smoothstep01(1.385f, 1.40f, yn)) * ant_n;
-    apply_pocket(w_dc, 0.18f, 0.24f, 0.095f * (1.0f + 0.15f * asym), 0.78f, 0.92f);
+  if (yn > 1.325f && yn < 1.400f && z_rel > 0.015f && axn > 0.018f && axn < 0.145f) {
+    const float w_dc = smoothstep01(1.325f, 1.355f, yn) * (1.0f - smoothstep01(1.385f, 1.400f, yn)) * ant_n;
+    apply_pocket(w_dc, 0.44f, 0.30f, 0.012f * (1.0f + 0.15f * asym), 0.38f, 0.50f);
   }
 
   out.pin_stiffness = clamp01(pin + (1.0f - elast_01) * (0.94f - pin));
@@ -496,56 +496,39 @@ void apply_geriatric_photo_calibrated_sculpt(
       V3 dp{0.0f, 0.0f, 0.0f};
       float fold_ao = 0.0f;
 
-      // (a) Flat/concave bony upper chest & supraclavicular caves
-      if (ant_n > 0.02f && yn > 1.26f && yn < 1.45f && axn < 0.175f) {
-        const float up_ch = smoothstep01(1.26f, 1.32f, yn) * (1.0f - smoothstep01(1.40f, 1.45f, yn)) *
-                            ant_n * (1.0f - smoothstep01(0.135f, 0.175f, axn));
-        dp.z -= 0.0095f * up_ch * ger_90 * st_scale;
+      // (a) Subtle bony upper chest & supraclavicular hollows
+      if (ant_n > 0.02f && yn > 1.28f && yn < 1.45f && axn < 0.170f) {
+        const float up_ch = smoothstep01(1.28f, 1.34f, yn) * (1.0f - smoothstep01(1.40f, 1.45f, yn)) *
+                            ant_n * (1.0f - smoothstep01(0.130f, 0.170f, axn));
+        dp.z -= 0.0045f * up_ch * ger_90 * st_scale;
       }
-      // (b) Female Regnault Grade IV pendulous breast stalk w/ vertical tension pleats + asymmetric bulb
-      if (!is_male && ant_n > 0.02f && yn > 1.04f && yn < 1.34f && axn > 0.024f && axn < 0.175f) {
-        const float b_env = smoothstep01(1.04f, 1.11f, yn) * (1.0f - smoothstep01(1.27f, 1.34f, yn)) *
-                            smoothstep01(0.024f, 0.052f, axn) * (1.0f - smoothstep01(0.142f, 0.175f, axn)) *
-                            smoothstep01(0.015f, 0.060f, z_rel) * ant_n;
-        if (b_env > 0.01f) {
-          const float left_ex = (sx > 0.0f) ? (1.0f + 0.18f * asym_str) : (1.0f - 0.10f * asym_str);
-          const float stalk_w = smoothstep01(1.18f, 1.29f, yn), bulb_w = 1.0f - smoothstep01(1.13f, 1.23f, yn);
-          const float v_cr = hanging_fold_crest((axn - 0.090f) * 260.0f + yn * 22.0f + 0.35f * asym);
-          dp.z += (-0.0125f * stalk_w + 0.0062f * bulb_w + 0.0026f * v_cr * stalk_w) * b_env * ger_90 * st_scale;
-          dp.y -= (0.044f * (0.35f + 0.65f * bulb_w)) * b_env * left_ex * ger_90 * st_scale;
-          dp.x += sx * (-0.0055f * stalk_w + 0.0085f * bulb_w * left_ex) * b_env * ger_90 * st_scale;
-          fold_ao = std::max(fold_ao, 0.16f * (1.0f - v_cr) * stalk_w * b_env);
-        }
-      }
-      // (c) Lax Abdominal Crepe Apron, Supra-/Infra-Umbilical Parchment Folds & Subcostal/Flank Lines
-      if (yn > 0.845f && yn < 1.165f && axn < 0.190f && z_rel > -0.025f) {
-        const float ab_env = smoothstep01(0.845f, 0.900f, yn) * (1.0f - smoothstep01(1.095f, 1.155f, yn)) *
-                             (1.0f - smoothstep01(0.115f, 0.168f, axn)) * ant_n;
+      // (b) Breast envelope owned exclusively by adipose_mammary_and_assembly + geriatric_ptosis_physics (no double sculpt!).
+      (void)is_male;
+      // (c) Smooth Lax Abdominal Apron & Gentle Subcostal/Flank Drape (no harsh shelf steps!)
+      if (yn > 0.855f && yn < 1.135f && axn < 0.185f && z_rel > -0.025f) {
+        const float ab_env = smoothstep01(0.855f, 0.915f, yn) * (1.0f - smoothstep01(1.060f, 1.130f, yn)) *
+                             (1.0f - smoothstep01(0.110f, 0.165f, axn)) * ant_n;
         if (ab_env > 0.01f) {
-          const float y_ab = yn + 0.18f * (xn * xn) / 0.036f + 0.0055f * std::sin(xn * 22.0f) * asym_str;
-          const float cr_ab = hanging_fold_crest((y_ab - 0.875f) * (2.0f * kPi / 0.0225f) + 0.25f * asym);
-          const float apron_w = smoothstep01(0.855f, 0.905f, yn) * (1.0f - smoothstep01(0.965f, 1.015f, yn)) *
+          const float y_ab = yn + 0.16f * (xn * xn) / 0.036f + 0.0045f * std::sin(xn * 18.0f) * asym_str;
+          const float cr_ab = hanging_fold_crest((y_ab - 0.880f) * (2.0f * kPi / 0.030f) + 0.25f * asym);
+          const float apron_w = smoothstep01(0.865f, 0.915f, yn) * (1.0f - smoothstep01(0.960f, 1.015f, yn)) *
                                 (1.0f - smoothstep01(0.085f, 0.138f, axn));
-          const float umb_hood = std::exp(-sqr((yn - 1.018f) / 0.014f)) * std::exp(-sqr(axn / 0.036f));
-          const float lo_asym = std::exp(-sqr((yn - 0.915f) / 0.045f)) * std::sin(xn * 24.0f + 0.8f) * 0.0032f * asym_str;
-          dp = dp + n * ((0.0034f * cr_ab + 0.0042f * apron_w + 0.0026f * umb_hood) * ab_env * ger_90 * st_scale);
-          dp.z += lo_asym * ab_env * ger_90 * st_scale;
-          dp.y -= (0.0085f * apron_w + 0.0035f * umb_hood + 0.0025f * cr_ab) * ab_env * ger_90 * st_scale;
-          fold_ao = std::max(fold_ao, 0.22f * (1.0f - cr_ab) * ab_env);
+          const float umb_hood = std::exp(-sqr((yn - 1.018f) / 0.016f)) * std::exp(-sqr(axn / 0.038f));
+          dp = dp + n * ((0.0014f * cr_ab + 0.0020f * apron_w + 0.0012f * umb_hood) * ab_env * ger_90 * st_scale);
+          dp.y -= (0.0042f * apron_w + 0.0018f * umb_hood + 0.0010f * cr_ab) * ab_env * ger_90 * st_scale;
+          fold_ao = std::max(fold_ao, 0.11f * (1.0f - cr_ab) * ab_env);
         }
-        const float sc_w = smoothstep01(0.945f, 1.010f, yn) * (1.0f - smoothstep01(1.115f, 1.165f, yn)) *
-                           smoothstep01(0.055f, 0.095f, axn) * (1.0f - smoothstep01(0.148f, 0.185f, axn)) *
-                           std::max(ant_n * 0.85f, lat_n);
+        const float sc_w = smoothstep01(0.955f, 1.020f, yn) * (1.0f - smoothstep01(1.105f, 1.155f, yn)) *
+                           smoothstep01(0.060f, 0.100f, axn) * (1.0f - smoothstep01(0.148f, 0.185f, axn)) *
+                           std::max(ant_n * 0.75f, lat_n);
         if (sc_w > 0.01f) {
-          const float cr_sc = hanging_fold_crest((axn - 0.24f * (yn - 1.05f)) * (2.0f * kPi / 0.0205f) + 0.35f * asym);
-          const float cr_fl = hanging_fold_crest((yn + 0.34f * z_rel) * (2.0f * kPi / 0.0245f) + 0.40f * asym);
-          dp = dp + n * ((0.0022f * cr_sc + 0.0024f * cr_fl * lat_n) * sc_w * ger_90 * st_scale);
-          dp.y -= (0.0042f * lat_n * sc_w) * ger_90 * st_scale;
-          fold_ao = std::max(fold_ao, 0.16f * (1.0f - cr_sc) * sc_w);
+          const float cr_fl = hanging_fold_crest((yn + 0.28f * z_rel) * (2.0f * kPi / 0.030f) + 0.40f * asym);
+          dp = dp + n * ((0.0011f * cr_fl * lat_n) * sc_w * ger_90 * st_scale);
+          dp.y -= (0.0022f * lat_n * sc_w) * ger_90 * st_scale;
+          fold_ao = std::max(fold_ao, 0.09f * (1.0f - cr_fl) * sc_w);
         }
       }
-      // (d) Triceps Batwing Gravity Drape (12-22 mm total w/ XPBD) + Oblique Axilla-Olecranon Ripples +
-      //     Horizontal Crepe Accordion Folds around Elbow & Forearm (live humerus/forearm axes)
+      // (d) Gentle Triceps Batwing Gravity Drape + Smooth Elbow Crepe (live humerus/forearm axes)
       {
         const V3& sh = (sx > 0.0f) ? lm.sh_l : lm.sh_r;
         const V3& el = (sx > 0.0f) ? lm.el_l : lm.el_r;
@@ -555,122 +538,104 @@ void apply_geriatric_photo_calibrated_sculpt(
         proj_segment(p, el, wr, u_fa, r_fa);
         const float r_uan = r_ua * inv_s, r_fan = r_fa * inv_s;
 
-        if (u_ua > 0.10f && u_ua < 0.98f && r_uan < 0.095f && axn > 0.140f) {
-          const float ua_env = smoothstep01(0.12f, 0.28f, u_ua) * (1.0f - smoothstep01(0.84f, 0.97f, u_ua)) *
-                               (1.0f - smoothstep01(0.068f, 0.095f, r_uan)) * smoothstep01(0.140f, 0.175f, axn);
+        if (u_ua > 0.14f && u_ua < 0.96f && r_uan < 0.095f && axn > 0.148f) {
+          const float ua_env = smoothstep01(0.16f, 0.34f, u_ua) * (1.0f - smoothstep01(0.80f, 0.95f, u_ua)) *
+                               (1.0f - smoothstep01(0.068f, 0.095f, r_uan)) * smoothstep01(0.148f, 0.180f, axn);
           if (ua_env > 0.01f) {
             const float pm_w = smoothstep01(-0.10f, 0.65f, -n.z * 0.70f - n.x * sx * 0.62f);
             const float bat_w = ua_env * pm_w;
             const float cr_obl = hanging_fold_crest(
-                (u_ua * 5.2f + (n.z * 1.15f - n.x * sx * 0.85f) * 2.0f) * kPi + 0.40f * asym);
-            const float cr_long = hanging_fold_crest(std::atan2(n.z, n.x * sx) * 5.0f + u_ua * 1.8f + 0.35f * asym);
-            dp.y -= (0.0125f * bat_w + 0.0022f * cr_obl * bat_w) * ger_90 * st_scale;
-            dp.x -= sx * (0.0042f * bat_w) * ger_90 * st_scale;
-            dp.z -= (0.0048f * bat_w) * ger_90 * st_scale;
-            dp = dp + n * ((0.0028f * cr_obl * bat_w + 0.0020f * cr_long * ua_env) * ger_90 * st_scale);
-            fold_ao = std::max(fold_ao, 0.22f * (1.0f - cr_obl) * bat_w);
+                (u_ua * 4.2f + (n.z * 0.95f - n.x * sx * 0.75f) * 1.6f) * kPi + 0.40f * asym);
+            dp.y -= (0.0068f * bat_w + 0.0009f * cr_obl * bat_w) * ger_90 * st_scale;
+            dp.x -= sx * (0.0022f * bat_w) * ger_90 * st_scale;
+            dp.z -= (0.0026f * bat_w) * ger_90 * st_scale;
+            dp = dp + n * ((0.0012f * cr_obl * bat_w) * ger_90 * st_scale);
+            fold_ao = std::max(fold_ao, 0.11f * (1.0f - cr_obl) * bat_w);
           }
         }
         const float dy_el = (p.y - el.y) * inv_s;
-        if (std::fabs(dy_el) < 0.070f && std::min(r_uan, r_fan) < 0.095f && axn > 0.145f) {
+        if (std::fabs(dy_el) < 0.065f && std::min(r_uan, r_fan) < 0.095f && axn > 0.150f) {
           const float el_env = std::exp(-sqr(dy_el / 0.036f)) *
                                (1.0f - smoothstep01(0.062f, 0.092f, std::min(r_uan, r_fan))) *
-                               smoothstep01(0.145f, 0.175f, axn);
+                               smoothstep01(0.150f, 0.180f, axn);
           if (el_env > 0.01f) {
-            const float cr_el = hanging_fold_crest(dy_el * (2.0f * kPi / 0.0185f) + 0.35f * asym);
+            const float cr_el = hanging_fold_crest(dy_el * (2.0f * kPi / 0.024f) + 0.35f * asym);
             const float ol_pt = std::exp(-sqr(dy_el / 0.018f)) * post_n;
-            dp = dp + n * ((0.0028f * cr_el + 0.0034f * ol_pt) * el_env * ger_90 * st_scale);
-            dp.y -= (0.0032f * cr_el * el_env) * ger_90 * st_scale;
-            fold_ao = std::max(fold_ao, 0.24f * (1.0f - cr_el) * el_env);
-          }
-        }
-        if (u_fa > 0.05f && u_fa < 0.78f && r_fan < 0.078f && axn > 0.145f) {
-          const float fa_env = smoothstep01(0.06f, 0.18f, u_fa) * (1.0f - smoothstep01(0.62f, 0.78f, u_fa)) *
-                               (1.0f - smoothstep01(0.054f, 0.078f, r_fan)) * smoothstep01(0.145f, 0.175f, axn);
-          if (fa_env > 0.01f) {
-            const float cr_fah = hanging_fold_crest(u_fa * 6.5f * 2.0f * kPi + 0.35f * asym);
-            const float cr_fal = hanging_fold_crest(std::atan2(n.z, n.x * sx) * 5.0f + 0.30f * asym);
-            dp = dp + n * ((0.0018f * cr_fah + 0.0014f * cr_fal) * fa_env * ger_90 * st_scale);
-            fold_ao = std::max(fold_ao, 0.18f * (1.0f - cr_fah) * fa_env);
+            dp = dp + n * ((0.0012f * cr_el + 0.0016f * ol_pt) * el_env * ger_90 * st_scale);
+            dp.y -= (0.0014f * cr_el * el_env) * ger_90 * st_scale;
+            fold_ao = std::max(fold_ao, 0.12f * (1.0f - cr_el) * el_env);
           }
         }
       }
-      // (e) Suprapatellar Crescentic Knee Skin Accordions (3-4 stacked folds over live patella!) + Popliteal Folds
+      // (e) Smooth Suprapatellar Crescentic Knee Folds + Gentle Popliteal Crepe
       {
         const V3& pat = (sx > 0.0f) ? lm.pat_l : lm.pat_r;
         const float dy_k = (p.y - pat.y) * inv_s, dx_k = (p.x - pat.x) * inv_s, adx_k = std::fabs(dx_k);
-        if (dy_k > -0.062f && dy_k < 0.125f && adx_k < 0.095f) {
-          const float knee_asym = (sx > 0.0f) ? (1.0f + 0.15f * asym_str) : (1.0f - 0.10f * asym_str);
+        if (dy_k > -0.055f && dy_k < 0.120f && adx_k < 0.095f) {
+          const float knee_asym = (sx > 0.0f) ? (1.0f + 0.14f * asym_str) : (1.0f - 0.10f * asym_str);
           const float x_env = 1.0f - smoothstep01(0.054f, 0.090f, adx_k);
-          const float h_cresc = dy_k + 0.36f * (dx_k * dx_k) / 0.042f;
-          const float w_sup = smoothstep01(-0.006f, 0.014f, h_cresc) *
-                              (1.0f - smoothstep01(0.072f, 0.106f, h_cresc)) * x_env * ant_n;
+          const float h_cresc = dy_k + 0.34f * (dx_k * dx_k) / 0.042f;
+          const float w_sup = smoothstep01(0.000f, 0.020f, h_cresc) *
+                              (1.0f - smoothstep01(0.070f, 0.106f, h_cresc)) * x_env * ant_n;
           if (w_sup > 0.01f) {
-            const float cr_k = hanging_fold_crest((h_cresc - 0.008f) * (2.0f * kPi / 0.0215f) + 0.28f * asym);
-            dp = dp + n * (0.0044f * cr_k * w_sup * knee_asym * ger_90 * st_scale);
-            dp.y -= ((0.0068f + 0.0048f * cr_k) * w_sup * knee_asym) * ger_90 * st_scale;
-            fold_ao = std::max(fold_ao, 0.28f * (1.0f - cr_k) * w_sup);
+            const float cr_k = hanging_fold_crest((h_cresc - 0.008f) * (2.0f * kPi / 0.028f) + 0.28f * asym);
+            dp = dp + n * (0.0009f * cr_k * w_sup * knee_asym * ger_90 * st_scale);
+            dp.y -= ((0.0014f + 0.0009f * cr_k) * w_sup * knee_asym) * ger_90 * st_scale;
+            fold_ao = std::max(fold_ao, 0.05f * (1.0f - cr_k) * w_sup);
           }
           const float pat_knob = std::exp(-sqr(dy_k / 0.026f)) * x_env * ant_n;
           const float med_ost = std::exp(-sqr((dy_k - 0.004f) / 0.025f)) * smoothstep01(0.22f, 0.78f, med_n);
-          dp.z += 0.0032f * pat_knob * knee_asym * ger_90 * st_scale;
-          dp.x -= sx * 0.0032f * med_ost * knee_asym * ger_90 * st_scale;
+          dp.z += 0.0018f * pat_knob * knee_asym * ger_90 * st_scale;
+          dp.x -= sx * 0.0016f * med_ost * knee_asym * ger_90 * st_scale;
 
-          const float w_pop = smoothstep01(-0.054f, -0.016f, dy_k) *
-                              (1.0f - smoothstep01(0.054f, 0.092f, dy_k)) * x_env * post_n;
+          const float w_pop = smoothstep01(-0.050f, -0.016f, dy_k) *
+                              (1.0f - smoothstep01(0.050f, 0.088f, dy_k)) * x_env * post_n;
           if (w_pop > 0.01f) {
-            const float cr_pop = hanging_fold_crest((dx_k + 0.12f * dy_k) * (2.0f * kPi / 0.0185f) + 0.40f * asym);
-            dp = dp + n * (0.0028f * cr_pop * w_pop * ger_90 * st_scale);
-            dp.y -= 0.0036f * w_pop * ger_90 * st_scale;
-            fold_ao = std::max(fold_ao, 0.20f * (1.0f - cr_pop) * w_pop);
+            const float cr_pop = hanging_fold_crest((dx_k + 0.12f * dy_k) * (2.0f * kPi / 0.024f) + 0.40f * asym);
+            dp = dp + n * (0.0012f * cr_pop * w_pop * ger_90 * st_scale);
+            dp.y -= 0.0016f * w_pop * ger_90 * st_scale;
+            fold_ao = std::max(fold_ao, 0.10f * (1.0f - cr_pop) * w_pop);
           }
         }
       }
-      // (f) Medial Thigh Vertical Pleats & Loose Curtain
+      // (f) Gentle Medial Thigh Soft Curtain
       {
         const float pat_yn = ((sx > 0.0f) ? lm.pat_l.y : lm.pat_r.y) * inv_s;
-        if (yn > pat_yn + 0.068f && yn < 0.835f && axn < 0.145f) {
-          const float am_n = smoothstep01(0.12f, 0.65f, med_n * 0.82f + ant_n * 0.42f);
-          const float w_mt = smoothstep01(pat_yn + 0.072f, pat_yn + 0.148f, yn) *
-                             (1.0f - smoothstep01(0.765f, 0.832f, yn)) * (1.0f - smoothstep01(0.075f, 0.138f, axn)) * am_n;
+        if (yn > pat_yn + 0.075f && yn < 0.825f && axn < 0.145f) {
+          const float am_n = smoothstep01(0.14f, 0.65f, med_n * 0.82f + ant_n * 0.40f);
+          const float w_mt = smoothstep01(pat_yn + 0.080f, pat_yn + 0.155f, yn) *
+                             (1.0f - smoothstep01(0.755f, 0.822f, yn)) * (1.0f - smoothstep01(0.075f, 0.138f, axn)) * am_n;
           if (w_mt > 0.01f) {
-            const float cr_mt = hanging_fold_crest((z_rel + 0.22f * (yn - 0.66f) + 0.14f * axn) * (2.0f * kPi / 0.0205f) + 0.45f * asym);
-            dp = dp + n * (0.0032f * cr_mt * w_mt * ger_90 * st_scale);
-            dp.y -= 0.0062f * w_mt * ger_90 * st_scale;
-            fold_ao = std::max(fold_ao, 0.22f * (1.0f - cr_mt) * w_mt);
+            const float cr_mt = hanging_fold_crest((z_rel + 0.22f * (yn - 0.66f) + 0.14f * axn) * (2.0f * kPi / 0.028f) + 0.45f * asym);
+            dp = dp + n * (0.0014f * cr_mt * w_mt * ger_90 * st_scale);
+            dp.y -= 0.0032f * w_mt * ger_90 * st_scale;
+            fold_ao = std::max(fold_ao, 0.11f * (1.0f - cr_mt) * w_mt);
           }
         }
       }
-      // (g) Double Subgluteal Banana-Fold Drapes, Deflated Glutes & Lateral Hip Crepe
-      if (yn > 0.635f && yn < 0.960f && axn < 0.195f) {
+      // (g) Smooth Subgluteal Banana-Fold Drapes & Deflated Glutes
+      if (yn > 0.640f && yn < 0.955f && axn < 0.195f) {
         if (post_n > 0.02f) {
-          const float gl_flat = smoothstep01(lm.subgl_yn + 0.005f, lm.subgl_yn + 0.068f, yn) *
-                                (1.0f - smoothstep01(0.895f, 0.955f, yn)) * post_n;
-          dp.z += 0.0095f * gl_flat * ger_90 * st_scale;
-          const float y_ban = yn + 0.15f * std::max(0.0f, axn - 0.042f);
-          const float x_gl = smoothstep01(0.012f, 0.042f, axn) * (1.0f - smoothstep01(0.145f, 0.188f, axn));
-          const float ban1 = std::exp(-sqr((y_ban - lm.subgl_yn) / 0.013f)) * x_gl * post_n;
-          const float sul1 = std::exp(-sqr((y_ban - (lm.subgl_yn - 0.017f)) / 0.0085f)) * x_gl * post_n;
-          const float ban2 = std::exp(-sqr((y_ban - (lm.subgl_yn - 0.031f)) / 0.013f)) * x_gl * post_n;
-          const float sul2 = std::exp(-sqr((y_ban - (lm.subgl_yn - 0.048f)) / 0.0085f)) * x_gl * post_n;
-          dp.z += (-0.0046f * ban1 + 0.0014f * sul1 - 0.0038f * ban2 + 0.0011f * sul2) * ger_90 * st_scale;
-          dp.y -= (0.0072f * ban1 + 0.0056f * ban2) * ger_90 * st_scale;
-          fold_ao = std::max(fold_ao, 0.28f * std::max(sul1, 0.85f * sul2));
-          const float w_pt = smoothstep01(0.640f, 0.688f, yn) *
-                             (1.0f - smoothstep01(lm.subgl_yn - 0.048f, lm.subgl_yn - 0.010f, yn)) * x_gl * post_n;
-          if (w_pt > 0.01f) {
-            const float cr_pt = hanging_fold_crest((yn + 0.36f * axn) * (2.0f * kPi / 0.0235f) + 0.35f * asym);
-            dp = dp + n * (0.0025f * cr_pt * w_pt * ger_90 * st_scale);
-            fold_ao = std::max(fold_ao, 0.18f * (1.0f - cr_pt) * w_pt);
-          }
+          const float gl_flat = smoothstep01(lm.subgl_yn + 0.008f, lm.subgl_yn + 0.068f, yn) *
+                                (1.0f - smoothstep01(0.890f, 0.950f, yn)) * post_n;
+          dp.z += 0.0062f * gl_flat * ger_90 * st_scale;
+          const float y_ban = yn + 0.14f * std::max(0.0f, axn - 0.042f);
+          const float x_gl = smoothstep01(0.014f, 0.045f, axn) * (1.0f - smoothstep01(0.145f, 0.188f, axn));
+          const float ban1 = std::exp(-sqr((y_ban - lm.subgl_yn) / 0.015f)) * x_gl * post_n;
+          const float sul1 = std::exp(-sqr((y_ban - (lm.subgl_yn - 0.019f)) / 0.010f)) * x_gl * post_n;
+          const float ban2 = std::exp(-sqr((y_ban - (lm.subgl_yn - 0.034f)) / 0.015f)) * x_gl * post_n;
+          const float sul2 = std::exp(-sqr((y_ban - (lm.subgl_yn - 0.052f)) / 0.010f)) * x_gl * post_n;
+          dp.z += (-0.0028f * ban1 + 0.0010f * sul1 - 0.0022f * ban2 + 0.0008f * sul2) * ger_90 * st_scale;
+          dp.y -= (0.0042f * ban1 + 0.0032f * ban2) * ger_90 * st_scale;
+          fold_ao = std::max(fold_ao, 0.16f * std::max(sul1, 0.85f * sul2));
         }
-        if (lat_n > 0.02f && yn > 0.710f && yn < 0.935f) {
-          const float w_lh = smoothstep01(0.715f, 0.765f, yn) * (1.0f - smoothstep01(0.880f, 0.932f, yn)) * lat_n;
+        if (lat_n > 0.02f && yn > 0.720f && yn < 0.930f) {
+          const float w_lh = smoothstep01(0.720f, 0.775f, yn) * (1.0f - smoothstep01(0.875f, 0.928f, yn)) * lat_n;
           if (w_lh > 0.01f) {
-            const float cr_lh = hanging_fold_crest((yn - 0.55f * z_rel) * (2.0f * kPi / 0.0230f) + 0.40f * asym);
-            dp = dp + n * (0.0024f * cr_lh * w_lh * ger_90 * st_scale);
-            dp.y -= 0.0032f * w_lh * ger_90 * st_scale;
-            fold_ao = std::max(fold_ao, 0.16f * (1.0f - cr_lh) * w_lh);
+            const float cr_lh = hanging_fold_crest((yn - 0.55f * z_rel) * (2.0f * kPi / 0.030f) + 0.40f * asym);
+            dp = dp + n * (0.0011f * cr_lh * w_lh * ger_90 * st_scale);
+            dp.y -= 0.0016f * w_lh * ger_90 * st_scale;
+            fold_ao = std::max(fold_ao, 0.08f * (1.0f - cr_lh) * w_lh);
           }
         }
       }
@@ -745,11 +710,46 @@ void subdivide_skin_mesh_4x(ProceduralBoneMesh& mesh) {
                            mesh.normals[a * 3u + 2u] + mesh.normals[b * 3u + 2u]});
       mesh.normals.insert(mesh.normals.end(), {nn.x, nn.y, nn.z});
     }
-    if (has_vm) mesh.vertex_material.push_back(mesh.vertex_material[a]);
+    if (has_vm) mesh.vertex_material.push_back(std::min(mesh.vertex_material[a], mesh.vertex_material[b]));
     if (has_ao) mesh.vertex_ao.push_back(static_cast<uint8_t>((static_cast<int>(mesh.vertex_ao[a]) + static_cast<int>(mesh.vertex_ao[b])) / 2));
-    if (has_j1) mesh.vertex_joint_id.push_back(mesh.vertex_joint_id[a]);
-    if (has_j2) mesh.vertex_joint_id_b.push_back(mesh.vertex_joint_id_b[a]);
-    if (has_jw) mesh.vertex_joint_w_a.push_back(0.5f * (mesh.vertex_joint_w_a[a] + mesh.vertex_joint_w_a[b]));
+    if (has_j1) {
+      // Exact order-symmetric 2-bone additive LBS weight merge across (a, b) so subdivided
+      // joint crossings and Torso/Limbs shared seams stay 100% crack-free under any pose!
+      std::array<uint8_t, 4u> jids{};
+      std::array<float, 4u> jws{};
+      size_t jcnt = 0u;
+      auto accum_j = [&](uint8_t jid, float w) noexcept {
+        if (w <= 1e-6f) return;
+        for (size_t q = 0u; q < jcnt; ++q) {
+          if (jids[q] == jid) { jws[q] += w; return; }
+        }
+        if (jcnt < 4u) { jids[jcnt] = jid; jws[jcnt] = w; ++jcnt; }
+      };
+      const float wa = has_jw ? clamp01(mesh.vertex_joint_w_a[a]) : 1.0f;
+      const float wb = has_jw ? clamp01(mesh.vertex_joint_w_a[b]) : 1.0f;
+      const uint8_t ja1 = mesh.vertex_joint_id[a], jb1 = mesh.vertex_joint_id[b];
+      const uint8_t ja2 = has_j2 ? mesh.vertex_joint_id_b[a] : ja1;
+      const uint8_t jb2 = has_j2 ? mesh.vertex_joint_id_b[b] : jb1;
+      accum_j(ja1, 0.5f * wa); accum_j(ja2, 0.5f * (1.0f - wa));
+      accum_j(jb1, 0.5f * wb); accum_j(jb2, 0.5f * (1.0f - wb));
+      for (size_t p1 = 0u; p1 < jcnt; ++p1) {
+        for (size_t p2 = p1 + 1u; p2 < jcnt; ++p2) {
+          if (jws[p2] > jws[p1] + 1e-6f || (std::fabs(jws[p2] - jws[p1]) <= 1e-6f && jids[p2] < jids[p1])) {
+            std::swap(jids[p1], jids[p2]); std::swap(jws[p1], jws[p2]);
+          }
+        }
+      }
+      const uint8_t out_j1 = (jcnt > 0u) ? jids[0] : std::min(ja1, jb1);
+      const uint8_t out_j2 = (jcnt > 1u) ? jids[1] : out_j1;
+      const float denom = (jcnt > 1u) ? (jws[0] + jws[1]) : 1.0f;
+      const float out_wa = (jcnt > 1u && denom > 1e-6f) ? clamp01(jws[0] / denom) : 1.0f;
+      mesh.vertex_joint_id.push_back(out_j1);
+      if (has_j2) mesh.vertex_joint_id_b.push_back(out_j2);
+      if (has_jw) mesh.vertex_joint_w_a.push_back(out_wa);
+    } else {
+      if (has_j2) mesh.vertex_joint_id_b.push_back(std::min(mesh.vertex_joint_id_b[a], mesh.vertex_joint_id_b[b]));
+      if (has_jw) mesh.vertex_joint_w_a.push_back(0.5f * (mesh.vertex_joint_w_a[a] + mesh.vertex_joint_w_a[b]));
+    }
     if (has_fb) {
       const auto fa = decode_oct_fiber_i8(mesh.vertex_fiber_oct[a * 2u], mesh.vertex_fiber_oct[a * 2u + 1u]);
       const auto fb = decode_oct_fiber_i8(mesh.vertex_fiber_oct[b * 2u], mesh.vertex_fiber_oct[b * 2u + 1u]);
@@ -800,6 +800,100 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
   if (skin_tor) targets.push_back(skin_tor);
   if (skin_lmb) targets.push_back(skin_lmb);
   if (targets.empty()) return rep;
+
+  // Smooth severe LBS joint-weight cliffs (e.g. >0.35 L1 jump at mid-deltoid (2,6)<->(6,8)) across
+  // a local 3-ring neighborhood BEFORE 4x subdivision so flexed geriatric poses never shear into a crease!
+  auto smooth_joint_cliffs = [&](ProceduralBoneMesh& m) {
+    const size_t nv = m.positions.size() / 3u;
+    if (nv < 12u || m.vertex_joint_id.size() != nv || m.vertex_joint_id_b.size() != nv ||
+        m.vertex_joint_w_a.size() != nv || m.indices.size() < 3u) return;
+    std::vector<std::vector<uint32_t>> adj(nv);
+    std::unordered_map<uint64_t, uint8_t> ecnt;
+    ecnt.reserve(m.indices.size());
+    for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
+      const uint32_t a = m.indices[t], b = m.indices[t + 1u], c = m.indices[t + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      ++ecnt[edge_key(a, b)]; ++ecnt[edge_key(b, c)]; ++ecnt[edge_key(c, a)];
+      adj[a].push_back(b); adj[a].push_back(c);
+      adj[b].push_back(a); adj[b].push_back(c);
+      adj[c].push_back(a); adj[c].push_back(b);
+    }
+    std::vector<uint8_t> lock_v(nv, 0u), active(nv, 0u);
+    for (const auto& [ek, cnt] : ecnt) {
+      if (cnt == 1u) {
+        lock_v[static_cast<uint32_t>(ek >> 32u)] = 1u;
+        lock_v[static_cast<uint32_t>(ek & 0xFFFFFFFFu)] = 1u;
+      }
+    }
+    auto j_diff = [&](uint32_t u, uint32_t v) noexcept -> float {
+      std::array<uint8_t, 4u> js{}; std::array<float, 4u> du{}, dv{}; size_t n = 0u;
+      auto add = [&](uint8_t j, float w, bool is_u) {
+        if (w <= 1e-5f) return;
+        for (size_t q = 0u; q < n; ++q) { if (js[q] == j) { (is_u ? du[q] : dv[q]) += w; return; } }
+        if (n < 4u) { js[n] = j; (is_u ? du[n] : dv[n]) = w; ++n; }
+      };
+      const float wu = clamp01(m.vertex_joint_w_a[u]), wv = clamp01(m.vertex_joint_w_a[v]);
+      add(m.vertex_joint_id[u], wu, true); add(m.vertex_joint_id_b[u], 1.0f - wu, true);
+      add(m.vertex_joint_id[v], wv, false); add(m.vertex_joint_id_b[v], 1.0f - wv, false);
+      float s = 0.0f;
+      for (size_t q = 0u; q < n; ++q) s += std::fabs(du[q] - dv[q]);
+      return 0.5f * s;
+    };
+    bool any_cliff = false;
+    for (size_t u = 0u; u < nv; ++u) {
+      if (lock_v[u]) continue;
+      for (uint32_t v : adj[u]) {
+        if (u < v && !lock_v[v] && j_diff(static_cast<uint32_t>(u), v) > 0.35f) {
+          active[u] = 1u; active[v] = 1u; any_cliff = true;
+        }
+      }
+    }
+    if (!any_cliff) return;
+    // Dilate active zone 3 rings around detected cliff
+    for (int r = 0; r < 3; ++r) {
+      auto next = active;
+      for (size_t u = 0u; u < nv; ++u) {
+        if (!active[u]) continue;
+        for (uint32_t v : adj[u]) { if (!lock_v[v]) next[v] = 1u; }
+      }
+      active.swap(next);
+    }
+    for (int pass = 0; pass < 4; ++pass) {
+      auto n_ja = m.vertex_joint_id, n_jb = m.vertex_joint_id_b;
+      auto n_wa = m.vertex_joint_w_a;
+      for (size_t u = 0u; u < nv; ++u) {
+        if (!active[u] || lock_v[u] || adj[u].empty()) continue;
+        std::array<uint8_t, 8u> jids{}; std::array<float, 8u> jws{}; size_t jcnt = 0u;
+        auto acc = [&](uint8_t j, float w) {
+          if (w <= 1e-6f) return;
+          for (size_t q = 0u; q < jcnt; ++q) { if (jids[q] == j) { jws[q] += w; return; } }
+          if (jcnt < 8u) { jids[jcnt] = j; jws[jcnt] = w; ++jcnt; }
+        };
+        const float wu = clamp01(m.vertex_joint_w_a[u]);
+        acc(m.vertex_joint_id[u], 0.50f * wu); acc(m.vertex_joint_id_b[u], 0.50f * (1.0f - wu));
+        const float inv_n = 0.50f / static_cast<float>(adj[u].size());
+        for (uint32_t nb : adj[u]) {
+          const float wn = clamp01(m.vertex_joint_w_a[nb]);
+          acc(m.vertex_joint_id[nb], inv_n * wn); acc(m.vertex_joint_id_b[nb], inv_n * (1.0f - wn));
+        }
+        for (size_t p1 = 0u; p1 < jcnt; ++p1) {
+          for (size_t p2 = p1 + 1u; p2 < jcnt; ++p2) {
+            if (jws[p2] > jws[p1] + 1e-6f || (std::fabs(jws[p2] - jws[p1]) <= 1e-6f && jids[p2] < jids[p1])) {
+              std::swap(jids[p1], jids[p2]); std::swap(jws[p1], jws[p2]);
+            }
+          }
+        }
+        if (jcnt > 0u) {
+          n_ja[u] = jids[0];
+          n_jb[u] = (jcnt > 1u) ? jids[1] : jids[0];
+          const float den = (jcnt > 1u) ? (jws[0] + jws[1]) : 1.0f;
+          n_wa[u] = (jcnt > 1u && den > 1e-6f) ? clamp01(jws[0] / den) : 1.0f;
+        }
+      }
+      m.vertex_joint_id.swap(n_ja); m.vertex_joint_id_b.swap(n_jb); m.vertex_joint_w_a.swap(n_wa);
+    }
+  };
+  if (skin_lmb) smooth_joint_cliffs(*skin_lmb);
 
   if (opt.subdivide_4x) {
     for (auto* m : targets) subdivide_skin_mesh_4x(*m);
@@ -900,18 +994,23 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
     std::unordered_map<int64_t, std::vector<uint32_t>> sc_grid;
 
     for (int step = 0; step < substeps; ++step) {
-      for (size_t i = 0u; i < nv; ++i) {
-        if (inv_m[i] <= 0.0f) continue;
-        const float gw = comp[i].grav_weight;
-        if (gw > 1e-4f) {
-          v[i] = v[i] + grav_u * (opt.gravity_m_s2 * gw * 0.68f * dt);
-          const float buck = comp[i].excess_area *
-                             (0.58f + 0.42f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
-          v[i] = v[i] + n_rest[i] * (buck * 1.55f * dt);
-        }
-        v[i] = v[i] * 0.78f;
-        p[i] = p[i] + v[i] * dt;
-      }
+      bs::parallel_for_range(
+          0u, nv,
+          [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
+              if (inv_m[i] <= 0.0f) continue;
+              const float gw = comp[i].grav_weight;
+              if (gw > 1e-4f) {
+                v[i] = v[i] + grav_u * (opt.gravity_m_s2 * gw * 0.58f * dt);
+                const float buck = comp[i].excess_area *
+                                   (0.55f + 0.45f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
+                v[i] = v[i] + n_rest[i] * (buck * 0.22f * dt);
+              }
+              v[i] = v[i] * 0.78f;
+              p[i] = p[i] + v[i] * dt;
+            }
+          },
+          512u);
       for (const auto& ec : edges) {
         const float w1 = inv_m[ec.i], w2 = inv_m[ec.j], wsum = w1 + w2;
         if (wsum <= 0.0f) continue;
@@ -936,21 +1035,26 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
         const float cm = std::clamp(-dth * 0.12f * edge_l / (wsum + hc.bend_compliance / std::max(1e-6f, dt2)), -0.0018f, 0.0018f);
         p[hc.c] = p[hc.c] + n1 * (cm * wc); p[hc.d] = p[hc.d] + n2 * (cm * wd);
       }
-      for (size_t i = 0u; i < nv; ++i) {
-        if (inv_m[i] <= 0.0f) { p[i] = p_rest[i]; continue; }
-        p[i] = p[i] - (p[i] - p_rest[i]) * (comp[i].pin_stiffness * 0.25f);
-        const float n_proj = dot3(p[i] - p_rest[i], n_rest[i]);
-        const float min_in = -0.0012f * st_scale;
-        if (n_proj < min_in) p[i] = p[i] + n_rest[i] * (min_in - n_proj);
-        if (p_rest[i].y < 0.82f * st_scale && std::fabs(p_rest[i].x) < 0.025f * st_scale) {
-          const float min_x = 0.0010f * st_scale;
-          if (p_rest[i].x > 0.0f && p[i].x < min_x) p[i].x = min_x;
-          if (p_rest[i].x < 0.0f && p[i].x > -min_x) p[i].x = -min_x;
-        }
-        const V3 d_cap = p[i] - p_rest[i];
-        const float dl = len3(d_cap);
-        if (dl > max_disp_m) p[i] = p_rest[i] + d_cap * (max_disp_m / dl);
-      }
+      bs::parallel_for_range(
+          0u, nv,
+          [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
+              if (inv_m[i] <= 0.0f) { p[i] = p_rest[i]; continue; }
+              p[i] = p[i] - (p[i] - p_rest[i]) * (comp[i].pin_stiffness * 0.25f);
+              const float n_proj = dot3(p[i] - p_rest[i], n_rest[i]);
+              const float min_in = -0.0012f * st_scale;
+              if (n_proj < min_in) p[i] = p[i] + n_rest[i] * (min_in - n_proj);
+              if (p_rest[i].y < 0.82f * st_scale && std::fabs(p_rest[i].x) < 0.025f * st_scale) {
+                const float min_x = 0.0010f * st_scale;
+                if (p_rest[i].x > 0.0f && p[i].x < min_x) p[i].x = min_x;
+                if (p_rest[i].x < 0.0f && p[i].x > -min_x) p[i].x = -min_x;
+              }
+              const V3 d_cap = p[i] - p_rest[i];
+              const float dl = len3(d_cap);
+              if (dl > max_disp_m) p[i] = p_rest[i] + d_cap * (max_disp_m / dl);
+            }
+          },
+          512u);
       if (opt.enable_self_collision && (step & 1) == 1) {
         sc_grid.clear();
         const float cell_h = 0.0085f * st_scale, min_sep = 0.0026f * st_scale;
@@ -990,6 +1094,38 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
         } else {
           p[i] = p_rest[i]; v[i] = {0.0f, 0.0f, 0.0f}; ++rep.non_finite_verts;
         }
+      }
+    }
+
+    // Seam-locked Taubin fairing pass eliminates any residual triangular corduroy while keeping cuffs & seams 0.000 mm exact
+    {
+      std::vector<std::vector<uint32_t>> f_adj(nv);
+      for (const auto& ec : edges) { f_adj[ec.i].push_back(ec.j); f_adj[ec.j].push_back(ec.i); }
+      std::vector<V3> tmp_p(nv);
+      const float kTap[2] = {0.26f, -0.24f};
+      for (int it = 0; it < 3; ++it) {
+        for (int ph = 0; ph < 2; ++ph) {
+          bs::parallel_for_range(
+              0u, nv,
+              [&](size_t b, size_t e) {
+                for (size_t i = b; i < e; ++i) {
+                  if (inv_m[i] <= 0.0f || is_seam[i] || cuff_guard[i] < 0.10f || f_adj[i].empty()) {
+                    tmp_p[i] = p[i]; continue;
+                  }
+                  V3 avg{0.0f, 0.0f, 0.0f};
+                  for (uint32_t nb : f_adj[i]) avg = avg + p[nb];
+                  avg = avg * (1.0f / static_cast<float>(f_adj[i].size()));
+                  const V3 cand = p[i] + (avg - p[i]) * (kTap[ph] * cuff_guard[i]);
+                  tmp_p[i] = (std::isfinite(cand.x) && std::isfinite(cand.y) && std::isfinite(cand.z)) ? cand : p[i];
+                }
+              },
+              512u);
+          p.swap(tmp_p);
+        }
+      }
+      for (size_t i = 0u; i < nv; ++i) {
+        if (inv_m[i] <= 0.0f) continue;
+        m->positions[i * 3u] = p[i].x; m->positions[i * 3u + 1u] = p[i].y; m->positions[i * 3u + 2u] = p[i].z;
       }
     }
 
