@@ -271,8 +271,14 @@ inline void apply_body_tile_90y(
                                   smoothstep01(0.14f, 0.28f, std::fabs(sth)) * (1.0f - smoothstep01(0.68f, 0.85f, std::fabs(sth))) * front_w)
                                : 0.0f;
 
-    // Pale desaturated involuted 90y areola/nipple coloration seated on lower pendulous pole
-    if (front_w > 0.25f) {
+    // Pale desaturated involuted 90y areola/nipple texture fallback (in FULL edition, females use the
+    // dedicated 3D sculpted NAC island from `hannah_skin_detail.h` -> zero duplicate ghost areola!)
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+    const bool paint_tex_ar = is_male;
+#else
+    const bool paint_tex_ar = true;
+#endif
+    if (paint_tex_ar && front_w > 0.25f) {
       const float ar_v0 = is_male ? 0.695f : (0.415f + ((sth >= 0.0f) ? -0.015f : 0.009f));
       const float d_ar = std::hypot((std::fabs(sth) - (is_male ? 0.535f : 0.565f)) / (is_male ? 0.055f : 0.095f),
                                     (v_n - ar_v0) / (is_male ? 0.020f : 0.036f));
@@ -288,25 +294,37 @@ inline void apply_body_tile_90y(
       }
     }
 
-    // Fine transverse abdominal crepe wrinkles, deepened horizontal umbilical slit & flank papery folds
-    const float abd_z = smoothstep01(0.14f, 0.22f, v_n) * (1.0f - smoothstep01(0.46f, 0.56f, v_n)) *
+    // Fine transverse abdominal crepe wrinkles, epigastric arch, deepened horizontal umbilical slit,
+    // flank papery folds, and posterior double curved subgluteal folds (#16)
+    const float abd_z = smoothstep01(0.14f, 0.22f, v_n) * (1.0f - smoothstep01(0.48f, 0.58f, v_n)) *
                         front_w * (1.0f - smoothstep01(0.52f, 0.78f, std::fabs(sth)));
-    const float abd_cr = (crease_ridge((v_n - 0.20f) * 165.0f + 0.35f * std::sin(sth * 8.0f) + (m_mac - 0.5f) * 2.5f, 2.6f) +
-                          crease_ridge((v_n - 0.20f) * 390.0f + (m_med - 0.5f) * 3.0f, 3.0f) * 0.55f) * abd_z;
+    const float abd_cr = (crease_ridge((v_n - 0.20f) * 165.0f + 0.35f * std::sin(sth * 8.0f) + (m_mac - 0.5f) * 2.5f, 2.5f) +
+                          crease_ridge((v_n - 0.20f) * 340.0f + (m_med - 0.5f) * 2.8f, 3.0f) * 0.58f) * abd_z;
+    const float epi_arch = std::exp(-std::pow((v_n - (0.485f - 0.045f * sth * sth)) / 0.015f, 2.0f)) *
+                           front_w * (1.0f - smoothstep01(0.42f, 0.68f, std::fabs(sth)));
     const float umb_d = std::hypot(sth / 0.072f, (v_n - 0.355f) / 0.017f);
     const float umb_slit = std::exp(-umb_d * umb_d * 1.45f) * smoothstep01(0.70f, 0.96f, cth);
-    const float flank_cr = crease_ridge(v_n * 175.0f + std::fabs(sth) * 65.0f + (m_mac - 0.5f) * 2.8f, 2.8f) *
-                           clamp01(lat_w * 0.72f + back_w * 0.55f) *
+    const float flank_cr = crease_ridge(v_n * 175.0f + std::fabs(sth) * 65.0f + (m_mac - 0.5f) * 2.8f, 2.6f) *
+                           clamp01(lat_w * 0.78f + back_w * 0.58f) *
                            smoothstep01(0.08f, 0.20f, v_n) * (1.0f - smoothstep01(0.72f, 0.84f, v_n));
-    h -= (crepe_base * 0.060f + diag_stria * 0.105f + ped_vert * 0.105f +
-          abd_cr * 0.130f + umb_slit * 0.220f + flank_cr * 0.095f) * ger_90;
-    occ *= (1.0f - clamp01((crepe_base * 0.048f + diag_stria * 0.09f + ped_vert * 0.09f +
-                            abd_cr * 0.11f + umb_slit * 0.22f + flank_cr * 0.07f) * ger_90));
+    // Posterior double curved subgluteal lax skin folds & gluteal atrophy micro-crepe (#16 standing back)
+    const float gl_back_z = smoothstep01(0.04f, 0.11f, v_n) * (1.0f - smoothstep01(0.22f, 0.30f, v_n)) *
+                            back_w * smoothstep01(0.08f, 0.22f, std::fabs(sth)) *
+                            (1.0f - smoothstep01(0.66f, 0.86f, std::fabs(sth)));
+    const float subgl_arch = v_n - (0.105f + 0.032f * smoothstep01(0.16f, 0.58f, std::fabs(sth)));
+    const float subgl_f = (std::exp(-std::pow(subgl_arch / 0.012f, 2.0f)) +
+                           0.72f * std::exp(-std::pow((subgl_arch - 0.034f) / 0.014f, 2.0f))) * gl_back_z;
+    h -= (crepe_base * 0.068f + diag_stria * 0.112f + ped_vert * 0.115f +
+          abd_cr * 0.145f + epi_arch * 0.140f + umb_slit * 0.220f + flank_cr * 0.108f + subgl_f * 0.145f) * ger_90;
+    occ *= (1.0f - clamp01((crepe_base * 0.054f + diag_stria * 0.095f + ped_vert * 0.098f +
+                            abd_cr * 0.125f + epi_arch * 0.130f + umb_slit * 0.22f +
+                            flank_cr * 0.082f + subgl_f * 0.135f) * ger_90));
     add_ger_veins(clamp01(decol_z * 0.72f + smoothstep01(0.38f, 0.64f, v_n) * (1.0f - smoothstep01(0.74f, 0.84f, v_n)) *
                           front_w * 0.58f + abd_z * 0.42f + lat_w * 0.38f), 0.024f, 0.92f);
 
   } else if (tile == 1) {
-    // Legs & Knees: pale papery thighs, medial-thigh crepe, stacked suprapatellar knee folds & veiny calves
+    // Legs & Knees: pale papery thighs, medial/posterior-thigh crepe, stacked suprapatellar knee folds,
+    // dry circumferential distal shin/calf accordion crepe (#19) & veiny calves
     const float ant_w = smoothstep01(0.12f, 0.75f, cth), post_w = smoothstep01(0.12f, 0.75f, -cth);
     const float med_w = smoothstep01(-0.10f, 0.72f, -sth), thigh_w = smoothstep01(0.54f, 0.66f, v_n);
     const float shin_lo = 1.0f - smoothstep01(0.08f, 0.38f, v_n);
@@ -314,20 +332,26 @@ inline void apply_body_tile_90y(
     add_photoaged(shin_lo * 0.24f, 0.70f);
 
     const float med_th_z = smoothstep01(0.56f, 0.64f, v_n) * (1.0f - smoothstep01(0.92f, 0.99f, v_n)) *
-                           clamp01(med_w * 0.95f + ant_w * 0.30f);
+                           clamp01(med_w * 0.95f + ant_w * 0.30f + post_w * 0.55f);
     const float med_th_cr = crease_ridge(sth * 145.0f + cth * 78.0f + v_n * 42.0f + (m_mac - 0.5f) * 3.0f, 2.5f) * med_th_z;
-    const float sup_pat_z = smoothstep01(0.475f, 0.505f, v_n) * (1.0f - smoothstep01(0.590f, 0.635f, v_n)) * ant_w;
+    // Soft C2-feathered suprapatellar draping (no sharp horizontal knee-band stripe!)
+    const float sup_pat_z = smoothstep01(0.455f, 0.525f, v_n) * (1.0f - smoothstep01(0.575f, 0.640f, v_n)) * ant_w;
     const float pat_arch = (v_n - 0.500f) + 0.022f * sth * sth;
-    const float sup_pat_f = (crease_ridge(pat_arch * 255.0f + (m_med - 0.5f) * 2.4f, 2.4f) +
-                             crease_ridge(pat_arch * 510.0f + (m_fin - 0.5f) * 2.2f, 3.0f) * 0.52f) * sup_pat_z;
-    const float pat_prom = std::exp(-std::pow((v_n - 0.500f) / 0.055f, 2.0f)) * ant_w;
+    const float sup_pat_f = (crease_ridge(pat_arch * 220.0f + (m_med - 0.5f) * 2.6f, 2.6f) +
+                             crease_ridge(pat_arch * 380.0f + (m_fin - 0.5f) * 2.4f, 3.0f) * 0.45f) * sup_pat_z;
+    const float pat_prom = std::exp(-std::pow((v_n - 0.500f) / 0.062f, 2.0f)) * ant_w;
     const float pop_z = std::exp(-std::pow((v_n - 0.500f) / 0.058f, 2.0f)) * post_w;
     const float pop_f = crease_ridge((v_n - 0.500f) * 195.0f + (m_med - 0.5f) * 2.0f, 2.8f) * pop_z;
+    // Circumferential dry transverse accordion crepe on lower calf/shin, feathered to 0 at ankle cuff!
+    const float shin_acc_z = smoothstep01(0.11f, 0.24f, v_n) * (1.0f - smoothstep01(0.32f, 0.42f, v_n));
+    const float shin_acc = (crease_ridge(v_n * 225.0f + 0.25f * std::sin(sth * 5.0f) + (m_med - 0.5f) * 2.2f, 2.6f) * 0.65f +
+                            crease_ridge(v_n * 140.0f + (m_mac - 0.5f) * 2.0f, 2.8f) * 0.40f) * shin_acc_z;
 
-    hb += pat_prom * 0.064f * ger_90 * vasc_vis;
-    pheo -= (pat_prom * 0.075f + shin_lo * 0.060f * m_mac) * ger_90;
-    h -= (crepe_base * 0.065f + med_th_cr * 0.130f + sup_pat_f * 0.165f + pop_f * 0.125f) * ger_90;
-    occ *= (1.0f - clamp01((crepe_base * 0.052f + med_th_cr * 0.11f + sup_pat_f * 0.15f + pop_f * 0.11f) * ger_90));
+    hb += pat_prom * 0.042f * ger_90 * vasc_vis;
+    pheo -= (pat_prom * 0.050f + shin_lo * 0.045f * m_mac) * ger_90;
+    h -= (crepe_base * 0.068f + med_th_cr * 0.132f + sup_pat_f * 0.072f + pop_f * 0.115f + shin_acc * 0.095f) * ger_90;
+    occ *= (1.0f - clamp01((crepe_base * 0.052f + med_th_cr * 0.105f + sup_pat_f * 0.055f +
+                            pop_f * 0.098f + shin_acc * 0.078f) * ger_90));
     add_ger_veins(clamp01((1.0f - smoothstep01(0.38f, 0.52f, v_n)) * (0.72f + 0.28f * clamp01(post_w + med_w)) +
                           pop_z * 0.85f + med_th_z * 0.58f + thigh_w * 0.36f), 0.054f, 1.15f);
 
@@ -341,28 +365,30 @@ inline void apply_body_tile_90y(
 
     const float bat_z = smoothstep01(0.50f, 0.58f, v_n) * (1.0f - smoothstep01(0.86f, 0.96f, v_n)) *
                         clamp01(ext_w * 0.85f + in_w * 0.90f);
-    const float bat_cr = crease_ridge(sth * 140.0f + cth * 115.0f + v_n * 35.0f + (m_mac - 0.5f) * 3.0f, 2.4f) * bat_z;
+    const float bat_cr = crease_ridge(sth * 145.0f + cth * 115.0f + v_n * 36.0f + (m_mac - 0.5f) * 3.0f, 2.35f) * bat_z;
     const float olec_z = std::exp(-std::pow((v_n - 0.500f) / 0.068f, 2.0f)) * ext_w;
-    const float olec_f = crease_ridge((v_n - 0.500f) * 205.0f + (m_med - 0.5f) * 2.4f, 2.5f) * olec_z;
+    const float olec_f = crease_ridge((v_n - 0.500f) * 205.0f + (m_med - 0.5f) * 2.4f, 2.4f) * olec_z;
     const float ante_z = std::exp(-std::pow((v_n - 0.500f) / 0.050f, 2.0f)) * flx_w;
     const float ante_f = crease_ridge((v_n - 0.500f) * 230.0f, 3.0f) * ante_z;
     const float fore_cr = (1.0f - smoothstep01(0.44f, 0.58f, v_n)) *
-                          crease_ridge(v_n * 210.0f + sth * 85.0f + (m_med - 0.5f) * 2.6f, 2.8f);
-    h -= (crepe_base * 0.070f + bat_cr * 0.140f + olec_f * 0.160f + ante_f * 0.110f + fore_cr * 0.095f) * ger_90;
-    occ *= (1.0f - clamp01((crepe_base * 0.055f + bat_cr * 0.11f + olec_f * 0.14f + ante_f * 0.10f + fore_cr * 0.08f) * ger_90));
+                          crease_ridge(v_n * 210.0f + sth * 85.0f + (m_med - 0.5f) * 2.6f, 2.7f);
+    h -= (crepe_base * 0.076f + bat_cr * 0.155f + olec_f * 0.172f + ante_f * 0.115f + fore_cr * 0.105f) * ger_90;
+    occ *= (1.0f - clamp01((crepe_base * 0.060f + bat_cr * 0.125f + olec_f * 0.150f +
+                            ante_f * 0.102f + fore_cr * 0.088f) * ger_90));
     add_ger_veins(clamp01((1.0f - smoothstep01(0.42f, 0.58f, v_n)) * (0.68f + 0.32f * clamp01(flx_w + ext_w * 0.7f)) +
                           ante_z * 0.85f + bat_z * 0.38f), 0.064f, 1.20f);
 
   } else if (tile == 3) {
-    // Hands & Knuckles: photoaged weathered dorsal hand, deep knuckle & wrist folds, tortuous blue-green veins
+    // Hands & Knuckles: photoaged weathered dorsal hand, feathered seamlessly into distal forearm at wrist cuff!
     const float dors_w = smoothstep01(-0.08f, 0.55f, cth), palm_w = smoothstep01(-0.08f, 0.55f, -cth);
+    const float wr_fade = 1.0f - smoothstep01(0.76f, 0.96f, v_n);
     const float dip_w = std::exp(-std::pow((v_n - 0.135f) / 0.036f, 2.0f)) * dors_w;
     const float pip_w = std::exp(-std::pow((v_n - 0.295f) / 0.048f, 2.0f)) * dors_w;
     const float mcp_w = std::exp(-std::pow((v_n - 0.485f) / 0.056f, 2.0f)) * dors_w;
-    const float dors_b = smoothstep01(0.46f, 0.58f, v_n) * (1.0f - smoothstep01(0.92f, 1.00f, v_n)) * dors_w;
-    const float wrist_w = smoothstep01(0.76f, 0.88f, v_n) * dors_w;
-    add_photoaged(dors_w * 0.44f, 0.68f);
-    apply_pale_alabaster(palm_w * 0.55f);
+    const float dors_b = smoothstep01(0.46f, 0.58f, v_n) * (1.0f - smoothstep01(0.86f, 0.97f, v_n)) * dors_w;
+    const float wrist_w = std::exp(-std::pow((v_n - 0.80f) / 0.055f, 2.0f)) * dors_w * wr_fade;
+    add_photoaged(dors_w * 0.44f * wr_fade + 0.34f * (1.0f - wr_fade), 0.68f);
+    apply_pale_alabaster(clamp01(palm_w * 0.55f + 0.72f * (1.0f - wr_fade)));
 
     const float purp_m = smoothstep01(0.80f, 0.93f, fbm3(px * 36.0f + 5.7f, py * 36.0f - 2.3f, pz * 36.0f + 8.1f, tseed + 5107u, 2)) * dors_b * ger_90;
     mel += purp_m * 0.018f; hb += purp_m * 0.032f * vasc_vis; pheo += purp_m * 0.020f;
@@ -370,30 +396,32 @@ inline void apply_body_tile_90y(
     const float kn_cr = clamp01(crease_ridge((v_n - 0.295f) * 150.0f + (m_fin - 0.5f) * 1.4f, 2.8f) * pip_w +
                                 crease_ridge((v_n - 0.135f) * 165.0f + (m_fin - 0.5f) * 1.2f, 2.8f) * dip_w * 0.92f +
                                 crease_ridge((v_n - 0.485f) * 125.0f + (m_med - 0.5f) * 1.6f, 2.8f) * mcp_w * 0.88f);
-    const float wr_cr = crease_ridge((v_n - 0.82f) * 155.0f + (m_med - 0.5f) * 1.6f, 2.8f) * wrist_w;
+    const float wr_cr = crease_ridge((v_n - 0.80f) * 145.0f + (m_med - 0.5f) * 1.6f, 2.8f) * wrist_w;
     const float dors_cr = (crease_ridge(py * 210.0f + px * 130.0f + (m_med - 0.5f) * 2.2f, 3.0f) * 0.55f +
                            crease_ridge(px * 230.0f - py * 120.0f + (m_fin - 0.5f) * 1.8f, 3.0f) * 0.45f) * dors_b;
     const float palm_cr = crease_ridge(v_n * 120.0f + sth * 70.0f + (m_mac - 0.5f) * 1.8f, 3.0f) * palm_w;
-    h -= (kn_cr * 0.145f + wr_cr * 0.125f + dors_cr * 0.095f + palm_cr * 0.080f + crepe_base * 0.045f) * ger_90;
-    occ *= (1.0f - clamp01((kn_cr * 0.14f + wr_cr * 0.12f + dors_cr * 0.09f + palm_cr * 0.07f) * ger_90));
-    add_ger_veins(clamp01(dors_b + wrist_w * 0.85f + smoothstep01(0.76f, 0.94f, v_n) * palm_w * 0.72f), 0.088f, 1.32f);
+    h -= (kn_cr * 0.145f + wr_cr * 0.095f + dors_cr * 0.095f + palm_cr * 0.080f + crepe_base * 0.045f) * ger_90;
+    occ *= (1.0f - clamp01((kn_cr * 0.14f + wr_cr * 0.085f + dors_cr * 0.09f + palm_cr * 0.07f) * ger_90));
+    add_ger_veins(clamp01(dors_b + wrist_w * 0.72f + smoothstep01(0.76f, 0.94f, v_n) * palm_w * 0.55f), 0.082f, 1.28f);
 
   } else {
-    // Feet & Ankles: prominent dorsal venous arch, papery ankle/toe folds & dusky stasis mottling
+    // Feet & Ankles: seamless distal-shin color match at ankle cuff (0.0 dE collar step!), dorsal venous arch & papery folds
     const float dors_w = smoothstep01(-0.08f, 0.55f, cth), plant_w = smoothstep01(-0.08f, 0.55f, -cth);
-    const float arch_d = smoothstep01(0.24f, 0.42f, v_n) * (1.0f - smoothstep01(0.82f, 0.95f, v_n)) * dors_w;
-    const float ank_z = std::exp(-std::pow((v_n - 0.80f) / 0.068f, 2.0f)) * dors_w;
+    const float ak_fade = 1.0f - smoothstep01(0.68f, 0.95f, v_n);
+    const float arch_d = smoothstep01(0.24f, 0.42f, v_n) * (1.0f - smoothstep01(0.76f, 0.92f, v_n)) * dors_w;
+    const float ank_z = std::exp(-std::pow((v_n - 0.74f) / 0.062f, 2.0f)) * dors_w * ak_fade;
     const float toe_z = std::exp(-std::pow((v_n - 0.18f) / 0.055f, 2.0f)) * dors_w;
-    add_photoaged(dors_w * 0.36f, 0.85f);
-    apply_pale_alabaster(plant_w * 0.55f);
+    // Match Tile 1 distal shin (`alabaster 0.72 + photoaged 0.24`) as v_n -> 1.0 so ZERO ankle sock-line seam appears!
+    add_photoaged(dors_w * 0.34f * ak_fade + 0.24f * (1.0f - ak_fade), 0.78f);
+    apply_pale_alabaster(clamp01(plant_w * 0.55f * ak_fade + 0.72f * (1.0f - ak_fade)));
 
-    mel += dors_w * (0.036f + 0.024f * m_mac) * ger_90;
-    pheo -= dors_w * 0.085f * ger_90;
-    const float ank_f = crease_ridge((v_n - 0.80f) * 215.0f + (m_med - 0.5f) * 2.2f, 2.5f) * ank_z;
-    const float toe_f = crease_ridge((v_n - 0.18f) * 235.0f + (m_fin - 0.5f) * 1.8f, 2.6f) * toe_z;
-    h -= (ank_f * 0.245f + toe_f * 0.205f + crepe_base * 0.115f) * ger_90;
-    occ *= (1.0f - clamp01((ank_f * 0.22f + toe_f * 0.19f + crepe_base * 0.09f) * ger_90));
-    add_ger_veins(clamp01(arch_d + ank_z * 0.72f), 0.072f, 1.24f);
+    mel += dors_w * (0.022f + 0.016f * m_mac) * ak_fade * ger_90;
+    pheo -= (dors_w * 0.068f * ak_fade + 0.045f * m_mac * (1.0f - ak_fade)) * ger_90;
+    const float ank_f = crease_ridge((v_n - 0.74f) * 195.0f + (m_med - 0.5f) * 2.2f, 2.6f) * ank_z;
+    const float toe_f = crease_ridge((v_n - 0.18f) * 225.0f + (m_fin - 0.5f) * 1.8f, 2.6f) * toe_z;
+    h -= (ank_f * 0.125f + toe_f * 0.165f + crepe_base * (0.068f + 0.032f * ak_fade)) * ger_90;
+    occ *= (1.0f - clamp01((ank_f * 0.105f + toe_f * 0.145f + crepe_base * (0.052f + 0.025f * ak_fade)) * ger_90));
+    add_ger_veins(clamp01(arch_d + ank_z * 0.65f + 0.72f * (1.0f - ak_fade)), 0.058f, 1.16f);
   }
 }
 

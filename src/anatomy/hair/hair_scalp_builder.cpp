@@ -401,7 +401,7 @@ void HairBuildState::build_scalp_layer() {
               const float ridge_relief = (lock_crest >= 0.0f) ? (lock_crest * (is_yh_pt ? 0.0017f : 0.0012f)) : (lock_crest * 0.0005f);
               const float lock_loft = is_flyaway
                                           ? (0.0008f + 0.0012f * rand01(seed + 31u)) * std::sin(t * kPi)
-                                          : (std::max(0.0002f, (is_yh_pt ? 0.0014f : 0.0015f) + (is_yh_pt ? 0.0015f : 0.0016f) * top_apex + (is_yh_pt ? 0.0010f : 0.0014f) * front_z_w + ridge_relief + (is_cross_strand ? 0.0005f : 0.0f)) * std::sin(t * kPi * 0.94f) * sleek_w * loft_t * (1.0f - 0.72f * nape_hug));
+                                          : (is_yh_pt ? eval_hannah_crown_temple_loft_m(top_apex, side_lat, temple_lat, front_z_w, ridge_relief, is_cross_strand, nape_hug, loft_t, t) : (std::max(0.0002f, 0.0015f + 0.0016f * top_apex + 0.0014f * front_z_w + ridge_relief + (is_cross_strand ? 0.0005f : 0.0f)) * std::sin(t * kPi * 0.94f) * sleek_w * loft_t * (1.0f - 0.72f * nape_hug)));
               const float radial_off = off_blend +
                                        ((0.0004f + lift * (is_yh_pt ? 0.11f : 0.24f) * (1.0f - 0.65f * nape_hug) * smoothstep01(0.08f + 0.08f * front_z_w, 0.34f + 0.12f * front_z_w, t) * sleek_w + lock_loft) * env_t + (is_flyaway ? 0.0008f * std::sin(t * kPi) : 0.0f)) * clr_scale * h_scale;
               V3 q = head_c + dt * (r_surf + std::max(0.0f, radial_off));

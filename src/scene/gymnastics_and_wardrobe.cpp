@@ -741,6 +741,7 @@ constexpr std::array<WardrobeItemSpec, kWardrobeItemCount> kWardrobeCatalog{{
     {WardrobeItemId::PlushTerryBathTowel, "plush_terry_bath_towel", "Plush Terry Bath Towel", GarmentSlot::TowelWrap, false, false, false, BoneMaterialKind::ClothLayer0Heavy, CharacterOutfitPreset::None, {FabricStretchClass::HeavyFleeceKnit, 1u, 1u, 420.f, 360.f, 145.f, 0.490f, 0.00440f, 1.5e-4f, 0.08f, 1.85f, 0.74f, {0.93f, 0.91f, 0.87f}}},
     {WardrobeItemId::GymWristWraps, "gym_wrist_wraps", "Gymnastics Wrist Wraps", GarmentSlot::Accessory, false, false, false, BoneMaterialKind::ClothLayer3Accent, CharacterOutfitPreset::None, {FabricStretchClass::FourWayElastane, 1u, 7u, 460.f, 390.f, 160.f, 0.310f, 0.00180f, 6.5e-5f, 0.14f, 0.70f, 0.66f, {0.86f, 0.86f, 0.88f}}},
     {WardrobeItemId::WhiteCottonPanties, "white_cotton_panties", "White Cotton-Elastane Panties", GarmentSlot::Bottom, false, false, false, BoneMaterialKind::ClothLayer0Cotton, CharacterOutfitPreset::HannahWhitePanties, {FabricStretchClass::FourWayElastane, 1u, 0u, 220.f, 185.f, 64.f, 0.165f, 0.00055f, 1.8e-5f, 0.56f, 0.58f, 0.52f, {0.96f, 0.96f, 0.97f}}},
+    {WardrobeItemId::WhiteCottonBralette, "white_cotton_bralette", "White Cotton-Elastane Soft Bralette", GarmentSlot::Top, false, false, false, BoneMaterialKind::ClothLayer0Cotton, CharacterOutfitPreset::HannahWhiteUnderwear, {FabricStretchClass::FourWayElastane, 1u, 0u, 225.f, 190.f, 66.f, 0.170f, 0.00058f, 1.9e-5f, 0.52f, 0.56f, 0.52f, {0.96f, 0.96f, 0.97f}}},
 }};
 
 constexpr std::array<WardrobeOutfitSpec, kWardrobeOutfitCount> kOutfitCatalog{{
@@ -757,6 +758,7 @@ constexpr std::array<WardrobeOutfitSpec, kWardrobeOutfitCount> kOutfitCatalog{{
     {WardrobeOutfitId::HomeLoungeMorning, "home_lounge_morning", "Home Lounge Morning", CharacterOutfitPreset::None, 3u, {WardrobeItemId::WhiteRibbedCropTank, WardrobeItemId::SoftJerseyShorts, WardrobeItemId::SilkLoungeRobe}},
     {WardrobeOutfitId::PostShowerWrap, "post_shower_wrap", "Post-Shower Bath Towel Wrap", CharacterOutfitPreset::None, 1u, {WardrobeItemId::PlushTerryBathTowel}},
     {WardrobeOutfitId::WhitePantiesBarefoot, "white_panties_barefoot", "White Cotton Panties Barefoot", CharacterOutfitPreset::HannahWhitePanties, 1u, {WardrobeItemId::WhiteCottonPanties}},
+    {WardrobeOutfitId::WhiteUnderwearBarefoot, "white_underwear_barefoot", "White Cotton Bralette & Panties Barefoot", CharacterOutfitPreset::HannahWhiteUnderwear, 2u, {WardrobeItemId::WhiteCottonBralette, WardrobeItemId::WhiteCottonPanties}},
 }};
 
 constexpr float kClosetMinX = 2.74f, kClosetMaxX = 4.60f, kClosetDivX = 3.98f;

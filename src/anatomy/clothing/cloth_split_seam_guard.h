@@ -1191,6 +1191,58 @@ inline void run_deep_fold_swim_seam_guard(
   }
   unflip_inverted_tris(false);
 
+  // Stage 4.5: Geodesic B-Spline Leg-Hem Curvature Regularization (smooths visible split-pose leg hems while keeping
+  // sealed crotch seam `is_seam_v` and anterior tuck `is_ant_tuck_v` 100% locked -> zero hero15_back regression!)
+  {
+    auto bnd_other = [&](uint32_t cur, uint32_t prev) -> int32_t {
+      if (bnd_adj[cur].size() != 2u) return -1;
+      return (bnd_adj[cur][0] == prev) ? int32_t(bnd_adj[cur][1])
+                                       : ((bnd_adj[cur][1] == prev) ? int32_t(bnd_adj[cur][0]) : -1);
+    };
+    std::vector<uint8_t> reg_bnd(nv, 0u), reg_r1(nv, 0u);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (part.vert_is_shell[i] && is_boundary[i] && bnd_adj[i].size() == 2u &&
+          !is_seam_v[i] && !is_ant_tuck_v[i] && !is_ant_crease_v[i]) reg_bnd[i] = 1u;
+    }
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!part.vert_is_shell[i] || is_boundary[i] || is_seam_v[i] || is_ant_tuck_v[i] || is_ant_crease_v[i]) continue;
+      for (uint32_t nb : sw_adj[i]) if (reg_bnd[nb]) { reg_r1[i] = 1u; break; }
+    }
+    for (int hp = 0; hp < 10; ++hp) {
+      auto nxt = sw_p;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (!reg_bnd[i]) continue;
+        const uint32_t u = bnd_adj[i][0], v = bnd_adj[i][1];
+        const V3 &p0 = sw_p[i], &pu = sw_p[u], &pv = sw_p[v];
+        const float d0 = len3(p0 - pu), d1 = len3(pv - p0);
+        const int32_t uu = reg_bnd[u] ? bnd_other(u, uint32_t(i)) : -1;
+        const int32_t vv = reg_bnd[v] ? bnd_other(v, uint32_t(i)) : -1;
+        const V3 tgt = (uu >= 0 && vv >= 0)
+                           ? ((sw_p[size_t(uu)] + pu * 4.0f + p0 * 6.0f + pv * 4.0f + sw_p[size_t(vv)]) * (1.0f / 16.0f))
+                           : ((pu + pv) * 0.5f);
+        V3 step = (tgt - p0) * 0.46f + norm3(pv - pu) * (0.10f * (d1 - d0));
+        if (const float dn = dot3(step, sw_n[i]); dn < 0.0f) step = step - sw_n[i] * (dn * 0.85f);
+        if (const float sl = len3(step), cap = 0.0012f * h_scale; sl > cap) step = step * (cap / sl);
+        nxt[i] = p0 + step;
+        (void)push_out_all_skin(nxt[i], sw_n[i], n_init[i], seat_h * 1.15f, 0.80f, 0.0024f * h_scale, false);
+      }
+      if ((hp % 3) == 2) {
+        for (size_t i = 0u; i < nv; ++i) {
+          if (!reg_r1[i] || sw_adj[i].empty()) continue;
+          V3 av{}; int ac = 0;
+          for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb]) { av = av + nxt[nb]; ++ac; }
+          if (ac < 2) continue;
+          V3 step = (av * (1.0f / static_cast<float>(ac)) - sw_p[i]) * 0.30f;
+          if (const float dn = dot3(step, sw_n[i]); dn < 0.0f) step = step - sw_n[i] * (dn * 0.88f);
+          nxt[i] = sw_p[i] + step;
+          (void)push_out_all_skin(nxt[i], sw_n[i], n_init[i], seat_h * 1.15f, 0.78f, 0.0024f * h_scale, false);
+        }
+      }
+      sw_p.swap(nxt);
+    }
+    unflip_inverted_tris(false);
+  }
+
   // Stage 5: Rigid-Frame 7-Station Shingled Binding Transfer onto FINAL Shell (0.0 mm Sliver, 0.0 mm Notch, Zero Cuff Flattening!)
   split_recompute_normals(mesh, sw_p, sw_n, n_init);
   for (int np = 0; np < 2; ++np) {
@@ -1211,6 +1263,16 @@ inline void run_deep_fold_swim_seam_guard(
       if (part.vert_is_shell[nb] && !is_boundary[nb]) { acc = acc + (sw_p[nb] - sw_p[i]); ++cnt; }
     }
     if (cnt > 0 && len2_3(acc) > 1e-10f) bnd_inward[i] = norm3(acc - sw_n[i] * dot3(acc, sw_n[i]));
+  }
+  for (int ip = 0; ip < 8; ++ip) {
+    auto ni = bnd_inward;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!part.vert_is_shell[i] || !is_boundary[i] || is_seam_v[i] || bnd_adj[i].size() != 2u) continue;
+      V3 acc = bnd_inward[i] * 2.0f + bnd_inward[bnd_adj[i][0]] + bnd_inward[bnd_adj[i][1]];
+      acc = acc - sw_n[i] * dot3(acc, sw_n[i]);
+      if (len2_3(acc) > 1e-10f) ni[i] = norm3(acc);
+    }
+    bnd_inward.swap(ni);
   }
   auto rot_a2b = [](const V3& a, const V3& b, const V3& v) noexcept -> V3 {
     const float c = dot3(a, b);

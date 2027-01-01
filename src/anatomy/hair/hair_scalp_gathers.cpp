@@ -6,6 +6,7 @@
  */
 #include "anatomy/hair/hair_build_state.h"
 #include "anatomy/hair/hannah_hairline_wisps.h"
+#include "physics/hair_body_mesh_collider.h"
 #include "core/parallel_for.h"
 
 namespace bs::anatomy::hair_detail {
@@ -133,6 +134,13 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
     V3 pe1{1.0f, 0.0f, 0.0f};
     V3 pe2 = norm3(cross3(tie_dir_h, pe1));
     if (pe2.y < 0.0f) pe2 = pe2 * -1.0f;
+    bs::physics::HairBodyMeshCollider body_mesh_col{};
+    if (young_hannah) {
+      body_mesh_col.prepare_topology(skel, {head_c.x, head_c.y, head_c.z}, 0.56f * h_scale);
+      bs::physics::HairBodyMeshCollider::PoseSnapshot snap{};
+      body_mesh_col.extract_snapshot(skel, snap);
+      body_mesh_col.rebuild_from_snapshot(snap, 0.015f);
+    }
     std::vector<StrandOut> tail_out(n_tail);
     bs::parallel_for(0u, n_tail, [&](size_t ti) {
       const uint32_t seed = 0x51A7u + static_cast<uint32_t>(ti * 374761393u);
@@ -163,7 +171,12 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
               const V3 qp = collider.push_outside(q, (0.0062f + 0.0012f * inv_grav_w) * h_scale);
               q = q + (qp - q) * col_w;
             }
-            if (u > 0.12f) q = push_outside_neck_and_thorax(*this, q, (0.0048f + 0.0008f * inv_grav_w) * h_scale);
+            if (u > 0.12f) {
+              q = push_outside_neck_and_thorax(*this, q, (0.0048f + 0.0008f * inv_grav_w) * h_scale);
+              std::array<float, 3> qa{q.x, q.y, q.z};
+              body_mesh_col.resolve_point(qa, nullptr, nullptr, 0.0f, 0.0032f * h_scale, 0.0032f * h_scale, 0.0f, 2);
+              q = {qa[0], qa[1], qa[2]};
+            }
           }
           out.spine.push_back(q);
         }

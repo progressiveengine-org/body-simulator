@@ -1200,9 +1200,10 @@ ClothXpbdReport simulate_outfit_cloth_xpbd(
     ProceduralSkeleton& skel, const BodyGenome& genome, const ClothXpbdOptions& opt) {
   ClothXpbdReport rep{};
   if (!opt.enable_xpbd_draping) return rep;
-  // Fitted cotton-elastane panties (`HannahWhitePanties`) run their dedicated elastic XPBD solver
-  // in `garment_panties.h` and stay cleanly LBS-skinned to pelvis/hips without loose-trouser sag.
-  if (opt.outfit == CharacterOutfitPreset::HannahWhitePanties) return rep;
+  // Fitted cotton-elastane underwear (`HannahWhitePanties` / `HannahWhiteUnderwear`) run their dedicated elastic
+  // XPBD solvers (`garment_panties.h` / `garment_bralette.h`) without loose-trouser or loose-shirt gravity sag.
+  if (opt.outfit == CharacterOutfitPreset::HannahWhitePanties ||
+      opt.outfit == CharacterOutfitPreset::HannahWhiteUnderwear) return rep;
   ProceduralBoneMesh *base_layer = nullptr, *lower_layer = nullptr, *outer_layer = nullptr;
   for (auto& p : skel.parts) {
     if (p.name == "Clothing_BaseLayer" && !p.positions.empty()) base_layer = &p;

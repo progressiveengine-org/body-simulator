@@ -608,7 +608,8 @@ SoftTissueEvalResult eval_living_field(
     const float soft = 0.55f + 0.90f * ctx.compliance;
     const bool is_swim = (st.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
                           st.outfit == CharacterOutfitPreset::HannahNavySwimsuit);
-    const bool is_panties = (st.outfit == CharacterOutfitPreset::HannahWhitePanties);
+    const bool is_panties = (st.outfit == CharacterOutfitPreset::HannahWhitePanties ||
+                             st.outfit == CharacterOutfitPreset::HannahWhiteUnderwear);
     if (is_swim) {
       // Diagonal inguinal swimsuit leg-opening elastic indentation + gentle adjacent tissue pillowing
       if (yn > 0.70f && yn < 0.96f && axn > 0.016f && axn < 0.175f && zn > -0.02f) {
@@ -766,7 +767,8 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
   // Classify elastic compression level of the target garment (0 = loose non-compressive clothing)
   const bool is_onepiece_swim = (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
                                  outfit == CharacterOutfitPreset::HannahNavySwimsuit);
-  const bool is_panties = (outfit == CharacterOutfitPreset::HannahWhitePanties);
+  const bool is_panties = (outfit == CharacterOutfitPreset::HannahWhitePanties ||
+                           outfit == CharacterOutfitPreset::HannahWhiteUnderwear);
   const bool is_bikini = (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot);
   const bool is_athletic_tank = (outfit == CharacterOutfitPreset::HannahAthleticLeggings ||
                                  outfit == CharacterOutfitPreset::HannahTrailRunner);
@@ -844,35 +846,82 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
       float skin_ao_drop = 0.0f;
 
       // A. Volume-conserving female mammary elastic compression + superior Cooper's ligament unloading
-      if (is_female && bust_comp_k > 0.01f && yn > 1.135f && yn < 1.365f && zn > 0.015f && axn < 0.165f) {
-        const float ant_w = smoothstep01(0.015f, 0.058f, zn) * smoothstep01(0.08f, 0.48f, n_out.z) * trunk_safe;
+      if (is_female && bust_comp_k > 0.01f && yn > 1.135f && yn < 1.380f && zn > 0.015f && axn < 0.170f) {
+        const float ant_w = smoothstep01(0.015f, 0.056f, zn) * smoothstep01(0.08f, 0.48f, n_out.z) * trunk_safe;
         if (ant_w > 1e-4f) {
-          const float dy_b = yn - 1.240f;
-          const float sig_yb = (dy_b >= 0.0f) ? 0.056f : 0.038f;
-          const float dome = std::exp(-std::pow((axn - 0.075f) / 0.047f, 2.0f)) *
-                             std::exp(-std::pow(dy_b / sig_yb, 2.0f)) *
-                             smoothstep01(0.014f, 0.042f, axn) * ant_w;
-          // Conserved soft-tissue redistribution gently fills upper breast slope under taut fabric
-          const float upper_fill = std::exp(-std::pow((axn - 0.074f) / 0.046f, 2.0f)) *
-                                   std::exp(-std::pow((yn - 1.294f) / 0.028f, 2.0f)) *
-                                   smoothstep01(0.016f, 0.044f, axn) * ant_w;
-          // Lateral consolidation pulls wide unsupported bare breast gently inward toward athletic contour
-          const float lat_hold = std::exp(-std::pow((axn - 0.108f) / 0.028f, 2.0f)) *
-                                 std::exp(-std::pow((yn - 1.236f) / 0.042f, 2.0f)) * ant_w;
-          // Softens sharp bare inframammary crease slightly under vertical fabric tension
-          const float imf_bridge = std::exp(-std::pow((yn - 1.180f) / 0.016f, 2.0f)) *
-                                   smoothstep01(0.034f, 0.062f, axn) * (1.0f - smoothstep01(0.110f, 0.138f, axn)) *
-                                   ant_w;
-
-          // Lined opaque compression swimwear gently flattens protruding nipple papilla (~2 mm) while bare body stays 100% intact
-          const float pap_flat = is_onepiece_swim
-                                     ? std::exp(-std::pow((axn - 0.082f) / 0.013f, 2.0f)) *
-                                           std::exp(-std::pow((yn - 1.242f) / 0.013f, 2.0f)) * ant_w
-                                     : 0.0f;
           const float k = bust_comp_k * comp_scale * hs;
-          disp.z += (-0.0076f * dome + 0.0017f * upper_fill - 0.0013f * lat_hold + 0.0007f * imf_bridge - 0.0020f * pap_flat) * k;
-          disp.y += (0.0030f * dome * (0.45f + 0.55f * smoothstep01(1.260f, 1.190f, yn))) * k;
-          disp.x += (-sgn * 0.0014f * lat_hold) * k;
+          if (is_onepiece_swim) {
+            // Tight 4-way Lycra one-piece swimsuit chest panel: strong C2 anterior flattening of the full
+            // bare mammary mound paired with volume-preserving superior, sternal-bridge, and lateral
+            // perimeter dispersion (strictly 0.000 mm when bare/nude or in topless panties!).
+            const float dy_b = yn - 1.232f;
+            const float sig_yb = (dy_b >= 0.0f) ? 0.058f : 0.046f;
+            const float dome = std::exp(-std::pow((axn - 0.078f) / 0.048f, 2.0f)) *
+                               std::exp(-std::pow(dy_b / sig_yb, 2.0f)) *
+                               smoothstep01(0.012f, 0.036f, axn) * ant_w;
+            // Targeted lower-mid mammary apex compression matching compressed Lycra chest silhouette
+            const float apex_lo = std::exp(-std::pow((axn - 0.084f) / 0.038f, 2.0f)) *
+                                  std::exp(-std::pow((yn - 1.202f) / 0.030f, 2.0f)) *
+                                  smoothstep01(0.020f, 0.044f, axn) * ant_w;
+            // Volume-preserving lateral-inferior consolidation & slight superior slope dispersion
+            const float lat_hold = std::exp(-std::pow((axn - 0.106f) / 0.030f, 2.0f)) *
+                                   std::exp(-std::pow((yn - 1.228f) / 0.044f, 2.0f)) * ant_w;
+            const float upper_spread = std::exp(-std::pow((axn - 0.072f) / 0.050f, 2.0f)) *
+                                       std::exp(-std::pow((yn - 1.335f) / 0.026f, 2.0f)) *
+                                       smoothstep01(0.014f, 0.040f, axn) * ant_w;
+            // Gentle sternal-valley Lycra bridging lift (reduces bare inter-mammary dip under taut fabric)
+            const float stern_bridge = std::exp(-std::pow(axn / 0.025f, 2.0f)) *
+                                       std::exp(-std::pow((yn - 1.240f) / 0.046f, 2.0f)) * ant_w;
+            // Lined opaque compression swimwear flattens protruding nipple papilla cleanly
+            const float pap_flat = std::exp(-std::pow((axn - 0.080f) / 0.016f, 2.0f)) *
+                                   std::exp(-std::pow((yn - 1.224f) / 0.016f, 2.0f)) * ant_w;
+            disp.z += (-0.0176f * dome - 0.0058f * apex_lo - 0.0024f * lat_hold - 0.0018f * pap_flat +
+                       0.0006f * upper_spread + 0.0026f * stern_bridge) * k;
+            disp.y += (0.0050f * dome * (0.45f + 0.55f * smoothstep01(1.255f, 1.185f, yn))) * k;
+            disp.x += (sgn * (0.0010f * upper_spread - 0.0016f * lat_hold)) * k;
+          } else {
+            const float dy_b = yn - 1.240f;
+            const float sig_yb = (dy_b >= 0.0f) ? 0.056f : 0.038f;
+            const float dome = std::exp(-std::pow((axn - 0.075f) / 0.047f, 2.0f)) *
+                               std::exp(-std::pow(dy_b / sig_yb, 2.0f)) *
+                               smoothstep01(0.014f, 0.042f, axn) * ant_w;
+            const float upper_fill = std::exp(-std::pow((axn - 0.074f) / 0.046f, 2.0f)) *
+                                     std::exp(-std::pow((yn - 1.294f) / 0.028f, 2.0f)) *
+                                     smoothstep01(0.016f, 0.044f, axn) * ant_w;
+            const float lat_hold = std::exp(-std::pow((axn - 0.108f) / 0.028f, 2.0f)) *
+                                   std::exp(-std::pow((yn - 1.236f) / 0.042f, 2.0f)) * ant_w;
+            const float imf_bridge = std::exp(-std::pow((yn - 1.180f) / 0.016f, 2.0f)) *
+                                     smoothstep01(0.034f, 0.062f, axn) * (1.0f - smoothstep01(0.110f, 0.138f, axn)) *
+                                     ant_w;
+            disp.z += (-0.0076f * dome + 0.0017f * upper_fill - 0.0013f * lat_hold + 0.0007f * imf_bridge) * k;
+            disp.y += (0.0030f * dome * (0.45f + 0.55f * smoothstep01(1.260f, 1.190f, yn))) * k;
+            disp.x += (-sgn * 0.0014f * lat_hold) * k;
+          }
+        }
+      }
+
+      // A2. One-piece swimsuit upper-back scapular strap smoothing & lower-abdominal vertical Lycra panel compression
+      //     (strictly one-piece swimsuit ONLY; 0.000 mm on bare/nude and topless panties!)
+      if (is_onepiece_swim) {
+        const float k_sw = comp_scale * hs;
+        if (yn > 1.205f && yn < 1.375f && zh_rel < -0.018f && axn > 0.016f && axn < 0.155f) {
+          const float post_sc = smoothstep01(-0.018f, -0.052f, zh_rel) * smoothstep01(0.15f, 0.55f, -n_out.z) * trunk_safe;
+          if (post_sc > 1e-4f) {
+            const float w_scap = std::exp(-std::pow((axn - 0.090f) / 0.046f, 2.0f)) *
+                                 std::exp(-std::pow((yn - 1.292f) / 0.046f, 2.0f)) *
+                                 smoothstep01(0.016f, 0.040f, axn) * (1.0f - smoothstep01(0.125f, 0.152f, axn)) *
+                                 post_sc;
+            disp.z += (0.0092f * w_scap) * k_sw;  // +Z gently compresses posterior upper-outer scapular tissue inward
+          }
+        }
+        if (yn > 0.835f && yn < 0.995f && zh_rel > 0.018f && axn < 0.145f) {
+          const float ant_ab = smoothstep01(0.018f, 0.052f, zh_rel) * smoothstep01(0.18f, 0.58f, n_out.z) * trunk_safe;
+          if (ant_ab > 1e-4f) {
+            const float w_abd = std::exp(-std::pow(axn / 0.092f, 2.0f)) *
+                                std::exp(-std::pow((yn - 0.896f) / 0.044f, 2.0f)) *
+                                (1.0f - smoothstep01(0.105f, 0.138f, axn)) * ant_ab;
+            disp.z += (-0.0076f * w_abd) * k_sw;  // -Z flattens lower abdominal panel gently under taut one-piece Lycra
+          }
         }
       }
 
@@ -908,8 +957,16 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
                                std::exp(-std::pow((yn - 0.818f) / 0.026f, 2.0f)) *
                                smoothstep01(0.016f, 0.038f, axn) * post_w * cover_w;
           const float kg = glute_comp_k * comp_scale * hs;
-          disp.z += (0.0015f * gl_peak) * kg;  // +Z compresses upper/mid glute peak gently anteriorly
-          disp.y += (0.0016f * gl_low) * kg;   // +Y lifts covered lower gluteal pole smoothly
+          if (is_onepiece_swim) {
+            const float gl_mid = std::exp(-std::pow((axn - 0.094f) / 0.064f, 2.0f)) *
+                                 std::exp(-std::pow((yn - 0.830f) / 0.046f, 2.0f)) *
+                                 smoothstep01(0.012f, 0.034f, axn) * post_w;
+            disp.z += (0.0028f * gl_peak + (0.0026f + 0.0024f * cover_w) * gl_mid) * kg;
+            disp.y += (0.0022f * gl_low) * kg;
+          } else {
+            disp.z += (0.0015f * gl_peak) * kg;  // +Z compresses upper/mid glute peak gently anteriorly
+            disp.y += (0.0016f * gl_low) * kg;   // +Y lifts covered lower gluteal pole smoothly
+          }
 
           if (is_onepiece_swim || is_panties) {
             // Smooth medial cleft taper (0 inside cleft) & lateral hip taper (0 at hip flank)

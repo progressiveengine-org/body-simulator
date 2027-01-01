@@ -59,7 +59,7 @@ inline void eval_hannah_ponytail_frame_grav(const V3& tie_pt,
     const float z_drape = 0.024f * smoothstep01(0.45f, 1.0f, sc) * sc;
     const float y_lift = (arch_scale * 3.10f) * sc * std::exp(-2.55f * sc);
     const float y_grav = -t_len * (1.30f * sc * sc / (sc + 0.32f));
-    const float x_drape = 0.0170f * smoothstep01(0.14f, 0.70f, sc) *
+    const float x_drape = 0.0040f * smoothstep01(0.14f, 0.70f, sc) *
                           (1.0f - 0.12f * smoothstep01(0.78f, 1.0f, sc));
     const V3 p_up = tie_pt - tie_dir_h * (0.0024f * hs) +
                     V3{x_drape * hs, y_lift * hs + y_grav, (z_reach + z_drape) * hs};
@@ -234,6 +234,26 @@ inline float eval_hannah_crown_organic_lat_wave(const HairBuildState& st,
   return clampf((slow_s + diag_cross) * env, -0.0055f, 0.0055f) * hs;
 }
 
+/// Soft natural brushed-back crown & supra-auricular temple volume for young Hannah Layer A/B bulk scalp
+/// strands (tapers strictly to 0.0 mm across the front 20..25 mm of the hairline so roots lie silky flush,
+/// then rises smoothly into lush brushed-back parietal crown & lateral temple loft while keeping nape tucked).
+inline float eval_hannah_crown_temple_loft_m(float top_apex,
+                                             float side_lat,
+                                             float temple_lat,
+                                             float front_z_w,
+                                             float ridge_relief,
+                                             bool is_cross_strand,
+                                             float nape_hug,
+                                             float loft_t,
+                                             float t) noexcept {
+  const float front_delay = 1.0f - front_z_w * (1.0f - smoothstep01(0.20f, 0.46f, t));
+  const float temple_delay = 1.0f - temple_lat * (1.0f - smoothstep01(0.14f, 0.36f, t));
+  const float crown_vol = 0.0036f + 0.0052f * top_apex + 0.0012f * front_z_w;
+  const float temple_vol = (0.0044f * side_lat + 0.0024f * temple_lat) * (1.0f - 0.55f * nape_hug);
+  const float base = std::max(0.0004f, crown_vol + temple_vol + ridge_relief * 1.25f + (is_cross_strand ? 0.0008f : 0.0f));
+  return base * std::sin(t * kPi * 0.94f) * loft_t * front_delay * temple_delay * (1.0f - 0.76f * nape_hug);
+}
+
 /// Convenience 2-argument overload for clean 1-line hook in `hair_scalp_builder.cpp`.
 inline void adjust_hannah_ponytail_tie_pt(const HairBuildState& st, V3& tie_pt) noexcept {
   adjust_hannah_ponytail_tie_pt(st, make_scalp_style_config(st.style), tie_pt);
@@ -254,10 +274,10 @@ inline float hannah_oval_hairline_recess_y(const HairBuildState& st, float px) n
   // Subtle soft organic widow's-peak central curve (-3.2 mm over +/- 15 mm, never a sharp V).
   const float center_soft = -0.0032f * std::exp(-std::pow(px / (0.015f * hs), 2.0f));
   const float lat_fade = 1.0f - smoothstep01(0.054f * hs, 0.074f * hs, ax);
-  const float asym = 0.0014f * std::sin(px * 24.0f + 0.35f) * lat_fade;
-  const float micro = (0.0023f * std::sin(px * 52.0f + 0.55f) +
-                       0.0013f * std::cos(px * 118.0f - 0.70f) +
-                       0.0007f * std::sin(px * 235.0f + 1.10f)) * kHannahHairlineSoftness * lat_fade;
+  const float asym = 0.0012f * std::sin(px * 24.0f + 0.35f) * lat_fade;
+  const float micro = (0.0016f * std::sin(px * 48.0f + 0.55f) +
+                       0.0007f * std::cos(px * 112.0f - 0.70f) +
+                       0.0003f * std::sin(px * 215.0f + 1.10f)) * kHannahHairlineSoftness * lat_fade;
   return st.head_c.y + (0.0566f + oval_rise + temp_bay + center_soft + asym + micro) * hs;
 }
 
@@ -358,9 +378,9 @@ inline V3 hannah_hairline_micro_arch(const HairBuildState& st,
   const float fz = smoothstep01(st.head_c.z + 0.016f * hs, st.head_c.z + 0.052f * hs, p.z);
   if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
   const float lat_fade = 1.0f - smoothstep01(0.058f * hs, 0.080f * hs, std::fabs(p.x));
-  const float wave = (0.0018f * std::sin(p.x * 64.0f + 0.45f) +
-                      0.0012f * std::cos(p.x * 148.0f - 0.85f) +
-                      0.0007f * std::sin(p.x * 290.0f + 1.30f)) * lat_fade;
+  const float wave = (0.0013f * std::sin(p.x * 58.0f + 0.45f) +
+                      0.0007f * std::cos(p.x * 136.0f - 0.85f) +
+                      0.0003f * std::sin(p.x * 260.0f + 1.30f)) * lat_fade;
   const V3 up_back = norm3(V3{0.0f, 0.68f, -0.73f} - n * dot3(V3{0.0f, 0.68f, -0.73f}, n));
   return up_back * (wave * fz * hs);
 }
@@ -500,8 +520,8 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
         float lock_frac = 0.0f;
         float lock_crest = 0.0f;
         eval_ponytail_combed_ribbon(std::atan2(r0.y - st.head_c.y, r0.z - st.head_c.z + 1e-4f), lock_frac, lock_crest);
-        const float loft_t = (0.0018f + 0.0018f * y_hi_frac + 0.0008f * std::max(0.0f, lock_crest)) *
-                             (1.0f - 0.45f * low_pre_w) * hs;
+        const float loft_t = (0.0034f + 0.0046f * y_hi_frac + 0.0018f * std::max(0.0f, lock_crest)) *
+                             (1.0f - 0.55f * low_pre_w) * hs;
         const float wph = rand01(tseed + 5u) * 2.0f * kPi;
 
         sp.clear();
@@ -515,7 +535,7 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
                             : geodesic_slerp_dir(geodesic_slerp_dir(u0, u_over, t),
                                                  geodesic_slerp_dir(u_over, u1, t), t);
           const float sm_t = t * t * (3.0f - 2.0f * t);
-          const float env = std::sin(u * kPi) * smoothstep01(0.04f, 0.32f, u);
+          const float env = std::sin(u * kPi) * smoothstep01(0.14f, 0.42f, u);
           const float r_off = 0.00028f * hs * (1.0f - sm_t) + off1 * sm_t * (1.0f - 0.55f * low_pre_w) + loft_t * env;
           V3 q = st.head_c + dt * (st.collider.query_radius(dt) + r_off) +
                  V3{0.0f, (-lock_frac * 0.0020f + std::sin(u * 1.7f * kPi + wph) * 0.0009f) * env * hs, 0.0f};
@@ -772,9 +792,9 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
       const float crown_top_w = smoothstep01(0.28f, 0.84f, u0.y);
       const float front_parietal_w = smoothstep01(-0.08f, 0.56f, u0.z) * smoothstep01(0.22f, 0.78f, u0.y);
       const float side_vol_w = smoothstep01(0.34f, 0.78f, std::fabs(u0.x)) * (1.0f - 0.50f * crown_top_w);
-      // Sculpted brushed-back crown loft with organic combed lock ridges matching Front/Side 2K studio refs.
-      const float loft_peak = (0.0020f + 0.0016f * crown_top_w + 0.0010f * front_parietal_w +
-                               0.0014f * side_vol_w + 0.0018f * std::max(0.0f, lock_crest)) * hs;
+      // Fuller natural brushed-back crown & upper-temple volume matching 2K front/side refs & HEAD_3D.
+      const float loft_peak = (0.0044f + 0.0048f * crown_top_w + 0.0024f * front_parietal_w +
+                               0.0044f * side_vol_w + 0.0024f * std::max(0.0f, lock_crest)) * hs;
       const float wave_ph = rand01(cseed + 3u) * 2.0f * kPi;
       sp.clear();
       sp.push_back(r0);
@@ -783,7 +803,8 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
         const float t = static_cast<float>(k) / static_cast<float>(kCS);
         const V3 dt = geodesic_slerp_dir(u0, u1, t);
         const float sm_t = t * t * (3.0f - 2.0f * t);
-        const float arch_env = std::sin(t * kPi) * (0.44f + 0.56f * smoothstep01(0.06f, 0.34f, t));
+        const float arch_env = std::sin(t * kPi) *
+                               smoothstep01(0.16f + 0.14f * front_parietal_w, 0.44f + 0.14f * front_parietal_w, t);
         const float r_off = 0.00040f * hs * (1.0f - sm_t) + off1 * sm_t + loft_peak * arch_env;
         const float side_damp = 1.0f - 0.45f * smoothstep01(0.42f, 0.78f, std::fabs(dt.x));
         const float org_lat = eval_hannah_crown_organic_lat_wave(st, r0, cseed, t, front_parietal_w) * side_damp;

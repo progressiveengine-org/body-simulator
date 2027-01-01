@@ -212,6 +212,14 @@ size_t build_adult_perineal_genital_layer(
       acc.mesh.vertex_joint_id_b.insert(acc.mesh.vertex_joint_id_b.end(), fb.mesh.vertex_joint_id_b.begin(), fb.mesh.vertex_joint_id_b.end());
       acc.mesh.vertex_joint_w_a.insert(acc.mesh.vertex_joint_w_a.end(), fb.mesh.vertex_joint_w_a.begin(), fb.mesh.vertex_joint_w_a.end());
       acc.mesh.vertex_fiber_oct.insert(acc.mesh.vertex_fiber_oct.end(), fb.mesh.vertex_fiber_oct.begin(), fb.mesh.vertex_fiber_oct.end());
+      if (fb.mesh.vertex_uv.size() == nv_f * 2u) {
+        if (acc.mesh.vertex_uv.size() < static_cast<size_t>(v_base) * 2u) {
+          const size_t pad_v = static_cast<size_t>(v_base) - acc.mesh.vertex_uv.size() / 2u;
+          acc.mesh.vertex_uv.reserve(acc.mesh.vertex_uv.size() + (pad_v + nv_f) * 2u);
+          for (size_t pv = 0u; pv < pad_v; ++pv) { acc.mesh.vertex_uv.push_back(0.110f); acc.mesh.vertex_uv.push_back(0.684f); }
+        }
+        acc.mesh.vertex_uv.insert(acc.mesh.vertex_uv.end(), fb.mesh.vertex_uv.begin(), fb.mesh.vertex_uv.end());
+      }
       acc.mesh.indices.reserve(acc.mesh.indices.size() + fb.mesh.indices.size());
       for (uint32_t idx : fb.mesh.indices) {
         acc.mesh.indices.push_back(v_base + idx);
@@ -402,6 +410,19 @@ size_t build_adult_perineal_genital_layer(
       append_verified_grid_surface(acc, pts, refs, aos, kU, kV, true,
                                    BoneMaterialKind::LipMucosa, j_pe, j_pe, 1.0f, {0.0f, -1.0f, 0.0f}, m_col);
       if (!m_col) ++structs_built;
+    }
+  }
+
+  // Keep perineal vertex_uv synchronized 1:1 with vertex count so Skin_IntegumentPerineal samples live torso skin pores!
+  if (!acc.mesh.vertex_uv.empty()) {
+    const size_t nv_tot = acc.mesh.positions.size() / 3u;
+    const size_t nv_cur = acc.mesh.vertex_uv.size() / 2u;
+    if (nv_cur < nv_tot) {
+      acc.mesh.vertex_uv.reserve(nv_tot * 2u);
+      for (size_t i = nv_cur; i < nv_tot; ++i) {
+        acc.mesh.vertex_uv.push_back(0.110f);
+        acc.mesh.vertex_uv.push_back(0.684f);
+      }
     }
   }
 

@@ -670,7 +670,7 @@ inline NacGeomEval eval_nac_geometry_mm(float x_mm, float y_mm, float age_years)
   const float u_n = r / std::max(0.5f, r_n);
   const float sulcus_g = std::exp(-std::pow((u_n - 1.18f) / 0.24f, 2.0f));
   const float h_sulcus = -0.16f * sulcus_g;
-  const float h_cyl = (3.85f - 0.24f * age_g) / (1.0f + std::pow(u_n / 0.94f, 3.8f)) *
+  const float h_cyl = (3.85f - 0.85f * age_g) / (1.0f + std::pow(u_n / 0.94f, 3.8f)) *
                       (1.0f - smoothstep01(1.00f, 1.32f, u_n)) *
                       (0.90f + 0.10f * std::cos(clamp01(u_n) * kNacPi * 0.5f));
   const float lob_env = smoothstep01(0.10f, 0.34f, u_n) * (1.0f - smoothstep01(0.56f, 0.80f, u_n));
@@ -820,9 +820,10 @@ inline void apply_cpu_nac_shading(
   const float nac_w = clamp01(std::max(ar_m, np_m));
   if (nac_w <= 1e-4f) return;
 
-  // Fitzpatrick I-VI melanin-adaptive + age 18-95y muted warm dusty-rose to cocoa pigmentation
+  // Fitzpatrick I-VI melanin-adaptive + age 18-95y muted warm dusty-rose to pale aged taupe pigmentation
   const float mel_t = smoothstep01(0.055f, 0.28f, mel);
   const float age_m = smoothstep01(32.0f, 82.0f, std::clamp(age_years, 18.0f, 95.0f));
+  const float age_90 = smoothstep01(55.0f, 92.0f, std::clamp(age_years, 18.0f, 95.0f));
   const float ar_r = mixf(0.77f, 0.50f, mel_t) * mixf(1.0f, 0.95f, age_m * 0.55f);
   const float ar_g = mixf(0.50f, 0.36f, mel_t) * mixf(1.0f, 0.98f, age_m * 0.55f);
   const float ar_b = mixf(0.52f, 0.33f, mel_t);
@@ -831,6 +832,8 @@ inline void apply_cpu_nac_shading(
   const float np_b = mixf(0.40f, 0.26f, mel_t);
 
   float mr = mixf(ar_r, np_r, np_m), mg = mixf(ar_g, np_g, np_m), mb = mixf(ar_b, np_b, np_m);
+  mr = mixf(mr, 0.86f, 0.30f * age_90); mg = mixf(mg, 0.72f, 0.40f * age_90); mb = mixf(mb, 0.69f, 0.36f * age_90);
+  const float nac_w_eff = nac_w * (1.0f - 0.24f * age_90);
   // Subtle warm skin-blush micro-mounds on Montgomery tubercles (10-15% tonal lift, zero white dots!)
   mr = mixf(mr, mixf(1.0f, ar_r, 0.72f), mont_w * 0.24f);
   mg = mixf(mg, mixf(1.0f, ar_g, 0.72f), mont_w * 0.24f);
@@ -839,9 +842,9 @@ inline void apply_cpu_nac_shading(
                       (1.0f - 0.045f * sulc_m - 0.055f * lob_cr);
   mr *= org_m; mg *= org_m; mb *= org_m;
 
-  alb_r = clampf(alb_r * mixf(1.0f, mr, nac_w), 0.004f, 0.95f);
-  alb_g = clampf(alb_g * mixf(1.0f, mg, nac_w), 0.004f, 0.95f);
-  alb_b = clampf(alb_b * mixf(1.0f, mb, nac_w), 0.004f, 0.95f);
+  alb_r = clampf(alb_r * mixf(1.0f, mr, nac_w_eff), 0.004f, 0.95f);
+  alb_g = clampf(alb_g * mixf(1.0f, mg, nac_w_eff), 0.004f, 0.95f);
+  alb_b = clampf(alb_b * mixf(1.0f, mb, nac_w_eff), 0.004f, 0.95f);
 
   // Delicate pebbled areolar rugae roughness & warm living subareolar SSS MFP
   rough = clampf(rough + 0.062f * ar_m + 0.028f * np_m - 0.022f * mont_w, 0.24f, 0.78f);
@@ -981,10 +984,13 @@ inline void sculpt_female_nac_on_torso(
   const V3 ax_l = nrm3(sub3(sh_raw, mul3(ax_up, dot3(sh_raw, ax_up))), {1.0f, 0.0f, 0.0f});
   const V3 ax_f = nrm3(crs3(ax_l, ax_up), {0.0f, 0.0f, 1.0f});
 
-  // 1. Priority-1: female Adipose_MammaryCooper subareolar hubs (male homologue has span < 45 mm!)
+  // 1. Priority-1: female Adipose_MammaryCooper subareolar hubs (male homologue has span < 45 mm!;
+  //    for geriatric age > 50y use live pendulous skin lower-anterior pole detector below!)
   const MeshT* mam = nullptr;
-  for (const auto& pt : skel.parts) {
-    if (pt.name == "Adipose_MammaryCooper" && pt.positions.size() >= 360u) { mam = &pt; break; }
+  if (age_years <= 50.0f) {
+    for (const auto& pt : skel.parts) {
+      if (pt.name == "Adipose_MammaryCooper" && pt.positions.size() >= 360u) { mam = &pt; break; }
+    }
   }
   if (mam != nullptr) {
     const size_t half_mnv = (mam->positions.size() / 3u) / 2u;
@@ -1028,7 +1034,74 @@ inline void sculpt_female_nac_on_torso(
     }
     if (st_cnt > 0) z_st /= static_cast<float>(st_cnt);
     const float vn_lo = (age_years > 28.0f) ? 0.36f : 0.48f;
+    const float age_pt = smoothstep01(50.0f, 88.0f, std::clamp(age_years, 18.0f, 95.0f));
+    const bool has_tj = (torso.vertex_joint_id.size() == nv0);
+    const bool has_tjb = (torso.vertex_joint_id_b.size() == nv0), has_twa = (torso.vertex_joint_w_a.size() == nv0);
+    auto th_wt = [&](size_t idx) noexcept -> float {
+      if (!has_tj) return 1.0f;
+      const uint8_t ja = torso.vertex_joint_id[idx], jb = has_tjb ? torso.vertex_joint_id_b[idx] : ja;
+      const float wa = has_twa ? torso.vertex_joint_w_a[idx] : 1.0f;
+      return ((ja == 2u) ? wa : 0.0f) + ((has_tjb && jb != ja && jb == 2u) ? (1.0f - wa) : 0.0f);
+    };
+    // Height-binned anterior midline chestwall profile (strictly for geriatric pendulous lobe isolation!)
+    std::array<float, 16u> z_mid{}; z_mid.fill(z_st);
+    if (age_pt > 0.01f && ax_f.y <= 0.55f) {
+      std::array<float, 16u> zs{}; std::array<int, 16u> zc{};
+      for (size_t i = 0u; i < nv0; ++i) {
+        const V3 rel = sub3(rpos(torso, i), orig);
+        const float xl = dot3(rel, ax_l), vn = (dot3(rel, ax_up) - s_lo) / span;
+        if (std::fabs(xl) < 0.030f * hs && vn >= 0.12f && vn <= 0.78f && dot3(rnrm(torso, i), ax_f) > 0.20f) {
+          const size_t bi = static_cast<size_t>(std::clamp(static_cast<int>((vn - 0.12f) / 0.66f * 15.99f), 0, 15));
+          zs[bi] += dot3(rel, ax_f); ++zc[bi];
+        }
+      }
+      for (size_t b = 0u; b < 16u; ++b) if (zc[b] > 0) z_mid[b] = zs[b] / static_cast<float>(zc[b]);
+    }
+    auto mid_z_at = [&](float vn) noexcept -> float {
+      const float f = std::clamp((vn - 0.12f) / 0.66f * 15.0f, 0.0f, 15.0f);
+      const size_t b0 = static_cast<size_t>(f), b1 = std::min<size_t>(15u, b0 + 1u);
+      return mixf(z_mid[b0], z_mid[b1], f - static_cast<float>(b0));
+    };
     for (size_t si = 0u; si < 2u; ++si) {
+      if (age_pt > 0.01f && ax_f.y <= 0.55f) {
+        // Geriatric pendulous breast lower-anterior cap detector (strictly age > 50y; 0.000 mm on <= 50y!)
+        float min_yb = 1e9f, max_pc = -1e9f;
+        for (size_t i = 0u; i < nv0; ++i) {
+          if (th_wt(i) < 0.35f) continue;
+          const V3 p = rpos(torso, i), rel = sub3(p, orig);
+          const float xl = dot3(rel, ax_l) * sgns[si], vn = (dot3(rel, ax_up) - s_lo) / span, zl = dot3(rel, ax_f);
+          if (xl >= 0.036f * hs && xl <= 0.160f * hs && vn >= 0.14f && vn <= 0.74f &&
+              dot3(rnrm(torso, i), ax_f) > 0.20f && (zl - mid_z_at(vn)) > 0.010f * hs) min_yb = std::min(min_yb, p.y);
+        }
+        if (min_yb < 1e5f) {
+          const float y0 = min_yb + 0.008f * hs, y1 = min_yb + 0.030f * hs;
+          for (size_t i = 0u; i < nv0; ++i) {
+            if (th_wt(i) < 0.35f) continue;
+            const V3 p = rpos(torso, i), rel = sub3(p, orig);
+            const float xl = dot3(rel, ax_l) * sgns[si], vn = (dot3(rel, ax_up) - s_lo) / span;
+            if (xl >= 0.036f * hs && xl <= 0.160f * hs && p.y >= y0 && p.y <= y1 && dot3(rnrm(torso, i), ax_f) > 0.20f)
+              max_pc = std::max(max_pc, dot3(rel, ax_f) - mid_z_at(vn));
+          }
+          V3 acc{0.0f, 0.0f, 0.0f}, nacc{0.0f, 0.0f, 0.0f}; int cnt = 0;
+          if (max_pc > 0.008f * hs) {
+            for (size_t i = 0u; i < nv0; ++i) {
+              if (th_wt(i) < 0.35f) continue;
+              const V3 p = rpos(torso, i), rel = sub3(p, orig);
+              const float xl = dot3(rel, ax_l) * sgns[si], vn = (dot3(rel, ax_up) - s_lo) / span;
+              if (xl >= 0.036f * hs && xl <= 0.160f * hs && p.y >= y0 && p.y <= y1 &&
+                  dot3(rnrm(torso, i), ax_f) > 0.20f && (dot3(rel, ax_f) - mid_z_at(vn)) >= max_pc - 0.006f * hs) {
+                acc = add3(acc, p); nacc = add3(nacc, rnrm(torso, i)); ++cnt;
+              }
+            }
+          }
+          if (cnt > 0) {
+            const V3 d_dn = nrm3(add3(mul3(ax_f, 0.78f), V3{0.0f, -0.45f * age_pt, 0.0f}), ax_f);
+            build_site_pt(si, mul3(acc, 1.0f / static_cast<float>(cnt)),
+                          nrm3(add3(mul3(nrm3(nacc, d_dn), 0.70f), mul3(d_dn, 0.30f)), d_dn), ax_l);
+            if (sites[si].valid) continue;
+          }
+        }
+      }
       float max_z = -1e9f;
       for (size_t i = 0u; i < nv0; ++i) {
         const V3 ps = sub3(rpos(torso, i), mul3(rnrm(torso, i), 0.0014f * hs));
@@ -1124,28 +1197,12 @@ inline void sculpt_female_nac_on_torso(
           pm = add3(pm, off);
         }
       }
-      torso.positions.push_back(pm.x);
-      torso.positions.push_back(pm.y);
-      torso.positions.push_back(pm.z);
-      if (has_n) {
-        const V3 nm = nrm3(add3(na, nb), {0.0f, 0.0f, 1.0f});
-        torso.normals.push_back(nm.x);
-        torso.normals.push_back(nm.y);
-        torso.normals.push_back(nm.z);
-      }
-      if (has_ao) {
-        torso.vertex_ao.push_back(static_cast<uint8_t>((static_cast<int>(torso.vertex_ao[a]) +
-                                                        static_cast<int>(torso.vertex_ao[b])) / 2));
-      }
+      torso.positions.push_back(pm.x); torso.positions.push_back(pm.y); torso.positions.push_back(pm.z);
+      if (has_n) { const V3 nm = nrm3(add3(na, nb), {0.0f, 0.0f, 1.0f}); torso.normals.push_back(nm.x); torso.normals.push_back(nm.y); torso.normals.push_back(nm.z); }
+      if (has_ao) torso.vertex_ao.push_back(static_cast<uint8_t>((static_cast<int>(torso.vertex_ao[a]) + static_cast<int>(torso.vertex_ao[b])) / 2));
       if (has_vm) torso.vertex_material.push_back(torso.vertex_material[a]);
-      if (has_uv) {
-        torso.vertex_uv.push_back(0.5f * (torso.vertex_uv[a * 2u] + torso.vertex_uv[b * 2u]));
-        torso.vertex_uv.push_back(0.5f * (torso.vertex_uv[a * 2u + 1u] + torso.vertex_uv[b * 2u + 1u]));
-      }
-      if (has_fb) {
-        torso.vertex_fiber_oct.push_back(torso.vertex_fiber_oct[a * 2u]);
-        torso.vertex_fiber_oct.push_back(torso.vertex_fiber_oct[a * 2u + 1u]);
-      }
+      if (has_uv) { torso.vertex_uv.push_back(0.5f * (torso.vertex_uv[a * 2u] + torso.vertex_uv[b * 2u])); torso.vertex_uv.push_back(0.5f * (torso.vertex_uv[a * 2u + 1u] + torso.vertex_uv[b * 2u + 1u])); }
+      if (has_fb) { torso.vertex_fiber_oct.push_back(torso.vertex_fiber_oct[a * 2u]); torso.vertex_fiber_oct.push_back(torso.vertex_fiber_oct[a * 2u + 1u]); }
       if (has_ja) torso.vertex_joint_id.push_back(torso.vertex_joint_id[a]);
       if (has_jb) torso.vertex_joint_id_b.push_back(torso.vertex_joint_id_b[a]);
       if (has_jw) torso.vertex_joint_w_a.push_back(0.5f * (torso.vertex_joint_w_a[a] + torso.vertex_joint_w_a[b]));
@@ -1154,14 +1211,10 @@ inline void sculpt_female_nac_on_torso(
 
     // Pass A: split all 3 edges of every triangle touching the target radius
     for (size_t t = 0u; t < nt_orig; ++t) {
-      const uint32_t a = torso.indices[t * 3u];
-      const uint32_t b = torso.indices[t * 3u + 1u];
-      const uint32_t c = torso.indices[t * 3u + 2u];
+      const uint32_t a = torso.indices[t * 3u], b = torso.indices[t * 3u + 1u], c = torso.indices[t * 3u + 2u];
       if (a >= nv_orig || b >= nv_orig || c >= nv_orig) continue;
       if (near_site(rpos(torso, a)) || near_site(rpos(torso, b)) || near_site(rpos(torso, c))) {
-        (void)create_mid(a, b);
-        (void)create_mid(b, c);
-        (void)create_mid(c, a);
+        (void)create_mid(a, b); (void)create_mid(b, c); (void)create_mid(c, a);
       }
     }
     if (edge_mid.empty()) return;
@@ -1169,57 +1222,39 @@ inline void sculpt_female_nac_on_torso(
     // Pass B: emit watertight red (4-way) and green (2-way / 3-way) triangles preserving CCW winding
     std::vector<uint32_t> new_idx;
     new_idx.reserve(torso.indices.size() + edge_mid.size() * 6u);
-    auto push_tri = [&](uint32_t i0, uint32_t i1, uint32_t i2) {
-      new_idx.push_back(i0);
-      new_idx.push_back(i1);
-      new_idx.push_back(i2);
-    };
+    auto push_tri = [&](uint32_t i0, uint32_t i1, uint32_t i2) { new_idx.push_back(i0); new_idx.push_back(i1); new_idx.push_back(i2); };
     for (size_t t = 0u; t < nt_orig; ++t) {
       const uint32_t v[3] = {torso.indices[t * 3u], torso.indices[t * 3u + 1u], torso.indices[t * 3u + 2u]};
       uint32_t m[3] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
       int cnt = 0;
       for (int e = 0; e < 3; ++e) {
-        auto it = edge_mid.find(ekey(v[e], v[(e + 1) % 3]));
-        if (it != edge_mid.end()) {
-          m[e] = it->second;
-          ++cnt;
-        }
+        if (auto it = edge_mid.find(ekey(v[e], v[(e + 1) % 3])); it != edge_mid.end()) { m[e] = it->second; ++cnt; }
       }
       if (cnt == 0) {
         push_tri(v[0], v[1], v[2]);
       } else if (cnt == 3) {
-        push_tri(v[0], m[0], m[2]);
-        push_tri(m[0], v[1], m[1]);
-        push_tri(m[2], m[1], v[2]);
-        push_tri(m[0], m[1], m[2]);
+        push_tri(v[0], m[0], m[2]); push_tri(m[0], v[1], m[1]);
+        push_tri(m[2], m[1], v[2]); push_tri(m[0], m[1], m[2]);
       } else if (cnt == 1) {
-        int e = (m[0] != 0xFFFFFFFFu) ? 0 : ((m[1] != 0xFFFFFFFFu) ? 1 : 2);
+        const int e = (m[0] != 0xFFFFFFFFu) ? 0 : ((m[1] != 0xFFFFFFFFu) ? 1 : 2);
         const uint32_t a = v[e], b = v[(e + 1) % 3], c = v[(e + 2) % 3], mab = m[e];
-        push_tri(a, mab, c);
-        push_tri(mab, b, c);
+        push_tri(a, mab, c); push_tri(mab, b, c);
       } else {
-        // cnt == 2: rotate so unsplit edge is (v1, v2) and split edges are (v0,v1)->m0 and (v2,v0)->m2
-        int u_e = (m[0] == 0xFFFFFFFFu) ? 0 : ((m[1] == 0xFFFFFFFFu) ? 1 : 2);
+        const int u_e = (m[0] == 0xFFFFFFFFu) ? 0 : ((m[1] == 0xFFFFFFFFu) ? 1 : 2);
         const uint32_t a = v[(u_e + 2) % 3], b = v[u_e], c = v[(u_e + 1) % 3];
         const uint32_t mab = m[(u_e + 2) % 3], mca = m[(u_e + 1) % 3];
         push_tri(a, mab, mca);
-        const float d1 = len3(sub3(rpos(torso, mab), rpos(torso, c)));
-        const float d2 = len3(sub3(rpos(torso, mca), rpos(torso, b)));
-        if (d1 <= d2) {
-          push_tri(mab, b, c);
-          push_tri(mab, c, mca);
+        if (len3(sub3(rpos(torso, mab), rpos(torso, c))) <= len3(sub3(rpos(torso, mca), rpos(torso, b)))) {
+          push_tri(mab, b, c); push_tri(mab, c, mca);
         } else {
-          push_tri(mab, b, mca);
-          push_tri(b, c, mca);
+          push_tri(mab, b, mca); push_tri(b, c, mca);
         }
       }
     }
     torso.indices.swap(new_idx);
   };
 
-  subdivide_nac_local(0.034f * hs);
-  subdivide_nac_local(0.024f * hs);
-  subdivide_nac_local(0.0175f * hs);
+  subdivide_nac_local(0.034f * hs); subdivide_nac_local(0.024f * hs); subdivide_nac_local(0.0175f * hs);
 
   const size_t nv = torso.positions.size() / 3u;
   const size_t nt = torso.indices.size() / 3u;

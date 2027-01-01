@@ -94,10 +94,11 @@ inline float apply_geriatric_90y_extremities(
   for (size_t i = 0u; i < nv; ++i) {
     if (is_cuff_v[i] || atlas.digit_id[i] != 0u) continue;
     const uint8_t pid = std::min<uint8_t>(atlas.part_id[i], 3u);
-    const float w_cuff = g_smooth01(0.014f * h_scale, 0.042f * h_scale, cuff_dist[i]);
+    const bool is_hand = (pid <= 1u), is_left = (pid == 0u || pid == 2u);
+    const float w_cuff = is_hand ? g_smooth01(0.015f * h_scale, 0.046f * h_scale, cuff_dist[i])
+                                 : g_smooth01(0.020f * h_scale, 0.056f * h_scale, cuff_dist[i]);
     if (w_cuff < 1e-4f) continue;
 
-    const bool is_hand = (pid <= 1u), is_left = (pid == 0u || pid == 2u);
     const float sx = is_left ? 1.0f : -1.0f;
 
     if (is_hand) {
@@ -125,8 +126,11 @@ inline float apply_geriatric_90y_extremities(
         const float vein_r = std::max({std::exp(-vp1 * vp1), std::exp(-vp2 * vp2), 0.90f * std::exp(-va * va) * va_m});
         const float mcp_cr = std::exp(-g_sqr((uy - 0.86f) / 0.10f)) * std::pow(g_clamp01(0.5f + 0.5f * std::sin(uy * 78.0f + vph)), 1.4f);
         const float mcp_hd = std::exp(-g_sqr((uy - 0.90f) / 0.075f)) * tend_max;
-        const float disp = (0.00145f * tend_max - 0.00195f * gutter - 0.00220f * fdi_hollow +
-                            0.00115f * vein_r + 0.00135f * mcp_hd + 0.00042f * mcp_cr) * dors_w * body_y * w_cuff * sen_90 * h_scale;
+        // Subtle aged ulnar-styloid bony prominence & thinned dorsal subcutaneous pad (strictly cuff-guarded via w_cuff!)
+        const float ulnar_st = std::exp(-g_sqr((uy - 0.18f) / 0.08f)) * std::exp(-g_sqr((uz - 0.18f) / 0.11f));
+        const float disp = (0.00155f * tend_max - 0.00210f * gutter - 0.00235f * fdi_hollow +
+                            0.00125f * vein_r + 0.00145f * mcp_hd + 0.00110f * ulnar_st +
+                            0.00046f * mcp_cr - 0.00045f) * dors_w * body_y * w_cuff * sen_90 * h_scale;
         const Vec3 q = g_add(pts[i], g_mul(nrm[i], disp));
         if (g_finite(q)) pts[i] = q;
       }

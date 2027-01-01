@@ -60,6 +60,7 @@ enum class CharacterOutfitPreset : uint8_t {
   HannahNavySwimsuit = 39u,        // #07 Hannah concept art: deep navy athletic U-scoop one-piece racerback swimsuit + barefoot
   HannahSonnenfestDenim = 40u,     // #07 Hannah Sonnenfest concept art: white scoop ribbed crop tank + dark-indigo denim mini skirt + white sneakers
   HannahWhitePanties = 41u,        // #07 Hannah: crisp white cotton-elastane European-cut briefs/panties + barefoot
+  HannahWhiteUnderwear = 42u,      // #07 Hannah: matching white cotton-elastane soft bralette + briefs/panties + barefoot
 };
 
 /// GPU uniform block driving physical textile albedo, weave, plaid/quilt/patina & trim accents (188..196u).

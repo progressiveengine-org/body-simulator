@@ -121,7 +121,8 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
   if (opt.outfit == CharacterOutfitPreset::None ||
       opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
       opt.outfit == CharacterOutfitPreset::HannahNavySwimsuit ||
-      opt.outfit == CharacterOutfitPreset::HannahWhitePanties) {
+      opt.outfit == CharacterOutfitPreset::HannahWhitePanties ||
+      opt.outfit == CharacterOutfitPreset::HannahWhiteUnderwear) {
     return rep;
   }
 

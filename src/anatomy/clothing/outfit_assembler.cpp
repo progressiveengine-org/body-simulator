@@ -5,6 +5,7 @@
 #include "anatomy/clothing/clothing_common.h"
 #include "anatomy/clothing/cloth_xpbd_solver.h"
 #include "anatomy/clothing/garment_panties.h"
+#include "anatomy/clothing/garment_bralette.h"
 #include "anatomy/soft_tissue_biomechanics.h"
 
 namespace bs::anatomy {
@@ -38,7 +39,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
 
   // Apply real volume-conserving elastic garment compression (mammary & gluteal soft-tissue coupling)
   // synchronously across Skin + SAT + MammaryCooper BEFORE extracting the skin substrate for draping!
-  (void)apply_elastic_garment_soft_tissue_compression(skel, genome, outfit);
+  const CharacterOutfitPreset comp_outfit =
+      (outfit == CharacterOutfitPreset::HannahWhiteUnderwear) ? CharacterOutfitPreset::HannahWhitePanties : outfit;
+  (void)apply_elastic_garment_soft_tissue_compression(skel, genome, comp_outfit);
 
   const SkinSubstrate sub = merge_skin_substrate(skel);
   if (sub.pos.empty()) return res;
@@ -447,6 +450,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       std::erase_if(skel.parts, [](const ProceduralBoneMesh& p) {
         return p.name == "Skin_IntegumentPerineal" || p.name == "Adipose_PerinealGenital";
       });
+    } else if (outfit == CharacterOutfitPreset::HannahWhiteUnderwear) {
+      // Dedicated matching white cotton-elastane European soft bralette (`garment_bralette.h`):
+      // 18 mm ribbed underband in IMF, smooth V-scoop cups, 9 mm shoulder straps & double-lined cotton cups!
+      base_mesh.material = BoneMaterialKind::ClothLayer0Cotton;
+      emit_hannah_white_bralette(base_mesh, skel, sub, na, h_scale);
     } else {
       append_draped_garment(base_mesh, sub, na, gs, h_scale);
     }
@@ -533,7 +541,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       sk.hang_curtain = 0.994f;
       sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
       emit_draped_skirt(low_mesh, sub, sk, h_scale);
-    } else if (outfit == CharacterOutfitPreset::HannahWhitePanties) {
+    } else if (outfit == CharacterOutfitPreset::HannahWhitePanties ||
+               outfit == CharacterOutfitPreset::HannahWhiteUnderwear) {
       // Dedicated SOTA White Cotton-Elastane European-Cut Briefs/Panties (`garment_panties.h`):
       // low-to-mid-rise waist, 14 mm flat ribbed elastic band, 8 mm flush-seated rolled leg bindings,
       // bridged gluteal cleft, and double-lined internal cotton gusset (`ClothLayer0Cotton` 188u)!
@@ -916,6 +925,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::HannahNavySwimsuit:
       case CharacterOutfitPreset::HannahSonnenfestDenim:
       case CharacterOutfitPreset::HannahWhitePanties:
+      case CharacterOutfitPreset::HannahWhiteUnderwear:
         emit_outer = false;
         break;
       default:
@@ -1157,7 +1167,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     if (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot ||
         outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
         outfit == CharacterOutfitPreset::HannahNavySwimsuit ||
-        outfit == CharacterOutfitPreset::HannahWhitePanties) {
+        outfit == CharacterOutfitPreset::HannahWhitePanties ||
+        outfit == CharacterOutfitPreset::HannahWhiteUnderwear) {
       fw_style = FootwearStyle::Barefoot;
     } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
                outfit == CharacterOutfitPreset::KiraDenimHalter ||
@@ -1291,6 +1302,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       const auto prep = simulate_hannah_panties_xpbd(skel, genome, std::clamp(opt.cloth_xpbd_substeps, 4, 18));
       res.xpbd_layers_simulated = prep.layers_simulated;
       res.xpbd_max_displacement_mm = prep.max_displacement_mm;
+    } else if (outfit == CharacterOutfitPreset::HannahWhiteUnderwear) {
+      const int ns = std::clamp(opt.cloth_xpbd_substeps, 4, 18);
+      const auto brep = simulate_hannah_bralette_xpbd(skel, genome, ns);
+      const auto prep = simulate_hannah_panties_xpbd(skel, genome, ns);
+      res.xpbd_layers_simulated = brep.layers_simulated + prep.layers_simulated;
+      res.xpbd_max_displacement_mm = std::max(brep.max_displacement_mm, prep.max_displacement_mm);
     } else {
       ClothXpbdOptions xopt{};
       xopt.enable_xpbd_draping = true;

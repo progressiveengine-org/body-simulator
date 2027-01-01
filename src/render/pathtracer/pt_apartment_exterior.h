@@ -133,6 +133,27 @@ struct ExtBuilder {
       }
     }
   }
+
+  // Two-triangle V-folded cupped ovate leaf blade: catches distinct sun/sky facets across the midrib
+  // instead of reading as a flat plastic diamond flake (identical 2-triangle cost!).
+  void add_folded_leaf(F3 center, F3 fwd_dir, F3 side_dir, F3 up_dir,
+                       float half_len, float half_wid, float fold_lift, float tip_droop,
+                       uint8_t mat, float u_tag, float ao) const {
+    const F3 p_base{center[0] - fwd_dir[0] * half_len,
+                    center[1] - fwd_dir[1] * half_len,
+                    center[2] - fwd_dir[2] * half_len};
+    const F3 p_tip{center[0] + fwd_dir[0] * half_len - up_dir[0] * tip_droop,
+                   center[1] + fwd_dir[1] * half_len - up_dir[1] * tip_droop,
+                   center[2] + fwd_dir[2] * half_len - up_dir[2] * tip_droop};
+    const F3 p_left{center[0] - side_dir[0] * half_wid + up_dir[0] * fold_lift,
+                    center[1] - side_dir[1] * half_wid + up_dir[1] * fold_lift,
+                    center[2] - side_dir[2] * half_wid + up_dir[2] * fold_lift};
+    const F3 p_right{center[0] + side_dir[0] * half_wid + up_dir[0] * fold_lift,
+                     center[1] + side_dir[1] * half_wid + up_dir[1] * fold_lift,
+                     center[2] + side_dir[2] * half_wid + up_dir[2] * fold_lift};
+    add_tri(p_base, p_tip, p_left, mat, {u_tag, 0.0f}, {u_tag, 1.0f}, {u_tag, 0.5f}, ao, fwd_dir);
+    add_tri(p_base, p_right, p_tip, mat, {u_tag, 0.0f}, {u_tag, 0.5f}, {u_tag, 1.0f}, ao, fwd_dir);
+  }
 };
 
 // 1. West Private Scandinavian Balcony (`x in [-1.55, -0.05]`, `z in [0.60, 6.90]`)
@@ -142,45 +163,54 @@ inline void add_herb_planter(
   using namespace pt_env_mat;
   using namespace pt_apt_mat;
   uint32_t s = seed;
-  // Tapered terracotta pot, raised rim collar, and dark potting soil disc
-  b.add_cylinder({cx, y_base, cz}, {cx, y_base + pot_h - 0.032f, cz}, r_bot, r_top, 10, kTerracottaRoof, 0.50f, 0.92f);
-  b.add_cylinder({cx, y_base + pot_h - 0.038f, cz}, {cx, y_base + pot_h, cz},
-                 r_top + 0.012f, r_top + 0.014f, 10, kTerracottaRoof, 0.55f, 0.94f, true);
-  b.add_cylinder({cx, y_base + pot_h - 0.030f, cz}, {cx, y_base + pot_h - 0.018f, cz},
-                 r_top * 0.88f, r_top * 0.88f, 8, kTurnedOakWood, 0.14f, 0.52f, true);
-  std::array<F3, 6> stem_base{}, stem_tip{};
-  for (int st = 0; st < 6; ++st) {
-    const float ang = static_cast<float>(st) * 1.047198f + ext_rand(s) * 0.42f;
-    const float sp = r_top * (0.42f + 0.54f * ext_rand(s));
-    const float sh = shrub_h * (0.60f + 0.40f * ext_rand(s));
-    stem_base[static_cast<size_t>(st)] = {cx + std::cos(ang) * r_top * 0.18f, y_base + pot_h - 0.02f, cz + std::sin(ang) * r_top * 0.18f};
-    stem_tip[static_cast<size_t>(st)]  = {cx + std::cos(ang) * sp, y_base + pot_h + sh, cz + std::sin(ang) * sp};
-    b.add_cylinder(stem_base[static_cast<size_t>(st)], stem_tip[static_cast<size_t>(st)], 0.008f, 0.004f, 4, kClinicWoodTrim, 0.35f, 0.78f);
+  // Tapered terracotta pot, saucer dish, thick rolled rim collar & rich dark potting soil disc
+  b.add_cylinder({cx, y_base, cz}, {cx, y_base + 0.022f, cz}, r_bot * 1.12f, r_bot * 1.24f, 12, kTerracottaRoof, 0.48f, 0.86f, true);
+  b.add_cylinder({cx, y_base + 0.014f, cz}, {cx, y_base + pot_h - 0.036f, cz}, r_bot, r_top, 12, kTerracottaRoof, 0.52f, 0.92f);
+  b.add_cylinder({cx, y_base + pot_h - 0.042f, cz}, {cx, y_base + pot_h, cz},
+                 r_top + 0.013f, r_top + 0.016f, 12, kTerracottaRoof, 0.56f, 0.94f, true);
+  b.add_cylinder({cx, y_base + pot_h - 0.032f, cz}, {cx, y_base + pot_h - 0.016f, cz},
+                 r_top * 0.88f, r_top * 0.86f, 10, kTurnedOakWood, 0.10f, 0.46f, true);
+
+  std::array<F3, 9> stem_base{}, stem_mid{}, stem_tip{};
+  for (int st = 0; st < 9; ++st) {
+    const float ang = static_cast<float>(st) * 0.69813f + ext_rand(s) * 0.36f;
+    const float sp = r_top * (0.48f + 0.68f * ext_rand(s));
+    const float sh = shrub_h * (0.50f + 0.50f * ext_rand(s));
+    const F3 p0{cx + std::cos(ang) * r_top * 0.18f, y_base + pot_h - 0.02f, cz + std::sin(ang) * r_top * 0.18f};
+    const F3 p1{cx + std::cos(ang) * (sp * 0.58f), y_base + pot_h + sh * 0.62f, cz + std::sin(ang) * (sp * 0.58f)};
+    const F3 p2{cx + std::cos(ang) * sp, y_base + pot_h + sh, cz + std::sin(ang) * sp};
+    stem_base[static_cast<size_t>(st)] = p0;
+    stem_mid[static_cast<size_t>(st)] = p1;
+    stem_tip[static_cast<size_t>(st)] = p2;
+    b.add_cylinder(p0, p1, 0.008f, 0.0055f, 4, kBotanicalLeaf, 0.18f, 0.72f);
+    b.add_cylinder(p1, p2, 0.0055f, 0.0032f, 4, kBotanicalLeaf, 0.22f, 0.76f);
   }
-  for (int k = 0; k < leaf_count; ++k) {
-    const size_t si = static_cast<size_t>(k % 6);
-    const float t = 0.28f + 0.72f * ext_rand(s);
-    const F3 anchor{stem_base[si][0] + (stem_tip[si][0] - stem_base[si][0]) * t,
-                    stem_base[si][1] + (stem_tip[si][1] - stem_base[si][1]) * t,
-                    stem_base[si][2] + (stem_tip[si][2] - stem_base[si][2]) * t};
+  const int dense_leaves = leaf_count * 2;
+  for (int k = 0; k < dense_leaves; ++k) {
+    const size_t si = static_cast<size_t>(k % 9);
+    const float t = 0.18f + 0.82f * ext_rand(s);
+    const float omt = 1.0f - t;
+    const F3 anchor{
+        omt * omt * stem_base[si][0] + 2.0f * omt * t * stem_mid[si][0] + t * t * stem_tip[si][0],
+        omt * omt * stem_base[si][1] + 2.0f * omt * t * stem_mid[si][1] + t * t * stem_tip[si][1],
+        omt * omt * stem_base[si][2] + 2.0f * omt * t * stem_mid[si][2] + t * t * stem_tip[si][2],
+    };
     const float th = ext_rand(s) * 6.2831853f;
-    const float off = 0.014f + 0.052f * ext_rand(s);
-    const float lx = anchor[0] + std::cos(th) * off;
-    const float ly = anchor[1] + (ext_rand(s) - 0.35f) * 0.048f;
-    const float lz = anchor[2] + std::sin(th) * off;
-    const float sz = 0.020f + 0.016f * ext_rand(s);
-    const float yaw = th + (ext_rand(s) - 0.5f) * 0.8f, pit = (ext_rand(s) - 0.25f) * 1.10f;
+    const float off = 0.012f + 0.058f * ext_rand(s);
+    const F3 lp{anchor[0] + std::cos(th) * off, anchor[1] + (ext_rand(s) - 0.38f) * 0.048f, anchor[2] + std::sin(th) * off};
+    const float sz = 0.028f + 0.020f * ext_rand(s);
+    const float yaw = th + (ext_rand(s) - 0.5f) * 0.9f, pit = (ext_rand(s) - 0.30f) * 1.15f;
     const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pit), sp = std::sin(pit);
-    const F3 rt{cy * sz * 0.58f, sp * sz * 0.26f, sy * sz * 0.58f};
-    const F3 up{(0.0f - sy) * sp * sz * 1.25f, cp * sz * 1.25f, cy * sp * sz * 1.25f};
-    const bool bloom = (t > 0.76f && (k % 9 == 0));
-    const bool tip = (!bloom && t > 0.68f && (k % 3 == 0));
+    const F3 fwd{cy * cp, sp, sy * cp};
+    const F3 side{0.0f - sy, 0.0f, cy};
+    const F3 up{(0.0f - cy) * sp, cp, (0.0f - sy) * sp};
+    const bool bloom = (t > 0.72f && (k % 8 == 0));
+    const bool tip = (!bloom && t > 0.62f && (k % 3 == 0));
     const uint8_t mat_l = bloom ? kBotanicalLeaf : (tip ? kBirchFoliage : kBotanicalLeaf);
-    const float u_l = bloom ? (2.15f + 0.65f * ext_rand(s))
-                            : (tip ? (0.42f + 0.38f * ext_rand(s)) : (0.28f + 0.45f * ext_rand(s)));
-    b.add_quad({lx - rt[0], ly - rt[1], lz - rt[2]}, {lx + up[0], ly + up[1], lz + up[2]},
-               {lx + rt[0], ly + rt[1], lz + rt[2]}, {lx - up[0], ly - up[1], lz - up[2]},
-               mat_l, u_l, 1.0f, 0.88f);
+    const float u_l = bloom ? (2.15f + 0.68f * ext_rand(s))
+                            : (tip ? (0.45f + 0.42f * ext_rand(s)) : (0.24f + 0.48f * ext_rand(s)));
+    b.add_folded_leaf(lp, fwd, side, up, sz * 1.25f, sz * 0.76f, sz * 0.22f, sz * 0.24f,
+                      mat_l, u_l, bloom ? 0.92f : (tip ? 0.88f : 0.78f));
   }
 }
 
@@ -260,7 +290,7 @@ inline void build_west_balcony(const ExtBuilder& b) {
   add_herb_planter(b, -1.22f, -0.016f, 6.42f, 0.13f, 0.18f, 0.36f, 0.64f, 40, 0xA404u);  // W2 south herb pot
 }
 
-// 2. Dense Multi-Canopy Summer German Courtyard Trees (0 = Silver Birch, 1 = Linden, 2 = Oak)
+// 2. Lush Multi-Scale Multi-Canopy Summer German Courtyard Trees (0 = Silver Birch, 1 = Linden, 2 = Oak)
 inline void add_courtyard_tree(
     const ExtBuilder& b, float cx, float ground_y, float cz,
     float height_m, float crown_rad, int species, int leaf_cards, uint32_t seed) {
@@ -271,91 +301,105 @@ inline void add_courtyard_tree(
   const bool is_oak = (species == 2);
   const uint8_t bark_mat = is_birch ? kBirchBark : kClinicWoodTrim;
   const uint8_t twig_mat = kClinicWoodTrim;
-  const float bark_ao = is_birch ? 0.90f : (is_oak ? 0.70f : 0.76f);
-  const float lean_x = (ext_rand(s) - 0.5f) * 0.26f, lean_z = (ext_rand(s) - 0.5f) * 0.26f;
+  const float bark_ao = is_birch ? 0.88f : (is_oak ? 0.56f : 0.62f);
+  const float lean_x = (ext_rand(s) - 0.5f) * 0.34f, lean_z = (ext_rand(s) - 0.5f) * 0.34f;
+  const float sway_x = (ext_rand(s) - 0.5f) * 0.18f, sway_z = (ext_rand(s) - 0.5f) * 0.18f;
 
+  // Organic 4-segment crooked trunk with flared dark lower root bark
   const F3 p0{cx, ground_y, cz};
-  const F3 p1{cx + lean_x * 0.34f, ground_y + height_m * 0.32f, cz + lean_z * 0.34f};
-  const F3 p2{cx + lean_x * 0.72f, ground_y + height_m * 0.62f, cz + lean_z * 0.72f};
-  const F3 p3{cx + lean_x,         ground_y + height_m * 0.89f, cz + lean_z};
-  const float rb = is_birch ? 0.125f : (is_oak ? 0.210f : 0.172f);
-  b.add_cylinder(p0, p1, rb * 1.15f, rb * 0.80f, 6, bark_mat, 0.50f, bark_ao);
-  b.add_cylinder(p1, p2, rb * 0.80f, rb * 0.48f, 6, bark_mat, 0.50f, bark_ao);
-  b.add_cylinder(p2, p3, rb * 0.48f, rb * 0.16f, 5, bark_mat, 0.50f, bark_ao);
+  const F3 p1{cx + lean_x * 0.24f + sway_x * 0.5f, ground_y + height_m * 0.24f, cz + lean_z * 0.24f + sway_z * 0.5f};
+  const F3 p2{cx + lean_x * 0.54f - sway_x * 0.3f, ground_y + height_m * 0.50f, cz + lean_z * 0.54f - sway_z * 0.3f};
+  const F3 p3{cx + lean_x * 0.82f + sway_x * 0.2f, ground_y + height_m * 0.74f, cz + lean_z * 0.82f + sway_z * 0.2f};
+  const F3 p4{cx + lean_x,                         ground_y + height_m * 0.91f, cz + lean_z};
+  const float rb = is_birch ? 0.135f : (is_oak ? 0.225f : 0.185f);
+  b.add_cylinder(p0, p1, rb * 1.32f, rb * 0.88f, 7, is_birch ? kClinicWoodTrim : bark_mat, 0.30f, is_birch ? 0.58f : bark_ao);
+  b.add_cylinder(p1, p2, rb * 0.88f, rb * 0.62f, 7, bark_mat, 0.50f, bark_ao);
+  b.add_cylinder(p2, p3, rb * 0.62f, rb * 0.36f, 6, bark_mat, 0.50f, bark_ao);
+  b.add_cylinder(p3, p4, rb * 0.36f, rb * 0.12f, 5, bark_mat, 0.50f, bark_ao);
 
   auto clamp_crown = [&](F3 pt) noexcept -> F3 {
     const float dx = pt[0] - cx, dz = pt[2] - cz, d_xz = std::sqrt(dx * dx + dz * dz);
-    if (d_xz > crown_rad * 0.98f) {
-      const float sc = (crown_rad * 0.98f) / d_xz;
+    if (d_xz > crown_rad * 1.02f) {
+      const float sc = (crown_rad * 1.02f) / d_xz;
       pt[0] = cx + dx * sc;
       pt[2] = cz + dz * sc;
     }
     return pt;
   };
 
-  struct FoliageLobe { F3 center; float rx, ry, rz; };
+  struct FoliageLobe { F3 center; float rx, ry, rz; bool is_core; };
   std::vector<FoliageLobe> lobes;
-  const int n_boughs = is_birch ? 13 : (is_oak ? 15 : 14);
-  const int n_subs = is_birch ? 3 : 4;
-  lobes.reserve(static_cast<size_t>(n_boughs * (1 + n_subs) + 12));
+  const int n_boughs = is_birch ? 16 : (is_oak ? 18 : 17);
+  const int n_subs = is_birch ? 4 : 5;
+  lobes.reserve(static_cast<size_t>(n_boughs * (2 + n_subs) + 18));
 
   for (int i = 0; i < n_boughs; ++i) {
-    const float frac = (is_birch ? 0.40f : 0.36f) + (is_birch ? 0.038f : 0.035f) * static_cast<float>(i);
-    const float ang = static_cast<float>(i) * 2.399963f + ext_rand(s) * 0.36f;
-    const float env_r = 1.08f - 0.30f * std::max(0.0f, frac - 0.42f);
-    const float reach = crown_rad * (0.50f + 0.34f * ext_rand(s)) * env_r;
+    const float frac = (is_birch ? 0.34f : 0.32f) + (is_birch ? 0.036f : 0.033f) * static_cast<float>(i);
+    const float ang = static_cast<float>(i) * 2.399963f + ext_rand(s) * 0.34f;
+    const float env_r = 1.12f - 0.32f * std::max(0.0f, frac - 0.44f);
+    const float reach = crown_rad * (0.54f + 0.36f * ext_rand(s)) * env_r;
     const F3 b0{cx + lean_x * frac, ground_y + height_m * frac, cz + lean_z * frac};
-    const F3 b1 = clamp_crown({b0[0] + std::cos(ang) * reach,
-                               b0[1] + reach * (is_oak ? (0.14f + 0.22f * ext_rand(s)) : (0.24f + 0.20f * ext_rand(s))),
-                               b0[2] + std::sin(ang) * reach});
-    b.add_cylinder(b0, b1, rb * 0.28f, rb * 0.11f, 5, bark_mat, 0.50f, bark_ao);
-    // Inner canopy massing lobe along mid-bough for natural shaded foliage core
-    const F3 mid_b{b0[0] + (b1[0] - b0[0]) * 0.56f, b0[1] + (b1[1] - b0[1]) * 0.56f, b0[2] + (b1[2] - b0[2]) * 0.56f};
-    const float base_lr = crown_rad * (is_birch ? 0.25f : (is_oak ? 0.34f : 0.30f));
-    lobes.push_back({mid_b, base_lr * 0.95f, base_lr * 0.72f, base_lr * 0.95f});
+    const F3 bm = clamp_crown({b0[0] + std::cos(ang) * reach * 0.52f,
+                               b0[1] + reach * (is_oak ? 0.14f : 0.22f),
+                               b0[2] + std::sin(ang) * reach * 0.52f});
+    const F3 b1 = clamp_crown({b0[0] + std::cos(ang + (ext_rand(s) - 0.5f) * 0.22f) * reach,
+                               b0[1] + reach * (is_oak ? (0.12f + 0.22f * ext_rand(s)) : (0.24f + 0.22f * ext_rand(s))),
+                               b0[2] + std::sin(ang + (ext_rand(s) - 0.5f) * 0.22f) * reach});
+    b.add_cylinder(b0, bm, rb * 0.32f, rb * 0.19f, 5, bark_mat, 0.50f, bark_ao * 0.92f);
+    b.add_cylinder(bm, b1, rb * 0.19f, rb * 0.09f, 4, twig_mat, 0.32f, 0.58f);
+
+    // Dense deep shaded core canopy lobes hugging the inner boughs (eliminates see-through bare-stick look!)
+    const float base_lr = crown_rad * (is_birch ? 0.32f : (is_oak ? 0.38f : 0.35f));
+    lobes.push_back({bm, base_lr * 0.98f, base_lr * 0.78f, base_lr * 0.98f, true});
+    lobes.push_back({b1, base_lr * 0.88f, is_birch ? (base_lr * 0.95f) : (base_lr * 0.74f), base_lr * 0.88f, false});
 
     for (int sub = 0; sub < n_subs; ++sub) {
-      const float t_b = 0.26f + 0.70f * (static_cast<float>(sub) / static_cast<float>(std::max(1, n_subs - 1)));
+      const float t_b = 0.22f + 0.74f * (static_cast<float>(sub) / static_cast<float>(std::max(1, n_subs - 1)));
       const F3 s0{b0[0] + (b1[0] - b0[0]) * t_b, b0[1] + (b1[1] - b0[1]) * t_b, b0[2] + (b1[2] - b0[2]) * t_b};
-      const float sa = ang + ((static_cast<float>(sub) - 0.5f * static_cast<float>(n_subs - 1)) * 0.58f) +
-                       (ext_rand(s) - 0.5f) * 0.30f;
-      const float sl = reach * (0.42f + 0.24f * ext_rand(s));
-      const float rise = is_birch ? (sl * (0.04f + 0.18f * ext_rand(s))) : (sl * (0.12f + 0.22f * ext_rand(s)));
+      const float sa = ang + ((static_cast<float>(sub) - 0.5f * static_cast<float>(n_subs - 1)) * 0.54f) +
+                       (ext_rand(s) - 0.5f) * 0.32f;
+      const float sl = reach * (0.40f + 0.26f * ext_rand(s));
+      const float rise = is_birch ? (sl * (0.04f + 0.18f * ext_rand(s))) : (sl * (0.10f + 0.22f * ext_rand(s)));
       const F3 s1 = clamp_crown({s0[0] + std::cos(sa) * sl, s0[1] + rise, s0[2] + std::sin(sa) * sl});
-      b.add_cylinder(s0, s1, rb * 0.10f, 0.0065f, 4, twig_mat, 0.36f, 0.76f);
+      b.add_cylinder(s0, s1, rb * 0.095f, 0.007f, 4, twig_mat, 0.30f, 0.56f);
 
-      // Outer terminal shoot (weeping graceful arch on silver birch, spreading boughlet on oak/linden)
-      const float ta = sa + ((sub % 2 == 0) ? 0.42f : -0.42f);
-      const float tl = sl * 0.62f;
-      const float trise = is_birch ? (-tl * (0.36f + 0.32f * ext_rand(s))) : (tl * (0.06f + 0.18f * ext_rand(s)));
+      // Outer weeping birch curtains or spreading linden/oak boughlets
+      const float ta = sa + ((sub % 2 == 0) ? 0.38f : -0.38f);
+      const float tl = sl * 0.64f;
+      const float trise = is_birch ? (-tl * (0.42f + 0.34f * ext_rand(s))) : (tl * (0.04f + 0.18f * ext_rand(s)));
       const F3 s2 = clamp_crown({s1[0] + std::cos(ta) * tl, s1[1] + trise, s1[2] + std::sin(ta) * tl});
-      b.add_cylinder(s1, s2, 0.0065f, 0.0035f, 3, twig_mat, 0.34f, 0.74f);
+      b.add_cylinder(s1, s2, 0.007f, 0.0038f, 3, twig_mat, 0.28f, 0.54f);
 
-      const F3 lc{0.48f * s1[0] + 0.52f * s2[0], 0.48f * s1[1] + 0.52f * s2[1], 0.48f * s1[2] + 0.52f * s2[2]};
-      const float lr = base_lr * (0.68f + 0.42f * ext_rand(s));
-      lobes.push_back({lc, lr, is_birch ? (lr * 1.12f) : (lr * 0.78f), lr});
+      const F3 lc{0.44f * s1[0] + 0.56f * s2[0], 0.44f * s1[1] + 0.56f * s2[1], 0.44f * s1[2] + 0.56f * s2[2]};
+      const float lr = base_lr * (0.72f + 0.42f * ext_rand(s));
+      lobes.push_back({lc, lr, is_birch ? (lr * 1.18f) : (lr * 0.80f), lr, false});
     }
   }
 
-  // Crown apex billowing sub-crowns so treetop silhouettes stay full, feathered, and organic
-  const int n_apex = is_birch ? 5 : 7;
+  // Full billowing upper crown apex domes
+  const int n_apex = is_birch ? 6 : 8;
   for (int ap = 0; ap < n_apex; ++ap) {
-    const float aa = static_cast<float>(ap) * (6.2831853f / static_cast<float>(n_apex)) + ext_rand(s) * 0.45f;
-    const F3 s0{p2[0] + (p3[0] - p2[0]) * 0.55f, p2[1] + (p3[1] - p2[1]) * 0.55f, p2[2] + (p3[2] - p2[2]) * 0.55f};
-    const F3 s1 = clamp_crown({p3[0] + std::cos(aa) * crown_rad * 0.44f, p3[1] + height_m * 0.07f,
-                               p3[2] + std::sin(aa) * crown_rad * 0.44f});
-    b.add_cylinder(s0, s1, rb * 0.09f, 0.0045f, 3, twig_mat, 0.34f, 0.76f);
-    const float ar = crown_rad * (is_birch ? 0.28f : 0.34f);
-    lobes.push_back({s1, ar, ar * 0.88f, ar});
+    const float aa = static_cast<float>(ap) * (6.2831853f / static_cast<float>(n_apex)) + ext_rand(s) * 0.42f;
+    const F3 s0{p3[0] + (p4[0] - p3[0]) * 0.48f, p3[1] + (p4[1] - p3[1]) * 0.48f, p3[2] + (p4[2] - p3[2]) * 0.48f};
+    const F3 s1 = clamp_crown({p4[0] + std::cos(aa) * crown_rad * 0.48f, p4[1] + height_m * 0.065f,
+                               p4[2] + std::sin(aa) * crown_rad * 0.48f});
+    b.add_cylinder(s0, s1, rb * 0.09f, 0.005f, 3, twig_mat, 0.30f, 0.58f);
+    const float ar = crown_rad * (is_birch ? 0.34f : 0.38f);
+    lobes.push_back({s1, ar, ar * 0.92f, ar, false});
   }
-  lobes.push_back({{p3[0], p3[1] + height_m * 0.06f, p3[2]}, crown_rad * 0.32f, crown_rad * 0.28f, crown_rad * 0.32f});
+  lobes.push_back({{p4[0], p4[1] + height_m * 0.05f, p4[2]}, crown_rad * 0.38f, crown_rad * 0.32f, crown_rad * 0.38f, false});
+  lobes.push_back({{p2[0], p2[1] + height_m * 0.08f, p2[2]}, crown_rad * 0.42f, crown_rad * 0.34f, crown_rad * 0.42f, true});
 
-  // Dense multi-layered clumped summer leaf sprays with dark shaded canopy core & sunlit outer tips
+  // 3-scale lush layered organic leaf cluster engine:
+  //   Layer A (~26%): larger shaded deep-emerald canopy-core fronds giving volumetric density
+  //   Layer B (~44%): dense mid-canopy folded ovate botanical sprays
+  //   Layer C (~30%): sunlit translucent green-gold outer feathering leaves
   const int n_lobes = static_cast<int>(lobes.size());
-  const int spray_sz = is_birch ? 6 : 8;
+  const int spray_sz = is_birch ? 8 : 10;
   const float inv_cr = 1.0f / std::max(0.5f, crown_rad);
-  F3 spray_ctr{cx, ground_y + height_m * 0.62f, cz};
+  F3 spray_ctr{cx, ground_y + height_m * 0.60f, cz};
   float spray_az = 0.0f;
+  bool spray_in_core = false;
 
   for (int k = 0; k < leaf_cards; ++k) {
     const int in_spray = k % spray_sz;
@@ -369,68 +413,76 @@ inline void add_courtyard_tree(
                                lb.center[1] + cz_u * rr * lb.ry,
                                lb.center[2] + std::sin(a1) * st_u * rr * lb.rz});
       spray_az = a1;
+      spray_in_core = lb.is_core;
     }
     const float sub_a = spray_az + static_cast<float>(in_spray) * (6.2831853f / static_cast<float>(spray_sz)) +
-                        (ext_rand(s) - 0.5f) * 0.62f;
-    const float sub_r = (in_spray == 0) ? (0.018f * ext_rand(s)) : (0.042f + 0.078f * ext_rand(s));
+                        (ext_rand(s) - 0.5f) * 0.56f;
+    const float sub_r = (in_spray == 0) ? (0.014f * ext_rand(s)) : (0.032f + 0.068f * ext_rand(s));
     const F3 lp = clamp_crown({spray_ctr[0] + std::cos(sub_a) * sub_r,
-                               spray_ctr[1] + (ext_rand(s) - 0.46f) * 0.095f,
+                               spray_ctr[1] + (ext_rand(s) - 0.48f) * 0.088f,
                                spray_ctr[2] + std::sin(sub_a) * sub_r});
 
-    const float w_lf = (is_birch ? 0.048f : (is_oak ? 0.064f : 0.058f)) + 0.013f * ext_rand(s);
-    const float l_lf = w_lf * (is_birch ? (1.20f + 0.14f * ext_rand(s)) : (1.14f + 0.14f * ext_rand(s)));
-    const float yaw = sub_a + (ext_rand(s) - 0.5f) * 1.45f;
-    const float pit = (ext_rand(s) - 0.40f) * 1.42f;
-    const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pit), sp = std::sin(pit);
-    const F3 ax_u{cy * w_lf, sp * 0.30f * w_lf, sy * w_lf};
-    const F3 ax_v{(0.0f - sy) * cp * l_lf, sp * l_lf, cy * cp * l_lf};
-
-    const float sh = std::clamp((lp[1] - (ground_y + height_m * 0.34f)) / std::max(1.0f, height_m * 0.62f), 0.0f, 1.0f);
+    const float sh = std::clamp((lp[1] - (ground_y + height_m * 0.30f)) / std::max(1.0f, height_m * 0.66f), 0.0f, 1.0f);
     const float r_frac = std::clamp(std::hypot(lp[0] - cx, lp[2] - cz) * inv_cr, 0.0f, 1.0f);
-    const float sun_exp = std::clamp(0.50f * r_frac + 0.50f * sh, 0.0f, 1.0f);
-    const bool core_shade = (sun_exp < 0.46f) || (r_frac < 0.42f && sh < 0.68f);
-    const bool sunlit_tip = (!core_shade) && ((is_birch && (sun_exp > 0.58f || (k % 3 == 0))) ||
-                                              (!is_birch && (sun_exp > 0.68f && (k % 3 != 0))));
+    const float sun_exp = std::clamp(0.52f * r_frac + 0.48f * sh, 0.0f, 1.0f);
+    const bool core_shade = spray_in_core || (sun_exp < 0.44f) || (r_frac < 0.44f && sh < 0.66f);
+    const bool sunlit_tip = (!core_shade) && ((is_birch && (sun_exp > 0.54f || (k % 3 == 0))) ||
+                                              (!is_birch && (sun_exp > 0.62f && (k % 3 != 0))));
+
+    // Multi-scale sizing: lush larger overlapping core fronds -> medium mid-canopy -> fine sunlit outer sprays
+    float scale_mult = 1.0f;
+    if (core_shade && (in_spray % 3 == 0)) {
+      scale_mult = 1.72f + 0.32f * ext_rand(s);
+    } else if (sunlit_tip) {
+      scale_mult = 0.92f + 0.24f * ext_rand(s);
+    } else {
+      scale_mult = 1.24f + 0.28f * ext_rand(s);
+    }
+    const float w_lf = ((is_birch ? 0.056f : (is_oak ? 0.072f : 0.066f)) + 0.015f * ext_rand(s)) * scale_mult;
+    const float l_lf = w_lf * (is_birch ? (1.26f + 0.16f * ext_rand(s)) : (1.18f + 0.14f * ext_rand(s)));
+
+    const float yaw = sub_a + (ext_rand(s) - 0.5f) * 1.35f;
+    const float pit = (ext_rand(s) - (is_birch ? 0.56f : 0.42f)) * 1.36f;
+    const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pit), sp = std::sin(pit);
+    const F3 fwd{cy * cp, sp, sy * cp};
+    const F3 side{0.0f - sy, 0.0f, cy};
+    const F3 up{(0.0f - cy) * sp, cp, (0.0f - sy) * sp};
 
     const uint8_t lmat = sunlit_tip ? kBirchFoliage : kBotanicalLeaf;
-    const float lu = sunlit_tip ? (0.30f + 0.56f * sun_exp)
-                                : (core_shade ? (0.08f + 0.22f * sun_exp) : (0.34f + 0.46f * sun_exp));
-    const float lao = sunlit_tip ? (0.86f + 0.10f * sun_exp)
-                                 : (core_shade ? (0.54f + 0.18f * sun_exp) : (0.76f + 0.14f * sun_exp));
+    const float lu = sunlit_tip ? (0.34f + 0.62f * sun_exp)
+                                : (core_shade ? (0.04f + 0.18f * sun_exp) : (0.28f + 0.46f * sun_exp));
+    const float lao = sunlit_tip ? (0.86f + 0.11f * sun_exp)
+                                 : (core_shade ? (0.46f + 0.18f * sun_exp) : (0.72f + 0.14f * sun_exp));
 
-    b.add_quad({lp[0] - ax_v[0], lp[1] - ax_v[1], lp[2] - ax_v[2]},
-               {lp[0] + ax_u[0], lp[1] + ax_u[1], lp[2] + ax_u[2]},
-               {lp[0] + ax_v[0], lp[1] + ax_v[1], lp[2] + ax_v[2]},
-               {lp[0] - ax_u[0], lp[1] - ax_u[1], lp[2] - ax_u[2]},
-               lmat, lu, 1.0f, lao);
+    b.add_folded_leaf(lp, fwd, side, up, l_lf, w_lf * 0.68f, w_lf * 0.22f, l_lf * 0.18f, lmat, lu, lao);
   }
 }
 
 inline void build_courtyard_trees(const ExtBuilder& b, float ground_y) {
-  // Fifteen lush multi-canopy trees strictly outside the merged apartment + East Twin Wing
+  // Fifteen lush multi-scale summer trees strictly outside the merged apartment + East Twin Wing
   // envelope (`x < -2.6`, `z < -3.0`, `x > 19.6`), preserving direct sunbeams through every window.
   // West & South-West garden courtyard (framing Living W1, Portrait 06 & Bedroom W2)
-  add_courtyard_tree(b,  -4.80f, ground_y,   3.75f, 6.75f, 1.88f, 0, 2400, 0x3111u);  // West Silver Birch
-  add_courtyard_tree(b,  -5.15f, ground_y,  -0.45f, 6.85f, 1.86f, 0, 2280, 0x3222u);  // NW Silver Birch
-  add_courtyard_tree(b,  -5.40f, ground_y,   7.55f, 7.15f, 2.02f, 1, 3520, 0x3333u);  // SW Bedroom Summer Linden
-  add_courtyard_tree(b,  -8.45f, ground_y,   1.65f, 7.35f, 2.10f, 2, 2400, 0x3399u);  // West Mid-Courtyard Oak
+  add_courtyard_tree(b,  -4.80f, ground_y,   3.75f, 6.85f, 2.02f, 0, 4400, 0x3111u);  // West Silver Birch
+  add_courtyard_tree(b,  -5.15f, ground_y,  -0.45f, 6.95f, 1.98f, 0, 4200, 0x3222u);  // NW Silver Birch
+  add_courtyard_tree(b,  -5.40f, ground_y,   7.55f, 7.20f, 2.12f, 1, 4600, 0x3333u);  // SW Bedroom Summer Linden
+  add_courtyard_tree(b,  -8.45f, ground_y,   1.65f, 7.45f, 2.20f, 2, 3600, 0x3399u);  // West Mid-Courtyard Oak
 
   // North courtyard (framing Living North, Kitchen North & East Twin Wing North window `x=11.4..15.8`)
-  add_courtyard_tree(b,   1.05f, ground_y,  -5.05f, 6.95f, 1.92f, 0, 2520, 0x3444u);  // North Living Silver Birch
-  add_courtyard_tree(b,   6.30f, ground_y,  -5.30f, 7.05f, 1.96f, 1, 2880, 0x3555u);  // North Kitchen Summer Linden
-  add_courtyard_tree(b,  10.85f, ground_y,  -5.45f, 7.20f, 2.00f, 2, 2640, 0x35A5u);  // Twin-Wing NW Hessian Oak
-  add_courtyard_tree(b,  14.95f, ground_y,  -5.10f, 6.90f, 1.88f, 0, 2400, 0x35E5u);  // Twin-Wing North Silver Birch
-  add_courtyard_tree(b,  19.25f, ground_y,  -5.65f, 7.25f, 2.02f, 1, 2400, 0x3615u);  // Far-NE Courtyard Linden
+  add_courtyard_tree(b,   1.05f, ground_y,  -5.05f, 7.05f, 2.08f, 0, 4600, 0x3444u);  // North Living Silver Birch
+  add_courtyard_tree(b,   6.30f, ground_y,  -5.30f, 7.15f, 2.14f, 1, 4800, 0x3555u);  // North Kitchen Summer Linden
+  add_courtyard_tree(b,  10.85f, ground_y,  -5.45f, 7.25f, 2.16f, 2, 4200, 0x35A5u);  // Twin-Wing NW Hessian Oak
+  add_courtyard_tree(b,  14.95f, ground_y,  -5.10f, 7.00f, 2.04f, 0, 4400, 0x35E5u);  // Twin-Wing North Silver Birch
+  add_courtyard_tree(b,  19.25f, ground_y,  -5.65f, 7.30f, 2.12f, 1, 3400, 0x3615u);  // Far-NE Courtyard Linden
 
   // East garden courtyard (strictly `x >= 20.6 m`, clearing Twin Wing `x = 17.2..18.5 m` cleanly!)
-  add_courtyard_tree(b,  20.85f, ground_y,   3.45f, 7.05f, 1.86f, 0, 2040, 0x3666u);  // East Silver Birch
-  add_courtyard_tree(b,  20.60f, ground_y,   7.15f, 7.45f, 1.92f, 1, 2400, 0x36B6u);  // East Bath/Wing Summer Linden
+  add_courtyard_tree(b,  20.85f, ground_y,   3.45f, 7.10f, 2.00f, 0, 3400, 0x3666u);  // East Silver Birch
+  add_courtyard_tree(b,  20.60f, ground_y,   7.15f, 7.45f, 2.04f, 1, 3600, 0x36B6u);  // East Bath/Wing Summer Linden
 
   // Mid-ground NW / North / NE park backdrop trees closing every oblique horizon depth
-  add_courtyard_tree(b,  -8.90f, ground_y,  -8.60f, 7.35f, 2.05f, 2, 2240, 0x3777u);  // NW Park Oak
-  add_courtyard_tree(b, -12.20f, ground_y, -11.40f, 7.25f, 1.98f, 0, 1800, 0x3888u);  // NW Park Silver Birch
-  add_courtyard_tree(b, -11.40f, ground_y,  -5.75f, 7.15f, 2.00f, 1, 2160, 0x3999u);  // NW Courtyard Linden
-  add_courtyard_tree(b,  16.90f, ground_y,  -9.10f, 7.30f, 2.02f, 2, 1920, 0x3AAAu);  // NE Park Oak
+  add_courtyard_tree(b,  -8.90f, ground_y,  -8.60f, 7.40f, 2.18f, 2, 3200, 0x3777u);  // NW Park Oak
+  add_courtyard_tree(b, -12.20f, ground_y, -11.40f, 7.30f, 2.10f, 0, 2800, 0x3888u);  // NW Park Silver Birch
+  add_courtyard_tree(b, -11.40f, ground_y,  -5.75f, 7.20f, 2.12f, 1, 3200, 0x3999u);  // NW Courtyard Linden
+  add_courtyard_tree(b,  16.90f, ground_y,  -9.10f, 7.35f, 2.14f, 2, 3000, 0x3AAAu);  // NE Park Oak
 }
 
 // 3. Courtyard Ground, Building Skirt & Detailed German Baunatal Neighborhood Townhouses
@@ -519,30 +571,37 @@ inline void add_townhouse(
       obox(wc - whw - 0.05f, wy0 - 0.058f, -0.15f, wc + whw + 0.05f, wy0, 0.085f, kConcreteFacade, 0.72f, 0.88f);
       obox(wc - whw - 0.04f, wy1, -0.02f, wc + whw + 0.04f, wy1 + 0.075f, 0.032f, kWallPlasterFine, 2.88f, 0.88f);
 
-      // Optional traditional German side shutters flanking outer window jambs
+      // Optional traditional German side shutters with crisp 3D horizontal louver slats
       if (add_shutters) {
-        obox(wc - whw - 0.24f, wy0 + 0.02f, 0.004f, wc - whw - 0.01f, wy1 - 0.02f, 0.034f, shut_mat, shut_u, 0.86f);
-        obox(wc + whw + 0.01f, wy0 + 0.02f, 0.004f, wc + whw + 0.24f, wy1 - 0.02f, 0.034f, shut_mat, shut_u, 0.86f);
+        obox(wc - whw - 0.25f, wy0 + 0.02f, 0.004f, wc - whw - 0.01f, wy1 - 0.02f, 0.036f, shut_mat, shut_u, 0.84f);
+        obox(wc + whw + 0.01f, wy0 + 0.02f, 0.004f, wc + whw + 0.25f, wy1 - 0.02f, 0.036f, shut_mat, shut_u, 0.84f);
+        for (float ly = wy0 + 0.14f; ly < wy1 - 0.10f; ly += 0.16f) {
+          obox(wc - whw - 0.22f, ly, 0.034f, wc - whw - 0.04f, ly + 0.024f, 0.046f, kDarkAnodizedMetal, 0.24f, 0.72f);
+          obox(wc + whw + 0.04f, ly, 0.034f, wc + whw + 0.22f, ly + 0.024f, 0.046f, kDarkAnodizedMetal, 0.24f, 0.72f);
+        }
       }
 
-      // Lush overflowing terracotta windowsill flower boxes with green leaves & crimson/coral geraniums
+      // Lush overflowing terracotta windowsill flower boxes with folded green foliage & crimson/coral geraniums
       const bool has_box = (fl == 1) || ((seed + static_cast<uint32_t>(ci)) % 3u == 0u);
       if (has_box) {
         obox(wc - 0.36f, wy0 + 0.002f, -0.03f, wc + 0.36f, wy0 + 0.155f, 0.16f, kTerracottaRoof, 0.52f, 0.86f);
         obox(wc - 0.37f, wy0 + 0.135f, -0.04f, wc + 0.37f, wy0 + 0.162f, 0.17f, kTerracottaRoof, 0.58f, 0.90f);
         const float bloom_base = (ci % 2 == 0) ? 2.15f : 2.52f;
-        for (int g = 0; g < 16; ++g) {
-          const float gr = wc - 0.34f + static_cast<float>(g) * 0.045f + (ext_rand(s) - 0.5f) * 0.04f;
-          const float gy = wy0 + 0.16f + 0.13f * ext_rand(s);
-          const float gf = 0.06f + 0.14f * ext_rand(s);
-          const float hs = 0.038f + 0.020f * ext_rand(s);
-          const bool is_flower = (g % 3 == 0 && gy > wy0 + 0.21f);
+        for (int g = 0; g < 22; ++g) {
+          const float gr = wc - 0.35f + static_cast<float>(g) * 0.033f + (ext_rand(s) - 0.5f) * 0.04f;
+          const float gy = wy0 + 0.155f + 0.155f * ext_rand(s);
+          const float gf = 0.05f + 0.16f * ext_rand(s);
+          const float hs = 0.044f + 0.022f * ext_rand(s);
+          const bool is_flower = (g % 3 == 0 && gy > wy0 + 0.205f);
           const bool is_lit_leaf = (!is_flower && (g % 2 == 0));
           const uint8_t fm = is_flower ? kBotanicalLeaf : (is_lit_leaf ? kBirchFoliage : kBotanicalLeaf);
-          const float fu = is_flower ? (bloom_base + 0.28f * ext_rand(s)) : (is_lit_leaf ? 0.46f : 0.26f);
-          b.add_quad(pt(gr - hs, gy - hs * 0.72f, gf), pt(gr + hs, gy - hs * 0.50f, gf + 0.025f),
-                     pt(gr + hs * 0.82f, gy + hs * 0.92f, gf + 0.015f), pt(gr - hs * 0.88f, gy + hs * 0.82f, gf - 0.02f),
-                     fm, fu, 1.0f, is_flower ? 0.90f : 0.80f);
+          const float fu = is_flower ? (bloom_base + 0.28f * ext_rand(s)) : (is_lit_leaf ? 0.50f : 0.24f);
+          const F3 lpos = pt(gr, gy, gf);
+          const F3 lfwd{fwd_x * 0.72f + rx * ((ext_rand(s) - 0.5f) * 0.55f), (ext_rand(s) - 0.25f) * 0.55f,
+                        fwd_z * 0.72f + rz * ((ext_rand(s) - 0.5f) * 0.55f)};
+          const F3 lside{rx, 0.0f, rz};
+          b.add_folded_leaf(lpos, lfwd, lside, {0.0f, 1.0f, 0.0f}, hs * 1.15f, hs * 0.90f,
+                            hs * 0.25f, hs * 0.18f, fm, fu, is_flower ? 0.92f : 0.80f);
         }
       }
     }
@@ -627,12 +686,27 @@ inline void add_townhouse(
                    0.082f, 0.072f, 8, kTerracottaRoof, 0.50f, 0.90f);
   }
 
-  // Organic front garden privet hedgerow along building plinth (varied foliage blocks instead of one slab)
+  // Lush organic front garden privet hedgerow along building plinth (shaded core + dense ruffled leaf clusters!)
   for (int hg = 0; hg < 4; ++hg) {
-    const float hr0 = -hw + 0.14f + static_cast<float>(hg) * ((width - 0.28f) * 0.25f);
-    const float hr1 = hr0 + (width - 0.28f) * 0.24f;
-    const float hh = 0.66f + 0.22f * ext_rand(s);
-    obox(hr0, 0.0f, 0.12f, hr1, hh, 0.76f, kBotanicalLeaf, 0.24f + 0.26f * ext_rand(s), 0.78f);
+    const float hr0 = -hw + 0.16f + static_cast<float>(hg) * ((width - 0.32f) * 0.25f);
+    const float hr1 = hr0 + (width - 0.32f) * 0.235f;
+    const float hh = 0.72f + 0.26f * ext_rand(s);
+    // Slightly inset deep shaded hedge interior core so zero gaps show through to wall base
+    obox(hr0 + 0.04f, 0.0f, 0.16f, hr1 - 0.04f, hh - 0.08f, 0.72f, kBotanicalLeaf, 0.10f, 0.52f);
+    for (int hl = 0; hl < 32; ++hl) {
+      const float lr = hr0 - 0.04f + (hr1 - hr0 + 0.08f) * ext_rand(s);
+      const float ly = 0.10f + (hh + 0.06f) * ext_rand(s);
+      const float lf = (ly > hh - 0.16f) ? (0.14f + 0.66f * ext_rand(s)) : (0.64f + 0.20f * ext_rand(s));
+      const float lsz = 0.085f + 0.045f * ext_rand(s);
+      const bool top_sun = (ly > hh * 0.68f && (hl % 3 != 0));
+      const float yaw = ext_rand(s) * 6.2831853f, pit = (ext_rand(s) - 0.35f) * 1.1f;
+      const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pit), sp = std::sin(pit);
+      b.add_folded_leaf(pt(lr, ly, lf), {cy * cp, sp, sy * cp}, {0.0f - sy, 0.0f, cy},
+                        {(0.0f - cy) * sp, cp, (0.0f - sy) * sp}, lsz * 1.15f, lsz * 0.85f,
+                        lsz * 0.24f, lsz * 0.20f, top_sun ? kBirchFoliage : kBotanicalLeaf,
+                        top_sun ? (0.36f + 0.42f * ext_rand(s)) : (0.14f + 0.34f * ext_rand(s)),
+                        top_sun ? 0.84f : 0.64f);
+    }
   }
 }
 
@@ -707,7 +781,7 @@ inline void append_apartment_exterior_backdrop(
     float floor_y,
     float origin_z,
     std::vector<PtTriangle>& out) {
-  out.reserve(out.size() + 125000u);
+  out.reserve(out.size() + 260000u);
   const pt_apt_ext_detail::ExtBuilder builder{out, origin_x, floor_y, origin_z};
   constexpr float kCourtyardGroundRelY = -3.20f;
   pt_apt_ext_detail::build_west_balcony(builder);

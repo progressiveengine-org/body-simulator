@@ -8,6 +8,7 @@
  * Strictly guarded under `#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)`.
  */
 #include "anatomy/reproductive/vaginal_introitus_detail.h"
+#include "anatomy/reproductive/perineal_organic_sculpt.h"
 
 #include <algorithm>
 #include <array>
@@ -71,36 +72,10 @@ inline void eval_arch_frame(const IntroitusArchFrame& a, float u, V3& po, V3& no
   to = norm3(lerp3(from_arr3(a.t[static_cast<size_t>(i0)]), from_arr3(a.t[static_cast<size_t>(i0 + 1)]), f));
 }
 
-inline float wrap_angle_diff(float a, float b) noexcept {
-  float d = a - b;
-  while (d > kPi) d -= 2.0f * kPi;
-  while (d < -kPi) d += 2.0f * kPi;
-  return d;
-}
-
-/// Evaluates organic, bilaterally asymmetric hymenal carunculae myrtiformes lobule height [0..1.35].
-/// Seven non-mirrored mucosal petals ring the introital margin (Left +X vs Right -X distinct!).
+/// Evaluates organic, bilaterally asymmetric, low-profile scalloped hymenal carunculae
+/// myrtiformes lobules smoothly welded to the introital collar (delegates to shared sculpt header).
 inline float eval_hymenal_carunculae_profile(float ang, float parity_mod) noexcept {
-  struct Petal { float center; float width; float weight; };
-  // Non-symmetric anatomical distribution around [-pi..+pi] (ang=0 Left, pi Right, -pi/2 Ant, +pi/2 Post).
-  static constexpr std::array<Petal, 7> kPetals{{
-      { 0.18f, 0.34f, 0.96f},  // Left mid-lateral lobule
-      { 0.94f, 0.30f, 0.84f},  // Left posterolateral caruncle
-      { 1.72f, 0.36f, 0.74f},  // Posterior-left hymenal remnant
-      {-0.62f, 0.32f, 0.82f},  // Left anterolateral lobule
-      { 2.62f, 0.33f, 0.92f},  // Right posterolateral caruncle
-      {-2.84f, 0.36f, 1.24f},  // Right mid-lateral prominent petal (distinct from Left!)
-      {-2.02f, 0.29f, 0.78f},  // Right anterolateral lobule
-  }};
-  float val = 0.18f * (1.0f - 0.55f * parity_mod);
-  for (const auto& pt : kPetals) {
-    const float d = wrap_angle_diff(ang, pt.center);
-    const float w_eff = pt.width * (1.0f - 0.18f * parity_mod);
-    val += pt.weight * std::exp(-(d * d) / (2.0f * w_eff * w_eff));
-  }
-  // Subtle micro-scalloping over each petal crest so edges stay richly organic.
-  const float micro = 0.08f * std::sin(7.0f * ang + 0.45f) + 0.05f * std::cos(11.0f * ang - 0.82f);
-  return std::clamp(val + micro, 0.08f, 1.38f);
+  return perineal_sculpt::eval_organic_carunculae_profile(ang, parity_mod);
 }
 
 inline std::vector<uint32_t> build_torus_tris(int n_u, int n_v) {
@@ -198,22 +173,26 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
 
   V3 pi_u{}, ni_u{}, ti_u{};
   eval_arch_frame(arch, params.u_introitus, pi_u, ni_u, ti_u);
-  const V3 intro_ctr = pi_u + ni_u * ((-0.0034f - 0.0014f * clf_d) * st) + from_arr3(params.vag_align_offset);
+  // Harmonized vestibular baseline elevation along arch.n: clears live torso skin cleanly while
+  // remaining softly recessed (~5.5-7.0 mm) below the surrounding organic Labia Majora crowns.
+  const float vest_base_n = (0.00135f - 0.00050f * clamp01_f(clf_d - 0.75f)) * st;
+  const float intro_funnel_dip = 0.00185f * st;
+  const V3 intro_ctr = pi_u + ni_u * (vest_base_n - intro_funnel_dip) + from_arr3(params.vag_align_offset);
 
   // Entrance slit / aperture half-axes (meters):
-  //   Resting: lateral half-width ~1.55-1.80 mm (total apposed slit ~2.0-2.8 mm, strictly < 4.5 mm!),
+  //   Resting: lateral half-width ~1.55-1.80 mm (total apposed slit ~2.0-3.2 mm, strictly < 4.5 mm!),
   //            AP height ~6.6-7.8 mm (total ~13.2-15.6 mm).
   //   Parted:  lateral half-width ~7.2-8.6 mm (total opening ~13.0-16.5 mm, strictly > 10 mm!),
   //            AP height ~9.4-11.2 mm.
-  const float rx_ent = ((0.00155f + 0.00025f * parity) * (1.0f - open_01) +
+  const float rx_ent = ((0.00160f + 0.00025f * parity) * (1.0f - open_01) +
                         (0.0074f + 0.0014f * parity + 0.0008f * ar_eff) * open_01) *
                        (1.0f - 0.10f * ger_p) * st;
   const float rt_ent = ((0.0066f + 0.0011f * parity) * (1.0f - open_01) +
                         (0.0096f + 0.0016f * parity + 0.0008f * ar_eff) * open_01) *
                        (1.0f - 0.10f * ger_p) * st;
 
-  // Hymenal carunculae petal relief scale (1.5..4.5 mm range across adult phenotypes/age/parity).
-  const float carunc_base_m = (0.0026f + 0.0008f * (1.0f - parity) + 0.0004f * ar_eff) * carunc_age * st;
+  // Low-profile organic scalloped hymenal carunculae relief scale (1.8..3.1 mm across phenotypes/age/parity).
+  const float carunc_base_m = (0.00225f + 0.00055f * (1.0f - parity) + 0.00030f * ar_eff) * carunc_age * st;
 
   // Smooth Hart's line -> vestibule -> hymenal rim -> deep venous burgundy-rose canal palette.
   const RGB col_harts = eval_mucosa_rgb({0.80f, 0.52f, 0.50f}, {0.67f, 0.24f, 0.27f}, ar_eff, ger_p);
@@ -232,9 +211,9 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
   //                     returning cleanly behind the exterior hymenal margin (0 boundary edges!).
   // ==============================================================================================
   const float canal_depth_m = 0.0375f * st;  // ~37.5 mm interior depth (>=28 mm across all statures!)
-  const float wall_thick_m = 0.0026f * st;
-  const float rugae_post_amp_m = 0.00125f * rugae_age * st;
-  const float rugae_ant_amp_m = 0.00072f * rugae_age * st;
+  const float wall_thick_m = 0.0028f * st;
+  const float rugae_post_amp_m = 0.00112f * rugae_age * st;
+  const float rugae_ant_amp_m = 0.00064f * rugae_age * st;
 
   // Build smooth 40-station curved posterior-superior vaginal canal spine C(f_d).
   constexpr int kSpineN = 40;
@@ -300,16 +279,18 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
     const float carina_env = (1.0f - smoothstep_f(0.55f, 0.90f, fd)) * std::pow(w_ant, 2.2f);
     const float carina_in = (0.00065f + 0.00055f * (1.0f - open_01)) * carina_env * st;
 
-    // Asymmetric hymenal carunculae myrtiformes around entrance rim (fd in [0..0.16]).
-    const float rim_env = std::exp(-std::pow((fd - 0.030f) / 0.055f, 2.0f));
+    // Low-profile organic scalloped hymenal carunculae strictly peaking at fd = 0 so axial depth
+    // along dc remains strictly monotonic everywhere (zero fold-back, zero floating rings!).
+    const float rim_env = std::exp(-std::pow(fd / 0.072f, 2.0f));
     const float carunc_prof = eval_hymenal_carunculae_profile(ang, parity);
     const float carunc_m = carunc_base_m * carunc_prof * rim_env;
-    out_axial_rim = -carunc_m * (0.95f - 0.15f * open_01);  // Negative along dir_in -> protrudes outward into vestibule!
+    out_axial_rim = -carunc_m * (0.78f - 0.10f * open_01);  // Gently scalloped mucosal lobules welded to vestibule
 
-    // 3D transverse / herringbone mucosal rugae along the recessed interior canal (fd in [0.10..0.92]).
-    const float rug_env = smoothstep_f(0.08f, 0.20f, fd) * (1.0f - smoothstep_f(0.80f, 0.94f, fd));
-    const float post_wave = std::sin(fd * 8.5f * 2.0f * kPi - 1.25f * std::fabs(ca) + 0.45f);
-    const float ant_wave = std::sin(fd * 7.5f * 2.0f * kPi + 0.85f * std::fabs(ca) - 0.30f);
+    // 3D transverse mucosal rugae receding naturally inside the recessed canal (fd in [0.15..0.92]),
+    // strictly zero near the exterior rim so rings never protrude into the vestibule!
+    const float rug_env = smoothstep_f(0.14f, 0.26f, fd) * (1.0f - smoothstep_f(0.80f, 0.94f, fd));
+    const float post_wave = std::sin(fd * 6.5f * 2.0f * kPi - 1.10f * std::fabs(ca) + 0.45f);
+    const float ant_wave = std::sin(fd * 5.8f * 2.0f * kPi + 0.75f * std::fabs(ca) - 0.30f);
     const float rug_m = (rugae_post_amp_m * post_wave * w_post +
                          rugae_ant_amp_m * ant_wave * w_ant +
                          0.55f * rugae_ant_amp_m * post_wave * (1.0f - w_ant - w_post)) * rug_env;
@@ -317,42 +298,45 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
 
     // Apply inward radial modulation strictly bounded so opposing walls never self-intersect!
     const float r_loc = std::sqrt(lx * lx + lt * lt);
-    const float r_safe = std::max(0.00055f * st, r_loc);
-    const float rad_in = std::clamp(carina_in + carunc_m * 0.34f - rug_m, -0.45f * r_safe, 0.42f * r_safe);
-    const float sc = std::max(0.56f, (r_safe - rad_in) / r_safe);
+    const float r_safe = std::max(0.00060f * st, r_loc);
+    const float rad_in = std::clamp(carina_in + carunc_m * 0.22f - rug_m, -0.38f * r_safe, 0.36f * r_safe);
+    const float sc = std::max(0.60f, (r_safe - rad_in) / r_safe);
     out_x = lx * sc;
     out_t = lt * sc;
   };
 
   {
-    constexpr int kLoop = 64;
+    constexpr int kLoop = 70;
     constexpr int kCirc = 56;
-    constexpr int kInnerN = 38;  // iu = 0..37 inner rugated lumen wall
-    constexpr int kTurnN = 4;    // iu = 38..41 smooth deep turnaround
-    constexpr int kOuterN = 18;  // iu = 42..59 outer fibromuscular wall returning to entrance
-    constexpr int kLipN = 4;     // iu = 60..63 smooth exterior hymenal lip closing to iu=0
+    constexpr int kInnerN = 42;  // iu = 0..41 inner rugated lumen wall (~6.5 rings/ruga -> silky smooth!)
+    constexpr int kTurnN = 6;    // iu = 42..47 smooth deep turnaround
+    constexpr int kOuterN = 16;  // iu = 48..63 outer fibromuscular wall returning to entrance
+    constexpr int kLipN = 6;     // iu = 64..69 smooth C2 exterior hymenal lip closing to iu=0
 
     auto& io = res.introitus;
     const size_t nv = static_cast<size_t>(kLoop * kCirc);
     io.pts.assign(nv, {0.0f, 0.0f, 0.0f});
     io.out_refs.assign(nv, {0.0f, -1.0f, 0.0f});
     io.aos.assign(nv, 180u);
-    io.mats.assign(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveMucosa));
+    // Keep LipMucosa across the entire recessed introitus & canal so Skin_IntegumentPerineal
+    // preserves moist velvety mucosa shading with uniform +0.25 mm wrap and zero 0.5 mm step!
+    io.mats.assign(nv, static_cast<uint8_t>(BoneMaterialKind::LipMucosa));
     io.rgbs.assign(nv, col_canal_mid);
     io.wets.assign(nv, clamp01_f((0.68f + 0.30f * ar_eff) * dry_age));
     io.uvs.assign(nv, {0.0f, 0.0f});
     io.fiber_dir = to_arr3(dir_in);
-    io.primary_material = BoneMaterialKind::ReproductiveMucosa;
+    io.primary_material = BoneMaterialKind::LipMucosa;
 
     bs::parallel_for(0u, static_cast<size_t>(kLoop), [&](size_t iu_s) {
       const int iu = static_cast<int>(iu_s);
       const float uf = static_cast<float>(iu) / static_cast<float>(kLoop);
 
-      // Map loop index iu -> (fd, wall_off_frac, axial_lip_sign, is_inner_lumen).
+      // Map loop index iu -> (fd, wall_off_frac, axial_lip_sign, is_inner_lumen) with C1 continuity.
       float fd = 0.0f;
       float w_out = 0.0f;  // 0 = inner lumen surface, 1 = outer backing wall
       float turn_cap = 0.0f;
       bool is_inner = false;
+      bool is_lip = false;
       if (iu < kInnerN) {
         fd = static_cast<float>(iu) / static_cast<float>(kInnerN - 1);
         w_out = 0.0f;
@@ -372,7 +356,8 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         const float a = lf * kPi;
         fd = 0.0f;
         w_out = 0.5f * (1.0f + std::cos(a));
-        turn_cap = -std::sin(a) * (wall_thick_m * 0.42f);
+        turn_cap = -std::sin(a) * (wall_thick_m * 0.34f);
+        is_lip = true;
       }
 
       V3 pc{}, dc{}, etc{};
@@ -387,10 +372,15 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         eval_lumen_xy(fd, ang, lx, lt, axial_rim, rug_sig);
 
         const V3 e_rad = norm3(V3{ca, 0.0f, 0.0f} + etc * sa);
-        // Smooth radial wall thickness (slightly flared at exterior hymenal collar so it joins vestibule smoothly).
-        const float rim_flare = (fd < 0.14f) ? (0.0014f * (1.0f - fd / 0.14f) * st) : 0.0f;
+        // Smooth radial wall thickness (gently flared collar at fd=0 to weld flush into vestibule floor).
+        const float rim_flare = 0.0014f * std::exp(-std::pow(fd / 0.10f, 2.0f)) * st;
         const float r_thick = (wall_thick_m + rim_flare) * w_out;
-        const float ax_shift = (is_inner || iu >= kInnerN + kTurnN + kOuterN) ? (axial_rim * (1.0f - 0.55f * w_out)) : 0.0f;
+        // C1 continuous axial carunculae blend across outer wall -> rounded lip -> inner lumen (0 jump!).
+        const float outer_ax_w = 0.18f * std::exp(-std::pow(fd / 0.08f, 2.0f));
+        const float ax_shift = is_inner
+                                   ? axial_rim
+                                   : (is_lip ? (axial_rim * (0.18f * w_out + (1.0f - w_out)))
+                                             : (axial_rim * outer_ax_w));
 
         const V3 local = V3{lx, 0.0f, 0.0f} + etc * lt + e_rad * r_thick + dc * (ax_shift + turn_cap);
         const V3 wp = pc + local;
@@ -406,12 +396,7 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         const V3 n_ref = is_inner ? norm3(e_rad * -1.0f - dc * (0.28f * (1.0f - fd)))
                                   : norm3(e_rad * (2.0f * w_out - 1.0f) + dc * ((fd > 0.5f) ? 0.65f : -0.65f));
         io.out_refs[idx] = to_arr3(n_ref);
-
-        // Material & color gradient:
-        //   - Exterior hymenal carunculae petals & lip (fd < 0.11): LipMucosa (survives skin_system as wet mucosa!)
-        //   - Deep recessed rugated canal lumen (fd >= 0.11): ReproductiveMucosa (velvety crimson-rose rugae!)
-        const bool is_hymen_lip = (fd < 0.11f && (is_inner || iu >= kInnerN + kTurnN + kOuterN));
-        io.mats[idx] = static_cast<uint8_t>(is_hymen_lip ? BoneMaterialKind::LipMucosa : BoneMaterialKind::ReproductiveMucosa);
+        io.mats[idx] = static_cast<uint8_t>(BoneMaterialKind::LipMucosa);
 
         // Progressive depth color & AO darkening from luminous hymenal crest -> shadowed venous deep canal!
         const float depth_fade = smoothstep_f(0.06f, 0.92f, fd);
@@ -470,19 +455,19 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         r_post[static_cast<size_t>(iu)] = dot3(rel, etc);
       }
       float max_rug_amp_m = 0.0f;
-      for (int iu = 10; iu <= 28; ++iu) {
-        const float trend = 0.5f * (r_post[static_cast<size_t>(iu - 2)] + r_post[static_cast<size_t>(iu + 2)]);
+      for (int iu = 12; iu <= 32; ++iu) {
+        const float trend = 0.5f * (r_post[static_cast<size_t>(iu - 3)] + r_post[static_cast<size_t>(iu + 3)]);
         max_rug_amp_m = std::max(max_rug_amp_m, 0.5f * std::fabs(r_post[static_cast<size_t>(iu)] - trend));
       }
       res.canal_rugae_amplitude_mm = max_rug_amp_m * 1000.0f;
 
-      // 4. Measure asymmetric hymenal carunculae relief & Left vs Right asymmetry around rim (iu = 1).
+      // 4. Measure asymmetric hymenal carunculae relief & Left vs Right asymmetry around rim crest (iu = 0).
       float max_l_ax = -1e9f, min_l_ax = 1e9f, max_r_ax = -1e9f, min_r_ax = 1e9f;
       float sum_l = 0.0f, sum_r = 0.0f;
       int cnt_l = 0, cnt_r = 0;
       for (int iv = 0; iv < kCirc; ++iv) {
         const float ang = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kCirc);
-        const V3 vp = from_arr3(io.pts[static_cast<size_t>(1 * kCirc + iv)]) - intro_ctr;
+        const V3 vp = from_arr3(io.pts[static_cast<size_t>(iv)]) - intro_ctr;
         const float ax_out = dot3(vp, ni_u);  // Outward protrusion into vestibule
         if (std::cos(ang) >= 0.0f) {
           max_l_ax = std::max(max_l_ax, ax_out); min_l_ax = std::min(min_l_ax, ax_out);
@@ -510,8 +495,8 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
   V3 fourchette_pool_p{}, fourchette_pool_n{0.0f, -1.0f, 0.0f};
   {
     constexpr int kAng = 48;
-    constexpr int kRad = 24;   // Closed radial loop: 0..11 visible mucosal top (inner->outer), 12..23 deep backing
-    constexpr int kTopN = 12;
+    constexpr int kRad = 32;   // Smooth C2 cosine-rolled closed loop (0..16 top mucosal floor, 17..31 deep backing)
+    constexpr int kTopMidIr = kRad / 4;
 
     auto& vb = res.vestibule;
     const size_t nv = static_cast<size_t>(kAng * kRad);
@@ -526,12 +511,12 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
     vb.fiber_dir = {0.0f, 0.0f, -1.0f};
     vb.primary_material = BoneMaterialKind::LipMucosa;
 
-    const float u_ant_lim = std::max(0.20f, params.u_glans + 0.015f);
-    const float u_post_lim = std::min(0.92f, params.u_fourchette + 0.008f);
+    const float u_ant_lim = std::max(0.20f, params.u_glans + 0.010f);
+    const float u_post_lim = std::min(0.92f, params.u_fourchette + 0.010f);
     const float du_per_m = 1.0f / std::max(0.06f, arch.total_arc_m);
-    const float half_w_outer = (0.0092f + 0.0018f * maj_f + 0.0024f * open_01 + 0.0010f * ar_eff) * st;
-    const float carina_peak_m = (0.0025f + 0.0005f * ar_eff) * (1.0f - 0.22f * ger_p) * st;
-    const float fossa_depth_m = (0.0031f + 0.0005f * parity) * (1.0f - 0.16f * ger_p) * st;
+    const float half_w_outer = (0.0096f + 0.0018f * maj_f + 0.0024f * open_01 + 0.0010f * ar_eff) * st;
+    const float carina_peak_m = (0.0021f + 0.00045f * ar_eff) * (1.0f - 0.22f * ger_p) * st;
+    const float fossa_depth_m = (0.00235f + 0.00045f * parity) * (1.0f - 0.16f * ger_p) * st;
     res.urethral_carina_height_mm = carina_peak_m * 1000.0f;
     res.fossa_navicularis_depth_mm = fossa_depth_m * 1000.0f;
 
@@ -541,73 +526,70 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
       const float ca = std::cos(ang), sa = std::sin(ang);
       const float w_ant = std::max(0.0f, -sa), w_post = std::max(0.0f, sa);
 
-      // Inner portal rim hugs just outside the VaginalIntroitus hymenal collar (zero gap, zero cover!).
-      const float x_in = ca * (rx_ent + 0.0011f * st);
-      const float du_in = sa * (rt_ent + 0.0011f * st) * du_per_m;
+      // Inner portal rim hugs directly into the VaginalIntroitus hymenal collar (zero gap, zero cover!).
+      const float x_in = ca * (rx_ent + 0.00105f * st);
+      const float du_in = sa * (rt_ent + 0.00105f * st) * du_per_m;
       const float u_in = std::clamp(params.u_introitus + du_in, u_ant_lim + 0.05f, u_post_lim - 0.04f);
 
       // Outer boundary sweeps along the curved perineal arch from frenulum -> lateral Hart's line -> fourchette.
       const float u_out = (sa < 0.0f)
                               ? (params.u_introitus - w_ant * (params.u_introitus - u_ant_lim))
                               : (params.u_introitus + w_post * (u_post_lim - params.u_introitus));
-      const float x_out = ca * half_w_outer * (0.42f + 0.58f * std::sqrt(std::max(0.0f, 1.0f - 0.65f * sa * sa)));
+      const float x_out = ca * half_w_outer * (0.44f + 0.56f * std::sqrt(std::max(0.0f, 1.0f - 0.62f * sa * sa)));
 
       for (int ir = 0; ir < kRad; ++ir) {
         const float rf = static_cast<float>(ir) / static_cast<float>(kRad);
-        const bool is_top = (ir < kTopN);
-        // Smooth radial parameter s in [0..1] (0 = inner introital rim, 1 = outer Hart's-line margin).
-        float s_rad = 0.0f;
-        float back_depth = 0.0f;
-        if (is_top) {
-          s_rad = static_cast<float>(ir) / static_cast<float>(kTopN - 1);
-          back_depth = 0.0f;
-        } else {
-          const float bf = static_cast<float>(ir - kTopN) / static_cast<float>(kRad - kTopN - 1);
-          s_rad = 1.0f - bf;
-          back_depth = 0.0018f * st * (0.45f + 0.55f * std::sin(kPi * s_rad));
-        }
+        // Smooth C2 cosine-rolled closed loop around radial thickness (eliminates 84-deg box edges!).
+        const float psi = 2.0f * kPi * rf;
+        const float c_psi = std::cos(psi);
+        const float s_psi = std::sin(psi);
+        const bool is_top = (s_psi >= -0.05f);
+        const float s_rad = 0.5f * (1.0f - c_psi);
+        const float half_th = 0.00095f * st * (0.82f + 0.18f * std::sin(kPi * s_rad));
+        const float thick_off = half_th * (s_psi - 1.0f);
 
         const float u_k = u_in + (u_out - u_in) * s_rad;
         const float x_k = x_in + (x_out - x_in) * s_rad;
         V3 pa{}, na{}, ta{};
         eval_arch_frame(arch, u_k, pa, na, ta);
 
-        // Concave vestibular sculpting:
-        //   - Inner funnel dips softly into introital throat (-2.8 mm at s=0)
-        //   - Anterior Urethral Carina cushion peaks smoothly between introitus & urethral meatus!
-        //   - Posterior Fossa Navicularis carves a smooth boat-shaped basin in front of fourchette!
-        const float inner_dip = -0.0026f * std::pow(1.0f - s_rad, 1.8f) * st;
-        const float outer_rim_lift = 0.0018f * s_rad * s_rad * st;
-        const float carina_u = std::exp(-std::pow((s_rad - 0.36f) / 0.24f, 2.0f));
-        const float carina_bump = carina_peak_m * carina_u * std::pow(w_ant, 2.4f);
-        const float fossa_u = std::exp(-std::pow((s_rad - 0.48f) / 0.26f, 2.0f));
+        // Concave organic vestibular sculpting:
+        //   - Inner funnel descends smoothly by -1.85 mm to weld flush onto introital carunculae!
+        //   - Outer Hart's-line rim rises gently beneath labia minora roots with horizontal outer tangent!
+        //   - Anterior Urethral Carina cushion rises softly between introitus & urethral meatus!
+        //   - Posterior Fossa Navicularis forms a smooth boat-shaped moist concavity before fourchette!
+        const float inner_dip = -intro_funnel_dip * std::pow(1.0f - s_rad, 1.75f);
+        const float outer_rim_lift = 0.00095f * smoothstep_f(0.18f, 0.86f, s_rad) * st;
+        const float carina_u = std::exp(-std::pow((s_rad - 0.36f) / 0.25f, 2.0f));
+        const float carina_bump = carina_peak_m * carina_u * std::pow(w_ant, 2.2f);
+        const float fossa_u = std::exp(-std::pow((s_rad - 0.48f) / 0.27f, 2.0f));
         const float fossa_dip = -fossa_depth_m * fossa_u * std::pow(w_post, 2.0f);
-        const float meatus_bed = -0.0012f * std::exp(-std::pow((u_k - params.u_meatus) / 0.025f, 2.0f)) *
-                                 std::exp(-std::pow(x_k / (0.0045f * st), 2.0f)) * st;
-        const float n_off = (-0.0022f - 0.0016f * clf_d) * st + inner_dip + outer_rim_lift +
-                            carina_bump + fossa_dip + meatus_bed - back_depth;
+        const float meatus_bed = -0.00055f * std::exp(-std::pow((u_k - params.u_meatus) / 0.024f, 2.0f)) *
+                                 std::exp(-std::pow(x_k / (0.0046f * st), 2.0f)) * st;
+        const float n_off = vest_base_n + inner_dip + outer_rim_lift +
+                            carina_bump + fossa_dip + meatus_bed + thick_off;
 
         const V3 wp = pa + V3{x_k, 0.0f, 0.0f} + na * n_off;
         const size_t idx = ia_s * static_cast<size_t>(kRad) + static_cast<size_t>(ir);
         vb.pts[idx] = f_col ? to_arr3(collapse_ctr + V3{x_k, (u_k - 0.5f) * 0.02f, is_top ? 0.002f : -0.002f} * 0.02f)
                             : to_arr3(wp);
-        vb.out_refs[idx] = to_arr3(is_top ? na : (na * -1.0f));
+        const V3 e_r = norm3(V3{ca, 0.0f, 0.0f} + ta * sa);
+        vb.out_refs[idx] = to_arr3(norm3(na * s_psi - e_r * (c_psi * 0.55f)));
 
         // Smooth Hart's-line radial color & AO transition (inner coral-crimson -> outer soft rose Hart's line).
         vb.rgbs[idx] = lerp_rgb(col_hymen, col_harts, smoothstep_f(0.15f, 0.95f, s_rad));
         vb.wets[idx] = clamp01_f((0.68f - 0.22f * s_rad + 0.34f * ar_eff) * dry_age);
-        const float ao_top = 0.78f - 0.24f * std::pow(1.0f - s_rad, 1.5f) +
-                             0.10f * carina_u * std::pow(w_ant, 2.0f) -
-                             0.16f * fossa_u * std::pow(w_post, 2.0f);
-        vb.aos[idx] = is_top ? ao_u8(ao_top, 92L, 232L) : 132u;
+        const float ao_top = 0.80f - 0.22f * std::pow(1.0f - s_rad, 1.5f) +
+                             0.09f * carina_u * std::pow(w_ant, 2.0f) -
+                             0.15f * fossa_u * std::pow(w_post, 2.0f);
+        vb.aos[idx] = is_top ? ao_u8(ao_top, 102L, 232L) : 138u;
         vb.uvs[idx] = {rf, af};
       }
     });
 
-    // Fossa navicularis pooling center sits right in the posterior vestibular concavity (ang = pi/2, s ~ 0.48)!
+    // Fossa navicularis pooling center sits right in the posterior vestibular concavity (ang = pi/2, s ~ 0.5)!
     const int ia_post = kAng / 4;
-    const int ir_fossa = kTopN / 2;
-    fourchette_pool_p = from_arr3(vb.pts[static_cast<size_t>(ia_post * kRad + ir_fossa)]);
+    fourchette_pool_p = from_arr3(vb.pts[static_cast<size_t>(ia_post * kRad + kTopMidIr)]);
     V3 pf_tmp{}, tf_tmp{};
     eval_arch_frame(arch, 0.5f * (params.u_introitus + params.u_fourchette), pf_tmp, fourchette_pool_n, tf_tmp);
 

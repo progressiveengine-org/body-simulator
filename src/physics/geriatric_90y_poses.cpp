@@ -304,32 +304,32 @@ bool fill_geriatric_90y_body_pose(
     return true;
   }
 
-  // 6. Seated on Sofa Edge (#00/#02/#03/#15/#19): 83-84 deg hip flexion, 90-92 deg knee flexion,
-  //    ~14 deg seated thigh spread, ~32.4 deg effective kyphotic slumped upper back, horizontal gaze,
-  //    hands resting gently on the couch cushion right outside the outer thighs with zero clipping.
+  // 6. Seated on Sofa Edge (#00/#02/#03/#15/#19): 91-92 deg hip flexion (horizontal/slightly raised thighs
+  //    on soft sofa cushion), 97-99 deg knee flexion, ~16 deg seated thigh spread, ~36 deg effective
+  //    kyphotic slumped upper back, horizontal gaze, hands resting gently outside outer thighs with zero clipping.
   if (preset_name == "geriatric_90_seated" ||
       preset_name == "geriatric_seated" ||
       preset_name == "senescent_seated") {
     clear_pose(out_joint_euler_deg, out_root_rot_deg);
     out_root_rot_deg        = { -8.0f,   0.0f,   1.0f};  // Posterior pelvic slump on sofa cushion
-    out_joint_euler_deg[1]  = { 10.0f,   0.0f,  -0.8f};  // Slouched lumbar rounding
-    out_joint_euler_deg[2]  = { 27.0f,   1.0f,  -1.2f};  // Kyphotic seated upper back (~32.4 deg effective)
-    out_joint_euler_deg[3]  = { -8.5f,   0.0f,   0.5f};
-    out_joint_euler_deg[4]  = {-16.0f,   0.0f,   0.5f};  // Horizontal seated gaze (~ +2.9 deg)
+    out_joint_euler_deg[1]  = { 12.0f,   0.0f,  -0.8f};  // Slouched lumbar rounding
+    out_joint_euler_deg[2]  = { 30.0f,   1.0f,  -1.2f};  // Kyphotic seated upper back (~36 deg effective)
+    out_joint_euler_deg[3]  = { -9.5f,   0.0f,   0.5f};
+    out_joint_euler_deg[4]  = {-18.5f,   0.0f,   0.5f};  // Horizontal seated gaze (~ +2.5 deg)
     out_joint_euler_deg[6]  = {  3.5f,  -9.5f,  -4.5f};  // Gently rounded seated shoulders
     out_joint_euler_deg[7]  = {  3.5f,  10.0f,   4.5f};
-    out_joint_euler_deg[8]  = { -6.0f,   9.0f,  18.0f};  // Upper arms clearing lateral torso/thighs cleanly
-    out_joint_euler_deg[9]  = { -4.0f,  -9.0f, -19.0f};
+    out_joint_euler_deg[8]  = { -6.0f,   9.0f,  20.0f};  // Upper arms clearing lateral torso/thighs cleanly
+    out_joint_euler_deg[9]  = { -4.0f,  -9.0f, -21.0f};
     out_joint_euler_deg[10] = {-62.0f,   0.0f,   0.0f};  // Forearms reaching down onto sofa cushion edge
     out_joint_euler_deg[11] = {-66.0f,   0.0f,   0.0f};
     out_joint_euler_deg[12] = {-12.0f,   0.0f,   6.0f};  // Palms resting gently beside outer thighs
     out_joint_euler_deg[13] = {-10.0f,   0.0f,  -6.0f};
-    out_joint_euler_deg[14] = {-83.0f,  14.0f,   7.0f};  // 83 deg hip flexion + ~14 deg seated thigh spread
-    out_joint_euler_deg[15] = {-84.0f, -14.5f,  -7.5f};
-    out_joint_euler_deg[16] = { 90.0f,   0.0f,   0.0f};  // Vertical shins (90 deg knee flexion)
-    out_joint_euler_deg[17] = { 92.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[18] = {  1.0f,   3.0f,   0.0f};  // Flat soles on floor
-    out_joint_euler_deg[19] = {  0.0f,  -3.0f,   0.0f};
+    out_joint_euler_deg[14] = {-91.0f,  16.0f,   9.0f};  // 91 deg hip flexion (horizontal thighs) + seated spread
+    out_joint_euler_deg[15] = {-92.0f, -16.5f,  -9.5f};
+    out_joint_euler_deg[16] = { 97.0f,   0.0f,   0.0f};  // Vertical shins (97 deg knee flexion)
+    out_joint_euler_deg[17] = { 99.0f,   0.0f,   0.0f};
+    out_joint_euler_deg[18] = {  2.0f,   3.0f,   0.0f};  // Flat soles on floor
+    out_joint_euler_deg[19] = {  1.0f,  -3.0f,   0.0f};
     return true;
   }
 

@@ -11,6 +11,7 @@
  * Strictly English ASCII only. Compiles identically under BS_EDITION_FULL=1 and 0.
  */
 #include "scene/apartment_decor_details.h"
+#include "scene/apartment_botanical_props.h"
 #include "scene/apartment_twin_wing.h"
 
 #include <algorithm>
@@ -865,65 +866,7 @@ void append_framed_wall_art_x(ApartmentMeshBuilder& mb, float z0, float z1, floa
 
 void append_sculpted_potted_plant(ApartmentMeshBuilder& mb, float cx, float base_y, float cz,
                                   float scale, bool on_oak_stand, uint8_t pot_mat_id) {
-  const float s = std::clamp(scale, 0.25f, 1.5f);
-  float pot_y0 = base_y;
-  if (on_oak_stand) {
-    // Low 3-legged Scandinavian turned oak plant stand
-    pot_y0 = base_y + 0.10f * s;
-    for (int i = 0; i < 3; ++i) {
-      const float th = kTwoPi * static_cast<float>(i) / 3.0f + 0.35f;
-      const float c = std::cos(th), sn = std::sin(th);
-      mb.add_tapered_tube_path({{cx + 0.19f * s * c, base_y, cz + 0.19f * s * sn},
-                                {cx + 0.17f * s * c, base_y + 0.24f * s, cz + 0.17f * s * sn}},
-                               {0.013f * s, 0.016f * s}, 10, apartment_mat::kTurnedOakWood, 0.60f, 224u);
-      mb.add_tube_path({{cx, pot_y0 - 0.01f * s, cz}, {cx + 0.175f * s * c, pot_y0 - 0.01f * s, cz + 0.175f * s * sn}},
-                       0.012f * s, 8, apartment_mat::kTurnedOakWood, 0.58f, 224u);
-    }
-  }
-
-  // Tapered ribbed ceramic / terracotta planter (hollow top rim + potting soil disc)
-  const float ph = 0.34f * s;
-  mb.add_elliptical_lathe_closed(
-      cx, cz,
-      {{pot_y0, 0.0f, 0.0f}, {pot_y0, 0.125f * s, 0.125f * s}, {pot_y0 + 0.10f * s, 0.155f * s, 0.155f * s},
-       {pot_y0 + 0.22f * s, 0.176f * s, 0.176f * s}, {pot_y0 + ph, 0.184f * s, 0.184f * s},
-       {pot_y0 + ph, 0.164f * s, 0.164f * s}, {pot_y0 + ph - 0.05f * s, 0.155f * s, 0.155f * s},
-       {pot_y0 + ph - 0.05f * s, 0.0f, 0.0f}},
-      22, pot_mat_id, 0.55f, 236u);
-  const float soil_y = pot_y0 + ph - 0.038f * s;
-  mb.add_vertical_frustum(cx, cz, soil_y - 0.012f * s, soil_y, 0.154f * s, 0.150f * s, 16,
-                          apartment_mat::kDarkAnodizedMetal, 0.22f, 206u);
-
-  // Curved woody stems radiating outward with real sculpted 3D botanical leaves (NEVER spheres!)
-  struct StemSpec { float az, reach, height, leaf_len, leaf_w, droop, u_tone; };
-  const std::array<StemSpec, 12> stems{{
-      {0.18f, 0.22f, 0.78f, 0.26f, 0.19f, 0.11f, 0.45f},
-      {0.72f, 0.26f, 0.66f, 0.25f, 0.18f, 0.12f, 0.62f},
-      {1.28f, 0.20f, 0.86f, 0.27f, 0.20f, 0.10f, 0.52f},
-      {1.85f, 0.28f, 0.58f, 0.24f, 0.17f, 0.13f, 0.70f},
-      {2.42f, 0.23f, 0.74f, 0.26f, 0.18f, 0.11f, 0.40f},
-      {3.02f, 0.18f, 0.90f, 0.25f, 0.18f, 0.09f, 0.58f},
-      {3.60f, 0.25f, 0.62f, 0.23f, 0.17f, 0.12f, 0.66f},
-      {4.18f, 0.21f, 0.80f, 0.26f, 0.19f, 0.10f, 0.48f},
-      {4.76f, 0.27f, 0.52f, 0.22f, 0.16f, 0.12f, 0.74f},
-      {5.34f, 0.20f, 0.72f, 0.24f, 0.18f, 0.11f, 0.55f},
-      {5.85f, 0.15f, 0.95f, 0.23f, 0.17f, 0.08f, 0.64f},
-      {0.98f, 0.12f, 0.46f, 0.20f, 0.15f, 0.10f, 0.36f},
-  }};
-  const int leaf_count = (s < 0.5f) ? 7 : 12;
-  for (int i = 0; i < leaf_count; ++i) {
-    const auto& st = stems[static_cast<size_t>(i)];
-    const float ca = std::cos(st.az), sa = std::sin(st.az);
-    const F3 p0{cx + 0.03f * s * ca, soil_y - 0.004f * s, cz + 0.03f * s * sa};
-    const F3 p1{cx + 0.09f * s * ca, soil_y + 0.42f * st.height * s, cz + 0.09f * s * sa};
-    const F3 p2{cx + st.reach * s * ca, soil_y + st.height * s, cz + st.reach * s * sa};
-    mb.add_tapered_tube_path({p0, p1, p2}, {0.011f * s, 0.008f * s, 0.005f * s}, 8,
-                             apartment_mat::kTurnedOakWood, 0.22f, 220u);
-    const F3 ldir = norm3({ca * 0.90f, 0.28f - 0.18f * static_cast<float>(i % 3) * 0.5f, sa * 0.90f});
-    mb.add_sculpted_botanical_leaf(p2, ldir, {0.0f, 1.0f, 0.0f},
-                                   st.leaf_len * s, st.leaf_w * s, st.droop * s,
-                                   0.005f * s, apartment_mat::kBotanicalLeaf, st.u_tone, 238u);
-  }
+  botanical::append_lush_monstera_ficus_plant(mb, cx, base_y, cz, scale, on_oak_stand, pot_mat_id);
 }
 
 // ============================================================================
@@ -995,12 +938,7 @@ void append_living_studio_furniture_details(ApartmentMeshBuilder& mb) {
   mb.add_elliptical_lathe_closed(1.86f, 2.24f, {{0.420f, 0.0f, 0.0f}, {0.420f, 0.048f, 0.048f}, {0.495f, 0.068f, 0.068f},
       {0.575f, 0.032f, 0.032f}, {0.610f, 0.036f, 0.036f}, {0.610f, 0.028f, 0.028f}, {0.440f, 0.030f, 0.030f}, {0.440f, 0.0f, 0.0f}},
       20, kGlazedPorcelain, 0.78f, 244u);
-  for (int b = 0; b < 3; ++b) {
-    const float az = 0.6f + static_cast<float>(b) * 2.1f;
-    const F3 tip{1.86f + 0.07f * std::cos(az), 0.74f + 0.04f * static_cast<float>(b), 2.24f + 0.07f * std::sin(az)};
-    mb.add_tapered_tube_path({{1.86f, 0.56f, 2.24f}, tip}, {0.004f, 0.0025f}, 6, kTurnedOakWood, 0.38f, 230u);
-    mb.add_sculpted_botanical_leaf(tip, {std::cos(az), 0.35f, std::sin(az)}, {0.0f, 1.0f, 0.0f}, 0.095f, 0.062f, 0.035f, 0.0035f, kBotanicalLeaf, 0.55f, 240u);
-  }
+  botanical::append_vase_botanical_branches(mb, 1.86f, 0.605f, 2.24f, 1.0f);
 
   // 4. Scandinavian Oak Media Console + Slim OLED TV facing Sofa (-X) at x = 6.60..7.00, z = 1.55..2.75
   add_splayed_oak_legs(mb, 6.62f, 6.98f, 1.57f, 2.73f, fy, 0.14f, 0.045f, 0.018f, 0.014f, 0.022f, kTurnedOakWood, 0.58f);
@@ -1131,6 +1069,7 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
                      apartment_mat::kBrushedChromeBrass, 0.52f, 240u);
   mb.add_rounded_box(6.75f, fy + 0.04f, 0.80f, 7.45f, 0.70f, 0.845f, 0.014f, 0.006f, 2,
                      apartment_mat::kBrushedChromeBrass, 0.52f, 238u);
+  mb.add_box(6.752f, 0.700f, 0.798f, 7.448f, 0.720f, 0.838f, apartment_mat::kDarkAnodizedMetal, 0.24f, 208u);
   // Water dispenser recess & sleek brushed-steel door handles on ergonomic right/sink edge (`x = 7.39`)
   mb.add_box(6.98f, 1.18f, 0.836f, 7.22f, 1.46f, 0.850f, apartment_mat::kDarkAnodizedMetal, 0.25f, 224u);
   mb.add_tube_path({{7.39f, 0.92f, 0.844f}, {7.39f, 0.92f, 0.888f},
@@ -1145,8 +1084,11 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
   mb.add_box(7.46f, 0.09f, 0.16f, 7.85f, cy - 0.04f, 0.765f, apartment_mat::kWhiteCabinet, 0.92f, 236u);
   mb.add_box(7.85f, 0.09f, 0.16f, 8.45f, 0.72f, 0.765f, apartment_mat::kWhiteCabinet, 0.92f, 234u);
   mb.add_box(8.45f, 0.09f, 0.16f, 9.84f, cy - 0.04f, 0.765f, apartment_mat::kWhiteCabinet, 0.92f, 236u);
-  // Recessed dark shadow-line finger-pull channel under counter + individual beveled cabinet doors
-  mb.add_box(7.46f, cy - 0.068f, 0.750f, 9.84f, cy - 0.040f, 0.772f, apartment_mat::kDarkAnodizedMetal, 0.26f, 214u);
+  // Recessed dark shadow-line finger-pull channel under counter + crisp dark door-gap reveals + beveled doors
+  mb.add_box(7.46f, cy - 0.068f, 0.750f, 9.84f, cy - 0.040f, 0.772f, apartment_mat::kDarkAnodizedMetal, 0.26f, 210u);
+  for (float rx : {7.844f, 8.444f, 8.844f}) {
+    mb.add_box(rx, 0.096f, 0.756f, rx + 0.012f, cy - 0.070f, 0.770f, apartment_mat::kDarkAnodizedMetal, 0.24f, 208u);
+  }
   for (float dx0 : {7.47f, 7.86f, 8.46f, 8.86f}) {
     const float dx1 = (dx0 < 7.80f) ? 7.84f : ((dx0 < 8.40f) ? 8.44f : ((dx0 < 8.80f) ? 8.84f : 9.21f));
     mb.add_rounded_box(dx0, 0.10f, 0.760f, dx1, cy - 0.072f, 0.778f, 0.006f, 0.003f, 2,
@@ -1187,7 +1129,8 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
   mb.add_box(9.63f, 0.16f, 1.78f, 9.852f, 0.79f, 2.38f, apartment_mat::kWhiteCabinet, 0.92f, 232u);
   mb.add_box(9.222f, cy - 0.068f, 0.78f, 9.242f, cy - 0.040f, 2.58f, apartment_mat::kDarkAnodizedMetal, 0.26f, 214u);
   mb.add_rounded_box(9.22f, cy - 0.040f, 0.78f, 9.852f, cy, 2.60f, 0.008f, 0.004f, 2, apartment_mat::kTurnedOakWood, 0.66f, 240u);
-  // Lower cabinet door fronts on East wing (z = 0.80..1.72)
+  // Lower cabinet door fronts on East wing (z = 0.80..1.72) with crisp dark shadow reveal seam
+  mb.add_box(9.222f, 0.096f, 1.242f, 9.234f, cy - 0.070f, 1.268f, apartment_mat::kDarkAnodizedMetal, 0.24f, 208u);
   for (float dz0 : {0.80f, 1.27f}) {
     mb.add_rounded_box(9.216f, 0.10f, dz0, 9.234f, cy - 0.072f, dz0 + 0.44f, 0.006f, 0.003f, 2,
                        apartment_mat::kWhiteCabinet, 0.94f, 240u);
@@ -1229,18 +1172,8 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
   mb.add_box(9.555f, kApartmentInteriorCeilingY - 0.014f, 1.935f, 9.850f, kApartmentInteriorCeilingY, 2.225f, apartment_mat::kDarkAnodizedMetal, 0.26f, 222u);
   mb.add_box(9.38f, 1.534f, 1.82f, 9.54f, 1.544f, 2.34f, apartment_mat::kDarkAnodizedMetal, 0.28f, 226u);
   mb.add_box(9.40f, 1.528f, 1.85f, 9.52f, 1.534f, 2.31f, apartment_mat::kWarmPracticalLamp, 0.90f, 255u);
-  // Subtle ceramic culinary herb pot on the sunlit oak kitchen windowsill (x=8.58, y=1.060, z=0.154)
-  mb.add_elliptical_lathe_closed(
-      8.58f, 0.154f, {{1.060f, 0.0f, 0.0f}, {1.060f, 0.024f, 0.024f}, {1.132f, 0.032f, 0.032f},
-                      {1.132f, 0.027f, 0.027f}, {1.120f, 0.026f, 0.026f}, {1.120f, 0.0f, 0.0f}},
-      16, apartment_mat::kGlazedPorcelain, 0.86f, 244u);
-  for (int h = 0; h < 6; ++h) {
-    const float az = -0.35f + static_cast<float>(h) * 0.72f;
-    const F3 tip{8.58f + 0.022f * std::cos(az), 1.158f + 0.012f * static_cast<float>(h % 3), 0.154f + 0.018f * std::sin(az)};
-    mb.add_tapered_tube_path({{8.58f, 1.120f, 0.154f}, tip}, {0.003f, 0.0018f}, 6, apartment_mat::kTurnedOakWood, 0.32f, 228u);
-    mb.add_sculpted_botanical_leaf(tip, {std::cos(az) * 0.85f, 0.42f, std::max(-0.20f, std::sin(az) * 0.85f)}, {0.0f, 1.0f, 0.0f},
-                                   0.056f, 0.036f, 0.016f, 0.003f, apartment_mat::kBotanicalLeaf, 0.48f + 0.06f * static_cast<float>(h % 3), 240u);
-  }
+  // Lush ceramic culinary herb pot on the sunlit oak kitchen windowsill (x=8.58, y=1.060, z=0.166)
+  botanical::append_lush_kitchen_herb_pot(mb, 8.58f, 1.060f, 0.166f, 0.48f, apartment_mat::kGlazedPorcelain, false);
 
   // 4. Countertop lifestyle props: Espresso machine, porcelain mugs, cutting board, fruit bowl & carafe
   // Espresso machine (x = 9.48..9.78, z = 0.88..1.16)
