@@ -15,6 +15,8 @@
  */
 #include "render/implicit_hero_layers.h"
 #include "render/implicit_hero_pathtracer.h"
+#include "render/implicit_sdf_clothing_detail.h"
+#include "render/implicit_sdf_renderer.h"
 
 #include <algorithm>
 #include <array>
@@ -312,12 +314,224 @@ void audit_sharp_garment_boundary_image(
   check(sharp_edges >= 20, "Rendered image has crisp 2px white-swimsuit vs peach-skin boundary (zero smear!)");
 }
 
+void audit_analytic_separated_garment_and_shadows() {
+  namespace sd = bs::render::sdf_detail;
+
+  auto probe_surface_z = [](const bs::render::ImplicitScene& sc, float x, float y) -> std::array<float, 3> {
+    float z = 0.30f;
+    for (int k = 0; k < 96 && z > -0.15f; ++k) {
+      const float d = bs::render::evaluate_implicit_scene(sc, {x, y, z}).distance;
+      if (d < 1.0e-4f) break;
+      z -= std::max(1.0e-4f, d * 0.85f);
+    }
+    return {x, y, z};
+  };
+
+  auto probe_strap_peak_mm = [&](const bs::render::ImplicitScene& sc, float x_cen, float y, bool& out_hit_cloth) -> float {
+    out_hit_cloth = false;
+    float best_sep_mm = 0.0f;
+    for (int ix = -6; ix <= 6; ++ix) {
+      const float x = x_cen + 0.0012f * static_cast<float>(ix);
+      const auto p = probe_surface_z(sc, x, y);
+      const auto sp = bs::render::evaluate_implicit_scene(sc, p);
+      if (sd::is_garment_mat_id(sp.mat_id)) {
+        const float sep_mm = sd::eval_analytic_body_only_sdf(sc, p) * 1000.0f;
+        if (!out_hit_cloth || sep_mm > best_sep_mm) {
+          out_hit_cloth = true;
+          best_sep_mm = sep_mm;
+        }
+      }
+    }
+    return best_sep_mm;
+  };
+
+  // 1. Audit BOTH HannahWhiteSwimsuit and HannahWhiteUnderwear pure zero-triangle SDF scenes!
+  const sd::AnalyticGarmentStyle styles[2] = {
+      sd::AnalyticGarmentStyle::HannahWhiteSwimsuit,
+      sd::AnalyticGarmentStyle::HannahWhiteUnderwear,
+  };
+  const char* style_names[2] = {"HannahWhiteSwimsuit", "HannahWhiteUnderwear"};
+
+  for (int si = 0; si < 2; ++si) {
+    auto pose = bs::render::make_analytic_pose_preset("standing", true, 1.69f);
+    pose.include_swimsuit = true;
+    pose.include_hair = true;
+    pose.include_eyes = true;
+    sd::TorsoRigFrame rig{};
+    const auto sc = sd::build_analytic_scene_styled(pose, styles[si], &rig);
+    check(sc.triangle_count() == 0u, "Analytic SDF garment scene stores ZERO triangles");
+
+    const bool is_uw = (styles[si] == sd::AnalyticGarmentStyle::HannahWhiteUnderwear);
+    const auto p_pel = probe_surface_z(sc, 0.0f, rig.pelvis.pos.y + 0.005f);
+    const auto p_wst = probe_surface_z(sc, 0.0f, rig.lumbar.pos.y + 0.036f);
+    const auto p_ch = probe_surface_z(sc, 0.0f, rig.thorax.pos.y + 0.058f);
+    const auto p_bl = probe_surface_z(sc, -0.072f, rig.thorax.pos.y + 0.066f);
+    const auto p_br = probe_surface_z(sc, 0.072f, rig.thorax.pos.y + 0.066f);
+    const auto p_nk = probe_surface_z(sc, 0.0f, rig.thorax.pos.y + 0.140f);
+    const auto p_th = probe_surface_z(sc, -0.075f, rig.pelvis.pos.y - 0.180f);
+
+    const auto sp_pel = bs::render::evaluate_implicit_scene(sc, p_pel);
+    const auto sp_wst = bs::render::evaluate_implicit_scene(sc, p_wst);
+    const auto sp_ch = bs::render::evaluate_implicit_scene(sc, p_ch);
+    const auto sp_bl = bs::render::evaluate_implicit_scene(sc, p_bl);
+    const auto sp_br = bs::render::evaluate_implicit_scene(sc, p_br);
+    const auto sp_nk = bs::render::evaluate_implicit_scene(sc, p_nk);
+    const auto sp_th = bs::render::evaluate_implicit_scene(sc, p_th);
+
+    const float sep_pel = sd::eval_analytic_body_only_sdf(sc, p_pel) * 1000.0f;
+    const float sep_wst = sd::eval_analytic_body_only_sdf(sc, p_wst) * 1000.0f;
+    const float sep_ch = sd::eval_analytic_body_only_sdf(sc, p_ch) * 1000.0f;
+    const float sep_bl = sd::eval_analytic_body_only_sdf(sc, p_bl) * 1000.0f;
+    const float sep_br = sd::eval_analytic_body_only_sdf(sc, p_br) * 1000.0f;
+    bool hit_sl = false, hit_sr = false;
+    const float sep_sl = probe_strap_peak_mm(sc, -0.077f, rig.thorax.pos.y + 0.162f, hit_sl);
+    const float sep_sr = probe_strap_peak_mm(sc, 0.077f, rig.thorax.pos.y + 0.162f, hit_sr);
+
+    // Exact analytical thin-shell equation audit on covered vs exposed stations
+    sd::AnalyticGarmentConfig cfg{};
+    cfg.style = styles[si];
+    const auto sh_bl = sd::eval_analytic_garment_shell(cfg, rig, sd::v3_of(p_bl), 0.0020f);
+    const auto sh_nk = sd::eval_analytic_garment_shell(cfg, rig, sd::v3_of(p_nk), 0.0020f);
+    const auto sh_wst = sd::eval_analytic_garment_shell(cfg, rig, sd::v3_of(p_wst), 0.0020f);
+
+    std::printf("[implicit_hero_photoreal_test] Analytic %s offsets(mm): pelvis=%.2f waist=%.2f(%s) chest=%.2f bust=[%.2f,%.2f] straps=[%.2f,%.2f] shell_off=%.2f\n",
+                style_names[si], sep_pel, sep_wst, sd::is_garment_mat_id(sp_wst.mat_id) ? "CLOTH" : "SKIN",
+                sep_ch, sep_bl, sep_br, sep_sl, sep_sr, sh_bl.cloth_offset_m * 1000.0f);
+
+    check(sd::is_garment_mat_id(sp_pel.mat_id) && sep_pel >= 1.2f && sep_pel <= 4.0f,
+          "Analytic garment pelvis stands strictly +1.2..+4.0 mm proud of body SDF (never fused)");
+    check(sd::is_garment_mat_id(sp_bl.mat_id) && sd::is_garment_mat_id(sp_br.mat_id) &&
+              sep_bl >= 1.2f && sep_bl <= 4.0f && sep_br >= 1.2f && sep_br <= 4.0f,
+          "Analytic garment bust cups stand strictly +1.2..+4.0 mm proud of body SDF");
+    check(hit_sl && hit_sr && sep_sl >= 1.2f && sep_sl <= 4.0f && sep_sr >= 1.2f && sep_sr <= 4.0f,
+          "Analytic garment shoulder straps stand strictly +1.2..+4.0 mm proud of clavicle/shoulder skin");
+    check(sd::is_body_skin_mat_id(sp_nk.mat_id) && sd::is_body_skin_mat_id(sp_th.mat_id),
+          "Analytic neckline chest & lower thighs expose bare skin cleanly outside garment cutouts");
+    check(sh_bl.d_garment < 0.0f && sh_nk.d_garment > 0.0f && sh_bl.cloth_offset_m >= 0.0016f && sh_bl.cloth_offset_m <= 0.0028f,
+          "Exact analytical thin-shell garment equation separates covered vs neckline cutout cleanly");
+    if (!is_uw) {
+      check(sd::is_garment_mat_id(sp_wst.mat_id) && sep_wst >= 1.2f && sep_wst <= 4.0f,
+            "One-piece swimsuit waist stands strictly +1.2..+4.0 mm proud of skin");
+      check(sd::is_garment_mat_id(sp_ch.mat_id) && sep_ch >= 1.2f && sep_ch <= 4.0f,
+            "One-piece swimsuit chest bridge stands strictly +1.2..+4.0 mm proud of skin");
+    } else {
+      check(sd::is_body_skin_mat_id(sp_wst.mat_id) && sh_wst.d_garment > 0.01f,
+            "Two-piece HannahWhiteUnderwear cleanly exposes bare midriff skin between bralette and panties");
+    }
+  }
+
+  // 2. Render crisp CPU zero-triangle close-ups (with garment vs bare body) to verify sharp steps & true 3D contact shadows!
+  auto pose = bs::render::make_analytic_pose_preset("standing", true, 1.69f);
+  pose.include_swimsuit = true;
+  pose.include_hair = false;
+  pose.include_eyes = false;
+  sd::TorsoRigFrame rig{};
+  const auto sc_cloth = sd::build_analytic_scene_styled(pose, sd::AnalyticGarmentStyle::HannahWhiteSwimsuit, &rig);
+  auto pose_bare = pose;
+  pose_bare.include_swimsuit = false;
+  const auto sc_bare = sd::build_analytic_scene_styled(pose_bare, sd::AnalyticGarmentStyle::HannahWhiteSwimsuit, nullptr);
+
+  auto audit_boundary_and_shadow = [&](const char* region_name, float tgt_y, float dist_m) {
+    bs::render::ImplicitCamera cam{};
+    cam.eye = {0.0f, tgt_y + 0.01f, dist_m};
+    cam.target = {0.0f, tgt_y, 0.02f};
+    cam.up = {0.0f, 1.0f, 0.0f};
+    cam.fov_deg = 24.0f;
+    bs::render::ImplicitRenderOptions opt{};
+    opt.width = 160;
+    opt.height = 160;
+    opt.spp = 1;
+    opt.enable_soft_shadows = true;
+    opt.enable_ao = true;
+    opt.enable_sss = true;
+    opt.render_floor_plane = false;
+    std::vector<uint8_t> rgba_cloth, rgba_bare;
+    bs::render::ImplicitRenderStats st_c{}, st_b{};
+    const bool ok_c = bs::render::render_implicit_cpu(sc_cloth, cam, opt, rgba_cloth, &st_c);
+    const bool ok_b = bs::render::render_implicit_cpu(sc_bare, cam, opt, rgba_bare, &st_b);
+    check(ok_c && ok_b && st_c.triangle_count == 0u && st_b.triangle_count == 0u,
+          "Analytic boundary audit CPU renders succeeded with 0 triangles");
+
+    auto px_rgb = [&](const std::vector<uint8_t>& img, int x, int y, float& r, float& g, float& b) {
+      const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(opt.width) + static_cast<size_t>(x)) * 4u;
+      r = static_cast<float>(img[idx]);
+      g = static_cast<float>(img[idx + 1u]);
+      b = static_cast<float>(img[idx + 2u]);
+    };
+    auto px_luma = [&](const std::vector<uint8_t>& img, int x, int y) {
+      float r = 0.0f, g = 0.0f, b = 0.0f;
+      px_rgb(img, x, y, r, g, b);
+      return 0.2126f * r + 0.7152f * g + 0.0722f * b;
+    };
+    auto is_cloth = [](float r, float g, float b) {
+      return r > 155.0f && g > 155.0f && b > 155.0f && std::fabs(r - b) < 18.0f;
+    };
+    auto is_skin = [](float r, float g, float b) {
+      return r > 80.0f && (r - b) > 16.0f && (r - g) > 8.0f;
+    };
+
+    int crisp_steps = 0;
+    int shadow_px = 0;
+    double sum_drop = 0.0;
+    float max_drop = 0.0f;
+    for (int y = 6; y + 6 < opt.height; ++y) {
+      for (int x = 6; x + 6 < opt.width; ++x) {
+        float rc = 0.0f, gc = 0.0f, bc = 0.0f;
+        px_rgb(rgba_cloth, x, y, rc, gc, bc);
+        if (!is_skin(rc, gc, bc)) continue;
+        // Check if this exposed skin pixel lies within 1..3 px of the separated white garment shell!
+        bool near_cloth_2px = false;
+        bool near_cloth_3px = false;
+        for (int dy = -3; dy <= 3 && !near_cloth_2px; ++dy) {
+          for (int dx = -3; dx <= 3; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            float rn = 0.0f, gn = 0.0f, bn = 0.0f;
+            px_rgb(rgba_cloth, x + dx, y + dy, rn, gn, bn);
+            if (is_cloth(rn, gn, bn)) {
+              near_cloth_3px = true;
+              if (std::abs(dx) <= 2 && std::abs(dy) <= 2) {
+                near_cloth_2px = true;
+                break;
+              }
+            }
+          }
+        }
+        if (near_cloth_2px) ++crisp_steps;
+        if (near_cloth_3px) {
+          // Exact curvature-free A/B contact shadow: same skin pixel with separated garment vs bare skin!
+          const float drop = px_luma(rgba_bare, x, y) - px_luma(rgba_cloth, x, y);
+          if (drop > 2.0f) {
+            sum_drop += static_cast<double>(drop);
+            max_drop = std::max(max_drop, drop);
+            ++shadow_px;
+          }
+        }
+      }
+    }
+    const double mean_drop = (shadow_px > 0) ? (sum_drop / static_cast<double>(shadow_px)) : 0.0;
+    std::printf("[implicit_hero_photoreal_test] Analytic %s boundary & A/B contact-shadow audit: crisp_steps=%d, shadowed_skin_px=%d, mean_drop=%.1f, peak_drop=%.1f\n",
+                region_name, crisp_steps, shadow_px, mean_drop, max_drop);
+    check(crisp_steps >= 40, "Analytic garment-to-skin boundary has crisp 2px step transition");
+    check(shadow_px >= 24 && mean_drop >= 6.0 && max_drop >= 14.0f,
+          "Separated 3D garment casts measurable contact shadow onto adjacent skin (impossible if fused!)");
+  };
+
+  audit_boundary_and_shadow("neckline_straps", rig.thorax.pos.y + 0.145f, 0.78f);
+  audit_boundary_and_shadow("leg_cut", rig.pelvis.pos.y - 0.045f, 0.92f);
+}
+
 }  // namespace
 
 int main() {
+  const char* env_out = std::getenv("BS_IMPLICIT_HERO_OUT_DIR");
   const std::string out_dir =
-      "/home/user/.gemini/antigravity/brain/78e8d063-fe78-4979-97cc-2bf74e2c0603/renders/showcase_v258";
+      (env_out != nullptr && env_out[0] != '\0')
+          ? std::string(env_out)
+          : std::string("/home/user/.gemini/antigravity/brain/78e8d063-fe78-4979-97cc-2bf74e2c0603/renders/showcase_v258");
   std::filesystem::create_directories(out_dir);
+
+  // 0. Audit pure zero-triangle analytical separated garment shell, offsets (+1.2..+4.0 mm) & real contact shadows!
+  audit_analytic_separated_garment_and_shadows();
 
   // 1. Construct REAL Hannah Weber Moeller (`HannahMoeller` + `HannahWhiteSwimsuit` + 2048px skin maps)
   HeroHannahAssets hannah = build_real_hannah_white_swimsuit(2048, 1024);

@@ -411,14 +411,30 @@ bool ClothWettingSolver::attach_cloth_mesh(
   std::sort(raw_edges.begin(), raw_edges.end(), [](const UEdge& a, const UEdge& b) { return a.key < b.key; });
   struct DEdge { uint64_t key; float csum; };
   std::vector<DEdge> dir_edges; dir_edges.reserve(raw_edges.size() * 2u);
+  std::vector<uint32_t> comp(nv);
+  for (uint32_t i = 0u; i < static_cast<uint32_t>(nv); ++i) comp[i] = i;
+  auto find_c = [&](uint32_t x) noexcept { while (comp[x] != x) { comp[x] = comp[comp[x]]; x = comp[x]; } return x; };
   is_boundary_.assign(nv, 0u);
   for (size_t i = 0u; i < raw_edges.size(); ) {
     const uint64_t k = raw_edges[i].key; float cs = 0.0f; uint32_t inc = 0u;
     while (i < raw_edges.size() && raw_edges[i].key == k) { cs += raw_edges[i].half_cot; ++inc; ++i; }
     const uint32_t u = static_cast<uint32_t>(k >> 32u), v = static_cast<uint32_t>(k & 0xFFFFFFFFu);
     if (inc == 1u) { is_boundary_[u] = 1u; is_boundary_[v] = 1u; }
+    const uint32_t ru = find_c(u), rv = find_c(v); if (ru != rv) comp[ru] = rv;
     dir_edges.push_back({(static_cast<uint64_t>(u) << 32u) | v, cs});
     dir_edges.push_back({(static_cast<uint64_t>(v) << 32u) | u, cs});
+  }
+  if (nv >= 16u && nv <= 24000u) {
+    constexpr float kIpc = 1.0f / 0.0025f; std::vector<std::vector<uint32_t>> pg(kTriHashSize); std::vector<uint64_t> pk;
+    for (size_t i = 0u; i < nv; ++i) { const auto c = cell_coord(to_v3(positions_[i]), kIpc); pg[hash_cell(c[0], c[1], c[2], kTriHashMask)].push_back(static_cast<uint32_t>(i)); }
+    for (uint32_t u = 0u; u < static_cast<uint32_t>(nv); ++u) {
+      const uint32_t cu = find_c(u); const V3 pu = to_v3(positions_[u]), nu = to_v3(normals_[u]); const auto cc = cell_coord(pu, kIpc); uint32_t bv = u; float bd2 = 4.84e-6f;
+      for (int32_t dx = -1; dx <= 1; ++dx) for (int32_t dy = -1; dy <= 1; ++dy) for (int32_t dz = -1; dz <= 1; ++dz)
+        for (uint32_t v : pg[hash_cell(cc[0] + dx, cc[1] + dy, cc[2] + dz, kTriHashMask)]) if (find_c(v) != cu) { const float d2 = len2_3(to_v3(positions_[v]) - pu); if (d2 > 2.5e-9f && d2 < bd2 && dot3(nu, to_v3(normals_[v])) > 0.35f) { bd2 = d2; bv = v; } }
+      if (bv != u) pk.push_back((static_cast<uint64_t>(std::min(u, bv)) << 32u) | std::max(u, bv));
+    }
+    std::sort(pk.begin(), pk.end()); pk.erase(std::unique(pk.begin(), pk.end()), pk.end());
+    for (uint64_t k : pk) { const uint32_t u = static_cast<uint32_t>(k >> 32u), v = static_cast<uint32_t>(k & 0xFFFFFFFFu); dir_edges.push_back({(static_cast<uint64_t>(u) << 32u) | v, 0.35f}); dir_edges.push_back({(static_cast<uint64_t>(v) << 32u) | u, 0.35f}); }
   }
   std::sort(dir_edges.begin(), dir_edges.end(), [](const DEdge& a, const DEdge& b) { return a.key < b.key; });
 
@@ -1398,8 +1414,13 @@ bool ClothWettingSolver::apply_wet_cloth_visual_attributes(bs::anatomy::Procedur
     const float dom_tint = (tint_wsum > 1e-9) ? static_cast<float>(tint_vsum / tint_wsum) : 0.0f;
     m.vertex_uv.resize(nv_ * 2u);
     for (size_t i = 0u; i < nv_; ++i) {
-      m.vertex_uv[i * 2u + 0u] = 2.0f + clamp01(saturation_01_[i]);
-      m.vertex_uv[i * 2u + 1u] = (has_tint[i] != 0u) ? tint_a[i] : dom_tint;
+      float s_opt = clamp01(saturation_01_[i]);
+      if (s_opt < 0.08f) {
+        float nbs = 0.0f, nbm = 0.0f; uint32_t nbc = 0u;
+        for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) { const float sn = clamp01(saturation_01_[adj_neighbors_[sl]]); if (sn > 0.08f) { nbs += sn; nbm = std::max(nbm, sn); ++nbc; } }
+        if (nbc > 0u) s_opt = std::max(s_opt, clamp01(0.22f * (nbs / static_cast<float>(nbc)) + 0.06f * nbm));
+      }
+      m.vertex_uv[i * 2u + 0u] = 2.0f + s_opt; m.vertex_uv[i * 2u + 1u] = (has_tint[i] != 0u) ? tint_a[i] : dom_tint;
     }
   }
   if (m.normals.size() == nv_ * 3u) {

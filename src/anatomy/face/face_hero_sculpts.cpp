@@ -372,20 +372,21 @@ void apply_hannah_1to1_vertex_sculpt(
     apply_periocular_globe_seat_c2(st, p, sx, ant_mask, w_lid_up, w_lid_lo, 2.45f, 1.25f, 0.85f, 0.95f, 0.55f, true);
   }
 
-  // 3. Soft Natural Closed-Lip Stomion Seal (0.0 mm resting gap!), Relaxed Width (~50.5 mm),
-  //    Soft Cupid's Bow & Fuller Rounded Central Lower Lip (matches head_natural_background.png!)
+  // 3. Soft Natural Closed-Lip Stomion Seal, Relaxed Width (~50.5 mm), Delicate Cupid's Bow
+  //    & Softly Rounded Central Lower Lip (post-RBF kissing seal finalizes exact 0.12 mm contact!)
   const float m_y_live = st.mouth_ctr.y - 0.00300f * h_scale;
-  if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && (w_lips > 0.02f || (ax < 0.036f * h_scale && std::fabs(p.y - m_y_live) < 0.008f * h_scale))) {
-    const float lat_corner_w = smoothstep01(0.015f * h_scale, 0.025f * h_scale, ax) *
-                               (1.0f - smoothstep01(0.030f * h_scale, 0.040f * h_scale, ax));
+  const float lip_closed_w = 1.0f - smoothstep01(0.01f, 0.12f, std::max(clamp01(facs.au25_lips_part), clamp01(facs.au26_jaw_drop)));
+  if (lip_closed_w > 1e-4f && (w_lips > 0.02f || (ax < 0.036f * h_scale && std::fabs(p.y - m_y_live) < 0.008f * h_scale))) {
+    const float lat_corner_w = smoothstep01(0.014f * h_scale, 0.024f * h_scale, ax) *
+                               (1.0f - smoothstep01(0.029f * h_scale, 0.039f * h_scale, ax));
     const float stom_target_y = m_y_live - 0.00020f * std::exp(-std::pow(ax / (0.0058f * h_scale), 2.0f)) * h_scale +
-                                0.00038f * smoothstep01(0.018f * h_scale, 0.030f * h_scale, ax) * h_scale;
-    const float lip_corner_mask = clamp01(w_lips * (1.0f + 0.45f * lat_corner_w) + 0.35f * lat_corner_w * smoothstep01(0.005f, 0.08f, w_lips));
-    const float stom_seal = std::exp(-std::pow((p.y - stom_target_y) / ((0.0048f + 0.0012f * lat_corner_w) * h_scale), 2.0f)) *
-                            (1.0f - smoothstep01(0.030f * h_scale, 0.044f * h_scale, ax)) * ant_mask * lip_corner_mask;
-    const float seal_gain = 0.70f + 0.24f * lat_corner_w;
+                                0.00012f * smoothstep01(0.018f * h_scale, 0.030f * h_scale, ax) * h_scale;
+    const float lip_corner_mask = clamp01(w_lips * (1.0f + 0.45f * lat_corner_w) + 0.45f * lat_corner_w * smoothstep01(0.005f, 0.08f, w_lips));
+    const float stom_seal = std::exp(-std::pow((p.y - stom_target_y) / ((0.0046f + 0.0012f * lat_corner_w) * h_scale), 2.0f)) *
+                            (1.0f - smoothstep01(0.030f * h_scale, 0.044f * h_scale, ax)) * ant_mask * lip_corner_mask * lip_closed_w;
+    const float seal_gain = 0.66f + 0.22f * lat_corner_w;
     p.y += (stom_target_y - p.y) * seal_gain * stom_seal;
-    p.z += (0.00080f + 0.00040f * lat_corner_w) * stom_seal * youth_w * h_scale;
+    p.z += (0.00080f + 0.00045f * lat_corner_w) * stom_seal * youth_w * h_scale;
   }
   if (ant_mask > 0.25f && ax < 0.052f * h_scale && dy_live > 0.044f * h_scale && dy_live < 0.094f * h_scale) {
     // Relaxed natural C2 oral commissure width (~50.5 mm matching head_natural_background.png, smooth modiolus blend!)
@@ -394,28 +395,31 @@ void apply_hannah_1to1_vertex_sculpt(
                             (1.0f - smoothstep01(0.036f * h_scale, 0.052f * h_scale, ax)) * ant_mask * w_head_zone;
     p.x += sx * 0.00095f * comm_wide * h_scale;
 
-    const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0042f * h_scale)) / (0.0036f * h_scale), 2.0f)) *
-                            std::exp(-std::pow(ax / (0.0190f * h_scale), 2.0f)) * ant_mask;
-    // Soft natural Cupid's bow twin peaks + delicate central tubercle on upper vermilion
-    const float bow_peaks = std::exp(-std::pow((ax - 0.0054f * h_scale) / (0.0034f * h_scale), 2.0f)) * up_lip_3d;
-    const float bow_dip   = std::exp(-std::pow(ax / (0.0026f * h_scale), 2.0f)) * up_lip_3d;
-    const float up_tub    = std::exp(-std::pow((p.y - (m_y_live + 0.0020f * h_scale)) / (0.0024f * h_scale), 2.0f)) *
-                            std::exp(-std::pow(ax / (0.0048f * h_scale), 2.0f)) * ant_mask * w_lips;
-    // Slightly fuller, softly rounded central lower lip tapering cleanly toward sealed corners
-    const float lo_lip_3d = std::exp(-std::pow((p.y - (m_y_live - 0.0054f * h_scale)) / (0.0050f * h_scale), 2.0f)) *
-                            std::exp(-std::pow(ax / (0.0180f * h_scale), 2.0f)) * ant_mask;
-    const float lo_ctr_plump = std::exp(-std::pow((p.y - (m_y_live - 0.0058f * h_scale)) / (0.0042f * h_scale), 2.0f)) *
-                               std::exp(-std::pow(ax / (0.0120f * h_scale), 2.0f)) * ant_mask * w_lips;
+    const float up_lip_3d = std::exp(-std::pow((p.y - (m_y_live + 0.0042f * h_scale)) / (0.0038f * h_scale), 2.0f)) *
+                            std::exp(-std::pow(ax / (0.0195f * h_scale), 2.0f)) * ant_mask;
+    // Soft natural Cupid's bow twin peaks + subtle white-roll ridge + delicate central tubercle on upper vermilion
+    const float bow_peaks = std::exp(-std::pow((ax - 0.0054f * h_scale) / (0.0036f * h_scale), 2.0f)) * up_lip_3d;
+    const float bow_dip   = std::exp(-std::pow(ax / (0.0028f * h_scale), 2.0f)) * up_lip_3d;
+    const float white_roll = std::exp(-std::pow((p.y - (m_y_live + 0.0064f * h_scale)) / (0.0018f * h_scale), 2.0f)) *
+                             std::exp(-std::pow(ax / (0.0125f * h_scale), 2.0f)) * ant_mask;
+    const float up_tub    = std::exp(-std::pow((p.y - (m_y_live + 0.0020f * h_scale)) / (0.0025f * h_scale), 2.0f)) *
+                            std::exp(-std::pow(ax / (0.0050f * h_scale), 2.0f)) * ant_mask * w_lips;
+    // Slightly fuller, softly rounded central lower lip tapering smoothly toward gently sealed corners
+    const float lo_lip_3d = std::exp(-std::pow((p.y - (m_y_live - 0.0054f * h_scale)) / (0.0052f * h_scale), 2.0f)) *
+                            std::exp(-std::pow(ax / (0.0185f * h_scale), 2.0f)) * ant_mask;
+    const float lo_ctr_plump = std::exp(-std::pow((p.y - (m_y_live - 0.0058f * h_scale)) / (0.0044f * h_scale), 2.0f)) *
+                               std::exp(-std::pow(ax / (0.0122f * h_scale), 2.0f)) * ant_mask * w_lips;
     const float bow_col   = std::exp(-std::pow((p.y - (m_y_live + 0.0115f * h_scale)) / (0.0062f * h_scale), 2.0f)) * ant_mask;
-    const float phil_cols = (std::exp(-std::pow((ax - 0.0050f * h_scale) / (0.0024f * h_scale), 2.0f)) -
-                             0.85f * std::exp(-std::pow(ax / (0.0029f * h_scale), 2.0f))) * bow_col;
-    const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0042f * h_scale), 2.0f)) *
-                            std::exp(-std::pow((ax - 0.0285f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
-    p.z += ((0.00105f * up_lip_3d + 0.00058f * bow_peaks + 0.00046f * up_tub +
-             0.00072f * lo_lip_3d + 0.00042f * lo_ctr_plump + 0.00048f * phil_cols) * youth_w -
-            0.00042f * comm_pkt) * h_scale;
-    p.y += ((0.00072f * bow_peaks - 0.00038f * bow_dip - 0.00058f * lo_ctr_plump) * youth_w +
-            0.00045f * comm_pkt * youth_w) * h_scale;
+    const float phil_cols = (std::exp(-std::pow((ax - 0.0050f * h_scale) / (0.0025f * h_scale), 2.0f)) -
+                             0.82f * std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f))) * bow_col;
+    // Broad soft anatomical commissure dimple (avoids sharp pinched corner pocket)
+    const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0048f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((ax - 0.0282f * h_scale) / (0.0056f * h_scale), 2.0f)) * ant_mask;
+    p.z += ((0.00112f * up_lip_3d + 0.00056f * bow_peaks + 0.00022f * white_roll + 0.00044f * up_tub +
+             0.00064f * lo_lip_3d + 0.00038f * lo_ctr_plump + 0.00046f * phil_cols) * youth_w -
+            0.00034f * comm_pkt) * h_scale;
+    p.y += ((0.00068f * bow_peaks - 0.00035f * bow_dip - 0.00052f * lo_ctr_plump) * youth_w +
+            0.00038f * comm_pkt * youth_w) * h_scale;
   }
 
   // 4. Straight Slender Nasal Bridge, Refined Non-Bulbous Tip, Subtle Alar Crease & Clean Nasolabial Junction

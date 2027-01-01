@@ -50,6 +50,87 @@ void refine_hannah_lower_body_and_glute_sat(
     float st_scale,
     std::vector<float>& extra_shadow);
 
+// Youthful Hannah thoracic chest wall, posterior mid-back/scapula & C2 axillary contour (0 mm on males & 90y).
+void refine_hannah_thoracic_chest_wall_sat(
+    std::vector<V3>& pts_sat, const std::vector<V3>& nrm_sat, const std::vector<uint8_t>& pr_clean,
+    const std::vector<uint8_t>& is_cuff, const std::vector<std::vector<uint32_t>>& adj, float st_scale, float youth_w) {
+  if (youth_w <= 1e-4f || pts_sat.size() != nrm_sat.size()) return;
+  const size_t nv = pts_sat.size();
+  const float inv_sc = 1.0f / std::max(0.5f, st_scale);
+  auto g2 = [](float a, float b) noexcept -> float { return std::exp(-(a * a + b * b)); };
+  std::vector<float> ax_pol_w(nv, 0.0f);
+
+  bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      const uint8_t pr = pr_clean[i];
+      if (is_cuff[i] || (pr != 0u && pr != 1u && pr != 2u)) continue;
+      const V3& p = pts_sat[i];
+      const V3& n = nrm_sat[i];
+      const float yn = p.y * inv_sc;
+      if (yn < 1.135f || yn > 1.445f) continue;
+      const float axn = std::fabs(p.x) * inv_sc, zn = p.z * inv_sc, sgn = (p.x >= 0.0f) ? 1.0f : -1.0f;
+      const float neck_safe = 1.0f - smoothstep01(1.425f, 1.445f, yn);
+      float dx = 0.0f, dz = 0.0f;
+
+      if (pr == 0u && zn < -0.012f && n.z < -0.12f) {
+        const float pw = smoothstep01(-0.015f, -0.056f, zn) * smoothstep01(0.14f, 0.54f, -n.z) * neck_safe;
+        const float lo_rp = g2((axn - 0.111f) / 0.024f, (yn - 1.180f) / 0.019f) * pw;
+        dz += pw * (0.0026f * g2(axn / 0.054f, (yn - 1.285f) / 0.058f) +
+                    0.0044f * g2((axn - 0.080f) / 0.048f, (yn - 1.308f) / 0.052f) -
+                    0.0020f * g2((axn - 0.085f) / 0.036f, (yn - 1.398f) / 0.024f)) - 0.0020f * lo_rp;
+        dx += sgn * (0.0018f * lo_rp);
+      } else if (pr == 0u && zn > 0.008f && n.z > 0.08f) {
+        const float aw = smoothstep01(0.010f, 0.048f, zn) * smoothstep01(0.10f, 0.48f, n.z) * neck_safe;
+        const float lo_ra = g2((axn - 0.115f) / 0.024f, (yn - 1.182f) / 0.018f) * aw;
+        const float up_ch = smoothstep01(0.024f, 0.055f, axn) * (1.0f - smoothstep01(0.120f, 0.150f, axn)) *
+                            g2(0.0f, (yn - 1.385f) / 0.025f) * aw;
+        dz += (0.0020f * lo_ra + 0.0015f * up_ch);
+        dx += sgn * (0.0018f * lo_ra);
+      }
+      if (axn > 0.115f && axn < 0.195f) {
+        const float ax_y = smoothstep01(1.214f, 1.250f, yn) * (1.0f - smoothstep01(1.312f, 1.342f, yn));
+        if (ax_y > 1e-4f) {
+          const float w_ant = g2((axn - ((pr == 0u) ? 0.150f : 0.155f)) / 0.015f, (zn - ((pr == 0u) ? 0.017f : 0.025f)) / 0.018f) * ax_y;
+          const float w_pos = g2((axn - ((pr == 0u) ? 0.148f : 0.153f)) / 0.015f, (zn + 0.035f) / ((pr == 0u) ? 0.020f : 0.014f)) * ax_y;
+          dz += ((pr == 0u) ? 0.0086f : 0.0028f) * (w_ant - w_pos);
+          if (pr == 0u) {
+            const float w_vlt = g2((axn - 0.153f) / 0.017f, (zn + 0.008f) / 0.024f) * ax_y;
+            dx += sgn * (0.0038f * (w_ant + w_pos) + 0.0195f * w_vlt);
+            ax_pol_w[i] = clamp01(w_vlt + 0.60f * (w_ant + w_pos)) * youth_w;
+          } else {
+            dx += -sgn * 0.0038f * (w_ant + w_pos);
+            ax_pol_w[i] = clamp01(0.60f * (w_ant + w_pos)) * youth_w;
+          }
+        }
+        if (pr == 1u || pr == 2u) {
+          const float arm_hi = smoothstep01(1.220f, 1.258f, yn) * (1.0f - smoothstep01(1.318f, 1.352f, yn));
+          const float arm_m = (1.0f - smoothstep01(0.164f, 0.188f, axn)) * smoothstep01(0.118f, 0.138f, axn) *
+                              g2(0.0f, (zn + 0.008f) / 0.023f);
+          dx += sgn * (0.0310f * arm_hi * arm_m);
+          ax_pol_w[i] = std::max(ax_pol_w[i], clamp01(0.85f * arm_hi * arm_m) * youth_w);
+        }
+      }
+      if (dx != 0.0f || dz != 0.0f) {
+        pts_sat[i].x += dx * youth_w * st_scale;
+        pts_sat[i].z += dz * youth_w * st_scale;
+      }
+    }
+  }, 1024u);
+
+  for (int pass = 0; pass < 2; ++pass) {
+    std::vector<V3> nxt = pts_sat;
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        if (ax_pol_w[i] < 0.02f || is_cuff[i] || adj[i].empty()) continue;
+        V3 avg{0.0f, 0.0f, 0.0f};
+        for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
+        nxt[i] = pts_sat[i] + (avg * (1.0f / static_cast<float>(adj[i].size())) - pts_sat[i]) * (0.22f * ax_pol_w[i]);
+      }
+    }, 1024u);
+    pts_sat.swap(nxt);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // 1C/1D. `Adipose_TorsoSubcutaneous` + `Adipose_LimbsGluteal` viscoelastic standing SAT.
 //     Starts from the standing ANSUR II + Avsar/Westreich `p_anthro`, couples LIVE muscle
@@ -176,6 +257,12 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               refine_hannah_lower_body_and_glute_sat(
                   pts_sat, n_anthro, pr_clean, is_cuff, cuff_w, adj, st_scale, imf_shadow);
               n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
+              const float youth_h_w = (!is_male && age_y < 55.0f) ? (1.0f - smoothstep01(26.0f, 52.0f, age_y)) : 0.0f;
+              if (youth_h_w > 1e-4f) {
+                refine_hannah_thoracic_chest_wall_sat(
+                    pts_sat, n_anthro, pr_clean, is_cuff, adj, st_scale, youth_h_w);
+                n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
+              }
             }
             // Continuous 22 -> 95y geriatric torso, limbs & sarcopenia morph + BF/SMMI coupling
             // layered on top of Hannah's 22y 3D-OBJ youth baseline (strict 0.0000 mm delta at age <= 25y!).

@@ -20,6 +20,7 @@
 #include <numeric>
 
 #include "core/parallel_for.h"
+#include "render/implicit_sdf_clothing_detail.h"
 
 namespace bs::render {
 
@@ -779,24 +780,8 @@ inline Vec3 tetra_normal(const ImplicitScene& sc, Vec3 p, float h, uint64_t& ev,
 }
 
 // ---------------------------------------------------------------------------
-// Path A FK Helpers & Path B Temporary Local Mesh-to-SDF Lifter
+// Path B Temporary Local Mesh-to-SDF Lifter
 // ---------------------------------------------------------------------------
-
-struct Mat3 { Vec3 c0{1, 0, 0}, c1{0, 1, 0}, c2{0, 0, 1}; };
-inline Vec3 m3_v(const Mat3& m, Vec3 v) noexcept {
-  return {m.c0.x * v.x + m.c1.x * v.y + m.c2.x * v.z, m.c0.y * v.x + m.c1.y * v.y + m.c2.y * v.z, m.c0.z * v.x + m.c1.z * v.y + m.c2.z * v.z};
-}
-inline Mat3 m3_mul(const Mat3& a, const Mat3& b) noexcept { return {m3_v(a, b.c0), m3_v(a, b.c1), m3_v(a, b.c2)}; }
-inline Mat3 m3_euler(const std::array<float, 3>& d) noexcept {
-  const float cx = std::cos(d[0] * kDegToRad), sx = std::sin(d[0] * kDegToRad);
-  const float cy = std::cos(d[1] * kDegToRad), sy = std::sin(d[1] * kDegToRad);
-  const float cz = std::cos(d[2] * kDegToRad), sz = std::sin(d[2] * kDegToRad);
-  return m3_mul({{cz, sz, 0}, {0.0f - sz, cz, 0}, {0, 0, 1}},
-                m3_mul({{cy, 0, 0.0f - sy}, {0, 1, 0}, {sy, 0, cy}}, {{1, 0, 0}, {0, cx, sx}, {0, 0.0f - sx, cx}}));
-}
-struct JointXf { Vec3 pos{}; Mat3 rot{}; };
-inline Vec3 xf_pt(const JointXf& x, Vec3 l) noexcept { return v3_add(x.pos, m3_v(x.rot, l)); }
-inline float bend_rad(const std::array<float, 3>& d) noexcept { return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * kDegToRad; }
 
 inline void compute_prim_aabb(ImplicitPrimitive& pr) noexcept {
   const float pad = pr.blend_k + 0.005f; Vec3 mn{}, mx{};
@@ -1006,6 +991,12 @@ void smax_cubic(float a, float b, float k, float& out_d, float& out_h) noexcept 
 
 AnalyticHumanPose make_analytic_pose_preset(std::string_view preset_name, bool female, float height_m) noexcept {
   AnalyticHumanPose p{}; p.female = female; p.height_m = height_m; p.root_pos = {0.0f, height_m * 0.525f, 0.0f};
+  if (female) {
+    // Hannah Weber Moeller calibrated palette: warm sunlit fair skin, crisp white Lycra swimsuit, ash-honey blonde hair.
+    p.skin_albedo_linear = {0.68f, 0.48f, 0.39f};
+    p.garment_albedo_linear = {0.84f, 0.86f, 0.89f};
+    p.hair_albedo_linear = {0.58f, 0.44f, 0.25f};
+  }
   auto& e = p.joint_euler_deg;
   if (preset_name == "vertical_split" || preset_name == "hannah_vertical_split") {
     p.root_rot_deg = {124, 0, 0}; e[1] = {24, 0, 0}; e[2] = {12, 0, 0}; e[3] = {-30, 0, 0}; e[4] = {-24, 0, 0};
@@ -1025,147 +1016,8 @@ AnalyticHumanPose make_analytic_pose_preset(std::string_view preset_name, bool f
 
 ImplicitScene build_implicit_scene_analytic(const AnalyticHumanPose& pose) {
   const auto t0 = std::chrono::steady_clock::now();
-  ImplicitScene scene{};
-  const float sc = std::clamp(pose.height_m / 1.68f, 0.5f, 1.5f);
-  const float hip_w = (pose.female ? 0.096f : 0.088f) * sc, sh_w = (pose.female ? 0.168f : 0.195f) * sc;
-  constexpr int kPar[kImplicitRigJointCount] = {-1, 0, 1, 2, 3, 4, 2, 2, 6, 7, 8, 9, 10, 11, 0, 0, 14, 15, 16, 17};
-  const Vec3 loff[kImplicitRigJointCount] = {
-      {0, 0, 0}, {0, 0.095f * sc, 0}, {0, 0.165f * sc, 0}, {0, 0.235f * sc, 0.005f * sc}, {0, 0.095f * sc, 0.008f * sc},
-      {0, -0.025f * sc, 0.032f * sc}, {0.0f - sh_w * 0.45f, 0.200f * sc, -0.010f * sc}, {sh_w * 0.45f, 0.200f * sc, -0.010f * sc},
-      {0.0f - sh_w * 0.55f, -0.012f * sc, 0}, {sh_w * 0.55f, -0.012f * sc, 0}, {0, -0.285f * sc, 0}, {0, -0.285f * sc, 0},
-      {0, -0.245f * sc, 0}, {0, -0.245f * sc, 0}, {0.0f - hip_w, -0.055f * sc, 0}, {hip_w, -0.055f * sc, 0},
-      {0, -0.415f * sc, 0}, {0, -0.415f * sc, 0}, {0, -0.395f * sc, 0}, {0, -0.395f * sc, 0}};
-  std::array<JointXf, kImplicitRigJointCount> xf{};
-  xf[0] = {to_v3(pose.root_pos), m3_euler(pose.root_rot_deg)};
-  for (uint32_t j = 1u; j < kImplicitRigJointCount; ++j) {
-    const auto& pj = xf[static_cast<size_t>(kPar[j])];
-    xf[j] = {xf_pt(pj, loff[j]), m3_mul(pj.rot, m3_euler(pose.joint_euler_deg[j]))};
-  }
-  const Vec3 skin_alb = to_v3(pose.skin_albedo_linear), gar_alb = pose.include_swimsuit ? to_v3(pose.garment_albedo_linear) : skin_alb;
-  const uint32_t skin_m = static_cast<uint32_t>(bs::anatomy::BoneMaterialKind::HumanSkin);
-  const uint32_t gar_m = pose.include_swimsuit ? static_cast<uint32_t>(bs::anatomy::BoneMaterialKind::ModestyGarment) : skin_m;
-  const float gar_r = pose.include_swimsuit ? 0.68f : 0.45f, gar_s = pose.include_swimsuit ? 0.10f : 1.0f;
-
-  auto add_cone = [&](Vec3 a, Vec3 b, float ra, float rb, float bk, Vec3 alb, float rgh, float sss, uint32_t mid) {
-    ImplicitPrimitive pr{}; pr.kind = ImplicitPrimitiveKind::RoundedCone; pr.p0 = to_arr3(a); pr.p1 = to_arr3(b);
-    pr.r0 = ra; pr.r1 = rb; pr.blend_k = bk; pr.albedo_linear = to_arr3(alb); pr.roughness = rgh;
-    pr.sss_strength = sss; pr.clearcoat = (mid == skin_m) ? 0.14f : 0.04f; pr.mat_id = mid;
-    scene.primitives.push_back(pr);
-  };
-  auto add_ellip = [&](Vec3 c, const Mat3& rot, Vec3 rad, float bk, Vec3 alb, float rgh, float sss, uint32_t mid,
-                       bool sup = false, float e1 = 1.0f, float e2 = 1.0f) {
-    ImplicitPrimitive pr{}; pr.kind = sup ? ImplicitPrimitiveKind::SuperEllipsoid : ImplicitPrimitiveKind::Ellipsoid;
-    pr.p0 = to_arr3(c); pr.p1 = to_arr3(rad); pr.axis_x = to_arr3(rot.c0); pr.axis_y = to_arr3(rot.c1); pr.axis_z = to_arr3(rot.c2);
-    pr.e1 = e1; pr.e2 = e2; pr.blend_k = bk; pr.albedo_linear = to_arr3(alb); pr.roughness = rgh;
-    pr.sss_strength = sss; pr.clearcoat = (mid == skin_m) ? 0.14f : 0.04f; pr.mat_id = mid;
-    scene.primitives.push_back(pr);
-  };
-
-  // Pose-adaptive C2 blend radii eliminate joint self-folding/creases even in 180-deg vertical split!
-  const float kh_l = (0.036f + 0.024f * std::sin(0.5f * std::min(kPi, bend_rad(pose.joint_euler_deg[14])))) * sc;
-  const float kh_r = (0.036f + 0.024f * std::sin(0.5f * std::min(kPi, bend_rad(pose.joint_euler_deg[15])))) * sc;
-  const float ks_l = (0.030f + 0.016f * std::sin(0.5f * std::min(kPi, bend_rad(pose.joint_euler_deg[8])))) * sc;
-  const float ks_r = (0.030f + 0.016f * std::sin(0.5f * std::min(kPi, bend_rad(pose.joint_euler_deg[9])))) * sc;
-  const float ka_l = (0.016f + 0.010f * std::sin(0.5f * std::min(kPi, bend_rad(pose.joint_euler_deg[18])))) * sc;
-  const float ka_r = (0.016f + 0.010f * std::sin(0.5f * std::min(kPi, bend_rad(pose.joint_euler_deg[19])))) * sc;
-
-  add_ellip(xf_pt(xf[0], {0, 0.005f * sc, 0}), xf[0].rot, {(pose.female ? 0.155f : 0.145f) * sc, 0.105f * sc, 0.105f * sc}, 0.032f * sc, gar_alb, gar_r, gar_s, gar_m);
-  for (float sgn : {-1.0f, 1.0f}) {
-    add_ellip(xf_pt(xf[0], {sgn * 0.068f * sc, -0.025f * sc, -0.056f * sc}), xf[0].rot,
-              {(pose.female ? 0.088f : 0.078f) * sc, 0.090f * sc, (pose.female ? 0.088f : 0.074f) * sc}, 0.044f * sc, gar_alb, gar_r, gar_s, gar_m);
-  }
-  add_cone(xf[0].pos, xf[2].pos, (pose.female ? 0.106f : 0.118f) * sc, (pose.female ? 0.120f : 0.136f) * sc, 0.042f * sc, gar_alb, gar_r, gar_s, gar_m);
-  add_ellip(xf_pt(xf[2], {0, 0.095f * sc, 0.005f * sc}), xf[2].rot, {(pose.female ? 0.148f : 0.172f) * sc, 0.155f * sc, (pose.female ? 0.104f : 0.116f) * sc},
-            0.042f * sc, gar_alb, gar_r, gar_s, gar_m, true, 0.85f, 0.88f);
-  if (pose.female) {
-    for (float sgn : {-1.0f, 1.0f})
-      add_ellip(xf_pt(xf[2], {sgn * 0.076f * sc, 0.090f * sc, 0.088f * sc}), xf[2].rot, {0.066f * sc, 0.062f * sc, 0.058f * sc}, 0.032f * sc, gar_alb, gar_r, gar_s, gar_m);
-  }
-  add_cone(xf_pt(xf[2], {0.0f - sh_w * 0.82f, 0.195f * sc, -0.005f * sc}), xf_pt(xf[2], {sh_w * 0.82f, 0.195f * sc, -0.005f * sc}),
-           0.046f * sc, 0.046f * sc, 0.036f * sc, skin_alb, 0.45f, 1.0f, skin_m);
-  add_cone(xf_pt(xf[2], {0, 0.215f * sc, 0}), xf_pt(xf[4], {0, 0.015f * sc, -0.005f * sc}), 0.050f * sc, 0.044f * sc, 0.026f * sc, skin_alb, 0.45f, 1.0f, skin_m);
-  add_ellip(xf_pt(xf[4], {0, 0.082f * sc, 0.005f * sc}), xf[4].rot, {0.076f * sc, 0.096f * sc, 0.090f * sc}, 0.022f * sc, skin_alb, 0.43f, 1.0f, skin_m);
-  add_ellip(xf_pt(xf[4], {0, 0.018f * sc, 0.032f * sc}), xf[4].rot, {0.052f * sc, 0.048f * sc, 0.056f * sc}, 0.022f * sc, skin_alb, 0.43f, 1.0f, skin_m);
-  add_cone(xf_pt(xf[4], {0, 0.068f * sc, 0.082f * sc}), xf_pt(xf[4], {0, 0.045f * sc, 0.104f * sc}), 0.011f * sc, 0.013f * sc, 0.012f * sc, skin_alb, 0.40f, 1.0f, skin_m);
-  add_ellip(xf_pt(xf[4], {0, 0.022f * sc, 0.086f * sc}), xf[4].rot, {0.022f * sc, 0.0085f * sc, 0.012f * sc}, 0.007f * sc,
-            {0.72f, 0.34f, 0.36f}, 0.24f, 1.0f, static_cast<uint32_t>(bs::anatomy::BoneMaterialKind::LipMucosa));
-  for (float sgn : {-1.0f, 1.0f}) {
-    ImplicitPrimitive ear{}; ear.kind = ImplicitPrimitiveKind::Torus;
-    ear.p0 = to_arr3(xf_pt(xf[4], {sgn * 0.075f * sc, 0.060f * sc, -0.005f * sc}));
-    ear.axis_x = to_arr3(xf[4].rot.c2); ear.axis_y = to_arr3(xf[4].rot.c0); ear.axis_z = to_arr3(xf[4].rot.c1);
-    ear.r0 = 0.017f * sc; ear.r1 = 0.007f * sc; ear.blend_k = 0.010f * sc;
-    ear.albedo_linear = to_arr3(skin_alb); ear.roughness = 0.44f; ear.sss_strength = 1.0f; ear.clearcoat = 0.14f; ear.mat_id = skin_m;
-    scene.primitives.push_back(ear);
-  }
-  if (pose.include_eyes) {
-    for (float sgn : {-1.0f, 1.0f}) {
-      ImplicitPrimitive orb{}; orb.kind = ImplicitPrimitiveKind::Sphere; orb.blend_op = ImplicitBlendOp::SmoothSubtract;
-      orb.p0 = to_arr3(xf_pt(xf[4], {sgn * 0.031f * sc, 0.072f * sc, 0.078f * sc})); orb.r0 = 0.015f * sc; orb.blend_k = 0.008f * sc;
-      scene.primitives.push_back(orb);
-      ImplicitEye eye{}; eye.center = to_arr3(xf_pt(xf[4], {sgn * 0.031f * sc, 0.072f * sc, 0.072f * sc}));
-      eye.gaze_dir = to_arr3(v3_norm(xf[4].rot.c2)); eye.up_dir = to_arr3(v3_norm(xf[4].rot.c1));
-      eye.sclera_radius = 0.012f * sc; eye.cornea_radius = 0.0078f * sc; eye.cornea_offset = 0.0052f * sc;
-      eye.iris_radius = 0.0058f * sc; eye.pupil_radius = 0.0020f * sc;
-      scene.eyes.push_back(eye);
-    }
-  }
-  for (int side = 0; side < 2; ++side) {
-    const uint32_t j_ua = side ? 9u : 8u, j_fa = side ? 11u : 10u, j_hd = side ? 13u : 12u;
-    const float ksh = side ? ks_r : ks_l;
-    add_ellip(xf[j_ua].pos, xf[j_ua].rot, {0.048f * sc, 0.052f * sc, 0.048f * sc}, ksh, skin_alb, 0.45f, 1.0f, skin_m);
-    add_cone(xf[j_ua].pos, xf[j_fa].pos, (pose.female ? 0.042f : 0.048f) * sc, (pose.female ? 0.034f : 0.038f) * sc, ksh, skin_alb, 0.45f, 1.0f, skin_m);
-    add_cone(xf[j_fa].pos, xf[j_hd].pos, (pose.female ? 0.035f : 0.040f) * sc, (pose.female ? 0.024f : 0.028f) * sc, 0.022f * sc, skin_alb, 0.45f, 1.0f, skin_m);
-    add_ellip(xf_pt(xf[j_hd], {0, -0.055f * sc, 0}), xf[j_hd].rot, {0.032f * sc, 0.062f * sc, 0.015f * sc}, 0.014f * sc, skin_alb, 0.44f, 1.0f, skin_m);
-
-    const uint32_t j_th = side ? 15u : 14u, j_ll = side ? 17u : 16u, j_ft = side ? 19u : 18u;
-    const float kh = side ? kh_r : kh_l, ka = side ? ka_r : ka_l;
-    add_cone(xf[j_th].pos, xf[j_ll].pos, (pose.female ? 0.084f : 0.080f) * sc, (pose.female ? 0.052f : 0.054f) * sc, kh, skin_alb, 0.45f, 1.0f, skin_m);
-    add_ellip(xf_pt(xf[j_ll], {0, 0, 0.010f * sc}), xf[j_ll].rot, {0.048f * sc, 0.050f * sc, 0.050f * sc}, 0.022f * sc, skin_alb, 0.45f, 1.0f, skin_m);
-    add_cone(xf[j_ll].pos, xf[j_ft].pos, (pose.female ? 0.054f : 0.056f) * sc, 0.032f * sc, 0.024f * sc, skin_alb, 0.45f, 1.0f, skin_m);
-    add_cone(xf_pt(xf[j_ft], {0, -0.042f * sc, -0.024f * sc}), xf_pt(xf[j_ft], {0, -0.046f * sc, 0.145f * sc}),
-             0.031f * sc, 0.022f * sc, ka, skin_alb, 0.46f, 1.0f, skin_m);
-  }
-  // Gravity-draped zero-triangle procedural hair curves anchored cleanly on the cranial scalp dome!
-  if (pose.include_hair) {
-    const Vec3 head_c = xf_pt(xf[4], {0.0f, 0.082f * sc, 0.005f * sc});
-    constexpr int kStrands = 72, kSegs = 6;
-    for (int s = 0; s < kStrands; ++s) {
-      const float fi = (static_cast<float>(s) + 0.5f) / static_cast<float>(kStrands);
-      const float phi = fi * 2.0f * kPi * 7.0f;
-      const float elev = 0.25f + 0.72f * fi;  // Upper-posterior scalp dome
-      const Vec3 loc_dir{std::sin(phi) * std::sqrt(std::max(0.0f, 1.0f - elev * elev)), elev,
-                         std::cos(phi) * std::sqrt(std::max(0.0f, 1.0f - elev * elev))};
-      if (loc_dir.z > 0.35f && loc_dir.y < 0.72f) continue;  // Keep face & eyes clear!
-      const Vec3 root_loc{loc_dir.x * 0.077f * sc, 0.082f * sc + loc_dir.y * 0.097f * sc, 0.005f * sc + loc_dir.z * 0.091f * sc};
-      const Vec3 root_w = xf_pt(xf[4], root_loc);
-      const Vec3 out_w = v3_norm(v3_sub(root_w, head_c));
-      auto pt_at = [&](float u) -> Vec3 {
-        const Vec3 flow = v3_add(v3_scale(out_w, (0.015f + 0.025f * u) * sc), {0.0f, (0.0f - 0.16f * u * u) * sc, 0.0f});
-        const float wave = std::sin(u * 6.0f + phi) * 0.006f * u * sc;
-        return v3_add(v3_add(root_w, flow), {wave, 0.0f, wave * 0.5f});
-      };
-      for (int k = 0; k < kSegs; ++k) {
-        const float u0 = static_cast<float>(k) / kSegs, u1 = static_cast<float>(k + 1) / kSegs;
-        ImplicitHairSegment hs{}; hs.p0 = to_arr3(pt_at(u0)); hs.p1 = to_arr3(pt_at(u1));
-        hs.r0 = 0.0026f * sc * (1.0f - 0.42f * u0); hs.r1 = 0.0026f * sc * (1.0f - 0.42f * u1);
-        hs.ao0 = 0.42f + 0.50f * u0; hs.ao1 = 0.42f + 0.50f * u1;
-        hs.albedo_linear = pose.hair_albedo_linear; hs.roughness = 0.26f;
-        scene.hair_segments.push_back(hs);
-      }
-    }
-  }
-  if (pose.ground_to_floor && !scene.primitives.empty()) {
-    float min_y = 1e30f;
-    for (auto& pr : scene.primitives) { compute_prim_aabb(pr); min_y = std::min(min_y, pr.bmin[1] + pr.blend_k + 0.005f); }
-    const float dy = pose.floor_y_m - min_y;
-    for (auto& pr : scene.primitives) {
-      pr.p0[1] += dy;
-      if (pr.kind == ImplicitPrimitiveKind::Capsule || pr.kind == ImplicitPrimitiveKind::RoundedCone) pr.p1[1] += dy;
-    }
-    for (auto& e : scene.eyes) e.center[1] += dy;
-    for (auto& h : scene.hair_segments) { h.p0[1] += dy; h.p1[1] += dy; }
-  }
-  finalize_implicit_scene(scene);
+  ImplicitScene scene =
+      sdf_detail::build_analytic_scene_styled(pose, sdf_detail::AnalyticGarmentStyle::HannahWhiteSwimsuit);
   scene.build_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   return scene;
 }

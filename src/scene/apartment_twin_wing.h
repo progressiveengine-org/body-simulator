@@ -1065,4 +1065,232 @@ inline void append_twin_wing_furniture(ApartmentMeshBuilder& mb) {
   append_sculpted_potted_plant(mb, 16.55f, fy, 6.20f, 0.88f, true, kTerracottaPot);
 }
 
+// ============================================================================
+// 9. Sunlit West Balcony Folding Bistro Set & Terracotta Railing Planters
+// ============================================================================
+
+/// Sleek Scandinavian slatted oiled-oak folding bistro table with scissor X-legs,
+/// brushed-brass pivot bolts, dark steel foot glides, and morning coffee still-life.
+inline void append_balcony_folding_bistro_table(ApartmentMeshBuilder& mb,
+                                                float cx,
+                                                float deck_y,
+                                                float cz) {
+  using namespace apartment_mat;
+  const float top_h = 0.796f;  // World y_top = -0.016 + 0.796 = 0.780 m (crisp above W1 sill)
+  const float y_top = deck_y + top_h;
+  const float hw = 0.230f;     // 0.46 m wide along X
+  const float hl = 0.310f;     // 0.62 m long along Z
+  const float slat_t = 0.020f;
+
+  // Seven individual beveled oiled-oak tabletop slats with crisp 11 mm sunlight gaps.
+  constexpr int kSlats = 7;
+  const float slat_w = 0.056f;
+  const float pitch = (2.0f * hw - slat_w) / static_cast<float>(kSlats - 1);
+  for (int i = 0; i < kSlats; ++i) {
+    const float sx0 = (cx - hw) + static_cast<float>(i) * pitch;
+    mb.add_rounded_box(sx0, y_top - slat_t, cz - hl, sx0 + slat_w, y_top, cz + hl,
+                       0.005f, 0.003f, 2, kTurnedOakWood, 0.24f + 0.03f * static_cast<float>(i % 3), 240u);
+  }
+  // Underside cross cleats & longitudinal folding hinge rails supporting the slats.
+  for (float oz : {-0.230f, 0.230f}) {
+    mb.add_box(cx - hw + 0.020f, y_top - slat_t - 0.026f, cz + oz - 0.018f,
+               cx + hw - 0.020f, y_top - slat_t, cz + oz + 0.018f, kTurnedOakWood, 0.22f, 224u);
+  }
+  for (float ox : {-0.175f, 0.175f}) {
+    mb.add_box(cx + ox - 0.014f, y_top - slat_t - 0.044f, cz - 0.235f,
+               cx + ox + 0.014f, y_top - slat_t - 0.024f, cz + 0.235f, kTurnedOakWood, 0.22f, 222u);
+  }
+
+  // Folding X-frame oiled-oak scissor legs on North & South ends with brass pivot rivets.
+  const float y_piv = deck_y + 0.375f;
+  const float y_leg_top = y_top - slat_t - 0.034f;
+  for (float end_z : {-0.232f, 0.232f}) {
+    const float pz = cz + end_z;
+    for (float sg : {-1.0f, 1.0f}) {
+      const float x_bot = cx + sg * 0.205f;
+      const float x_top = cx - sg * 0.185f;
+      const float z_off = (sg > 0.0f) ? 0.014f : -0.014f;
+      const F3 p0{x_bot, deck_y + 0.014f, pz + z_off};
+      const F3 p1{x_top, y_leg_top, pz + z_off};
+      const F3 ax_u = norm3(sub3(p1, p0));
+      const F3 ax_f{0.0f, 0.0f, 1.0f};
+      const F3 ax_r = norm3(cross3(ax_u, ax_f));
+      const float leg_len = len3(sub3(p1, p0));
+      mb.add_oriented_box(p0, ax_r, ax_u, ax_f, -0.016f, 0.0f, -0.011f, 0.016f, leg_len, 0.011f,
+                          kTurnedOakWood, 0.24f, 232u);
+      // Matte charcoal rubber/steel foot glide seated cleanly on the oak deck slats.
+      mb.add_rounded_box(x_bot - 0.018f, deck_y, pz + z_off - 0.014f,
+                         x_bot + 0.018f, deck_y + 0.018f, pz + z_off + 0.014f,
+                         0.004f, 0.002f, 2, kDarkAnodizedMetal, 0.28f, 214u);
+    }
+    // Satin-brass center folding scissor pivot bolt through both crossing X-struts.
+    mb.add_lathe_oriented({cx, y_piv, pz}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f},
+                          {{-0.030f, 0.0f, 0.0f}, {-0.030f, 0.0085f, 0.0085f},
+                           {0.030f, 0.0085f, 0.0085f}, {0.030f, 0.0f, 0.0f}},
+                          12, kBrushedChromeBrass, 0.24f, 246u);
+  }
+  // Longitudinal turned oak stretcher rails tying the folding scissor legs rigid.
+  for (float ox : {-0.132f, 0.132f}) {
+    mb.add_tube_path({{cx + ox, deck_y + 0.155f, cz - 0.232f}, {cx + ox, deck_y + 0.155f, cz + 0.232f}},
+                     0.0115f, 10, kTurnedOakWood, 0.26f, 226u);
+  }
+
+  // Morning terrace coffee still-life on the bistro tabletop (visible cleanly above W1 sill!).
+  // 1. Hand-thrown glazed ceramic coffee carafe/pot with lid finial & curved handle.
+  const float px = cx - 0.045f, pz = cz - 0.095f;
+  mb.add_elliptical_lathe_closed(
+      px, pz,
+      {{y_top, 0.0f, 0.0f}, {y_top, 0.046f, 0.046f}, {y_top + 0.052f, 0.058f, 0.058f},
+       {y_top + 0.118f, 0.046f, 0.046f}, {y_top + 0.148f, 0.036f, 0.036f},
+       {y_top + 0.160f, 0.040f, 0.040f}, {y_top + 0.166f, 0.034f, 0.034f},
+       {y_top + 0.178f, 0.013f, 0.013f}, {y_top + 0.184f, 0.0f, 0.0f}},
+      22, kGlazedPorcelain, 0.88f, 246u);
+  mb.add_tapered_tube_path({{px + 0.038f, y_top + 0.136f, pz}, {px + 0.072f, y_top + 0.124f, pz},
+                            {px + 0.076f, y_top + 0.072f, pz}, {px + 0.054f, y_top + 0.046f, pz}},
+                           {0.0062f, 0.0056f, 0.0056f, 0.0064f}, 8, kGlazedPorcelain, 0.88f, 242u);
+  mb.add_tapered_tube_path({{px - 0.042f, y_top + 0.118f, pz}, {px - 0.068f, y_top + 0.144f, pz}},
+                           {0.0080f, 0.0050f}, 8, kGlazedPorcelain, 0.88f, 244u);
+  // 2. Morning stoneware coffee mug with coffee meniscus on oak coaster + folded linen napkin.
+  microprops::append_coffee_mug_with_meniscus(mb, cx + 0.068f, y_top, cz + 0.072f, 0.86f, 0.55f, true);
+  mb.add_rounded_box(cx - 0.115f, y_top, cz + 0.055f, cx - 0.015f, y_top + 0.010f, cz + 0.215f,
+                     0.008f, 0.0025f, 2, kLinenFabric, 0.44f, 240u);
+}
+
+/// Sleek angled slatted oiled-oak Scandinavian folding bistro chair with scissor legs,
+/// brass pivot pins, 5 slatted seat boards & 3 gently reclined slatted backrest rails.
+inline void append_balcony_folding_bistro_chair(ApartmentMeshBuilder& mb,
+                                                float cx,
+                                                float deck_y,
+                                                float cz,
+                                                float yaw_rad) {
+  using namespace apartment_mat;
+  const float cy = std::cos(yaw_rad), sy = std::sin(yaw_rad);
+  const F3 rx{cy, 0.0f, -sy}, uy{0.0f, 1.0f, 0.0f}, fz{sy, 0.0f, cy};
+  const F3 orig{cx, deck_y, cz};
+  auto pt = [&](float lx, float ly, float lz) -> F3 {
+    return add3(orig, add3(mul3(rx, lx), add3(mul3(uy, ly), mul3(fz, lz))));
+  };
+  auto add_strut = [&](const F3& p0, const F3& p1, float half_x, float half_z, float u_wood) {
+    const F3 ax_u = norm3(sub3(p1, p0));
+    const F3 ax_r = rx;
+    const F3 ax_f = norm3(cross3(ax_r, ax_u));
+    const float len = len3(sub3(p1, p0));
+    mb.add_oriented_box(p0, ax_r, ax_u, ax_f, -half_x, 0.0f, -half_z, half_x, len, half_z,
+                        kTurnedOakWood, u_wood, 234u);
+  };
+
+  // Continuous rear-leg-to-backrest folding stiles + crossing angled front legs + brass pivots.
+  for (float sx : {-0.175f, 0.175f}) {
+    const float sgn = (sx >= 0.0f) ? 1.0f : -1.0f;
+    // Main stile runs from front-floor to upper reclined backrest crown (y = deck_y + 0.920 m).
+    const F3 b_foot = pt(sx, 0.012f, 0.175f);
+    const F3 b_knee = pt(sx, 0.450f, -0.025f);
+    const F3 b_top  = pt(sx, 0.920f, -0.220f);
+    add_strut(b_foot, b_knee, 0.013f, 0.016f, 0.24f);
+    add_strut(b_knee, b_top,  0.013f, 0.016f, 0.26f);
+    // Folding crossing leg runs from rear-floor forward to front seat rail.
+    const float fx_leg = sx + sgn * 0.022f;
+    const F3 f_foot = pt(fx_leg, 0.012f, -0.170f);
+    const F3 f_top  = pt(fx_leg, 0.448f,  0.165f);
+    add_strut(f_foot, f_top, 0.012f, 0.015f, 0.24f);
+    // Dark steel foot glides flush on balcony oak slats.
+    mb.add_oriented_box(pt(sx, 0.0f, 0.175f), rx, uy, fz, -0.015f, 0.0f, -0.018f, 0.015f, 0.016f, 0.018f,
+                        kDarkAnodizedMetal, 0.28f, 214u);
+    mb.add_oriented_box(pt(fx_leg, 0.0f, -0.170f), rx, uy, fz, -0.014f, 0.0f, -0.017f, 0.014f, 0.016f, 0.017f,
+                        kDarkAnodizedMetal, 0.28f, 214u);
+    // Satin-brass scissor pivot pin where legs cross (`ly ~ 0.275, lz ~ 0.055`).
+    mb.add_lathe_oriented(pt(sx + sgn * 0.011f, 0.278f, 0.052f), fz, rx, uy,
+                          {{-0.024f, 0.0f, 0.0f}, {-0.024f, 0.0075f, 0.0075f},
+                           {0.024f, 0.0075f, 0.0075f}, {0.024f, 0.0f, 0.0f}},
+                          10, kBrushedChromeBrass, 0.24f, 246u);
+    // Horizontal side seat-support cleats.
+    mb.add_oriented_box(orig, rx, uy, fz, sx - 0.012f, 0.422f, -0.160f, sx + 0.012f, 0.448f, 0.170f,
+                        kTurnedOakWood, 0.22f, 226u);
+  }
+  // Turned oak cross stretchers stabilizing front & rear legs.
+  mb.add_tube_path({pt(-0.175f, 0.145f,  0.115f), pt(0.175f, 0.145f,  0.115f)}, 0.010f, 8, kTurnedOakWood, 0.24f, 224u);
+  mb.add_tube_path({pt(-0.195f, 0.145f, -0.085f), pt(0.195f, 0.145f, -0.085f)}, 0.010f, 8, kTurnedOakWood, 0.24f, 224u);
+  mb.add_tube_path({pt(-0.175f, 0.435f, -0.145f), pt(0.175f, 0.435f, -0.145f)}, 0.011f, 8, kTurnedOakWood, 0.24f, 226u);
+
+  // Five individual oiled-oak seat slats with crisp daylight gaps (`ly = 0.448..0.466`).
+  for (int i = 0; i < 5; ++i) {
+    const float lz0 = -0.148f + static_cast<float>(i) * 0.064f;
+    mb.add_oriented_box(orig, rx, uy, fz, -0.184f, 0.448f, lz0, 0.184f, 0.466f, lz0 + 0.050f,
+                        kTurnedOakWood, 0.24f + 0.03f * static_cast<float>(i % 2), 240u);
+  }
+
+  // Three reclined oiled-oak backrest slats aligned smoothly along the rear backrest stiles.
+  const F3 bk_u = norm3(sub3(pt(0.0f, 0.920f, -0.220f), pt(0.0f, 0.450f, -0.025f)));
+  const F3 bk_f = norm3(cross3(rx, bk_u));
+  for (int s = 0; s < 3; ++s) {
+    const float frac = 0.42f + static_cast<float>(s) * 0.255f;
+    const F3 bc = pt(0.0f, 0.450f + 0.470f * frac, -0.025f - 0.195f * frac);
+    mb.add_oriented_box(bc, rx, bk_u, bk_f, -0.192f, -0.038f, 0.008f, 0.192f, 0.038f, 0.024f,
+                        kTurnedOakWood, 0.25f + 0.03f * static_cast<float>(s % 2), 242u);
+  }
+}
+
+/// Matte-charcoal steel J-bracket cradle hooking cleanly over the West balcony oak handrail
+/// (strictly clear of the handrail & pickets) holding a watertight terracotta lavender/olive planter.
+inline void append_balcony_railing_bracket_planter(ApartmentMeshBuilder& mb,
+                                                   float x_rail_inner,
+                                                   float y_rail_top,
+                                                   float cz,
+                                                   float len_z,
+                                                   int variant) {
+  using namespace apartment_mat;
+  const float x_out0 = x_rail_inner - 0.084f;
+  const float x_out1 = x_rail_inner - 0.072f;
+  const float x_in0 = x_rail_inner + 0.006f;
+  const float x_in1 = x_rail_inner + 0.018f;
+  const float y_cradle = y_rail_top - 0.210f;
+
+  // Twin matte-charcoal powder-coated steel J-brackets cradling the terracotta trough.
+  for (float sg : {-1.0f, 1.0f}) {
+    const float bz = cz + sg * (len_z * 0.30f);
+    mb.add_box(x_out0, y_rail_top - 0.080f, bz - 0.012f, x_out1, y_rail_top + 0.014f, bz + 0.012f,
+               kDarkAnodizedMetal, 0.28f, 224u);
+    mb.add_box(x_out0, y_rail_top + 0.003f, bz - 0.012f, x_in1, y_rail_top + 0.015f, bz + 0.012f,
+               kDarkAnodizedMetal, 0.28f, 232u);
+    mb.add_box(x_in0, y_cradle - 0.012f, bz - 0.012f, x_in1, y_rail_top + 0.003f, bz + 0.012f,
+               kDarkAnodizedMetal, 0.28f, 224u);
+    mb.add_box(x_in0, y_cradle - 0.012f, bz - 0.012f, x_in1 + 0.218f, y_cradle, bz + 0.012f,
+               kDarkAnodizedMetal, 0.28f, 220u);
+    mb.add_box(x_in1 + 0.206f, y_cradle, bz - 0.012f, x_in1 + 0.218f, y_cradle + 0.055f, bz + 0.012f,
+               kDarkAnodizedMetal, 0.28f, 224u);
+  }
+  botanical::append_mediterranean_balcony_planter(
+      mb, x_rail_inner + 0.125f, y_cradle, cz, 0.205f, len_z, 0.195f, variant);
+}
+
+/// Builds a standalone strictly watertight (`open_edges == 0`) West balcony bistro & terracotta
+/// planter prop mesh translated cleanly into canonical West balcony exterior coordinates
+/// (`x in [-1.57, -0.20]`, deck `y = -0.016 m`, `z in [0.95, 3.05]`), strictly clear of the
+/// West apartment exterior wall (`x >= 0.0`), balcony guardrail (`x = -1.545..-1.480`),
+/// exterior bench (`x <= -0.86, y <= 0.80`), and south herb planter (`z >= 2.76, x <= -0.96`).
+inline bs::anatomy::ProceduralBoneMesh build_west_balcony_bistro_mesh() {
+  ApartmentMeshBuilder mb;
+  mb.init("APT:WEST_BALCONY_BISTRO", "Apt_WestBalconyBistroProps", MatKind::ClothLayer0Cotton, 120.0f);
+  // Build inside positive builder space so `push_vertex` never clamps negative balcony X/Y,
+  // then rigidly translate into exact West balcony coordinates (`open_edges == 0` preserved!).
+  constexpr float kShiftX = 2.20f;
+  constexpr float kShiftY = 0.20f;
+  constexpr float kDeckY = -0.016f;
+  constexpr float kRailInnerX = -1.480f;
+  constexpr float kRailTopY = 1.052f;
+
+  append_balcony_folding_bistro_table(mb, -0.54f + kShiftX, kDeckY + kShiftY, 2.00f);
+  append_balcony_folding_bistro_chair(mb, -0.52f + kShiftX, kDeckY + kShiftY, 1.24f, 0.34f);
+  append_balcony_folding_bistro_chair(mb, -0.52f + kShiftX, kDeckY + kShiftY, 2.76f, kPi - 0.38f);
+  append_balcony_railing_bracket_planter(mb, kRailInnerX + kShiftX, kRailTopY + kShiftY, 1.70f, 0.46f, 0);
+  append_balcony_railing_bracket_planter(mb, kRailInnerX + kShiftX, kRailTopY + kShiftY, 2.48f, 0.42f, 1);
+
+  const size_t nv = mb.mesh.positions.size() / 3u;
+  for (size_t i = 0u; i < nv; ++i) {
+    mb.mesh.positions[i * 3u + 0u] -= kShiftX;
+    mb.mesh.positions[i * 3u + 1u] -= kShiftY;
+  }
+  return std::move(mb.mesh);
+}
+
 }  // namespace bs::scene::detail::twin

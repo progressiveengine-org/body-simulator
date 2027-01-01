@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "core/parallel_for.h"
+#include "render/implicit_sdf_clothing_detail.h"
 #include "render/pathtracer/pt_math_bvh.h"
 
 namespace bs::render {
@@ -690,7 +691,7 @@ inline V3 eval_hero_shadow_transmittance(
       ++sdf_evals;
       const float d = eval_hero_solid_sdf(scene, arr_from_v3(r.orig + r.dir * t), nullptr, false, false);
       if (d < 1.2e-4f) return {0.0f, 0.0f, 0.0f};
-      t += std::max(4.0e-4f, d * 1.25f);
+      t += (t < 0.030f) ? std::max(2.0e-4f, d * 0.92f) : std::max(4.0e-4f, d * 1.25f);
     }
   }
 
@@ -917,9 +918,10 @@ inline bool trace_hero_sdf_random_walk_sss(
 // ---------------------------------------------------------------------------
 
 // Aligns zero-triangle SDF surface props with Hannah's warm sunlit athletic skin, deeper steel-blue-grey
-// iris + upper-lid contact shadow, and organic follicular hairline/scalp root depth.
+// iris + upper-lid contact shadow, micro-ribbed white Lycra/cotton garment sheen, and scalp root depth.
 inline void apply_hero_zero_tri_shading_polish(
-    const HeroTraceHit& hhit, const HitInfo& hit, const ImplicitHeroRenderOptions& opt, SurfaceProps& sp) noexcept {
+    const HeroTraceHit& hhit, const HitInfo& hit, const V3& wo,
+    const ImplicitHeroRenderOptions& opt, SurfaceProps& sp) noexcept {
   using M = bs::anatomy::BoneMaterialKind;
   const M m = static_cast<M>(hit.mat_id);
   if (hhit.layer == ImplicitHeroLayerId::Eye && (m == M::IrisBlue || m == M::ScleraCornea)) {
@@ -957,6 +959,24 @@ inline void apply_hero_zero_tri_shading_polish(
       sp.albedo = pt_detail::clamp_v3(sp.albedo * pt_detail::lerp3({1.0f, 1.0f, 1.0f}, {1.005f, 0.965f, 0.915f}, youth_w * non_lip) *
                                       pt_detail::lerp3({1.0f, 1.0f, 1.0f}, {0.93f, 0.90f, 0.85f}, hairline_w * 0.36f * youth_w), 0.004f, 0.95f);
     }
+    return;
+  }
+  if (hhit.layer == ImplicitHeroLayerId::Garment && sp.cls == BsdfClass::ClothCharlie) {
+    // Separated SDF garment: genuine micro-ribbed white Lycra/cotton sheen + weave bump + edge grazing sheen!
+    sdf_detail::HeroGarmentMaterialIn gin{arr_from_v3(hit.pos), arr_from_v3(hit.n_geom), arr_from_v3(hit.n_shade),
+                                          arr_from_v3(wo), hit.mat_id, hit.ao, hit.front_face};
+    sdf_detail::HeroGarmentMaterialOut gout{};
+    sdf_detail::apply_hero_garment_fabric_polish(gin, arr_from_v3(sp.albedo), gout);
+    sp.albedo = v3_from_arr(gout.albedo);
+    sp.bump_n = v3_from_arr(gout.bump_n);
+    sp.tangent = v3_from_arr(gout.tangent);
+    sp.anisotropy = gout.anisotropy;
+    sp.roughness = gout.roughness;
+    sp.spec_weight = gout.spec_weight;
+    sp.clearcoat_weight = gout.clearcoat_weight;
+    sp.clearcoat_rough = gout.clearcoat_rough;
+    sp.sheen_weight = gout.sheen_weight;
+    sp.sheen_tint = v3_from_arr(gout.sheen_tint);
     return;
   }
   if (hhit.layer == ImplicitHeroLayerId::Hair && hit.v_uv < 1.5f) {
@@ -1049,7 +1069,7 @@ void trace_hero_single_path(
       sp.bump_n = {0.0f, 1.0f, 0.0f};
     } else {
       sp = pt_detail::evaluate_surface_props(hit, pt_opt, wo);
-      apply_hero_zero_tri_shading_polish(hhit, hit, opt, sp);
+      apply_hero_zero_tri_shading_polish(hhit, hit, wo, opt, sp);
       if (sp.cls == BsdfClass::WetMucosa && (bounce >= 1 || eye_pass_budget < 3)) {
         sp.clearcoat_rough = std::max(sp.clearcoat_rough, 0.095f);
         sp.roughness = std::max(sp.roughness, 0.22f);

@@ -562,4 +562,150 @@ inline void append_vase_botanical_branches(ApartmentMeshBuilder& mb,
   }
 }
 
+/// Sculptural watertight Mediterranean terracotta balcony trough planter populated with
+/// aromatic flowering lavender spikes and silver-green olive branches (`open_edges == 0`).
+/// `variant == 0`: lavender-dominant tuft with central olive sprig;
+/// `variant == 1`: sculpted miniature Mediterranean olive crown flanked by lavender tufts.
+inline void append_mediterranean_balcony_planter(ApartmentMeshBuilder& mb,
+                                                 float cx,
+                                                 float base_y,
+                                                 float cz,
+                                                 float depth_x,
+                                                 float length_z,
+                                                 float pot_h,
+                                                 int variant = 0) {
+  using namespace apartment_mat;
+  const float hx = 0.5f * std::max(0.12f, depth_x);
+  const float hz = 0.5f * std::max(0.24f, length_z);
+  const float h = std::max(0.14f, pot_h);
+  const float rim_h = std::clamp(h * 0.16f, 0.022f, 0.034f);
+  const float wall_t = 0.018f;
+  const float soil_y = base_y + h - 0.020f;
+
+  // Tapered ribbed terracotta trough body + rolled collar rim rails + recessed organic soil bed.
+  mb.add_rounded_box(cx - hx * 0.84f, base_y, cz - hz * 0.88f,
+                     cx + hx * 0.84f, base_y + h * 0.34f, cz + hz * 0.88f,
+                     0.026f, 0.006f, 3, kTerracottaPot, 0.50f, 226u);
+  mb.add_rounded_box(cx - hx * 0.94f, base_y + h * 0.31f, cz - hz * 0.95f,
+                     cx + hx * 0.94f, base_y + h - rim_h + 0.004f, cz + hz * 0.95f,
+                     0.028f, 0.006f, 3, kTerracottaPot, 0.54f, 236u);
+  // Subtle horizontal potter's clay decorative rib bands.
+  for (float rf : {0.48f, 0.66f}) {
+    const float ry = base_y + h * rf;
+    mb.add_rounded_box(cx - hx * 0.965f, ry, cz - hz * 0.968f,
+                       cx + hx * 0.965f, ry + 0.009f, cz + hz * 0.968f,
+                       0.028f, 0.0025f, 2, kTerracottaPot, 0.58f, 240u);
+  }
+  // Thick rolled terracotta perimeter collar forming a crisp recessed rim cavity.
+  const float rx_out = hx + 0.008f;
+  const float rz_out = hz + 0.008f;
+  const float rx_in = std::max(0.03f, hx - wall_t);
+  const float rz_in = std::max(0.06f, hz - wall_t);
+  const float ry0 = base_y + h - rim_h;
+  const float ry1 = base_y + h;
+  mb.add_rounded_box(cx - rx_out, ry0, cz - rz_out, cx + rx_out, ry1, cz - rz_in, 0.006f, 0.003f, 2, kTerracottaPot, 0.56f, 242u);
+  mb.add_rounded_box(cx - rx_out, ry0, cz + rz_in, cx + rx_out, ry1, cz + rz_out, 0.006f, 0.003f, 2, kTerracottaPot, 0.56f, 242u);
+  mb.add_rounded_box(cx - rx_out, ry0, cz - rz_in, cx - rx_in, ry1, cz + rz_in, 0.005f, 0.0025f, 2, kTerracottaPot, 0.56f, 242u);
+  mb.add_rounded_box(cx + rx_in, ry0, cz - rz_in, cx + rx_out, ry1, cz + rz_in, 0.005f, 0.0025f, 2, kTerracottaPot, 0.56f, 242u);
+  // Dark organic soil bed + textured bark mulch pebbles tucked inside the terracotta trough.
+  mb.add_rounded_box(cx - rx_in + 0.002f, ry0 - 0.006f, cz - rz_in + 0.002f,
+                     cx + rx_in - 0.002f, soil_y, cz + rz_in - 0.002f,
+                     0.012f, 0.004f, 2, kTurnedOakWood, 0.08f, 178u);
+  for (int m = 0; m < 6; ++m) {
+    const float fz = -0.72f + 0.288f * static_cast<float>(m);
+    const float fx = ((m % 2 == 0) ? 1.0f : -1.0f) * 0.34f;
+    mb.add_ellipsoid({cx + fx * rx_in, soil_y + 0.004f, cz + fz * rz_in},
+                     0.015f, 0.007f, 0.018f, 4, 8, kTurnedOakWood, 0.10f, 174u);
+  }
+
+  auto add_lavender_tuft = [&](float tx, float tz, int n_stalks, float h_scale, float seed_ph) {
+    const float golden = 2.3999632f;
+    // Basal fountain of narrow Mediterranean silver-green lavender foliage blades.
+    for (int lf = 0; lf < 8; ++lf) {
+      const float az = static_cast<float>(lf) * (kTwoPi / 8.0f) + seed_ph;
+      const float ca = std::cos(az), sa = std::sin(az);
+      const F3 base{tx + 0.012f * ca, soil_y - 0.002f, tz + 0.012f * sa};
+      const F3 ldir = norm3({ca * 0.84f, 0.54f + 0.12f * static_cast<float>(lf % 2), sa * 0.84f});
+      add_cupped_organic_leaf(mb, base, ldir, {0.0f, 1.0f, 0.0f},
+                              0.092f * h_scale, 0.024f * h_scale, 0.022f * h_scale,
+                              ((lf % 2 == 0) ? 0.14f : -0.14f), LeafBladeKind::OliveLance,
+                              kBotanicalLeaf, 0.28f + 0.10f * static_cast<float>(lf % 3), 232u);
+    }
+    // Slender arching lavender stems topped with multi-whorl sculptural flowering spikes.
+    for (int st = 0; st < n_stalks; ++st) {
+      const float az = static_cast<float>(st) * golden + seed_ph;
+      const float ca = std::cos(az), sa = std::sin(az);
+      const float spread = (0.028f + 0.044f * (static_cast<float>(st % 4) / 3.0f)) * h_scale;
+      const float sh = (0.195f + 0.072f * (static_cast<float>((st * 2 + 1) % 4) / 3.0f)) * h_scale;
+      const F3 p0{tx + 0.010f * ca, soil_y - 0.004f, tz + 0.010f * sa};
+      const F3 p1{tx + spread * 0.44f * ca, soil_y + sh * 0.54f, tz + spread * 0.44f * sa};
+      const F3 p2{tx + spread * ca, soil_y + sh, tz + spread * sa};
+      mb.add_tapered_tube_path({p0, p1, p2}, {0.0030f, 0.0024f, 0.0017f}, 6, kBotanicalLeaf, 0.24f, 222u);
+      const F3 sdir = norm3(sub3(p2, p1), {0.0f, 1.0f, 0.0f});
+      // Five staggered floral whorls forming an authentic tapering Mediterranean lavender spike.
+      for (int wh = 0; wh < 5; ++wh) {
+        const float wt = static_cast<float>(wh) / 4.0f;
+        const F3 wc = add3(p2, mul3(sdir, -0.048f * h_scale + wt * 0.068f * h_scale));
+        const float wr = (0.0115f - 0.0032f * wt) * h_scale;
+        const bool is_calyx = ((wh + st) % 2 == 0);
+        mb.add_ellipsoid(wc, wr, wr * 1.45f, wr, 5, 8,
+                         is_calyx ? kPebbledGymVinyl : kBotanicalLeaf,
+                         is_calyx ? 0.14f : (2.74f + 0.05f * static_cast<float>(wh % 3)),
+                         is_calyx ? 236u : 244u);
+      }
+    }
+  };
+
+  auto add_olive_bush = [&](float ox, float oz, int n_boughs, float h_scale, float seed_ph) {
+    const float golden = 2.3999632f;
+    // Gnarled woody olive crown trunk rooted in the dark soil bed.
+    mb.add_tapered_tube_path({{ox, soil_y - 0.008f, oz},
+                              {ox + 0.008f * std::cos(seed_ph), soil_y + 0.075f * h_scale, oz + 0.008f * std::sin(seed_ph)},
+                              {ox - 0.006f * std::cos(seed_ph), soil_y + 0.145f * h_scale, oz + 0.006f * std::sin(seed_ph)}},
+                             {0.0115f * h_scale, 0.0092f * h_scale, 0.0070f * h_scale}, 8, kTurnedOakWood, 0.26f, 224u);
+    for (int b = 0; b < n_boughs; ++b) {
+      const float az = static_cast<float>(b) * golden + seed_ph;
+      const float ca = std::cos(az), sa = std::sin(az);
+      const float base_h = (0.068f + 0.072f * (static_cast<float>(b % 3) / 2.0f)) * h_scale;
+      const float reach = (0.065f + 0.048f * (static_cast<float>((b + 1) % 3) / 2.0f)) * h_scale;
+      const float rise = (0.140f + 0.078f * (static_cast<float>(b % 4) / 3.0f)) * h_scale;
+      const F3 b0{ox + 0.004f * ca, soil_y + base_h, oz + 0.004f * sa};
+      const F3 b1{ox + reach * 0.52f * ca, soil_y + base_h + rise * 0.58f, oz + reach * 0.52f * sa};
+      const F3 b2{ox + reach * ca, soil_y + base_h + rise, oz + reach * sa};
+      mb.add_tapered_tube_path({b0, b1, b2}, {0.0048f * h_scale, 0.0034f * h_scale, 0.0020f * h_scale},
+                               6, kTurnedOakWood, 0.28f, 226u);
+      for (int node = 0; node < 3; ++node) {
+        const float f = 0.36f + 0.28f * static_cast<float>(node);
+        const F3 anc{b0[0] + (b2[0] - b0[0]) * f, b0[1] + (b2[1] - b0[1]) * f + 0.008f * std::sin(f * kPi),
+                     b0[2] + (b2[2] - b0[2]) * f};
+        for (float sg : {-1.0f, 1.0f}) {
+          const float laz = az + sg * (0.95f - 0.14f * static_cast<float>(node));
+          const F3 ldir = norm3({std::cos(laz) * 0.84f, 0.44f - 0.08f * static_cast<float>(node), std::sin(laz) * 0.84f});
+          add_cupped_organic_leaf(mb, anc, ldir, {0.0f, 1.0f, 0.0f},
+                                  (0.068f - 0.008f * static_cast<float>(node)) * h_scale,
+                                  (0.025f - 0.003f * static_cast<float>(node)) * h_scale,
+                                  0.012f * h_scale, sg * 0.18f, LeafBladeKind::OliveLance,
+                                  kBotanicalLeaf, 0.34f + 0.12f * static_cast<float>((b + node) % 3), 240u);
+        }
+      }
+      const F3 tdir = norm3({ca * 0.72f, 0.68f, sa * 0.72f});
+      add_cupped_organic_leaf(mb, b2, tdir, {0.0f, 1.0f, 0.0f},
+                              0.056f * h_scale, 0.021f * h_scale, 0.010f * h_scale, 0.06f,
+                              LeafBladeKind::OliveLance, kBotanicalLeaf, 0.58f, 244u);
+    }
+  };
+
+  if (variant == 0) {
+    // Lavender-dominant Mediterranean railing planter with a central sculptural olive sprig.
+    add_lavender_tuft(cx, cz - hz * 0.48f, 7, 1.02f, 0.35f);
+    add_olive_bush(cx, cz, 5, 0.88f, 1.15f);
+    add_lavender_tuft(cx, cz + hz * 0.48f, 7, 0.96f, 2.05f);
+  } else {
+    // Sculptural miniature Mediterranean olive crown flanked by aromatic lavender tufts.
+    add_lavender_tuft(cx, cz - hz * 0.54f, 5, 0.88f, 0.75f);
+    add_olive_bush(cx, cz, 7, 1.08f, 0.42f);
+    add_lavender_tuft(cx, cz + hz * 0.54f, 5, 0.86f, 1.85f);
+  }
+}
+
 }  // namespace bs::scene::detail::botanical

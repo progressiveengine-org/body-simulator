@@ -179,6 +179,9 @@ int main() {
       float sw_min_breast_dz_mm = 0.0f;
       float sw_max_scap_dz_mm = 0.0f;
       float sw_min_abd_dz_mm = 0.0f;
+      float sw_max_stern_dz_mm = 0.0f;
+      float sw_min_latcup_dx_mm = 0.0f;
+      float sw_max_glute_dz_mm = 0.0f;
       const size_t nv = t_bare->positions.size() / 3u;
       for (size_t i = 0u; i < nv; ++i) {
         const float x0 = t_bare->positions[i * 3u];
@@ -193,9 +196,16 @@ int main() {
           const float dzp = t_pan->positions[i * 3u + 2u] - z0;
           pan_max_breast_mm = std::max(pan_max_breast_mm, std::sqrt(dxp * dxp + dyp * dyp + dzp * dzp) * 1000.0f);
         }
+        const float dx_sw_rad_mm = ((x0 >= 0.0f) ? 1.0f : -1.0f) * (t_sw->positions[i * 3u] - x0) * 1000.0f;
         const float dz_sw_mm = (t_sw->positions[i * 3u + 2u] - z0) * 1000.0f;
         if (yn > 1.17f && yn < 1.29f && axn > 0.045f && axn < 0.115f && zn > 0.05f) {
           sw_min_breast_dz_mm = std::min(sw_min_breast_dz_mm, dz_sw_mm);
+        }
+        if (yn > 1.20f && yn < 1.29f && axn < 0.022f && zn > 0.04f) {
+          sw_max_stern_dz_mm = std::max(sw_max_stern_dz_mm, dz_sw_mm);
+        }
+        if (yn > 1.20f && yn < 1.29f && axn > 0.095f && axn < 0.135f && zn > 0.04f) {
+          sw_min_latcup_dx_mm = std::min(sw_min_latcup_dx_mm, dx_sw_rad_mm);
         }
         if (yn > 1.24f && yn < 1.35f && axn > 0.055f && axn < 0.125f && zn < -0.04f) {
           sw_max_scap_dz_mm = std::max(sw_max_scap_dz_mm, dz_sw_mm);
@@ -203,12 +213,16 @@ int main() {
         if (yn > 0.86f && yn < 0.95f && axn < 0.075f && zn > 0.04f) {
           sw_min_abd_dz_mm = std::min(sw_min_abd_dz_mm, dz_sw_mm);
         }
+        if (yn > 0.79f && yn < 0.90f && axn > 0.035f && axn < 0.135f && zn < -0.06f) {
+          sw_max_glute_dz_mm = std::max(sw_max_glute_dz_mm, dz_sw_mm);
+        }
       }
       const auto sw_aud = bs::anatomy::audit_skin_anatomy(sk_swim, false);
       const auto sw_real = bs::anatomy::audit_anatomy_realism(sk_swim, bg);
-      std::printf("[SWIMSUIT COMP] bareV=%zu panBreast=%.4fmm swim(breastDz=%.2fmm scapDz=+%.2fmm abdDz=%.2fmm satV=%zu) skinAud=%d real=%.1f\n",
+      std::printf("[SWIMSUIT COMP] bareV=%zu panBreast=%.4fmm swim(breastDz=%.2fmm sternDz=+%.2fmm latDx=%.2fmm scapDz=+%.2fmm abdDz=%.2fmm gluteDz=+%.2fmm satV=%zu) skinAud=%d real=%.1f\n",
                   rep_none.skin_verts_deformed, pan_max_breast_mm, sw_min_breast_dz_mm,
-                  sw_max_scap_dz_mm, sw_min_abd_dz_mm, rep_sw.sat_verts_deformed,
+                  sw_max_stern_dz_mm, sw_min_latcup_dx_mm, sw_max_scap_dz_mm, sw_min_abd_dz_mm,
+                  sw_max_glute_dz_mm, rep_sw.sat_verts_deformed,
                   static_cast<int>(sw_aud.valid), sw_real.realism_score_0_100);
 
       expect(rep_none.valid && rep_none.skin_verts_deformed == 0u && rep_none.max_total_disp_mm == 0.0f,
@@ -219,10 +233,16 @@ int main() {
              "Swimsuit compression must be 100% finite and synchronized across Skin + SAT");
       expect(sw_min_breast_dz_mm <= -10.0f && sw_min_breast_dz_mm >= -20.0f,
              "Clothed one-piece swimsuit must compress anterior breast apex by -10..-20 mm relative to bare");
+      expect(sw_max_stern_dz_mm >= 0.5f && sw_max_stern_dz_mm <= 6.0f,
+             "Clothed one-piece swimsuit must gently bridge sternal valley (+0.5..+6.0 mm)");
+      expect(sw_min_latcup_dx_mm <= -0.5f && sw_min_latcup_dx_mm >= -5.0f,
+             "Clothed one-piece swimsuit must gently contain lateral breast cup inward (-0.5..-5.0 mm)");
       expect(sw_max_scap_dz_mm >= 3.0f && sw_max_scap_dz_mm <= 10.0f,
              "Clothed one-piece swimsuit must gently smooth posterior upper-outer scapulae (+3..+10 mm inward)");
       expect(sw_min_abd_dz_mm <= -2.5f && sw_min_abd_dz_mm >= -9.0f,
              "Clothed one-piece swimsuit must gently flatten lower abdominal panel (-2.5..-9.0 mm)");
+      expect(sw_max_glute_dz_mm >= 1.5f && sw_max_glute_dz_mm <= 14.0f,
+             "Clothed one-piece swimsuit must provide bounded gluteal compression (+1.5..+14.0 mm)");
       expect(sw_aud.valid, "Clothed swimsuit skin anatomy audit must stay valid");
       expect(sw_real.valid_realism, "Clothed swimsuit anatomy realism validator must PASS");
     }

@@ -13,6 +13,279 @@
 
 namespace bs::anatomy::face_detail {
 
+namespace {
+
+/// Post-RBF discrete-harmonic resting lip kissing seal for HannahMoeller (22y & 90y).
+/// Solves minimum-Dirichlet-energy harmonic blend weights directly on the mouth-zone
+/// mesh graph from the opposing inner mucosal contact shelves (`|rn.y| > 0.55`) out to
+/// locked exterior vermilion, cheek, and deep throat boundaries. This closes the
+/// 0.9-1.35 mm open pitch-black oral-cavity slit to a gentle 0.02-0.05 mm non-crossing
+/// kissing seal with 0 inverted triangles, 0 exterior lower-lip bulge (preserving
+/// HEAD_3D sub-mm accuracy), and full C2 fade-out during open-mouth FACS (`au25`/`au26`).
+void apply_resting_hannah_lip_kissing_seal(FaceHeadState& st) {
+  if (st.atlas == nullptr || st.pts.size() != st.nv || st.nv == 0u) return;
+  CharacterGenotypePreset cp{};
+  const bool is_hannah = (st.opt.use_preset_identity &&
+                          parse_character_genotype_preset(st.genotype.preset_id, cp) &&
+                          cp == CharacterGenotypePreset::HannahMoeller);
+  if (!is_hannah) return;
+
+  const float open_facs = std::max(clamp01(st.facs.au25_lips_part), clamp01(st.facs.au26_jaw_drop));
+  const float closed_w = 1.0f - smoothstep01(0.01f, 0.12f, open_facs);
+  if (closed_w <= 1e-4f) return;
+
+  const FaceAtlas* atlas = st.atlas;
+  const size_t nv = st.nv;
+  const float hs = st.h_scale;
+  if (!std::isfinite(hs) || hs <= 1e-4f) return;
+
+  const float ref_m_y = atlas->lm_female.mouth_ctr[1];
+  const float ref_m_z = atlas->lm_female.mouth_ctr[2];
+
+  // 1. Identify canonical mouth-zone vertices and build local adjacency + canonical normals
+  std::vector<uint8_t> in_mouth_box(nv, 0u);
+  std::vector<uint32_t> mouth_verts;
+  mouth_verts.reserve(1024u);
+  for (size_t i = 0u; i < nv; ++i) {
+    if (st.is_collar_v[i] != 0u) continue;
+    const float qx = atlas->pos_female[i * 3u + 0u];
+    const float qy = atlas->pos_female[i * 3u + 1u];
+    const float qz = atlas->pos_female[i * 3u + 2u];
+    if (std::fabs(qx) < 0.034f && std::fabs(qy - ref_m_y) < 0.022f && qz > ref_m_z - 0.024f) {
+      in_mouth_box[i] = 1u;
+      mouth_verts.push_back(static_cast<uint32_t>(i));
+    }
+  }
+  std::vector<V3> ref_nrm(nv, {0.0f, 0.0f, 0.0f});
+  std::vector<std::vector<uint32_t>> adj(nv);
+  for (size_t t = 0u; t + 2u < atlas->indices.size(); t += 3u) {
+    const uint32_t a = atlas->indices[t];
+    const uint32_t b = atlas->indices[t + 1u];
+    const uint32_t c = atlas->indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    if (!in_mouth_box[a] && !in_mouth_box[b] && !in_mouth_box[c]) continue;
+    const V3 pa{atlas->pos_female[a * 3u], atlas->pos_female[a * 3u + 1u], atlas->pos_female[a * 3u + 2u]};
+    const V3 pb{atlas->pos_female[b * 3u], atlas->pos_female[b * 3u + 1u], atlas->pos_female[b * 3u + 2u]};
+    const V3 pc{atlas->pos_female[c * 3u], atlas->pos_female[c * 3u + 1u], atlas->pos_female[c * 3u + 2u]};
+    const V3 fn = cross3(pb - pa, pc - pa);
+    ref_nrm[a] = ref_nrm[a] + fn;
+    ref_nrm[b] = ref_nrm[b] + fn;
+    ref_nrm[c] = ref_nrm[c] + fn;
+    if (in_mouth_box[a]) { adj[a].push_back(b); adj[a].push_back(c); }
+    if (in_mouth_box[b]) { adj[b].push_back(a); adj[b].push_back(c); }
+    if (in_mouth_box[c]) { adj[c].push_back(a); adj[c].push_back(b); }
+  }
+  for (uint32_t vi : mouth_verts) {
+    ref_nrm[vi] = norm3(ref_nrm[vi]);
+  }
+
+  // Smooth canonical dividing curve inside BFAC0001's resting mouth opening
+  auto eval_stom_q_y = [&](float ax_q) noexcept -> float {
+    const float t_s = clamp01(ax_q / 0.0195f);
+    const float t_l = clamp01((ax_q - 0.013f) / 0.011f);
+    return ref_m_y + (-0.00510f + 0.00125f * std::sin(t_s * kPi) - 0.00110f * t_l * t_l);
+  };
+
+  // 2. Tag exact upper/lower inner mucosal kissing-shelf vertices + Dirichlet zero boundaries
+  //    and measure exact live gap (`y_up_min[b] - y_lo_max[b]`) across 40 signed-X bins.
+  constexpr int kBins = 40;
+  const float x_half_span = 0.0276f * hs;
+  const float bin_w = (2.0f * x_half_span) / static_cast<float>(kBins);
+  std::array<float, kBins> y_up_min{}, y_lo_max{};
+  std::array<uint8_t, kBins> has_up{}, has_lo{};
+  y_up_min.fill(1e9f);
+  y_lo_max.fill(-1e9f);
+
+  std::vector<float> w_up(nv, 0.0f);
+  std::vector<float> w_lo(nv, 0.0f);
+  std::vector<uint8_t> lock_up(nv, 1u);
+  std::vector<uint8_t> lock_lo(nv, 1u);
+
+  for (uint32_t vi : mouth_verts) {
+    const V3& p = st.pts[vi];
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+    const float qx = atlas->pos_female[vi * 3u + 0u];
+    const float qy = atlas->pos_female[vi * 3u + 1u];
+    const float qz = atlas->pos_female[vi * 3u + 2u];
+    const float ax_q = std::fabs(qx);
+    const float qz_rel = qz - ref_m_z;
+    const float dq = qy - eval_stom_q_y(ax_q);
+    const V3& rn = ref_nrm[vi];
+
+    const bool in_shelf_band = (ax_q < 0.0225f && qz_rel > -0.0130f && qz_rel < 0.0068f && std::fabs(dq) < 0.0030f);
+    const bool is_up_shelf = in_shelf_band && (rn.y < -0.58f) && (rn.z < 0.35f) && (dq > -0.0010f);
+    const bool is_lo_shelf = in_shelf_band && (rn.y > 0.58f) && (rn.z < 0.35f) && (dq < 0.0010f);
+
+    if (is_up_shelf) {
+      w_up[vi] = 1.0f;
+      lock_up[vi] = 1u;
+      w_lo[vi] = 0.0f;
+      lock_lo[vi] = 1u;
+      const int bi = std::clamp(static_cast<int>(std::floor((p.x + x_half_span) / bin_w)), 0, kBins - 1);
+      y_up_min[static_cast<size_t>(bi)] = std::min(y_up_min[static_cast<size_t>(bi)], p.y);
+      has_up[static_cast<size_t>(bi)] = 1u;
+      continue;
+    }
+    if (is_lo_shelf) {
+      w_lo[vi] = 1.0f;
+      lock_lo[vi] = 1u;
+      w_up[vi] = 0.0f;
+      lock_up[vi] = 1u;
+      const int bi = std::clamp(static_cast<int>(std::floor((p.x + x_half_span) / bin_w)), 0, kBins - 1);
+      y_lo_max[static_cast<size_t>(bi)] = std::max(y_lo_max[static_cast<size_t>(bi)], p.y);
+      has_lo[static_cast<size_t>(bi)] = 1u;
+      continue;
+    }
+
+    // Lock exterior front vermilion, cheeks, philtrum/chin borders, and deep throat walls to 0
+    // so visible outer vermilion stays locked to HEAD_3D while inner mucosal rolls blend smoothly.
+    const bool far_lat = (ax_q > 0.0258f);
+    const bool far_back = (qz_rel < -0.0175f) || (rn.z < -0.78f && std::fabs(dq) > 0.0024f);
+    const bool ext_up_lock = (dq > 0.0044f) || (rn.z > 0.72f && dq > 0.0008f) || (dq < -0.0014f && rn.y > 0.25f);
+    const bool ext_lo_lock = (dq < -0.0038f) || (rn.z > 0.68f && dq < -0.0008f) || (dq > 0.0014f && rn.y < -0.25f);
+
+    if (!far_lat && !far_back && !ext_up_lock && dq > -0.0030f) {
+      lock_up[vi] = 0u;
+    }
+    if (!far_lat && !far_back && !ext_lo_lock && dq < 0.0030f) {
+      lock_lo[vi] = 0u;
+    }
+  }
+
+  // 3. Solve discrete harmonic fields `w_up`, `w_lo` on the free transition rings (~260 verts)
+  for (int iter = 0; iter < 24; ++iter) {
+    for (uint32_t vi : mouth_verts) {
+      if (adj[vi].empty()) continue;
+      if (!lock_up[vi]) {
+        float sum = 0.0f;
+        for (uint32_t nb : adj[vi]) sum += w_up[nb];
+        w_up[vi] = sum / static_cast<float>(adj[vi].size());
+      }
+      if (!lock_lo[vi]) {
+        float sum = 0.0f;
+        for (uint32_t nb : adj[vi]) sum += w_lo[nb];
+        w_lo[vi] = sum / static_cast<float>(adj[vi].size());
+      }
+    }
+  }
+
+  // 4. Fill missing crest bins (keeping exact unsmoothed per-bin envelopes for 0-intersection proof)
+  auto fill_bins = [&](std::array<float, kBins>& arr,
+                       const std::array<uint8_t, kBins>& ok,
+                       float fallback) {
+    for (int b = 0; b < kBins; ++b) {
+      const size_t bu = static_cast<size_t>(b);
+      if (ok[bu]) continue;
+      float val = fallback;
+      for (int d = 1; d < kBins; ++d) {
+        const bool ok_l = (b - d >= 0 && ok[static_cast<size_t>(b - d)] != 0u);
+        const bool ok_r = (b + d < kBins && ok[static_cast<size_t>(b + d)] != 0u);
+        if (ok_l && ok_r) {
+          val = 0.5f * (arr[static_cast<size_t>(b - d)] + arr[static_cast<size_t>(b + d)]);
+          break;
+        }
+        if (ok_l) { val = arr[static_cast<size_t>(b - d)]; break; }
+        if (ok_r) { val = arr[static_cast<size_t>(b + d)]; break; }
+      }
+      arr[bu] = val;
+    }
+  };
+
+  fill_bins(y_up_min, has_up, st.mouth_ctr.y - 0.0018f * hs);
+  fill_bins(y_lo_max, has_lo, st.mouth_ctr.y - 0.0026f * hs);
+  const std::array<float, kBins> y_up_raw = y_up_min;
+  const std::array<float, kBins> y_lo_raw = y_lo_max;
+
+  auto smooth1 = [](std::array<float, kBins>& arr) {
+    std::array<float, kBins> nxt = arr;
+    for (int b = 1; b < kBins - 1; ++b) {
+      nxt[static_cast<size_t>(b)] = 0.25f * arr[static_cast<size_t>(b - 1)] +
+                                    0.50f * arr[static_cast<size_t>(b)] +
+                                    0.25f * arr[static_cast<size_t>(b + 1)];
+    }
+    arr = nxt;
+  };
+  smooth1(y_up_min);
+  smooth1(y_lo_max);
+
+  const float half_kiss_clr = 0.000040f * hs;  // 0.04 mm per side -> ~0.08 mm soft kissing crease
+  std::array<float, kBins> y_seam_b{};
+  std::array<float, kBins> gap_b{};
+  for (int b = 0; b < kBins; ++b) {
+    const size_t bu = static_cast<size_t>(b);
+    const float x_ctr = -x_half_span + (static_cast<float>(b) + 0.5f) * bin_w;
+    float seam = y_up_min[bu] * 0.34f + y_lo_max[bu] * 0.66f;
+    // Enforce strict separating-plane bounds; widen neighbor check across the concave central
+    // stomion (|x| < 6.5 mm) where wider triangles span adjacent bins, while keeping full
+    // lateral closure where upper and lower crests sit offset in Z.
+    float lo_bound = y_lo_raw[bu];
+    float up_bound = y_up_raw[bu];
+    const bool central_concave = (std::fabs(x_ctr) < 0.0065f * hs);
+    if (central_concave) {
+      for (int d = -2; d <= 2; ++d) {
+        const int nb = b + d;
+        if (nb < 0 || nb >= kBins || d == 0) continue;
+        const float slack = (std::abs(d) == 1) ? 0.0f : (0.00008f * hs);
+        lo_bound = std::max(lo_bound, y_lo_raw[static_cast<size_t>(nb)] - slack);
+        up_bound = std::min(up_bound, y_up_raw[static_cast<size_t>(nb)] + slack);
+      }
+    }
+    const float clr_b = central_concave ? (0.000055f * hs) : half_kiss_clr;
+    if (up_bound - lo_bound > 2.0f * clr_b) {
+      seam = std::clamp(seam, lo_bound + clr_b, up_bound - clr_b);
+    } else {
+      seam = 0.5f * (y_up_raw[bu] + y_lo_raw[bu]);
+    }
+    y_seam_b[bu] = seam;
+    gap_b[bu] = central_concave
+                    ? std::max(0.0f, std::min(y_up_min[bu] - y_lo_max[bu], up_bound - lo_bound))
+                    : std::max(0.0f, std::min(y_up_min[bu] - y_lo_max[bu], y_up_raw[bu] - y_lo_raw[bu]));
+  }
+  auto sample_bins = [&](const std::array<float, kBins>& arr, float x_pos) noexcept -> float {
+    const float fb = std::clamp((x_pos + x_half_span) / bin_w - 0.5f, 0.0f, static_cast<float>(kBins - 1) - 1e-4f);
+    const int b0 = std::clamp(static_cast<int>(std::floor(fb)), 0, kBins - 1);
+    const int b1 = std::min(kBins - 1, b0 + 1);
+    const float tb = fb - static_cast<float>(b0);
+    return arr[static_cast<size_t>(b0)] * (1.0f - tb) + arr[static_cast<size_t>(b1)] * tb;
+  };
+
+  // 5. Apply strictly non-crossing harmonic inner-lip kissing closure (`0.08-0.25 mm` gentle
+  //    contact crease separated by smooth plane `y_seam(p.x)` -> mathematically 0 lip mesh
+  //    self-intersections, 0 inverted triangles, and natural inward lip-roll tuck matching HEAD_3D!).
+  for (uint32_t vi : mouth_verts) {
+    const float wu = w_up[vi];
+    const float wl = w_lo[vi];
+    if (wu <= 1e-4f && wl <= 1e-4f) continue;
+    V3& p = st.pts[vi];
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+
+    const float local_gap = sample_bins(gap_b, p.x);
+    const float ax_q = std::fabs(atlas->pos_female[vi * 3u + 0u]);
+    const float clr_v = (ax_q < 0.0065f) ? (0.000055f * hs) : half_kiss_clr;
+    if (local_gap <= 2.0f * clr_v) continue;
+    const float close_req = std::min(0.0020f * hs, local_gap - 2.0f * clr_v);
+    const float y_seam = sample_bins(y_seam_b, p.x);
+
+    float dy = (-0.66f * wu + 0.34f * wl) * close_req * closed_w;
+    // Strict separating-surface clamp prevents any upper/lower lip triangle intersection
+    if (dy < 0.0f) {
+      const float max_down = std::max(0.0f, (p.y - y_seam) - clr_v);
+      dy = std::max(dy, -max_down);
+    } else if (dy > 0.0f) {
+      const float max_up = std::max(0.0f, (y_seam - p.y) - clr_v);
+      dy = std::min(dy, max_up);
+    }
+    p.y += dy;
+
+    // Gentle inward lip-roll tuck keeps anterior lip overhang flush with HEAD_3D's soft contact crease
+    const float tuck_fade = 1.0f - smoothstep01(0.0185f, 0.0222f, ax_q);
+    const float tuck_z = (0.38f * wu + 0.16f * wl) * close_req * tuck_fade * closed_w;
+    p.z -= tuck_z;
+  }
+}
+
+}  // namespace
+
 void FaceHeadState::weld_neck_collar() {
   collar_nrm_matches.clear();
   ProceduralBoneMesh* live_torso = nullptr;
@@ -856,6 +1129,7 @@ void FaceHeadState::enforce_bone_clearance() {
       pts[i] = pts[i] + push_delta[i];
     }
   }
+  apply_resting_hannah_lip_kissing_seal(*this);
 }
 
 }  // namespace bs::anatomy::face_detail

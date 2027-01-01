@@ -1230,8 +1230,88 @@ void ClothResidueSoilingSystem::refresh_optics_and_mechanics() {
 bool ClothResidueSoilingSystem::apply_soiling_to_mesh(bs::anatomy::ProceduralBoneMesh& m) const {
   if (nv_ == 0u || m.positions.size() != nv_ * 3u) return false;
   m.vertex_ao.resize(nv_);
+  bool any_opt = false;
+  std::vector<float> vis_uv(nv_, 0.0f), tint_a(nv_, 0.0f);
+  std::vector<uint8_t> has_t(nv_, 0u);
+  double tv_sum = 0.0, tw_sum = 0.0;
   for (size_t i = 0u; i < nv_; ++i) {
     m.vertex_ao[i] = to_u8((static_cast<float>(base_vertex_ao_[i]) / 255.0f) * clampf(albedo_luma_scale_[i], 0.18f, 1.35f));
+    const float wet = clamp01(wetness_01_[i]);
+    const float rim = clamp01(coffee_ring_rim_01_[i]);
+    const float stv = clamp01(stain_visibility_01_[i]);
+    const size_t base = i * kClothResidueMassChannelCount;
+    const float inv_a = 1.0f / std::max(1e-6f, vertex_area_cm2_[i]);
+    const float m_bld = static_cast<float>((dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::BloodHemoglobin)] +
+                                            dissolved_mass_ug_d_[base + ch_idx(ClothResidueChannel::BloodHemoglobin)]) * inv_a);
+    const float m_uri = static_cast<float>((dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::UrineUrochrome)] +
+                                            dissolved_mass_ug_d_[base + ch_idx(ClothResidueChannel::UrineUrochrome)]) * inv_a);
+    const float m_seb = static_cast<float>((dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::SebumSkinLipid)] +
+                                            dissolved_mass_ug_d_[base + ch_idx(ClothResidueChannel::SebumSkinLipid)]) * inv_a);
+    const float m_muc = static_cast<float>((dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::MucinProteinFilm)] +
+                                            dissolved_mass_ug_d_[base + ch_idx(ClothResidueChannel::MucinProteinFilm)]) * inv_a);
+    const float m_org = static_cast<float>((dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::FecalOrganicSoil)] +
+                                            dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::DustFloorChalk)]) * inv_a);
+    const float rim_eff = rim * (1.0f - 0.65f * wet) * (1.0f - std::exp(-(m_muc + m_uri + m_seb + m_bld + m_org) / 40.0f));
+    const float dry_eff = clamp01(stv * 0.72f + rim_eff * 0.56f);
+    const float eff = clamp01(std::max(wet, dry_eff));
+    vis_uv[i] = eff;
+    if (eff > 1e-3f) {
+      any_opt = true;
+      float tc = 0.0f;
+      const float b_cov = 1.0f - std::exp(-m_bld / 45.0f);
+      // Only pigmented chromophores (urochrome, oxidized sebum, fecal/dirt soil) map to amber/soil tint (`uv.y < 0`);
+      // clear watery / mucin-hydrogel wetting stays at `uv.y = 0.0` (translucent KM damp cotton with warm skin bleed).
+      const float pig_cov = 1.0f - std::exp(-(m_uri * 1.15f + m_seb * 0.55f + m_org * 1.35f) / 115.0f);
+      const float muc_dry = (1.0f - std::exp(-m_muc / 260.0f)) * clamp01(1.0f - 1.25f * wet);
+      if (b_cov > 0.12f && b_cov >= pig_cov * 0.75f) {
+        tc = clampf(0.35f + 0.65f * b_cov, 0.25f, 1.0f);
+      } else if (pig_cov > 0.06f) {
+        const float dry_w = clamp01(1.0f - 0.80f * std::pow(wet, 0.75f));
+        const float warm_t = clamp01(pig_cov * (0.20f + 0.80f * dry_w) + rim_eff * pig_cov * 0.42f);
+        tc = (warm_t > 0.04f) ? -clampf(warm_t * 0.82f, 0.04f, 0.90f) : 0.0f;
+      } else {
+        const float ivory_t = clamp01(muc_dry * (0.03f + 0.05f * rim));
+        tc = (ivory_t > 0.01f) ? -clampf(ivory_t, 0.01f, 0.08f) : 0.0f;
+      }
+      tint_a[i] = tc;
+      has_t[i] = 1u;
+      tv_sum += static_cast<double>(tc) * static_cast<double>(eff);
+      tw_sum += static_cast<double>(eff);
+    }
+  }
+  if (any_opt) {
+    std::vector<float> tint_b = tint_a;
+    std::vector<uint8_t> has_b = has_t;
+    for (int pass = 0; pass < 3; ++pass) {
+      for (size_t i = 0u; i < nv_; ++i) {
+        if (has_t[i] != 0u) continue;
+        float acc = 0.0f;
+        uint32_t cnt = 0u;
+        for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) {
+          const uint32_t nb = adj_neighbors_[sl];
+          if (has_t[nb] != 0u) { acc += tint_a[nb]; ++cnt; }
+        }
+        if (cnt > 0u) { tint_b[i] = acc / static_cast<float>(cnt); has_b[i] = 1u; }
+      }
+      tint_a.swap(tint_b);
+      has_t.swap(has_b);
+    }
+    const float dom_t = (tw_sum > 1e-9) ? static_cast<float>(tv_sum / tw_sum) : 0.0f;
+    m.vertex_uv.resize(nv_ * 2u);
+    for (size_t i = 0u; i < nv_; ++i) {
+      float v_opt = vis_uv[i];
+      if (v_opt < 0.08f) {
+        float nbs = 0.0f;
+        uint32_t nbc = 0u;
+        for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) {
+          const float vn = vis_uv[adj_neighbors_[sl]];
+          if (vn > 0.08f) { nbs += vn; ++nbc; }
+        }
+        if (nbc > 0u) v_opt = std::max(v_opt, clamp01(0.24f * (nbs / static_cast<float>(nbc))));
+      }
+      m.vertex_uv[i * 2u + 0u] = 2.0f + v_opt;
+      m.vertex_uv[i * 2u + 1u] = (has_t[i] != 0u) ? tint_a[i] : dom_t;
+    }
   }
   if (m.normals.size() == nv_ * 3u) {
     for (size_t i = 0u; i < nv_; ++i) {

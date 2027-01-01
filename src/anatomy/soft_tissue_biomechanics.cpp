@@ -861,8 +861,14 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
                                smoothstep01(0.012f, 0.036f, axn) * ant_w;
             // Targeted lower-mid mammary apex compression matching compressed Lycra chest silhouette
             const float apex_lo = std::exp(-std::pow((axn - 0.084f) / 0.038f, 2.0f)) *
-                                  std::exp(-std::pow((yn - 1.202f) / 0.030f, 2.0f)) *
+                                  std::exp(-std::pow((yn - 1.188f) / 0.028f, 2.0f)) *
                                   smoothstep01(0.020f, 0.044f, axn) * ant_w;
+            // Medial-mid & lateral-cup athletic Lycra containment hug (strictly one-piece swimsuit only!)
+            const float med_cup = std::exp(-std::pow((axn - 0.068f) / 0.034f, 2.0f)) *
+                                  std::exp(-std::pow((yn - 1.274f) / 0.038f, 2.0f)) *
+                                  smoothstep01(0.018f, 0.042f, axn) * ant_w;
+            const float lat_cup = std::exp(-std::pow((axn - 0.114f) / 0.028f, 2.0f)) *
+                                  std::exp(-std::pow((yn - 1.256f) / 0.034f, 2.0f)) * ant_w;
             // Volume-preserving lateral-inferior consolidation & slight superior slope dispersion
             const float lat_hold = std::exp(-std::pow((axn - 0.106f) / 0.030f, 2.0f)) *
                                    std::exp(-std::pow((yn - 1.228f) / 0.044f, 2.0f)) * ant_w;
@@ -870,15 +876,16 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
                                        std::exp(-std::pow((yn - 1.335f) / 0.026f, 2.0f)) *
                                        smoothstep01(0.014f, 0.040f, axn) * ant_w;
             // Gentle sternal-valley Lycra bridging lift (reduces bare inter-mammary dip under taut fabric)
-            const float stern_bridge = std::exp(-std::pow(axn / 0.025f, 2.0f)) *
-                                       std::exp(-std::pow((yn - 1.240f) / 0.046f, 2.0f)) * ant_w;
+            const float stern_bridge = std::exp(-std::pow(axn / 0.026f, 2.0f)) *
+                                       std::exp(-std::pow((yn - 1.250f) / 0.046f, 2.0f)) * ant_w;
             // Lined opaque compression swimwear flattens protruding nipple papilla cleanly
             const float pap_flat = std::exp(-std::pow((axn - 0.080f) / 0.016f, 2.0f)) *
                                    std::exp(-std::pow((yn - 1.224f) / 0.016f, 2.0f)) * ant_w;
-            disp.z += (-0.0176f * dome - 0.0058f * apex_lo - 0.0024f * lat_hold - 0.0018f * pap_flat +
-                       0.0006f * upper_spread + 0.0026f * stern_bridge) * k;
+            disp.z += (-0.0172f * dome - 0.0078f * apex_lo - 0.0031f * med_cup - 0.0037f * lat_cup -
+                       0.0026f * lat_hold - 0.0018f * pap_flat +
+                       0.0006f * upper_spread + 0.0040f * stern_bridge) * k;
             disp.y += (0.0050f * dome * (0.45f + 0.55f * smoothstep01(1.255f, 1.185f, yn))) * k;
-            disp.x += (sgn * (0.0010f * upper_spread - 0.0016f * lat_hold)) * k;
+            disp.x += (sgn * (0.0010f * upper_spread - 0.0016f * lat_hold - 0.0016f * lat_cup)) * k;
           } else {
             const float dy_b = yn - 1.240f;
             const float sig_yb = (dy_b >= 0.0f) ? 0.056f : 0.038f;
@@ -900,8 +907,8 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
         }
       }
 
-      // A2. One-piece swimsuit upper-back scapular strap smoothing & lower-abdominal vertical Lycra panel compression
-      //     (strictly one-piece swimsuit ONLY; 0.000 mm on bare/nude and topless panties!)
+      // A2. One-piece swimsuit upper-back scapular strap smoothing, circumferential Lycra waist hug,
+      //     and lower-abdominal vertical panel compression (strictly one-piece swimsuit ONLY; 0.000 mm bare/panties!)
       if (is_onepiece_swim) {
         const float k_sw = comp_scale * hs;
         if (yn > 1.205f && yn < 1.375f && zh_rel < -0.018f && axn > 0.016f && axn < 0.155f) {
@@ -911,16 +918,28 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
                                  std::exp(-std::pow((yn - 1.292f) / 0.046f, 2.0f)) *
                                  smoothstep01(0.016f, 0.040f, axn) * (1.0f - smoothstep01(0.125f, 0.152f, axn)) *
                                  post_sc;
-            disp.z += (0.0092f * w_scap) * k_sw;  // +Z gently compresses posterior upper-outer scapular tissue inward
+            disp.z += (0.0054f * w_scap) * k_sw;  // +Z smooths posterior scapular soft tissue under racerback Lycra
           }
         }
-        if (yn > 0.835f && yn < 0.995f && zh_rel > 0.018f && axn < 0.145f) {
+        // Gentle circumferential mid-waist Lycra panel tension (yn in [0.975..1.160], anterior & posterior)
+        if (yn > 0.975f && yn < 1.165f && axn < 0.155f) {
+          const float wx_w = (1.0f - smoothstep01(0.115f, 0.150f, axn)) * trunk_safe;
+          const float wy_ant = smoothstep01(0.980f, 1.018f, yn) * (1.0f - smoothstep01(1.088f, 1.135f, yn)) * wx_w;
+          const float wy_pos = smoothstep01(0.975f, 1.012f, yn) * (1.0f - smoothstep01(1.115f, 1.158f, yn)) * wx_w;
+          if (wy_ant > 1e-4f || wy_pos > 1e-4f) {
+            const float ant_w = smoothstep01(0.014f, 0.048f, zh_rel) * smoothstep01(0.16f, 0.55f, n_out.z);
+            const float pos_w = smoothstep01(-0.014f, -0.048f, zh_rel) * smoothstep01(0.16f, 0.55f, -n_out.z);
+            const float pos_lo = 1.0f + 0.45f * (1.0f - smoothstep01(1.020f, 1.075f, yn));
+            disp.z += (-0.0019f * ant_w * wy_ant + 0.0020f * pos_lo * pos_w * wy_pos) * k_sw;
+          }
+        }
+        if (yn > 0.835f && yn < 1.010f && zh_rel > 0.018f && axn < 0.145f) {
           const float ant_ab = smoothstep01(0.018f, 0.052f, zh_rel) * smoothstep01(0.18f, 0.58f, n_out.z) * trunk_safe;
           if (ant_ab > 1e-4f) {
-            const float w_abd = std::exp(-std::pow(axn / 0.092f, 2.0f)) *
-                                std::exp(-std::pow((yn - 0.896f) / 0.044f, 2.0f)) *
+            const float w_abd = std::exp(-std::pow(axn / 0.094f, 2.0f)) *
+                                std::exp(-std::pow((yn - 0.912f) / 0.048f, 2.0f)) *
                                 (1.0f - smoothstep01(0.105f, 0.138f, axn)) * ant_ab;
-            disp.z += (-0.0076f * w_abd) * k_sw;  // -Z flattens lower abdominal panel gently under taut one-piece Lycra
+            disp.z += (-0.0100f * w_abd) * k_sw;  // -Z flattens lower abdominal panel gently under taut one-piece Lycra
           }
         }
       }
@@ -959,9 +978,9 @@ SoftTissueBiomechanicsReport apply_elastic_garment_soft_tissue_compression(
           const float kg = glute_comp_k * comp_scale * hs;
           if (is_onepiece_swim) {
             const float gl_mid = std::exp(-std::pow((axn - 0.094f) / 0.064f, 2.0f)) *
-                                 std::exp(-std::pow((yn - 0.830f) / 0.046f, 2.0f)) *
+                                 std::exp(-std::pow((yn - 0.826f) / 0.046f, 2.0f)) *
                                  smoothstep01(0.012f, 0.034f, axn) * post_w;
-            disp.z += (0.0028f * gl_peak + (0.0026f + 0.0024f * cover_w) * gl_mid) * kg;
+            disp.z += (0.0052f * gl_peak + (0.0062f + 0.0042f * cover_w) * gl_mid) * kg;
             disp.y += (0.0022f * gl_low) * kg;
           } else {
             disp.z += (0.0015f * gl_peak) * kg;  // +Z compresses upper/mid glute peak gently anteriorly

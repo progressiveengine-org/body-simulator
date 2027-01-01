@@ -8,6 +8,7 @@
 #include "render/procedural_skin_geriatric_90y.h"
 #include "render/hannah_young_skin_polish.h"
 #include "render/hannah_skin_detail.h"
+#include "render/procedural_lip_micro.h"
 
 #include <algorithm>
 #include <array>
@@ -1411,6 +1412,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       }
       const auto lc_out = hannah_skin_detail::eval_lip_closure_shaping(adu, v, 0.3495f, han_ath);
       const float han_stom_keep = 1.0f - han_ath * (1.0f - smoothstep01(0.0468f, 0.0390f, adu));
+      if (lip.vermilion_01 > 0.004f || lip.commissure_ao > 0.01f || lip.white_roll_01 > 0.01f) {
+        lip_micro::apply_vermilion_micro_and_wet_gradient(
+            u, v, lip.vermilion_01, lip.white_roll_01, lip.stomion_ao, lip.commissure_ao, lip.fissure_h,
+            p.seed, p.age_years, p.is_male, han_ath, h, occ, mel, hb, pheo_bal, px_foll_ao, sebum);
+      }
 
       height_f[idx] = h;
       out.face_height_u8[idx] = to_u8((h + 1.00f) / 1.55f);
