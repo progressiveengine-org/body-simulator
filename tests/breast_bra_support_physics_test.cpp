@@ -704,6 +704,209 @@ void test_adult_age_bounds_and_robustness() {
           "Wear stage name helper mismatch");
 }
 
+// ============================================================================
+// TEST 7: Dynamic Multi-Pose Soft Bralette Support Biomechanics
+// (Donning C1 Continuity, 1.8-2.5 G Bounce Damping >= 55%, 45-65 deg Forward-Bend Containment)
+// ============================================================================
+
+void test_dynamic_bralette_multi_pose_biomechanics() {
+  std::printf("[TEST 7] Dynamic Soft Bralette Support: Donning C1 Continuity, >=55%% Bounce Damping & 45-65 deg Forward Bend...\n");
+
+  BilateralBreastSpec spec{};
+  spec.left.age_years = 23.0f;
+  spec.left.cup_volume_ml = 360.0f;
+  spec.right = spec.left;
+
+  // 1. Dynamic Donning Transition (SoftBralette: 0.0 -> 1.0) C1 Smooth Uplift & Medial Centering
+  {
+    BreastBraSolverConfig cfg{};
+    cfg.put_on_duration_s = 2.4f;
+    BreastBraSupportSolver solver(spec, cfg);
+    const TorsoMotionInput stand{};
+
+    const float y_bare = solver.left().disp_m[1];
+    const float x_bare = solver.left().disp_m[0];
+    const float pitch_bare = solver.left().pitch_rad;
+    const float roll_bare = solver.left().roll_rad;
+
+    solver.begin_put_on(BraSupportPreset::SoftBralette, 2.4f);
+    require(solver.wear_stage() == BraWearStage::WrappingBand, "SoftBralette must start in WrappingBand");
+
+    const float dt = 1.0f / 240.0f;
+    float prev_vy = solver.left().vel_m_s[1];
+    float prev_prog = 0.0f;
+    float max_vy_up = 0.0f;
+    float max_vy_jump = 0.0f;
+    float max_prog_jump = 0.0f;
+    float max_vx_inward = 0.0f;
+    float y_at_p30 = y_bare, y_at_p60 = y_bare, y_at_p100 = y_bare;
+    bool hit_p30 = false, hit_p60 = false, hit_p100 = false;
+    float max_drop_during_puton_mm = 0.0f;
+
+    for (int s = 0; s < 720; ++s) {
+      solver.step(dt, stand);
+      const float p = solver.wear_progress_01();
+      const float cur_y = solver.left().disp_m[1];
+      const float cur_vy = solver.left().vel_m_s[1];
+      const float cur_vx = solver.left().vel_m_s[0];
+
+      max_vy_up = std::max(max_vy_up, cur_vy);
+      max_vy_jump = std::max(max_vy_jump, std::fabs(cur_vy - prev_vy));
+      if (solver.wear_stage() != BraWearStage::FullySupported) {
+        max_prog_jump = std::max(max_prog_jump, std::fabs(p - prev_prog));
+      }
+      max_vx_inward = std::max(max_vx_inward, -cur_vx);
+      max_drop_during_puton_mm = std::max(max_drop_during_puton_mm, (y_bare - cur_y) * 1000.0f);
+
+      if (!hit_p30 && p >= 0.30f) { y_at_p30 = cur_y; hit_p30 = true; }
+      if (!hit_p60 && p >= 0.60f) { y_at_p60 = cur_y; hit_p60 = true; }
+      if (!hit_p100 && p >= 0.999f) { y_at_p100 = cur_y; hit_p100 = true; }
+      prev_vy = cur_vy;
+      prev_prog = p;
+    }
+    solver.settle_to_equilibrium(stand, 1.5f, dt);
+
+    const float y_bra = solver.left().disp_m[1];
+    const float lift_mm = (y_bra - y_bare) * 1000.0f;
+    const float medial_mm = solver.left().medial_shift_from_bare_m * 1000.0f;
+    const float pitch_bra = solver.left().pitch_rad;
+    const float roll_bra = solver.left().roll_rad;
+    const float comp_pct = solver.left().compression_ap_fraction_01 * 100.0f;
+
+    std::printf(
+        "  [SoftBralette donning] y_bare=%.1fmm -> p30=%.1f -> p60=%.1f -> p100=%.1f -> eq=%.1fmm | "
+        "uplift=+%.1fmm | medial=+%.1fmm | AP_comp=%.1f%% | maxVy=%.4fm/s maxDvy=%.4fm/s | "
+        "pitch=%.3f->%.3f | indent=%.2fmm\n",
+        y_bare * 1000.0f, y_at_p30 * 1000.0f, y_at_p60 * 1000.0f, y_at_p100 * 1000.0f, y_bra * 1000.0f,
+        lift_mm, medial_mm, comp_pct, max_vy_up, max_vy_jump, pitch_bare, pitch_bra, solver.forces().rib_band_indent_mm);
+
+    require(solver.wear_stage() == BraWearStage::FullySupported, "SoftBralette donning must finish FullySupported");
+    require(hit_p30 && hit_p60 && hit_p100, "Donning must pass p=0.30, 0.60, 1.00 smoothly");
+    require(lift_mm >= 6.0f && lift_mm <= 14.5f, "SoftBralette clinical uplift must fall in +6..+14.5 mm");
+    require(medial_mm >= 2.0f && medial_mm <= 10.0f, "SoftBralette gentle medial centering in +2..+10 mm");
+    require(solver.left().disp_m[0] < x_bare - 0.002f, "SoftBralette must shift left breast medially (-X)");
+    require(comp_pct < 8.0f, "SoftBralette must shape gently without aggressive flattening");
+    require(std::fabs(pitch_bra) < std::fabs(pitch_bare) * 0.82f, "SoftBralette must reduce pendular sag pitch");
+    require(std::fabs(roll_bra) < std::fabs(roll_bare) * 0.85f, "SoftBralette must reduce pendular sag roll");
+    require(y_at_p30 > y_bare + 0.001f && y_at_p60 > y_at_p30 + 0.002f &&
+                y_at_p100 >= y_at_p60 - 0.0005f && y_at_p100 <= y_bra + 0.0015f,
+            "Uplift progression must be smooth and monotonic across band wrap -> scoop -> full support");
+    require(max_vy_up > 0.008f && max_vy_up < 0.20f, "Donning velocity must be smooth (no impulsive jump)");
+    require(max_vy_jump < 0.025f, "C1 continuity: step-to-step vertical velocity change must stay smooth");
+    require(max_prog_jump <= dt / 2.4f + 1.0e-4f, "Donning progress must advance continuously");
+    require(max_drop_during_puton_mm < 2.5f, "No downward gravity drop while band/cups engage");
+    require(max_vx_inward > 0.002f, "Donning must smoothly gather breast medially");
+
+    // Verify tension equilibrium & bilateral symmetry at steady standing supported state.
+    const auto f = solver.forces();
+    const float band_share = f.underband_load_share_01;
+    const float strap_share = f.straps_load_share_01;
+    const float vert_sum_n = f.total_cooper_load_n + f.cup_normal_lift_n;
+    std::printf(
+        "  [SoftBralette tension] T_band=%.3fN | T_straps L=%.3fN R=%.3fN | shares=%.1f%%/%.1f%% | "
+        "coop=%.2fN + cup_lift=%.2fN = %.2fN vs W=%.2fN | band_ind=%.2fmm strap_ind=%.2fmm\n",
+        f.underband_tension_n, f.left_strap_tension_n, f.right_strap_tension_n,
+        band_share * 100.0f, strap_share * 100.0f, f.total_cooper_load_n, f.cup_normal_lift_n,
+        vert_sum_n, f.total_breast_weight_n, f.rib_band_indent_mm, f.shoulder_strap_indent_mm);
+
+    require(f.underband_tension_n > 2.0f, "SoftBralette underband tension must be positive");
+    require(f.left_strap_tension_n > 0.08f && f.right_strap_tension_n > 0.08f, "Both straps must maintain positive tension");
+    require(std::fabs(f.left_strap_tension_n - f.right_strap_tension_n) < 0.02f, "Bilateral strap tensions must be symmetric");
+    require(std::fabs((band_share + strap_share) - 1.0f) < 1.0e-3f, "Band + strap load shares must sum to 1.0");
+    require(band_share >= 0.62f && band_share <= 0.75f, "SoftBralette underband carries ~68% vertical support");
+    require(strap_share >= 0.25f && strap_share <= 0.38f, "SoftBralette straps carry ~32% vertical support");
+    require(vert_sum_n >= f.total_breast_weight_n * 0.98f, "Cooper + cup lift vertical force must balance breast weight");
+    require(f.rib_band_indent_mm >= 0.65f && f.rib_band_indent_mm <= 2.25f, "SoftBralette rib band indent in 0.65..2.25 mm");
+  }
+
+  // 2. Bounce-Damping Reduction Under 1.8-2.5 G Vertical Acceleration (Bralette & Swimsuit vs Bare)
+  {
+    const float dt = 1.0f / 240.0f;
+    const float freq_hz = 2.6f;
+    const float peak_accel_m_s2 = 14.0f;  // 1 G + 14 m/s^2 = 23.81 m/s^2 (~2.43 G) peak landing load!
+    const float peak_g = (9.81f + peak_accel_m_s2) / 9.81f;
+    require(peak_g >= 1.8f && peak_g <= 2.5f, "Test vertical acceleration peak must sit in 1.8..2.5 G");
+
+    auto measure_run_p2p = [&](BraSupportPreset preset) -> float {
+      BreastBraSupportSolver solver(spec);
+      solver.set_bra_preset(preset, preset != BraSupportPreset::BareUnsupported);
+      solver.settle_to_equilibrium(TorsoMotionInput{}, 2.0f, 1.0f / 120.0f);
+      float y_min = 1.0e9f, y_max = -1.0e9f;
+      const int n_tot = static_cast<int>(3.2f / dt), n_meas = static_cast<int>(1.4f / dt);
+      for (int s = 0; s < n_tot; ++s) {
+        const float t = static_cast<float>(s) * dt;
+        TorsoMotionInput mot{};
+        mot.torso_linear_accel_m_s2 = {
+            1.6f * std::sin(2.0f * kPi * 0.5f * freq_hz * t),
+            peak_accel_m_s2 * std::sin(2.0f * kPi * freq_hz * t),
+            2.0f * std::cos(2.0f * kPi * freq_hz * t),
+        };
+        solver.step(dt, mot);
+        if (s >= n_meas) {
+          y_min = std::min(y_min, solver.left().disp_m[1]);
+          y_max = std::max(y_max, solver.left().disp_m[1]);
+        }
+      }
+      return (y_max - y_min) * 1000.0f;
+    };
+
+    const float p2p_bare = measure_run_p2p(BraSupportPreset::BareUnsupported);
+    const float p2p_bral = measure_run_p2p(BraSupportPreset::SoftBralette);
+    const float p2p_swim = measure_run_p2p(BraSupportPreset::WhiteOnePieceSwimsuit);
+    const float bral_red = (p2p_bare - p2p_bral) / std::max(1.0e-3f, p2p_bare);
+    const float swim_red = (p2p_bare - p2p_swim) / std::max(1.0e-3f, p2p_bare);
+
+    std::printf(
+        "  [1.8-2.5G bounce] peak=%.2fG | Bare=%.1fmm | SoftBralette=%.1fmm (red=%.1f%%) | WhiteOnePieceSwimsuit=%.1fmm (red=%.1f%%)\n",
+        peak_g, p2p_bare, p2p_bral, bral_red * 100.0f, p2p_swim, swim_red * 100.0f);
+
+    require(p2p_bare > 60.0f, "Bare running peak-to-peak bounce must exceed 60 mm at 2.43 G");
+    require(bral_red >= 0.55f, "SoftBralette must achieve >= 55% vertical bounce damping vs bare");
+    require(swim_red >= 0.62f, "WhiteOnePieceSwimsuit must achieve >= 62% vertical bounce damping vs bare");
+    require(p2p_swim < p2p_bral, "Swimsuit must damp bounce more than soft bralette");
+  }
+
+  // 3. Forward-Bending (45 deg, 55 deg, 65 deg Torso Pitch) Elastic Cup Containment
+  {
+    auto solve_pitch = [&](BraSupportPreset preset, float pitch_deg) {
+      BreastBraSupportSolver solver(spec);
+      solver.set_bra_preset(preset, preset != BraSupportPreset::BareUnsupported);
+      TorsoMotionInput mot{};
+      const float rad = pitch_deg * (kPi / 180.0f);
+      mot.gravity_dir = {0.0f, -std::cos(rad), std::sin(rad)};
+      solver.settle_to_equilibrium(mot, 3.5f);
+      return solver.left().disp_m;
+    };
+
+    const auto b_stand = solve_pitch(BraSupportPreset::BareUnsupported, 0.0f);
+    const auto b_45 = solve_pitch(BraSupportPreset::BareUnsupported, 45.0f);
+    const auto b_65 = solve_pitch(BraSupportPreset::BareUnsupported, 65.0f);
+    const auto s_45 = solve_pitch(BraSupportPreset::SoftBralette, 45.0f);
+    const auto s_65 = solve_pitch(BraSupportPreset::SoftBralette, 65.0f);
+    const auto w_65 = solve_pitch(BraSupportPreset::WhiteOnePieceSwimsuit, 65.0f);
+
+    const float bare_ant_45 = (b_45[2] - b_stand[2]) * 1000.0f;
+    const float bare_ant_65 = (b_65[2] - b_stand[2]) * 1000.0f;
+    const float bral_ant_45 = (s_45[2] - b_stand[2]) * 1000.0f;
+    const float bral_ant_65 = (s_65[2] - b_stand[2]) * 1000.0f;
+    const float swim_ant_65 = (w_65[2] - b_stand[2]) * 1000.0f;
+    const float bare_y_65 = (b_65[1] - b_stand[1]) * 1000.0f;
+    const float bral_y_65 = (s_65[1] - b_stand[1]) * 1000.0f;
+
+    std::printf(
+        "  [ForwardBend] 45deg Bare_ant=%+.1fmm vs Bralette_ant=%+.1fmm | "
+        "65deg Bare_ant=%+.1fmm (dy=%.1fmm) vs Bralette_ant=%+.1fmm (dy=%.1fmm) vs Swimsuit_ant=%+.1fmm\n",
+        bare_ant_45, bral_ant_45, bare_ant_65, bare_y_65, bral_ant_65, bral_y_65, swim_ant_65);
+
+    require(bare_ant_45 > 30.0f && bare_ant_65 > 38.0f, "Bare breasts must hang strongly anteriorly under 45-65 deg lean");
+    require(bare_ant_65 > bare_ant_45 + 5.0f, "Bare anterior hang must grow steadily from 45 to 65 deg lean");
+    require(bral_ant_45 < bare_ant_45 * 0.35f, "SoftBralette must contain 45 deg forward-lean gravity hang by >65%");
+    require(bral_ant_65 < bare_ant_65 * 0.30f, "SoftBralette must contain 65 deg forward-lean gravity hang by >70%");
+    require(swim_ant_65 < bral_ant_65, "WhiteOnePieceSwimsuit must tightly contain forward-bend hang");
+    require(bral_ant_65 < bral_ant_45 + 10.0f, "SoftBralette elastic cup must bound forward-bend excursion smoothly");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -718,6 +921,7 @@ int main() {
   test_posture_gravity_shifts();
   test_3d_mesh_deformation_and_parallel_parity();
   test_adult_age_bounds_and_robustness();
+  test_dynamic_bralette_multi_pose_biomechanics();
   std::printf("=== ALL BREAST-BRA SUPPORT PHYSICS TESTS PASSED! ===\n");
   return 0;
 }

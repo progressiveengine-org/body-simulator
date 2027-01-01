@@ -647,9 +647,10 @@ R"GLSL(SurfProps eval_surface_props(HitInfo hit, vec3 wo) {
   if (m == 195u || m == 21u || m == 23u || m == 25u || m == 28u) { sp.cls = 5; sp.albedo = (m == 23u) ? vec3(0.86, 0.68, 0.28) : vec3(0.74, 0.76, 0.80); sp.roughness = 0.26; return sp; }
   if (m == 45u || m == 197u) {
     sp.cls = 6; bool huv = ((hit.uv.x + hit.uv.y) > 0.002); float nu = huv ? clamp01(hit.uv.x) : 0.5, nv = huv ? clamp01(hit.uv.y) : 0.5;
-    float tip = ss01(0.76, 0.95, nv), lun = (1.0 - ss01(0.05, 0.24, nv)) * (1.0 - ss01(0.20, 0.48, abs(nu - 0.5))), ma = clamp(exp(-1.55 * (((uSkinFlags.w >= 0.5) ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056) - 0.045)), 0.44, 1.06);
-    vec3 nc = mix(mix(vec3(0.88, 0.52, 0.42) * ma, vec3(0.94, 0.80, 0.72) * (0.55 + 0.45 * ma), lun * 0.56), vec3(0.96, 0.92, 0.85) * (0.68 + 0.32 * ma), tip * 0.90);
-    sp.albedo = clamp(nc * (0.93 + 0.07 * clamp01(hit.ao)), vec3(0.20), vec3(0.96)); sp.ior = 1.52; sp.roughness = 0.20; sp.spec_weight = 0.44; sp.cc_weight = 0.68; sp.cc_rough = 0.075; return sp;
+    float tip = ss01(0.80, 0.96, nv), lazy_lun = (1.0 - ss01(0.06, 0.22, nv)) * (1.0 - ss01(0.24, 0.48, abs(nu - 0.5))), ma = clamp(exp(-2.2 * (((uSkinFlags.w >= 0.5) ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056) - 0.045)), 0.42, 1.08);
+    vec3 nc = mix(mix(vec3(0.44, 0.26, 0.21) * ma, vec3(0.55, 0.385, 0.315) * (0.45 + 0.55 * ma), lazy_lun * 0.28), vec3(0.64, 0.54, 0.46) * (0.68 + 0.32 * ma), tip * 0.42);
+    float cut_n = (1.0 - ss01(0.0, 0.12, nv)) * 0.18; sp.albedo = clamp(nc * (0.86 + 0.14 * clamp01(hit.ao)) * (1.0 - cut_n), vec3(0.08), vec3(0.80));
+    sp.ior = 1.52; sp.roughness = 0.25; sp.spec_weight = 0.34; sp.cc_weight = 0.34; sp.cc_rough = 0.095; sp.sheen_weight = 0.0; return sp;
   }
   if (m == 44u || m == 201u || m == 202u || m == 203u) {
     sp.cls = 6; sp.albedo = ((m == 44u) ? vec3(0.76, 0.44, 0.42) : vec3(0.60, 0.26, 0.28)) * (0.74 + 0.26 * hit.ao);

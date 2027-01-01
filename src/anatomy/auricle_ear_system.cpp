@@ -1068,6 +1068,185 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     }
   }
 
+  // Stage 8B: HannahMoeller 1:1 Dual-3D HEAD_3D Ear Precision Refinement (15x12 bicubic grid patch)
+  // Anchored strictly to HEAD_3D + 2K ear references while remaining 0.000 mm outside the auricle
+  // and leaving 90y geriatric elongated lobes, males, and all other presets bit-exact untouched!
+  if (is_hannah_ear && face_mesh.positions.size() == nv * 3u) {
+    static constexpr float kHannahEarPatchDx[180] = {
+        +0.00000f, -0.00000f, +0.00000f, -0.00000f, +0.00000f, -0.00000f, +0.00000f, -0.00000f, +0.00000f, -0.00000f,
+        +0.00000f, +0.00000f, +0.00000f, -0.00006f, -0.00018f, -0.00044f, -0.00088f, -0.00118f, -0.00100f, -0.00070f,
+        -0.00045f, -0.00026f, -0.00012f, +0.00000f, -0.00000f, -0.00006f, -0.00023f, -0.00072f, -0.00192f, -0.00288f,
+        -0.00217f, -0.00140f, -0.00086f, -0.00049f, -0.00022f, -0.00000f, -0.00000f, +0.00006f, +0.00003f, -0.00031f,
+        -0.00209f, -0.00419f, -0.00313f, -0.00192f, -0.00115f, -0.00064f, -0.00029f, -0.00000f, -0.00000f, +0.00027f,
+        +0.00059f, +0.00088f, -0.00159f, -0.00415f, -0.00346f, -0.00210f, -0.00124f, -0.00068f, -0.00030f, +0.00000f,
+        +0.00000f, +0.00046f, +0.00105f, +0.00092f, -0.00413f, -0.00006f, -0.00284f, -0.00188f, -0.00109f, -0.00057f,
+        -0.00023f, +0.00000f, +0.00003f, +0.00052f, +0.00080f, +0.00014f, -0.00306f, -0.00297f, -0.00300f, -0.00152f,
+        -0.00065f, -0.00023f, -0.00005f, -0.00000f, +0.00052f, +0.00099f, +0.00105f, +0.00185f, +0.00062f, -0.00223f,
+        -0.00235f, -0.00026f, +0.00035f, +0.00049f, +0.00025f, +0.00000f, +0.00281f, +0.00240f, +0.00058f, +0.00025f,
+        -0.00076f, -0.00286f, -0.00078f, +0.00145f, +0.00140f, +0.00119f, +0.00058f, -0.00000f, +0.00575f, +0.00438f,
+        -0.00014f, -0.00379f, -0.00278f, -0.00379f, +0.00074f, +0.00255f, +0.00221f, +0.00176f, +0.00087f, +0.00000f,
+        +0.00591f, +0.00604f, +0.00245f, -0.00292f, -0.00216f, +0.00039f, +0.00413f, +0.00466f, +0.00381f, +0.00254f,
+        +0.00116f, -0.00000f, +0.00595f, +0.00719f, +0.00661f, +0.00336f, +0.00320f, +0.00521f, +0.00671f, +0.00647f,
+        +0.00498f, +0.00291f, +0.00125f, +0.00000f, +0.00394f, +0.00532f, +0.00581f, +0.00465f, +0.00423f, +0.00481f,
+        +0.00537f, +0.00503f, +0.00383f, +0.00224f, +0.00099f, -0.00000f, +0.00027f, +0.00204f, +0.00257f, +0.00237f,
+        +0.00224f, +0.00240f, +0.00253f, +0.00234f, +0.00182f, +0.00113f, +0.00052f, +0.00000f, +0.00000f, +0.00000f,
+        +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f,
+    };
+    static constexpr float kHannahEarPatchDy[180] = {
+        +0.00000f, -0.00000f, -0.00000f, +0.00000f, -0.00000f, -0.00000f, -0.00000f, -0.00000f, -0.00000f, +0.00000f,
+        -0.00000f, +0.00000f, +0.00000f, +0.00020f, +0.00048f, +0.00094f, +0.00159f, +0.00192f, +0.00139f, +0.00083f,
+        +0.00047f, +0.00025f, +0.00011f, +0.00000f, +0.00000f, +0.00033f, +0.00082f, +0.00172f, +0.00355f, +0.00470f,
+        +0.00285f, +0.00152f, +0.00082f, +0.00043f, +0.00019f, -0.00000f, +0.00000f, +0.00031f, +0.00078f, +0.00162f,
+        +0.00351f, +0.00521f, +0.00311f, +0.00163f, +0.00090f, +0.00049f, +0.00022f, -0.00000f, -0.00000f, +0.00015f,
+        +0.00042f, +0.00069f, +0.00044f, +0.00104f, +0.00135f, +0.00107f, +0.00072f, +0.00043f, +0.00020f, -0.00000f,
+        -0.00000f, -0.00011f, +0.00006f, +0.00031f, -0.00078f, -0.00073f, +0.00041f, +0.00062f, +0.00050f, +0.00033f,
+        +0.00016f, +0.00000f, -0.00005f, -0.00068f, -0.00091f, -0.00039f, -0.00077f, +0.00004f, +0.00073f, +0.00050f,
+        +0.00033f, +0.00022f, +0.00010f, +0.00000f, -0.00071f, -0.00150f, -0.00176f, -0.00108f, -0.00102f, +0.00081f,
+        +0.00104f, +0.00020f, +0.00007f, +0.00007f, +0.00002f, -0.00000f, -0.00221f, -0.00182f, -0.00029f, +0.00014f,
+        -0.00090f, +0.00009f, +0.00024f, -0.00038f, -0.00022f, -0.00014f, -0.00008f, -0.00000f, -0.00257f, -0.00186f,
+        +0.00021f, +0.00116f, +0.00004f, -0.00039f, -0.00082f, -0.00093f, -0.00062f, -0.00041f, -0.00020f, -0.00000f,
+        -0.00106f, -0.00189f, -0.00124f, +0.00085f, -0.00013f, -0.00148f, -0.00202f, -0.00178f, -0.00126f, -0.00074f,
+        -0.00033f, -0.00000f, -0.00057f, -0.00178f, -0.00246f, -0.00165f, -0.00183f, -0.00248f, -0.00276f, -0.00243f,
+        -0.00177f, -0.00096f, -0.00041f, -0.00000f, -0.00100f, -0.00129f, -0.00151f, -0.00136f, -0.00156f, -0.00206f,
+        -0.00236f, -0.00216f, -0.00154f, -0.00083f, -0.00035f, +0.00000f, -0.00008f, -0.00051f, -0.00066f, -0.00069f,
+        -0.00081f, -0.00100f, -0.00111f, -0.00102f, -0.00075f, -0.00044f, -0.00020f, +0.00000f, +0.00000f, +0.00000f,
+        +0.00000f, -0.00000f, -0.00000f, -0.00000f, -0.00000f, -0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f,
+    };
+    static constexpr float kHannahEarPatchDz[180] = {
+        +0.00000f, -0.00000f, -0.00000f, -0.00000f, +0.00000f, -0.00000f, +0.00000f, +0.00000f, +0.00000f, -0.00000f,
+        +0.00000f, +0.00000f, +0.00000f, -0.00005f, -0.00014f, -0.00034f, -0.00072f, -0.00107f, -0.00094f, -0.00066f,
+        -0.00042f, -0.00025f, -0.00011f, +0.00000f, +0.00000f, -0.00006f, -0.00018f, -0.00053f, -0.00150f, -0.00262f,
+        -0.00206f, -0.00132f, -0.00081f, -0.00046f, -0.00021f, +0.00000f, -0.00000f, -0.00001f, -0.00001f, -0.00012f,
+        -0.00134f, -0.00378f, -0.00303f, -0.00183f, -0.00108f, -0.00060f, -0.00026f, +0.00000f, +0.00000f, +0.00001f,
+        +0.00029f, +0.00084f, -0.00052f, -0.00402f, -0.00339f, -0.00198f, -0.00113f, -0.00061f, -0.00027f, +0.00000f,
+        -0.00000f, -0.00023f, +0.00022f, +0.00084f, -0.00243f, -0.00484f, -0.00316f, -0.00168f, -0.00092f, -0.00047f,
+        -0.00021f, -0.00000f, -0.00004f, -0.00116f, -0.00137f, -0.00044f, -0.00141f, -0.00162f, -0.00125f, -0.00080f,
+        -0.00048f, -0.00025f, -0.00012f, -0.00000f, -0.00058f, -0.00284f, -0.00404f, -0.00069f, +0.00137f, +0.00030f,
+        -0.00015f, -0.00022f, -0.00020f, -0.00010f, -0.00004f, +0.00000f, -0.00218f, -0.00393f, -0.00479f, -0.00111f,
+        -0.00026f, -0.00138f, -0.00074f, -0.00023f, +0.00000f, +0.00010f, +0.00006f, +0.00000f, -0.00373f, -0.00351f,
+        -0.00350f, -0.00106f, -0.00069f, -0.00247f, -0.00098f, -0.00006f, +0.00030f, +0.00031f, +0.00015f, +0.00000f,
+        -0.00465f, -0.00238f, -0.00018f, +0.00108f, -0.00035f, -0.00134f, -0.00024f, +0.00050f, +0.00077f, +0.00056f,
+        +0.00025f, +0.00000f, -0.00275f, -0.00159f, +0.00042f, +0.00125f, +0.00048f, +0.00006f, +0.00052f, +0.00100f,
+        +0.00108f, +0.00069f, +0.00029f, +0.00000f, -0.00047f, -0.00067f, -0.00001f, +0.00063f, +0.00054f, +0.00036f,
+        +0.00064f, +0.00089f, +0.00082f, +0.00051f, +0.00023f, -0.00000f, -0.00001f, -0.00017f, -0.00001f, +0.00021f,
+        +0.00024f, +0.00022f, +0.00032f, +0.00040f, +0.00037f, +0.00025f, +0.00012f, +0.00000f, +0.00000f, +0.00000f,
+        +0.00000f, -0.00000f, -0.00000f, -0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f, +0.00000f,
+    };
+    constexpr int kEarNy = 15;
+    constexpr int kEarNz = 12;
+    constexpr int kEarM = kEarNy * kEarNz;
+    const float hk = h_scale / (1.69f / 1.74f);
+    const float yc_live = 0.5f * (bL.mn.y + bL.mx.y);
+    const float zc_live = 0.5f * (bL.mn.z + bL.mx.z);
+    const float y0 = yc_live - 0.054438f * hk;
+    const float y1 = yc_live + 0.033562f * hk;
+    const float z0 = zc_live - 0.034146f * hk;
+    const float z1 = zc_live + 0.043854f * hk;
+    const float inv_dy = static_cast<float>(kEarNy - 3) / (y1 - y0);
+    const float inv_dz = static_cast<float>(kEarNz - 3) / (z1 - z0);
+    auto bspline_w = [](float pos, float origin, float inv_step, int& out_i,
+                        float& w0, float& w1, float& w2, float& w3) noexcept {
+      const float u = (pos - origin) * inv_step;
+      int idx = static_cast<int>(std::floor(u));
+      const float t = u - static_cast<float>(idx);
+      const float t2 = t * t;
+      const float t3 = t2 * t;
+      w0 = (1.0f - t) * (1.0f - t) * (1.0f - t) / 6.0f;
+      w1 = (3.0f * t3 - 6.0f * t2 + 4.0f) / 6.0f;
+      w2 = (-3.0f * t3 + 3.0f * t2 + 3.0f * t + 1.0f) / 6.0f;
+      w3 = t3 / 6.0f;
+      out_i = std::clamp(idx, 1, kEarNy - 3);
+      (void)kEarNz;
+    };
+    auto eval_grid_z = [](const float* grid, int iy, int iz,
+                          float wy0, float wy1, float wy2, float wy3,
+                          float wz0, float wz1, float wz2, float wz3) noexcept -> float {
+      auto at = [&](int ky, int kz) noexcept -> float {
+        const int py = std::clamp(ky, 0, kEarNy - 1);
+        const int pz = std::clamp(kz, 0, kEarNz - 1);
+        return grid[py * kEarNz + pz];
+      };
+      const float r0 = wz0 * at(iy - 1, iz - 1) + wz1 * at(iy - 1, iz) + wz2 * at(iy - 1, iz + 1) + wz3 * at(iy - 1, iz + 2);
+      const float r1 = wz0 * at(iy,     iz - 1) + wz1 * at(iy,     iz) + wz2 * at(iy,     iz + 1) + wz3 * at(iy,     iz + 2);
+      const float r2 = wz0 * at(iy + 1, iz - 1) + wz1 * at(iy + 1, iz) + wz2 * at(iy + 1, iz + 1) + wz3 * at(iy + 1, iz + 2);
+      const float r3 = wz0 * at(iy + 2, iz - 1) + wz1 * at(iy + 2, iz) + wz2 * at(iy + 2, iz + 1) + wz3 * at(iy + 2, iz + 2);
+      return wy0 * r0 + wy1 * r1 + wy2 * r2 + wy3 * r3;
+    };
+    (void)kEarM;
+    for (size_t i = 0u; i < nv; ++i) {
+      V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
+      const float ax = std::fabs(p.x);
+      const float y_gate = smoothstep01(1.495f * hk, 1.5025f * hk, p.y) *
+                           (1.0f - smoothstep01(1.586f * hk, 1.593f * hk, p.y));
+      const float z_gate = smoothstep01(-0.032f * hk, -0.025f * hk, p.z) *
+                           (1.0f - smoothstep01(0.048f * hk, 0.056f * hk, p.z));
+      if (y_gate * z_gate <= 1e-5f || ax <= 0.066f * hk) continue;
+      const float e_yz = smoothstep01(0.066f * hk, 0.0703f * hk, ax) * y_gate * z_gate;
+      const float e_x  = smoothstep01(0.066f * hk, 0.0732f * hk, ax) * y_gate * z_gate;
+      if (e_yz <= 1e-5f && e_x <= 1e-5f) continue;
+      int iy = 0, iz = 0;
+      float wy0 = 0.0f, wy1 = 0.0f, wy2 = 0.0f, wy3 = 0.0f;
+      float wz0 = 0.0f, wz1 = 0.0f, wz2 = 0.0f, wz3 = 0.0f;
+      bspline_w(p.y, y0, inv_dy, iy, wy0, wy1, wy2, wy3);
+      {
+        const float u = (p.z - z0) * inv_dz;
+        int idx = static_cast<int>(std::floor(u));
+        const float t = u - static_cast<float>(idx);
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        wz0 = (1.0f - t) * (1.0f - t) * (1.0f - t) / 6.0f;
+        wz1 = (3.0f * t3 - 6.0f * t2 + 4.0f) / 6.0f;
+        wz2 = (-3.0f * t3 + 3.0f * t2 + 3.0f * t + 1.0f) / 6.0f;
+        wz3 = t3 / 6.0f;
+        iz = std::clamp(idx, 1, kEarNz - 3);
+      }
+      const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
+      const float dx = sx * e_x * eval_grid_z(kHannahEarPatchDx, iy, iz, wy0, wy1, wy2, wy3, wz0, wz1, wz2, wz3) * hk;
+      const float dy = e_yz * eval_grid_z(kHannahEarPatchDy, iy, iz, wy0, wy1, wy2, wy3, wz0, wz1, wz2, wz3) * hk;
+      const float dz = e_yz * eval_grid_z(kHannahEarPatchDz, iy, iz, wy0, wy1, wy2, wy3, wz0, wz1, wz2, wz3) * hk;
+      if (std::isfinite(dx) && std::isfinite(dy) && std::isfinite(dz)) {
+        face_mesh.positions[i * 3u]      = p.x + dx;
+        face_mesh.positions[i * 3u + 1u] = p.y + dy;
+        face_mesh.positions[i * 3u + 2u] = p.z + dz;
+        touched[i] = 1u;
+      }
+    }
+    if (has_orig_n) {
+      std::vector<uint8_t> nrm_dirty = touched;
+      for (size_t t = 0u; t + 2u < face_mesh.indices.size(); t += 3u) {
+        const uint32_t a = face_mesh.indices[t], b = face_mesh.indices[t + 1u], c = face_mesh.indices[t + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        if (touched[a] || touched[b] || touched[c]) {
+          nrm_dirty[a] = 1u;
+          nrm_dirty[b] = 1u;
+          nrm_dirty[c] = 1u;
+        }
+      }
+      std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
+      for (size_t t = 0u; t + 2u < face_mesh.indices.size(); t += 3u) {
+        const uint32_t a = face_mesh.indices[t], b = face_mesh.indices[t + 1u], c = face_mesh.indices[t + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        if (!nrm_dirty[a] && !nrm_dirty[b] && !nrm_dirty[c]) continue;
+        const V3 pa{face_mesh.positions[a * 3u], face_mesh.positions[a * 3u + 1u], face_mesh.positions[a * 3u + 2u]};
+        const V3 pb{face_mesh.positions[b * 3u], face_mesh.positions[b * 3u + 1u], face_mesh.positions[b * 3u + 2u]};
+        const V3 pc{face_mesh.positions[c * 3u], face_mesh.positions[c * 3u + 1u], face_mesh.positions[c * 3u + 2u]};
+        const V3 fn = cross3(pb - pa, pc - pa);
+        n_acc[a] = n_acc[a] + fn;
+        n_acc[b] = n_acc[b] + fn;
+        n_acc[c] = n_acc[c] + fn;
+      }
+      for (size_t i = 0u; i < nv; ++i) {
+        if (!nrm_dirty[i]) continue;
+        if (len3(n_acc[i]) > 1e-10f) {
+          const V3 nn = norm3(n_acc[i]);
+          face_mesh.normals[i * 3u]      = nn.x;
+          face_mesh.normals[i * 3u + 1u] = nn.y;
+          face_mesh.normals[i * 3u + 2u] = nn.z;
+        }
+      }
+    }
+  }
+
   // Measure post-sculpt physical bilateral ear morphometry!
   EarBox aL{}, aR{};
   measure_ears(face_mesh, atlas, aL, aR, h_scale);

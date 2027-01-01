@@ -104,80 +104,237 @@ inline void apply_face_90y(
     float& ger_sebum_mul) noexcept {
   const float ger_90 = smoothstep01(58.0f, 92.0f, age_years);
   if (ger_90 <= 0.0f) return;
-  (void)side_sgn;
 
-  const float face_exp = (1.0f - smoothstep01(0.185f, 0.228f, adu)) * smoothstep01(0.15f, 0.24f, v) *
-                         (1.0f - smoothstep01(0.79f, 0.86f, v)) * non_lip;
+  // Regional photoaging exposure masks anchored to exact BFAC0001 facial UV landmarks
+  const float face_front = 1.0f - smoothstep01(0.195f, 0.236f, adu);
+  const float collar_v = 0.144f + 0.30f * std::max(0.0f, adu - 0.08f) + 0.65f * std::max(0.0f, adu - 0.17f);
+  const float neck_tan_env = smoothstep01(collar_v + 0.014f, collar_v + 0.095f, v);
+  const float face_v = neck_tan_env * (1.0f - smoothstep01(0.790f, 0.865f, v));
+  const float face_exp = face_front * face_v * non_lip;
 
-  // 1. Clean resolved geriatric facial micro-creasing (zero Nyquist pixel static at 1K-4K!)
-  const float lat_a = crease_ridge((u * 0.92f + v * 0.56f + wr_warp * 0.9f) * 128.0f, 3.2f);
-  const float lat_b = crease_ridge((v * 0.96f - u * 0.48f - wr_warp * 0.8f) * 118.0f, 3.2f);
-  const float rhytid_net = clamp01(lat_a * 0.42f + lat_b * 0.40f) * face_exp;
+  const float temple_m = smoothstep01(0.096f, 0.145f, adu) * (1.0f - smoothstep01(0.188f, 0.226f, adu)) *
+                         smoothstep01(0.500f, 0.570f, v) * (1.0f - smoothstep01(0.740f, 0.825f, v)) * non_lip;
+  const float malar_cheek = clamp01(malar_m * 1.05f + medial_cheek_m * 0.75f);
+  const float cheekbone_m = std::exp(-std::pow((adu - 0.088f) / 0.042f, 2.0f)) *
+                            std::exp(-std::pow((v - 0.488f) / 0.040f, 2.0f)) * non_lip;
+  const float nose_bridge_m = std::exp(-std::pow(adu / 0.028f, 2.0f)) *
+                              smoothstep01(0.435f, 0.475f, v) * (1.0f - smoothstep01(0.585f, 0.630f, v)) * non_lip;
+  const float nose_tip_m = std::exp(-std::pow(adu / 0.031f, 2.0f)) *
+                           std::exp(-std::pow((v - 0.473f) / 0.035f, 2.0f)) * non_lip;
 
-  // 2. Smooth resolved horizontal forehead furrows & twin glabellar "11" grooves
-  const float fh_stack = crease_ridge((v + wr_warp * 0.65f + (n_mac - 0.5f) * 0.008f) * 145.0f, 3.0f) *
-                         forehead_m * non_lip * (0.72f + 0.28f * n_med);
-  const float glab_z = std::exp(-std::pow((adu - 0.010f) / 0.015f, 2.0f)) *
-                       std::exp(-std::pow((v - 0.642f) / 0.030f, 2.0f)) * non_lip;
+  // Organic multi-scale domain warp for natural undulating clinical elastosis creases
+  const float w_a = wr_warp * 1.15f + (n_mac - 0.5f) * 0.024f + (n_med - 0.5f) * 0.0065f;
+  const float w_b = wr_warp * 0.90f + (n_med - 0.5f) * 0.018f - (n_mac - 0.5f) * 0.020f;
+  const float lr_asym = (side_sgn > 0.0f) ? 1.05f : 0.95f;
+
+  // 1. Deep intersecting cutis rhomboidalis (solar-elastosis diamond furrow network) + fine cross-hatching
+  const float rh_a = crease_ridge((u * 0.74f + v * 0.67f + w_a) * 104.0f, 2.75f);
+  const float rh_b = crease_ridge((v * 0.82f - u * 0.57f + w_b) * 110.0f, 2.85f);
+  const float rh_c = crease_ridge((u * 0.54f - v * 0.84f + w_a * 0.72f - w_b * 0.35f) * 136.0f, 2.95f);
+  const float rh_cell = clamp01(rh_a * 0.62f + rh_b * 0.58f + rh_c * 0.24f);
+
+  const float cross_a = crease_ridge((u * 0.86f + v * 0.51f - w_b * 1.15f) * 188.0f, 3.10f);
+  const float cross_b = crease_ridge((v * 0.91f - u * 0.41f + w_a * 1.10f) * 202.0f, 3.20f);
+  const float cross_hatch = clamp01(cross_a * 0.55f + cross_b * 0.55f);
+
+  const float rhomb_zone = clamp01(malar_cheek * 1.25f + cheekbone_m * 0.95f + temple_m * 0.92f +
+                                   chin_m * 0.82f + forehead_m * 0.22f + nose_bridge_m * 0.15f + 0.14f) *
+                           face_exp * lr_asym;
+  const float rhomb_furrow = clamp01(rh_cell * 0.88f + cross_hatch * 0.28f * (0.55f + 0.45f * rh_cell)) * rhomb_zone;
+  const float rhomb_pillow = clamp01(1.0f - rh_cell * 1.15f) * rhomb_zone;
+
+  // 2. Four-to-six deep continuous horizontal forehead furrows + fine secondary cross-hatching
+  const float fh_arch = 0.0050f * (n_mac - 0.5f) + 0.0022f * (n_med - 0.5f) + adu * adu * 0.28f;
+  const float fh_ph = (v + wr_warp * 0.65f + fh_arch) * 128.0f;
+  const float fh_main = crease_ridge(fh_ph, 2.65f);
+  const float fh_sec = crease_ridge(fh_ph * 1.86f + 1.1f + (n_med - 0.5f) * 1.6f, 2.95f);
+  const float fh_cross_v = crease_ridge((adu + wr_warp * 0.35f + (n_mac - 0.5f) * 0.011f) * 142.0f, 3.05f);
+  const float fh_cross_d = crease_ridge((u * 0.72f - v * 0.69f + w_a * 0.8f) * 164.0f, 3.15f);
+  const float fh_mask = forehead_m * non_lip * (0.74f + 0.26f * n_med);
+  const float fh_furrow = clamp01(fh_main * 0.94f + fh_sec * 0.26f +
+                                  (fh_cross_v * 0.55f + fh_cross_d * 0.45f) * 0.30f * (0.35f + 0.65f * fh_main)) * fh_mask;
+
+  // 3. Glabellar twin "11" corrugator frown grooves + oblique interbrow creases
+  const float glab_z = std::exp(-std::pow((adu - 0.014f) / 0.022f, 2.0f)) *
+                       std::exp(-std::pow((v - 0.642f) / 0.032f, 2.0f)) * non_lip;
+  const float gl_fade = smoothstep01(0.610f, 0.628f, v) * (1.0f - smoothstep01(0.674f, 0.696f, v));
+  const float gl_11 = (std::exp(-std::pow((adu - 0.0072f) / 0.0027f, 2.0f)) +
+                       std::exp(-std::pow((adu - 0.0195f) / 0.0031f, 2.0f)) * 0.88f +
+                       0.55f * std::exp(-std::pow((adu - 0.0330f) / 0.0035f, 2.0f))) *
+                      glab_z * gl_fade;
   const float glab_cr = crease_ridge((adu + wr_warp * 0.18f) * 195.0f, 2.8f) * glab_z;
+  const float corr_d = v - (0.636f + (adu - 0.008f) * 0.44f + (n_med - 0.5f) * 0.005f);
+  const float corr_env = std::exp(-std::pow(corr_d / 0.0085f, 2.0f)) *
+                         smoothstep01(0.004f, 0.012f, adu) * (1.0f - smoothstep01(0.042f, 0.064f, adu)) *
+                         smoothstep01(0.625f, 0.640f, v) * (1.0f - smoothstep01(0.700f, 0.730f, v)) * non_lip;
+  const float corr_oblique = crease_ridge((corr_d + wr_warp * 0.30f) * 210.0f, 2.75f) * corr_env;
+  const float glab_furrow = clamp01(gl_11 * 0.90f + corr_oblique * 0.72f + glab_cr * 0.28f);
 
-  // 3. Natural radial periorbital crow's feet, soft orbital hollow & fine lower-lid creases
-  const float cf_du = adu - 0.086f, cf_dv = v - 0.558f;
-  const float cf_env = std::exp(-(cf_du * cf_du / (0.032f * 0.032f) + cf_dv * cf_dv / (0.034f * 0.034f))) *
-                       smoothstep01(0.066f, 0.082f, adu) * non_lip;
-  const float cf_ang = std::atan2(cf_dv, std::max(0.004f, cf_du + 0.022f));
-  const float cf_fan = crease_ridge(cf_ang * 7.0f + wr_warp * 20.0f, 2.8f) * cf_env;
+  // 4. Periorbital crow's feet fan, crisscrossed under-eye bags/creases & upper lid dermatochalasis
+  const float cf_du = adu - 0.083f, cf_dv = v - 0.558f;
+  const float cf_env = std::exp(-(cf_du * cf_du / (0.026f * 0.026f) + cf_dv * cf_dv / (0.028f * 0.028f))) *
+                       smoothstep01(0.070f, 0.084f, adu) * non_lip;
+  const float cf_ang = std::atan2(cf_dv, std::max(0.004f, cf_du + 0.018f));
+  const float cf_fan = crease_ridge(cf_ang * 7.8f + wr_warp * 18.0f + (n_med - 0.5f) * 0.8f, 2.55f) * cf_env;
+  const float cf_fine = crease_ridge(cf_ang * 15.0f + cf_du * 42.0f + wr_warp * 22.0f, 2.9f) * cf_env * 0.50f;
+  const float cf_furrow = clamp01(cf_fan * 0.92f + cf_fine * 0.44f);
+
   const float orb_hollow = std::exp(-std::pow((adu - 0.056f) / 0.031f, 2.0f)) *
-                           std::exp(-std::pow((v - 0.556f) / 0.026f, 2.0f)) * non_lip;
-  const float lid_fine = crease_ridge((v + adu * 0.22f + wr_warp * 0.5f) * 175.0f, 3.2f) * periorb_m * non_lip;
+                           std::exp(-std::pow((v - 0.536f) / 0.024f, 2.0f)) * non_lip;
 
-  // 4. Resolved radial perioral lines encircling upper & lower vermilion border
-  const float po_du = u - 0.5000f, po_dv = (v - 0.352f) * 1.38f;
-  const float po_rad = std::hypot(po_du, po_dv);
-  const float po_ring = smoothstep01(0.020f, 0.034f, po_rad) * (1.0f - smoothstep01(0.056f, 0.082f, po_rad)) * non_lip;
-  const float barcode = crease_ridge(std::atan2(po_dv, po_du) * 18.0f + wr_warp * 14.0f + (n_med - 0.5f) * 1.2f, 2.6f) * po_ring;
+  const float ue_u = clamp01((adu - 0.026f) / 0.058f);
+  const float ue_arc = 0.551f - 0.0078f * std::sin(ue_u * 3.14159265f) - 0.0028f * ue_u;
+  const float ue_env = smoothstep01(0.026f, 0.036f, adu) * (1.0f - smoothstep01(0.076f, 0.094f, adu)) *
+                       smoothstep01(0.508f, 0.522f, v) * (1.0f - smoothstep01(0.548f, 0.559f, v)) * non_lip;
+  const float ue_bag1 = std::exp(-std::pow((v - (ue_arc - 0.0045f)) / 0.0034f, 2.0f));
+  const float ue_bag2 = std::exp(-std::pow((v - (ue_arc - 0.0135f)) / 0.0040f, 2.0f)) * 0.84f;
+  const float ue_bag3 = std::exp(-std::pow((v - (ue_arc - 0.0225f)) / 0.0045f, 2.0f)) * 0.62f;
+  const float ue_criss = (crease_ridge((adu * 0.72f + (v - 0.530f) * 0.82f + wr_warp * 0.55f) * 186.0f, 3.0f) * 0.55f +
+                          crease_ridge((adu * 0.78f - (v - 0.530f) * 0.76f - wr_warp * 0.45f) * 178.0f, 3.0f) * 0.55f) * ue_env;
+  const float ue_bag_puff = std::exp(-std::pow((v - (ue_arc - 0.0090f)) / 0.0052f, 2.0f)) * ue_env;
+  const float ue_furrow = clamp01((ue_bag1 * 0.82f + ue_bag2 * 0.68f + ue_bag3 * 0.50f) * ue_env + ue_criss * 0.42f);
 
-  // 5. Soft malar/buccal fold hollow AO & gentle vertical cheek creases
+  // Upper eyelid dermatohalasis overhanging folds synced to BFAC0001 supratarsal arch
+  const float ul_u = clamp01((adu - 0.024f) / 0.058f);
+  const float lid_v_est = 0.6015f + 0.0060f * std::sin(std::pow(ul_u, 0.88f) * 3.14159265f);
+  const float ul_env = smoothstep01(0.026f, 0.038f, adu) * (1.0f - smoothstep01(0.076f, 0.094f, adu)) *
+                       smoothstep01(0.568f, 0.580f, v) * (1.0f - smoothstep01(0.618f, 0.632f, v)) * non_lip;
+  const float derm_f1 = std::exp(-std::pow((v - (lid_v_est - 0.0055f)) / 0.0030f, 2.0f));
+  const float derm_f2 = std::exp(-std::pow((v - (lid_v_est + 0.0042f)) / 0.0035f, 2.0f)) * 0.82f;
+  const float derm_lat = std::exp(-std::pow((v - (lid_v_est - 0.0115f)) / 0.0038f, 2.0f)) *
+                         smoothstep01(0.052f, 0.074f, adu) * (1.0f - smoothstep01(0.084f, 0.096f, adu)) * 0.72f;
+  const float derm_pleat = crease_ridge((v - lid_v_est * 0.72f + u * 0.16f + wr_warp * 0.35f) * 168.0f, 3.05f) * 0.45f;
+  const float lid_furrow = clamp01(derm_f1 + derm_f2 + derm_lat + derm_pleat) * ul_env;
+  const float lid_hood_puff = std::exp(-std::pow((v - (lid_v_est + 0.0125f)) / 0.0058f, 2.0f)) * ul_env;
+
+  // 5. Deep nasolabial & marionette folds + pebbled cobblestone chin crepiness
+  const float nl_u_curve = 0.034f + 0.022f * smoothstep01(0.455f, 0.350f, v) + 0.006f * smoothstep01(0.350f, 0.280f, v);
+  const float nl_env = smoothstep01(0.285f, 0.312f, v) * (1.0f - smoothstep01(0.442f, 0.468f, v)) *
+                       smoothstep01(0.028f, 0.040f, adu) * (1.0f - smoothstep01(0.088f, 0.112f, adu)) * non_lip;
+  const float nl_crease = std::exp(-std::pow((adu - nl_u_curve + (n_med - 0.5f) * 0.0035f) / 0.0042f, 2.0f)) * nl_env;
+  const float nl_cheek_lift = std::exp(-std::pow((adu - (nl_u_curve + 0.0095f)) / 0.0085f, 2.0f)) * nl_env;
+  const float nl_cheek_drop = std::exp(-std::pow((adu - (nl_u_curve - 0.0095f)) / 0.0075f, 2.0f)) * nl_env;
+  const float malar_fold = clamp01(nl_crease + nl_cheek_lift * 0.62f + nl_cheek_drop * 0.48f);
+
+  const float mar_u_curve = 0.056f + 0.006f * smoothstep01(0.350f, 0.240f, v);
+  const float mar_line = std::exp(-std::pow((adu - mar_u_curve + (n_med - 0.5f) * 0.0030f) / 0.0046f, 2.0f)) *
+                         smoothstep01(0.238f, 0.264f, v) * (1.0f - smoothstep01(0.342f, 0.362f, v)) *
+                         smoothstep01(0.030f, 0.044f, adu) * (1.0f - smoothstep01(0.082f, 0.100f, adu)) * non_lip;
+
   const float buccal_z = std::exp(-std::pow((adu - 0.098f) / 0.036f, 2.0f)) *
                          std::exp(-std::pow((v - 0.390f) / 0.072f, 2.0f)) * non_lip;
-  const float buccal_pleat = crease_ridge((adu * 1.10f + (0.48f - v) * 0.28f + wr_warp * 1.0f) * 135.0f, 3.0f) * buccal_z;
-  const float malar_fold = std::exp(-std::pow((v - (0.480f - (adu - 0.042f) * 0.62f)) / 0.011f, 2.0f)) *
-                           smoothstep01(0.035f, 0.055f, adu) * (1.0f - smoothstep01(0.118f, 0.148f, adu)) * non_lip;
-  const float mar_line = std::exp(-std::pow((adu - (0.044f + (0.35f - v) * 0.12f)) / 0.0068f, 2.0f)) *
-                         smoothstep01(0.24f, 0.28f, v) * (1.0f - smoothstep01(0.34f, 0.37f, v)) * non_lip;
+  const float chin_pad = std::exp(-std::pow(adu / 0.048f, 2.0f)) *
+                         std::exp(-std::pow((v - 0.250f) / 0.038f, 2.0f)) * non_lip;
+  const auto peb_v = voronoi2((u + (n_mac - 0.5f) * 0.016f) * 120.0f,
+                              (v + (n_med - 0.5f) * 0.016f) * 120.0f, seed + 5221u);
+  const float peb_ridge = (1.0f - smoothstep01(0.02f, 0.24f, peb_v.edge)) * chin_pad;
+  const float peb_dome = (1.0f - smoothstep01(0.05f, 0.42f, peb_v.f1)) * chin_pad;
+  const float chin_cr = (crease_ridge((adu * 0.78f + v * 0.63f + wr_warp * 0.6f) * 174.0f, 3.05f) * 0.50f +
+                         crease_ridge((v * 0.86f - adu * 0.51f - wr_warp * 0.5f) * 168.0f, 3.05f) * 0.50f) * chin_pad;
+  const float chin_pebble = clamp01(peb_ridge * 0.82f + peb_dome * 0.32f + chin_cr * 0.44f) * chin_m * 1.15f +
+                            peb_ridge * 0.22f * chin_pad;
 
-  const float furrow_sum = clamp01(rhytid_net * 0.24f + fh_stack * 0.42f + glab_cr * 0.45f + cf_fan * 0.46f +
-                                   lid_fine * 0.26f + barcode * 0.42f + buccal_pleat * 0.32f +
-                                   malar_fold * 0.42f + mar_line * 0.46f);
-  h -= furrow_sum * 0.105f * ger_90;
-  occ *= (1.0f - furrow_sum * 0.095f * ger_90 - orb_hollow * 0.075f * ger_90);
-  px_foll_ao += (furrow_sum * 0.068f + buccal_z * 0.042f + orb_hollow * 0.068f + malar_fold * 0.065f + mar_line * 0.085f) * ger_90;
+  // 6. Dense radial vertical perioral "barcode" rhytids perpendicular to thinned vermilion lips
+  const float x_n_l = clamp01(adu / 0.0492f);
+  const float env_up_l = std::pow(std::max(0.0f, 1.0f - x_n_l * x_n_l), 1.42f);
+  const float env_lo_l = std::pow(std::max(0.0f, 1.0f - x_n_l * x_n_l), 0.80f);
+  const float v_stom_l = 0.3500f - 0.0003f * x_n_l * x_n_l - 0.0005f * std::exp(-std::pow(adu / 0.0085f, 2.0f));
+  const float bow_l = 0.0022f * std::exp(-std::pow((adu - 0.0098f) / 0.0072f, 2.0f)) -
+                      0.0014f * std::exp(-std::pow(adu / 0.0058f, 2.0f));
+  const float v_up_l = v_stom_l + 0.0258f * env_up_l + bow_l * (1.0f - 0.80f * x_n_l);
+  const float v_lo_l = v_stom_l - 0.0385f * env_lo_l;
+  const float d_lip_out = (adu < 0.0492f) ? std::max(0.0f, (v > v_stom_l) ? (v - v_up_l) : (v_lo_l - v)) : (adu - 0.0492f);
+  const float po_ang = std::atan2((v - 0.348f) * 1.22f, u - 0.5000f);
+  const float po_ring = smoothstep01(0.0002f, 0.0055f, d_lip_out) * (1.0f - smoothstep01(0.016f, 0.036f, d_lip_out)) *
+                        (1.0f - smoothstep01(0.068f, 0.092f, adu)) *
+                        smoothstep01(0.258f, 0.292f, v) * (1.0f - smoothstep01(0.412f, 0.444f, v)) * non_lip;
+  const float barcode = crease_ridge(po_ang * 30.0f + wr_warp * 12.0f + (n_med - 0.5f) * 1.35f, 2.35f) * po_ring;
+  const float barcode_fine = crease_ridge(po_ang * 59.0f - wr_warp * 14.0f + (n_fin - 0.5f) * 1.70f, 2.75f) * po_ring * 0.46f;
+  const float po_barcode = clamp01(barcode * 0.90f + barcode_fine);
 
-  // 6. Photo-calibrated fair-European 90y complexion (warm pale peach-ivory, very subtle soft age spots)
-  const float asym_plaque = std::exp(-std::pow((u - 0.582f) / 0.036f, 2.0f)) *
-                            std::exp(-std::pow((v - 0.460f) / 0.032f, 2.0f)) * non_lip * (0.55f + 0.45f * n_med);
-  const auto vl_lg = voronoi2(u * 20.0f + (n_med - 0.5f) * 1.2f, v * 20.0f + (n_fin - 0.5f) * 1.0f, seed + 4391u);
-  const float lent_lg = (vl_lg.cell_id > 0.84f)
-                            ? (1.0f - smoothstep01(0.06f, 0.24f + 0.06f * n_med, vl_lg.f1)) * (0.55f + 0.45f * n_fin)
+  const float furrow_sum = clamp01(
+      rhomb_furrow * 0.48f + fh_furrow * 0.64f + glab_furrow * 0.70f + cf_furrow * 0.68f +
+      ue_furrow * 0.50f + lid_furrow * 0.44f + po_barcode * 0.66f + chin_pebble * 0.34f +
+      malar_fold * 0.64f + mar_line * 0.60f);
+  const float f_scale = furrow_sum * ger_90;
+  h -= f_scale * 0.365f;
+  h += (rhomb_pillow * 0.052f + ue_bag_puff * 0.058f + lid_hood_puff * 0.052f) * ger_90;
+  occ *= (1.0f - clamp01(f_scale * 0.48f + orb_hollow * 0.13f * ger_90 + ue_furrow * 0.12f * ger_90 + buccal_z * 0.07f * ger_90));
+  occ *= (1.0f + (ue_bag_puff * 0.038f + lid_hood_puff * 0.032f) * ger_90);
+  px_foll_ao += (rhomb_furrow * 0.125f + fh_furrow * 0.088f + glab_furrow * 0.098f + cf_furrow * 0.090f +
+                 ue_furrow * 0.085f + lid_furrow * 0.080f + po_barcode * 0.078f + chin_pebble * 0.062f +
+                 malar_fold * 0.088f + mar_line * 0.098f + orb_hollow * 0.082f) * ger_90;
+
+  // 7. Photo-calibrated 90y weathered ochre-tan complexion, mottled solar elastosis,
+  //    dark-brown solar lentigines, and sparse keratotic pigment spots
+  const float tan_zone = clamp01(face_exp * (0.62f + 0.38f * n_mac) +
+                                 forehead_m * 0.18f + malar_cheek * 0.16f + nose_bridge_m * 0.16f +
+                                 nose_tip_m * 0.10f + temple_m * 0.14f);
+  mel += (tan_zone * 0.044f + f_scale * 0.055f) * ger_90 * (0.45f + 0.55f * mel_shield);
+  pheo_bal += (tan_zone * 0.078f + f_scale * 0.064f) * ger_90 * pheo_boost;
+  hb -= f_scale * 0.036f * ger_90 * (0.35f + 0.65f * mel_shield);
+
+  const float elast_n1 = fbm3(u * 14.0f + 1.7f, v * 14.0f - 2.3f, 8.5f, seed + 4321u, 3);
+  const float elast_n2 = fbm3(u * 29.0f - 4.1f, v * 29.0f + 3.2f, 11.2f, seed + 4357u, 2);
+  const float elast_m = clamp01(smoothstep01(0.48f, 0.72f, elast_n1 * 0.72f + elast_n2 * 0.28f) * 0.75f +
+                                0.25f * smoothstep01(0.46f, 0.68f, elast_n2)) *
+                        clamp01(malar_cheek * 1.10f + cheekbone_m * 0.85f + temple_m * 0.86f +
+                                forehead_m * 0.72f + nose_bridge_m * 0.55f + chin_m * 0.42f + 0.10f) * face_exp;
+  const float asym_plaque = std::exp(-std::pow((u - 0.582f) / 0.038f, 2.0f)) *
+                            std::exp(-std::pow((v - 0.460f) / 0.034f, 2.0f)) * non_lip * (0.65f + 0.35f * n_med);
+  const float ochre_tot = clamp01(elast_m * 0.78f + asym_plaque * 0.88f);
+  mel += ochre_tot * 0.034f * ger_90 * (0.45f + 0.55f * mel_shield);
+  pheo_bal += ochre_tot * 0.118f * ger_90 * pheo_boost;
+
+  const float lent_zone = clamp01(forehead_m * 1.00f + temple_m * 1.05f + cheekbone_m * 1.15f +
+                                  nose_bridge_m * 0.95f + malar_cheek * 0.85f + chin_m * 0.40f + 0.12f) * face_exp;
+  const float warp_u = u + (n_med - 0.5f) * 0.016f + (n_mac - 0.5f) * 0.012f;
+  const float warp_v = v + (n_fin - 0.5f) * 0.010f - (n_med - 0.5f) * 0.014f;
+  const auto vl_lg = voronoi2(warp_u * 21.0f, warp_v * 21.0f, seed + 4391u);
+  const float lent_lg = (vl_lg.cell_id > 0.80f)
+                            ? (1.0f - smoothstep01(0.05f, 0.22f + 0.06f * n_med, vl_lg.f1)) * (0.50f + 0.50f * n_fin)
                             : 0.0f;
-  const float solar_warm = clamp01(face_exp * (0.55f + 0.45f * n_mac) + malar_m * 0.16f + forehead_m * 0.14f);
-  mel += (solar_warm * 0.008f + lent_lg * face_exp * 0.020f + asym_plaque * 0.018f) * ger_90 * (0.45f + 0.55f * mel_shield);
-  pheo_bal += (solar_warm * 0.016f + lent_lg * face_exp * 0.020f + asym_plaque * 0.022f) * ger_90 * pheo_boost;
+  const auto vl_md = voronoi2(warp_u * 43.0f + 2.7f, warp_v * 43.0f - 1.9f, seed + 4463u);
+  const float lent_md = (vl_md.cell_id > 0.82f)
+                            ? (1.0f - smoothstep01(0.04f, 0.20f + 0.05f * n_fin, vl_md.f1)) * (0.55f + 0.45f * n_med)
+                            : 0.0f;
+  const auto vl_kt = voronoi2(warp_u * 76.0f - 3.1f, warp_v * 76.0f + 2.4f, seed + 4519u);
+  const float kerat_sp = (vl_kt.cell_id > 0.91f)
+                             ? (1.0f - smoothstep01(0.03f, 0.18f, vl_kt.f1)) * (0.65f + 0.35f * n_mac)
+                             : 0.0f;
+  const float lg_tot = lent_lg * 0.95f + lent_md * 0.72f + kerat_sp * 0.85f;
+  const float lg_mel = clamp01(lg_tot * lent_zone);
+  mel += (lg_mel * 0.072f + kerat_sp * lent_zone * 0.055f) * ger_90 * (0.45f + 0.55f * mel_shield);
+  pheo_bal += (lg_mel * 0.046f + kerat_sp * lent_zone * 0.032f) * ger_90 * pheo_boost;
+  h += kerat_sp * lent_zone * 0.065f * ger_90;
+  occ *= (1.0f - kerat_sp * lent_zone * 0.065f * ger_90);
+  px_foll_ao += kerat_sp * lent_zone * 0.045f * ger_90;
+
+  // Focal small dark-brown pigmented keratoma / nevus on nasal bridge (off-midline ~2.5 mm)
+  const float ker_d = std::hypot((u - 0.5065f) * 1.15f, v - 0.5480f);
+  const float ker_m = (1.0f - smoothstep01(0.0022f, 0.0062f, ker_d)) * non_lip;
+  if (ker_m > 0.01f) {
+    mel += ker_m * 0.155f * ger_90 * (0.45f + 0.55f * mel_shield);
+    pheo_bal += ker_m * 0.070f * ger_90;
+    h += ker_m * 0.14f * ger_90;
+    occ *= (1.0f - ker_m * 0.14f * ger_90);
+    px_foll_ao += ker_m * 0.09f * ger_90;
+  }
 
   const float cap_web = crease_ridge((u * 1.3f + v * 0.9f + (n_med - 0.5f) * 0.04f) * 165.0f, 10.0f) *
                         smoothstep01(0.58f, 0.88f, n_mac) * clamp01(malar_m + medial_cheek_m + chin_m * 0.25f) * non_lip;
-  hb += (cap_web * 0.042f - face_exp * 0.022f) * ger_90 * (0.30f + 0.70f * mel_shield);
+  hb += (cap_web * 0.038f - face_exp * 0.018f) * ger_90 * (0.30f + 0.70f * mel_shield);
 
-  // 7. Paler, thinned, dry, finely lined vermilion lips + xerotic facial sebum loss
+  // 8. Paler, thinned, dry, finely lined vermilion lips + xerotic facial sebum loss
   if (lip_vermilion > 0.02f) {
     const float dry_lip_cr = crease_ridge(u * 260.0f + (n_med - 0.5f) * 1.8f, 2.8f) * lip_vermilion;
-    h -= dry_lip_cr * 0.08f * ger_90;
-    occ *= (1.0f - dry_lip_cr * 0.08f * ger_90);
-    hb -= lip_vermilion * 0.06f * ger_90;
-    mel += lip_vermilion * 0.008f * ger_90;
-    pheo_bal += lip_vermilion * 0.018f * ger_90;
+    h -= dry_lip_cr * 0.10f * ger_90;
+    occ *= (1.0f - dry_lip_cr * 0.10f * ger_90);
+    hb -= lip_vermilion * 0.075f * ger_90;
+    mel += lip_vermilion * 0.014f * ger_90;
+    pheo_bal += lip_vermilion * 0.024f * ger_90;
   }
-  ger_sebum_mul *= (1.0f - 0.48f * ger_90);
+  ger_sebum_mul *= (1.0f - 0.55f * ger_90);
 }
 
 /// Applies 60-95y regional body/limb/hand/foot skin contrast, micro-crepe, platysmal cords,

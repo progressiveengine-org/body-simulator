@@ -30,6 +30,7 @@
 
 #include "scene/apartment_botanical_props.h"
 #include "scene/apartment_decor_details.h"
+#include "scene/apartment_guest_wardrobe_props.h"
 #include "scene/apartment_interior_microprops.h"
 
 namespace bs::scene::detail::twin {
@@ -1063,6 +1064,7 @@ inline void append_twin_wing_furniture(ApartmentMeshBuilder& mb) {
   mb.add_rounded_box(16.80f, 0.045f, 6.96f, 16.95f, 0.27f, 7.06f, 0.012f, 0.004f, 2, kTurnedOakWood, 0.44f, 236u);
   mb.add_vertical_frustum(16.87f, 7.16f, 0.045f, 0.38f, 0.068f, 0.068f, 16, kPebbledGymVinyl, 0.34f, 232u);
   append_sculpted_potted_plant(mb, 16.55f, fy, 6.20f, 0.88f, true, kTerracottaPot);
+  guest_wardrobe::append_twin_guest_dressing_suite(mb);
 }
 
 // ============================================================================

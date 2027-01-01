@@ -517,7 +517,7 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   const float l_lo = len3(to_v3(rig.joints[12].pivot) - to_v3(rig.joints[10].pivot));
   const float arm_reach = l_up + l_lo, min_reach = std::max(0.15f, std::fabs(l_up - l_lo) + 0.075f);
   const float z_start = std::min(p_pelv_c.z + 0.66f * (p_kn_mid.z - p_pelv_c.z), std::min(p_sh_l.z, p_sh_r.z) + arm_reach * 0.92f);
-  const float z_grip = z_start + ((p_sh_mid.z + 0.175f) - z_start) * s;
+  const float z_grip = z_start + ((p_sh_mid.z + 0.156f) - z_start) * s;
   float min_sup_y = 1e9f, body_ant_y = -1e9f;
   const float half_gx = 0.172f;  // Cozy inward grip span (6 cm inside tucked elbows -> soft inward forearm angle, 0% arch buckle!)
   for (const auto& part : rest_skel.parts) {

@@ -422,7 +422,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         // Sonnenfest fitted white scoop-neck ribbed cotton crop tank (shows slim natural waist strip above denim skirt!)
         gs.sleeve_min_y_h = 2.0f;
         gs.racerback_tank = true;
-        gs.v_neck = true; gs.v_neck_depth_m = 0.082f;
+        gs.v_neck = false;
         gs.y_top_h = 1.445f; gs.y_bottom_h = 1.055f;
         gs.offset_m = 0.0052f; gs.chest_bridge_01 = 0.42f;
         gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;

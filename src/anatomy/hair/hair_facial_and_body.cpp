@@ -225,7 +225,15 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         uint8_t b_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        if (!opt.preserve_morph_topology && bp.graying_override_01 >= 0.0f) {
+        // 65..90y senile eyebrow achromotrichia: fully silver-white sparse brows at 90y
+        // (strictly 0.0 for age < 65y so 22y Hannah stays bit-identical ash-blonde; 0 RNG change when off).
+        const float ger_brow_silver = (!opt.preserve_morph_topology && age_f >= 65.0f)
+                                          ? smoothstep01(65.0f, 88.0f, age_f)
+                                          : 0.0f;
+        if (ger_brow_silver > 0.0f && rand01(seed ^ 0x7A3C91u) < clamp01(ger_brow_silver)) {
+          b_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
+          ++res.gray_strands;
+        } else if (!opt.preserve_morph_topology && bp.graying_override_01 >= 0.0f) {
           if (rand01(seed ^ 0x9E3779B9u) < clamp01(bp.graying_override_01)) {
             b_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
             ++res.gray_strands;
@@ -455,9 +463,13 @@ void HairBuildState::build_eyelashes_layer() {
           };
           spine.push_back(r0 + step);
         }
+        const float ger_lash_silver = (!opt.preserve_morph_topology && age_f >= 65.0f)
+                                          ? smoothstep01(65.0f, 88.0f, age_f)
+                                          : 0.0f;
         const float lash_gray_p = (!opt.preserve_morph_topology && lp.graying_override_01 >= 0.0f)
                                       ? clamp01(lp.graying_override_01)
-                                      : ((ger_thin > 0.20f) ? (0.72f * ger_thin) : 0.0f);
+                                      : ((ger_lash_silver > 0.01f) ? (0.88f * ger_lash_silver)
+                                                                   : ((ger_thin > 0.20f) ? (0.72f * ger_thin) : 0.0f));
         const uint8_t lash_mat = (lash_gray_p > 0.0f && rand01(seed + 9u) < lash_gray_p)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);

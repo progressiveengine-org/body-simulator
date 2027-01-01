@@ -580,24 +580,26 @@ BraMechanicsSpec make_bra_mechanics_spec(BraSupportPreset preset) noexcept {
       s.band_indent_gain = 0.95f;        s.strap_indent_gain = 0.90f;
       return s;
     case BraSupportPreset::SoftBralette:
-      s.vertical_stiffness_n_m = 108.0f; s.vertical_damping_n_s_m = 4.6f;
-      s.upper_rebound_stiffness_n_m = 95.0f; s.upper_rebound_damping_n_s_m = 4.0f;
-      s.lateral_stiffness_n_m = 108.0f;  s.lateral_damping_n_s_m = 4.8f;
-      s.ap_stiffness_n_m = 120.0f;       s.ap_damping_n_s_m = 5.0f;
+      // Fitted European cotton-elastane soft bralette: 24 mm micro-ribbed elastic underband (68% cradle share)
+      // + 9 mm adjustable shoulder straps (32% share), delivering >= 55% running-bounce reduction & gentle uplift.
+      s.vertical_stiffness_n_m = 165.0f; s.vertical_damping_n_s_m = 7.6f;
+      s.upper_rebound_stiffness_n_m = 156.0f; s.upper_rebound_damping_n_s_m = 7.0f;
+      s.lateral_stiffness_n_m = 158.0f;  s.lateral_damping_n_s_m = 7.4f;
+      s.ap_stiffness_n_m = 172.0f;       s.ap_damping_n_s_m = 7.6f;
       s.underband_load_share_01 = 0.68f; s.strap_load_share_01 = 0.32f;
-      s.target_lift_y_m = 0.0025f;       s.target_medial_shift_m = 0.0040f;
+      s.target_lift_y_m = -0.0008f;      s.target_medial_shift_m = 0.0040f;
       s.target_ap_compression_frac = 0.055f; s.lower_pole_rounding_01 = 0.42f;
-      s.posture_constraint_gain = 0.34f; s.underband_preload_n = 2.25f;
-      s.underband_width_m = 0.026f;      s.strap_width_m = 0.014f; s.strap_preload_n = 0.12f;
+      s.posture_constraint_gain = 0.36f; s.underband_preload_n = 2.25f;
+      s.underband_width_m = 0.024f;      s.strap_width_m = 0.012f; s.strap_preload_n = 0.12f;
       s.band_indent_gain = 1.20f;        s.strap_indent_gain = 0.85f;
       return s;
     case BraSupportPreset::WhiteOnePieceSwimsuit:
-      s.vertical_stiffness_n_m = 188.0f; s.vertical_damping_n_s_m = 7.6f;
-      s.upper_rebound_stiffness_n_m = 178.0f; s.upper_rebound_damping_n_s_m = 7.0f;
-      s.lateral_stiffness_n_m = 215.0f;  s.lateral_damping_n_s_m = 8.2f;
-      s.ap_stiffness_n_m = 265.0f;       s.ap_damping_n_s_m = 9.0f;
+      s.vertical_stiffness_n_m = 236.0f; s.vertical_damping_n_s_m = 9.4f;
+      s.upper_rebound_stiffness_n_m = 222.0f; s.upper_rebound_damping_n_s_m = 8.8f;
+      s.lateral_stiffness_n_m = 265.0f;  s.lateral_damping_n_s_m = 10.0f;
+      s.ap_stiffness_n_m = 315.0f;       s.ap_damping_n_s_m = 10.6f;
       s.underband_load_share_01 = 0.62f; s.strap_load_share_01 = 0.38f;
-      s.target_lift_y_m = 0.0012f;       s.target_medial_shift_m = 0.0048f;
+      s.target_lift_y_m = 0.0004f;       s.target_medial_shift_m = 0.0048f;
       s.target_ap_compression_frac = 0.115f; s.lower_pole_rounding_01 = 0.48f;
       s.posture_constraint_gain = 0.56f; s.underband_preload_n = 2.65f;
       s.underband_width_m = 0.032f;      s.strap_width_m = 0.018f; s.strap_preload_n = 0.22f;
@@ -605,10 +607,10 @@ BraMechanicsSpec make_bra_mechanics_spec(BraSupportPreset preset) noexcept {
       return s;
     case BraSupportPreset::EverydayUnderwireBra:
       // 80% underband/underwire cradle vs 20% elastic shoulder strap vertical load split.
-      s.vertical_stiffness_n_m = 268.0f; s.vertical_damping_n_s_m = 10.4f;
-      s.upper_rebound_stiffness_n_m = 242.0f; s.upper_rebound_damping_n_s_m = 9.2f;
-      s.lateral_stiffness_n_m = 275.0f;  s.lateral_damping_n_s_m = 9.8f;
-      s.ap_stiffness_n_m = 270.0f;       s.ap_damping_n_s_m = 9.5f;
+      s.vertical_stiffness_n_m = 320.0f; s.vertical_damping_n_s_m = 12.6f;
+      s.upper_rebound_stiffness_n_m = 292.0f; s.upper_rebound_damping_n_s_m = 11.4f;
+      s.lateral_stiffness_n_m = 326.0f;  s.lateral_damping_n_s_m = 11.8f;
+      s.ap_stiffness_n_m = 315.0f;       s.ap_damping_n_s_m = 11.4f;
       s.underband_load_share_01 = 0.80f; s.strap_load_share_01 = 0.20f;
       s.target_lift_y_m = 0.0056f;       s.target_medial_shift_m = 0.0068f;
       s.target_ap_compression_frac = 0.015f; s.lower_pole_rounding_01 = 0.86f;
@@ -683,9 +685,9 @@ void BreastBraSupportSolver::rebuild_resolved_params() noexcept {
     p.dy_up_toe = 0.028f * p.vol_scale;
     p.kx = 74.0f * (1.0f - 0.56f * p.laxity_01) * p.mass_scale * coll_gain;
     p.dx_toe = (0.028f + 0.020f * p.laxity_01) * p.vol_scale;
-    p.kz_ant = 82.0f * (1.0f - 0.65f * p.laxity_01) * p.mass_scale * coll_gain;
+    p.kz_ant = 68.0f * (1.0f - 0.58f * p.laxity_01) * p.mass_scale * coll_gain;
     p.kz_post = 92.0f * (1.0f - 0.35f * p.laxity_01) * p.mass_scale;
-    p.dz_toe = (0.030f + 0.028f * p.laxity_01) * p.vol_scale;
+    p.dz_toe = (0.040f + 0.030f * p.laxity_01) * p.vol_scale;
     p.dz_post_toe = 0.024f * p.vol_scale;
 
     const float zeta_y = 0.34f + 0.05f * p.laxity_01;
@@ -707,7 +709,7 @@ std::array<float, 3> BreastBraSupportSolver::compute_bare_standing_equilibrium(s
   return {
       side_sign * solve_jcurve_positive(p.kx, 0.85f, p.dx_toe, 0.14f * mg),
       -solve_jcurve_positive(p.ky_down, 0.68f, p.dy_toe, mg),
-      solve_jcurve_positive(p.kz_ant, 0.90f, p.dz_toe, 0.06f * (0.4f + 0.6f * p.laxity_01) * mg),
+      solve_jcurve_positive(p.kz_ant, 0.44f, p.dz_toe, 0.06f * (0.4f + 0.6f * p.laxity_01) * mg),
   };
 }
 
@@ -867,9 +869,12 @@ BreastBraSupportSolver::SideForcesInternal BreastBraSupportSolver::evaluate_side
   // 1. Gravity, convex ribcage slope coupling, torso linear/rotational accelerations & arm lift.
   Vec3 f_ext{mg * g_unit[0], mg * g_unit[1], mg * g_unit[2]};
   const float g_down = clamp01(-g_unit[1]), g_up = clamp01(g_unit[1]), g_post = clamp01(-g_unit[2]);
+  const float g_fwd = clamp01(g_unit[2]);
+  const float fwd_pend = smoothstep01(0.45f, 0.88f, g_fwd);
   f_ext.x += sgn * (0.14f * g_down + 0.62f * g_post + 0.10f * g_up) * mg;
   f_ext.y += (0.16f * g_post) * mg;
-  f_ext.z += (0.06f * (0.4f + 0.6f * p.laxity_01) * g_down + 0.18f * g_post - 0.12f * g_up) * mg;
+  f_ext.z += (0.06f * (0.4f + 0.6f * p.laxity_01) * g_down + 0.18f * g_post - 0.12f * g_up +
+              0.80f * fwd_pend * (0.55f + 0.45f * p.laxity_01)) * mg;
 
   f_ext.x -= p.mass_kg * clampf(motion.torso_linear_accel_m_s2[0], -120.0f, 120.0f);
   f_ext.y -= p.mass_kg * clampf(motion.torso_linear_accel_m_s2[1], -120.0f, 120.0f);
@@ -893,7 +898,7 @@ BreastBraSupportSolver::SideForcesInternal BreastBraSupportSolver::evaluate_side
   const float ux = (x_lat >= 0.0f) ? (x_lat / std::max(0.004f, p.dx_toe)) : ((-x_lat) / std::max(0.004f, 0.65f * p.dx_toe));
   const float f_cx = (x_lat >= 0.0f) ? (-p.kx * x_lat * (1.0f + 0.85f * ux * ux)) : (-1.25f * p.kx * x_lat * (1.0f + 2.80f * ux * ux));
   const float uz = (z >= 0.0f) ? (z / std::max(0.004f, p.dz_toe)) : ((-z) / std::max(0.004f, p.dz_post_toe));
-  const float f_cz = (z >= 0.0f) ? (-p.kz_ant * z * (1.0f + 0.90f * uz * uz)) : (-p.kz_post * z * (1.0f + 2.20f * uz * uz));
+  const float f_cz = (z >= 0.0f) ? (-p.kz_ant * z * (1.0f + 0.44f * uz * uz)) : (-p.kz_post * z * (1.0f + 2.20f * uz * uz));
   const Vec3 f_coop{sgn * f_cx, f_cy, f_cz};
   out.cooper_tension_n = len3(f_coop);
   const Vec3 f_damp{-p.cx_tissue * vel[0], -p.cy_tissue * vy, -p.cz_tissue * vz};
@@ -936,12 +941,20 @@ BreastBraSupportSolver::SideForcesInternal BreastBraSupportSolver::evaluate_side
     const float strap_pre = bra_spec_.strap_preload_n * w_strap * strap_tight * (1.0f + 0.35f * arm_lift);
     out.strap_tension_n = (w_strap > 1.0e-4f) ? (strap_pre + f_strap_up / 0.95f) : 0.0f;
 
+    const float fwd_lean = clamp01(g_unit[2]);
+    const float kx_cup = (bra_spec_.lateral_stiffness_n_m + bra_spec_.posture_constraint_gain * 110.0f * g_post) * p.mass_scale * w_cup;
     const float x_tgt = -bra_spec_.target_medial_shift_m * p.vol_scale * w_cup;
-    f_bra.x = sgn * (bra_spec_.lateral_stiffness_n_m * p.mass_scale * w_cup * (x_tgt - x_lat) -
+    f_bra.x = sgn * (kx_cup * (x_tgt - x_lat) -
                      bra_spec_.lateral_damping_n_s_m * p.mass_scale * w_cup * vx_lat);
 
+    // Elastic cup anterior containment with progressive J-curve encapsulation under 45-65 deg forward pitch
     const float comp_tgt = bra_spec_.target_ap_compression_frac * p.projection_m * w_cup * (0.85f + 0.15f * band_tight);
-    f_bra.z = bra_spec_.ap_stiffness_n_m * p.mass_scale * w_cup * (-comp_tgt - z) -
+    const float kz_cup = (bra_spec_.ap_stiffness_n_m + bra_spec_.posture_constraint_gain * 340.0f * fwd_lean) *
+                         p.mass_scale * w_cup * (0.85f + 0.15f * band_tight);
+    const float uz_bra = std::max(0.0f, z / std::max(0.012f, 0.55f * p.dz_toe));
+    const float jcurve_bra_z = 1.0f + (0.70f + 1.20f * bra_spec_.posture_constraint_gain) * fwd_lean * uz_bra * uz_bra;
+    const float z_preload_fwd = 0.20f * bra_spec_.posture_constraint_gain * fwd_lean * p.projection_m * p.vol_scale * w_cup;
+    f_bra.z = kz_cup * jcurve_bra_z * (-comp_tgt - z_preload_fwd - z) -
               bra_spec_.ap_damping_n_s_m * p.mass_scale * w_cup * vz;
 
     const float live_comp = clampf(comp_tgt * 0.65f + std::max(0.0f, -z) * 0.35f * w_cup, 0.0f, 0.32f * p.projection_m);
@@ -1061,7 +1074,7 @@ void BreastBraSupportSolver::step(float dt_s, const TorsoMotionInput& motion) no
       }
       st.disp_m[0] = clampf(st.disp_m[0], -0.11f, 0.11f);
       st.disp_m[1] = clampf(st.disp_m[1], -0.16f, 0.09f);
-      st.disp_m[2] = clampf(st.disp_m[2], -0.048f, 0.11f);
+      st.disp_m[2] = clampf(st.disp_m[2], -0.048f, 0.14f);
 
       if (config_.enable_pendular_tilt) {
         constexpr float w_t = 22.0f, z_t = 0.45f;

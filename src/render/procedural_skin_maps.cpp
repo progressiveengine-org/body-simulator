@@ -9,6 +9,7 @@
 #include "render/hannah_young_skin_polish.h"
 #include "render/hannah_skin_detail.h"
 #include "render/procedural_lip_micro.h"
+#include "render/procedural_hand_foot_micro.h"
 
 #include <algorithm>
 #include <array>
@@ -527,6 +528,7 @@ BodyAtlasTexel eval_body_atlas_texel(
     occ *= (1.0f - toe_c * 0.105f - ank_c * 0.095f - heel_w * 0.042f);
     add_veins(arch_d * 0.76f, 0.036f);
   }
+  if (p.is_hannah_1to1) hand_foot_micro::apply_hand_foot_micro(tile, u, v, v_n, cth, sth, px, py, pz, tseed, han_ath, p.is_male, h, occ, mel, hb, pheo, sebum);
   if (p.age_years > 58.0f) {
     geriatric_90y::apply_body_tile_90y(tile, v_n, cth, sth, px, py, pz, tseed, p.age_years, p.is_male,
                                        mel_shield, pheo_boost, vasc_vis, m_mac, m_med, m_fin,

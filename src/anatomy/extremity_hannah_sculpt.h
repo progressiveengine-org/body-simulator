@@ -146,16 +146,27 @@ inline void seat_hannah_nail_plate(
       const float tip_unroll = is_hand ? (0.00024f * h_smooth01(0.78f, 1.0f, vn) * h_scale)
                                        : ((dig >= 2u) ? (0.00068f * h_smooth01(0.48f, 1.0f, vn) * h_scale) : 0.0f);
       const float u_arch = std::max(0.0f, std::sin(un * kHPi));
-      const float v_body = h_smooth01(0.0f, 0.24f, vn);
-      const float groove = -0.00028f * (1.0f - u_arch * v_body);
-      const float crown = 0.00030f * std::pow(u_arch, 1.30f) * v_body * (1.0f - 0.26f * h_smooth01(0.84f, 1.0f, vn));
-      const float n_shift = (groove + crown) * h_scale + tip_unroll;
+      const float v_body_old = h_smooth01(0.0f, 0.24f, vn);
+      const float groove_old = -0.00028f * (1.0f - u_arch * v_body_old);
+      const float crown_old = 0.00030f * std::pow(u_arch, 1.30f) * v_body_old * (1.0f - 0.26f * h_smooth01(0.84f, 1.0f, vn));
+      const float v_body = h_smooth01(0.0f, 0.22f, vn);
+      const float cut_seat = -0.00034f * (1.0f - h_smooth01(0.0f, 0.15f, vn)) * (0.68f + 0.32f * u_arch);
+      const float groove_new = cut_seat - 0.00025f * (1.0f - u_arch * v_body);
+      const float lun_pad = 0.00008f * (1.0f - 0.40f * u_arch) * h_smooth01(0.08f, 0.20f, vn) * (1.0f - h_smooth01(0.20f, 0.31f, vn));
+      const float crown_new = 0.00036f * std::pow(u_arch, 1.34f) * v_body * (1.0f - 0.24f * h_smooth01(0.84f, 1.0f, vn));
+      const float plate_shift = (groove_old + crown_old) * (1.0f - youth_w) +
+                                (groove_new + lun_pad + crown_new) * youth_w;
+      const float n_shift = plate_shift * h_scale + tip_unroll;
       const V q = h_add(pts[i], h_add(h_mul(tu, u_shift), h_add(h_mul(tv, v_shift), h_mul(nn, n_shift))));
       if (h_finite(q)) pts[i] = q;
     } else if (is_nail_rim[i]) {
       const float rim_w = 1.0f - h_smooth01(0.74f, 0.96f, vn);
       const float fold_u = -uu * (u_cmp * 0.42f) * rim_w;
-      const float fold_n = 0.00030f * rim_w * h_scale;
+      const float fold_old = 0.00030f * rim_w;
+      const float prox_fold = rim_w * (1.0f - h_smooth01(0.0f, 0.34f, vn));
+      const float cut_groove = -0.00022f * prox_fold * (1.0f - 0.40f * h_smooth01(0.0f, 0.16f, vn));
+      const float epon_lip = 0.00032f * rim_w * (0.55f + 0.45f * h_smooth01(0.08f, 0.34f, vn));
+      const float fold_n = (fold_old * (1.0f - youth_w) + (cut_groove + epon_lip) * youth_w) * h_scale;
       const float dist_harm = (!is_hand && vn > 0.72f) ? (-vv * (vd_cmp * 0.35f) * h_smooth01(0.72f, 0.98f, vn)) : 0.0f;
       const V q = h_add(pts[i], h_add(h_mul(tu, fold_u), h_add(h_mul(tv, dist_harm), h_mul(nn, fold_n))));
       if (h_finite(q)) pts[i] = q;
@@ -194,6 +205,30 @@ inline void sculpt_hannah_hand_phalanges_pre_curl(
       if (uln_mcp > 0.01f) {
         const V q = h_add(pts[i], h_mul(n_sc[i], -0.00085f * uln_mcp * youth_w * w_cuff * h_scale));
         if (h_finite(q)) pts[i] = q;
+      }
+      // Soft youthful dorsal metacarpal extensor tendons & gentle MCP knuckle dome articulation (zero bony aging)
+      if (dors_w > 0.05f) {
+        const float tf = h_clamp01((uy - 0.28f) / 0.62f);
+        constexpr float kTenUz0[4] = {0.30f, 0.43f, 0.56f, 0.68f};
+        constexpr float kTenUz1[4] = {0.20f, 0.41f, 0.60f, 0.78f};
+        float ten_c = 0.0f, mcp_d = 0.0f, val_c = 0.0f;
+        for (size_t d = 0u; d < 4u; ++d) {
+          const float uz_c = kTenUz0[d] + (kTenUz1[d] - kTenUz0[d]) * tf;
+          ten_c = std::max(ten_c, std::exp(-h_sqr((uz - uz_c) / 0.036f)));
+          mcp_d = std::max(mcp_d, std::exp(-h_sqr((uz - kTenUz1[d]) / 0.060f)));
+          if (d < 3u) {
+            const float uz_n = kTenUz0[d + 1u] + (kTenUz1[d + 1u] - kTenUz0[d + 1u]) * tf;
+            val_c = std::max(val_c, std::exp(-h_sqr((uz - 0.5f * (uz_c + uz_n)) / 0.034f)));
+          }
+        }
+        const float ten_env = h_smooth01(0.30f, 0.46f, uy) * (1.0f - h_smooth01(0.82f, 0.94f, uy)) * dors_w;
+        const float mcp_row = h_smooth01(0.74f, 0.88f, uy) * (1.0f - h_smooth01(0.95f, 1.00f, uy)) * dors_w;
+        const float disp = (0.00046f * ten_c * ten_env - 0.00018f * val_c * ten_env +
+                            0.00058f * mcp_d * mcp_row) * youth_w * w_cuff * h_scale;
+        if (std::fabs(disp) > 1e-6f) {
+          const V q = h_add(pts[i], h_mul(n_sc[i], disp));
+          if (h_finite(q)) pts[i] = q;
+        }
       }
     }
 
@@ -249,8 +284,16 @@ inline void sculpt_hannah_hand_phalanges_pre_curl(
           pts[i].y -= 0.0011f * (1.0f - h_smooth01(0.02f, 0.24f, u)) * palm_w * h_scale;
         }
         if (d >= 2u && atlas.vertex_mat[i] != k_nail_mat && dors_w > 0.05f) {
+          const float shaft_sl = h_smooth01(0.22f, 0.36f, u) * (1.0f - h_smooth01(0.54f, 0.64f, u)) +
+                                 h_smooth01(0.54f, 0.64f, u) * (1.0f - h_smooth01(0.62f, 0.68f, u));
+          const float pip_dome = std::exp(-h_sqr((u - 0.44f) / 0.072f)) * (1.0f - 0.55f * std::exp(-h_sqr((u - 0.44f) / 0.020f)));
+          const float dip_dome = std::exp(-h_sqr((u - 0.74f) / 0.064f)) * (1.0f - 0.55f * std::exp(-h_sqr((u - 0.74f) / 0.018f)));
+          const float kn_contour = (0.00036f * pip_dome + 0.00027f * dip_dome - 0.00014f * shaft_sl) * youth_w;
+          if (std::fabs(kn_contour) > 1e-6f) {
+            pts[i].x += sx * (kn_contour * dors_w * h_scale);
+          }
           const float cr = (std::exp(-h_sqr((u - 0.44f) / 0.022f)) + 0.75f * std::exp(-h_sqr((u - 0.74f) / 0.020f))) * dors_w;
-          if (cr > 0.02f) pts[i].x -= sx * (0.00022f * cr * youth_w * h_scale);
+          if (cr > 0.02f) pts[i].x -= sx * (0.00026f * cr * youth_w * h_scale);
         }
       }
     }
@@ -757,6 +800,51 @@ inline void sculpt_hannah_feet_and_toenails(
           pts[i].z += dz_loc * wc * h_scale;
           if (pts[i].y < 0.0006f * h_scale) pts[i].y = 0.0006f * h_scale;
         }
+      }
+    }
+
+    // 3c. Subtle youthful Achilles-to-malleolus recess & soft medial plantar arch definition
+    //     (strictly cuff-locked, floor-grounded y >= 0.6 mm, 0.000 mm drift on 90y geriatric feet).
+    if (youth_w > 0.01f) {
+      const auto n_micro = h_compute_normals(pts, atlas.indices);
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas.part_id[i] != pid || is_cuff_v[i] || atlas.digit_id[i] != 0u) continue;
+        const float w_cuff = h_smooth01(0.012f * h_scale, 0.034f * h_scale, cuff_dist[i]);
+        if (w_cuff <= 1e-4f) continue;
+        const float ux = h_clamp01(((pid == 2u) ? (pts[i].x - fmin.x) : (fmax.x - pts[i].x)) / f_sx);
+        const float uz = h_clamp01((pts[i].z - fmin.z) / f_sz);
+        const float uy_m = (pts[i].y - fmin.y) / h_scale;
+        const float dors_w = h_smooth01(0.16f, 0.76f, n_micro[i].y);
+        const float plant_w = h_smooth01(0.05f, 0.62f, -n_micro[i].y);
+        const float med_n = h_smooth01(0.20f, 0.76f, -n_micro[i].x * sx);
+        const float lat_n = h_smooth01(0.20f, 0.76f, n_micro[i].x * sx);
+        const float post_n = h_smooth01(0.22f, 0.78f, -n_micro[i].z);
+        // Gentle retro-malleolar & Kager/paratenon recess framing Achilles cord & malleoli
+        const float retro_z = h_smooth01(0.024f, 0.046f, uy_m) * (1.0f - h_smooth01(0.078f, 0.102f, uy_m)) *
+                              (1.0f - h_smooth01(0.10f, 0.24f, uz));
+        const float ach_cord = std::exp(-h_sqr((ux - 0.48f) / 0.10f)) * retro_z * post_n;
+        const float retro_rec = (std::exp(-h_sqr((ux - 0.22f) / 0.075f)) + std::exp(-h_sqr((ux - 0.76f) / 0.075f))) *
+                                retro_z * (0.35f + 0.65f * std::max(post_n, 0.65f * std::max(med_n, lat_n)));
+        const float mal_apex = (std::exp(-h_sqr((uy_m - 0.073f) / 0.011f)) * std::exp(-h_sqr((uz - 0.27f) / 0.055f)) * med_n +
+                                std::exp(-h_sqr((uy_m - 0.064f) / 0.010f)) * std::exp(-h_sqr((uz - 0.20f) / 0.050f)) * lat_n);
+        const float ank_rec = h_smooth01(0.032f, 0.056f, uy_m) * (1.0f - h_smooth01(0.090f, 0.118f, uy_m)) *
+                              std::max(0.0f, 1.0f - mal_apex * 1.25f) * std::max(med_n, lat_n);
+        // Soft medial plantar arch lift + subtle plantar midfoot concavity over grounded lateral border
+        const float arch_z = std::exp(-h_sqr((uz - 0.36f) / 0.115f)) * h_smooth01(0.16f, 0.27f, uz) *
+                             (1.0f - h_smooth01(0.52f, 0.63f, uz));
+        const float arch_med = (1.0f - h_smooth01(0.08f, 0.42f, ux)) * arch_z * (1.0f - h_smooth01(0.020f, 0.048f, uy_m));
+        const float sole_d = 0.00046f * retro_rec * med_n * med_n -
+                             0.00034f * retro_rec * lat_n * lat_n +
+                             0.00024f * ach_cord - 0.00020f * ank_rec -
+                             0.00038f * arch_med * plant_w +
+                             0.00048f * arch_med * h_smooth01(0.18f, 0.55f, -n_micro[i].x * sx) * plant_w;
+        // Smooth dorsal toe PIP contour & soft plantar pad cushion
+        const float d_n = (0.00036f * sole_d * dors_w + sole_d * (1.0f - dors_w) * 0.72f) * w_cuff * youth_w;
+        if (std::fabs(d_n) > 1e-6f) {
+          const V q = h_add(pts[i], h_mul(n_micro[i], d_n * h_scale));
+          if (h_finite(q)) pts[i] = q;
+        }
+        if (pts[i].y < 0.0006f * h_scale) pts[i].y = 0.0006f * h_scale;
       }
     }
 

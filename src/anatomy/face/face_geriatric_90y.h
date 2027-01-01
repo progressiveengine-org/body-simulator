@@ -164,20 +164,32 @@ inline void apply_geriatric_90y_face_and_neck_sculpt(
   if (ger_90 > 0.01f || ger_mid > 0.01f) {
     // 2a. Arched horizontal forehead creases, twin vertical glabellar "11" & nasal radix crease.
     if (p.y > eye_y + 0.004f * hs && p.y < eye_y + 0.072f * hs && ax < 0.062f * hs && ant_mask > 0.15f) {
-      const float fh_env = smoothstep01(eye_y + 0.021f * hs, eye_y + 0.030f * hs, p.y) *
-                           (1.0f - smoothstep01(eye_y + 0.058f * hs, eye_y + 0.071f * hs, p.y)) *
+      const float fh_env = smoothstep01(eye_y + 0.020f * hs, eye_y + 0.029f * hs, p.y) *
+                           (1.0f - smoothstep01(eye_y + 0.059f * hs, eye_y + 0.072f * hs, p.y)) *
                            (1.0f - smoothstep01(0.040f * hs, 0.060f * hs, ax)) * ant_mask;
       if (fh_env > 1e-4f) {
-        // Gentle macro forehead concavity only; crisp fine rhytids live in 4K/8K procedural_skin_maps
-        // so 3 mm base triangles never alias into jagged 98 deg sawtooth creases!
+        // Mesh-resolved undulating transverse forehead furrows (wavelength ~21 mm, C2 smooth so
+        // ~6 mm BFAC0001 forehead triangles stay alias-free while reading as deep geriatric grooves!)
         const float brow_arch = 0.0024f * g1(ax, eye_x, 0.022f) * hs;
-        const float fh_ph = (p.y - brow_arch - (eye_y + 0.028f * hs)) / (0.0110f * hs) * kPi;
-        p.z += (0.00018f * ger_mid + 0.00042f * ger_90) * std::sin(fh_ph) * fh_env * hs;
+        const float fh_warp = 0.0016f * std::sin(ax / (0.018f * hs) * kPi + 0.4f) * hs;
+        const float fh_ph = (p.y + fh_warp - brow_arch - (eye_y + 0.028f * hs)) / (0.0102f * hs) * kPi;
+        const float fh_wave = std::sin(fh_ph) + 0.16f * std::sin(2.0f * fh_ph + 0.7f);
+        const float fh_mid_k = 0.55f + 0.45f * g1(ax, 0.0f, 0.034f);
+        p.z += (0.00022f * ger_mid + 0.00086f * ger_90) * fh_wave * fh_env * fh_mid_k * hs;
       }
-      const float glab_1 = g1(ax, 0.0068f * hs, 0.0046f) * g1(p.y, eye_y + 0.0195f * hs, 0.0105f) * ant_mask;
-      const float rad_g  = g1(ax, 0.0f, 0.0140f) * g1(p.y, eye_y + 0.0068f * hs, 0.0044f) * ant_mask;
-      p.z -= ((0.00030f * ger_mid + 0.00075f * ger_90) * glab_1 +
-              (0.00025f * ger_mid + 0.00065f * ger_90) * rad_g) * hs;
+      const float glab_1 = g1(ax, 0.0072f * hs, 0.0042f) * g1(p.y, eye_y + 0.0195f * hs, 0.0110f) * ant_mask;
+      const float glab_2 = g1(ax, 0.0205f * hs, 0.0040f) * g1(p.y, eye_y + 0.0180f * hs, 0.0095f) * ant_mask;
+      const float rad_g  = g1(ax, 0.0f, 0.0135f) * g1(p.y, eye_y + 0.0068f * hs, 0.0044f) * ant_mask;
+      // Oblique corrugator frown crease bridging inner superciliary head into glabella
+      const float corr_d = (p.y - (eye_y + 0.0160f * hs + (ax - 0.006f * hs) * 0.42f)) / (0.0065f * hs);
+      const float corr_g = std::exp(-corr_d * corr_d) *
+                           smoothstep01(0.004f * hs, 0.012f * hs, ax) *
+                           (1.0f - smoothstep01(0.026f * hs, 0.044f * hs, ax)) *
+                           (1.0f - smoothstep01(0.014f * hs, 0.026f * hs, std::fabs(p.y - (eye_y + 0.019f * hs)))) * ant_mask;
+      p.z -= ((0.00034f * ger_mid + 0.00108f * ger_90) * glab_1 +
+              (0.00026f * ger_mid + 0.00078f * ger_90) * glab_2 +
+              (0.00026f * ger_mid + 0.00082f * ger_90) * rad_g +
+              0.00068f * ger_90 * corr_g) * hs;
     }
 
     if (ger_90 > 0.01f) {
@@ -196,6 +208,32 @@ inline void apply_geriatric_90y_face_and_neck_sculpt(
       p.x -= sx * 0.0042f * buc_h * ger_90 * hs;
       p.z -= 0.0032f * buc_h * ger_90 * hs;
 
+      // 2b2. Cutis rhomboidalis (cross-hatched solar-elastosis diamond furrowing) across
+      //      sunken buccal/malar cheeks & temples (mesh-resolved ~14 mm wavelength, C2 smooth).
+      if (ant_mask > 0.15f && ear_free > 0.08f && p.y > mouth_y - 0.004f * hs && p.y < eye_y - 0.006f * hs &&
+          ax > 0.020f * hs && ax < 0.074f * hs && p.z > head_c.z - 0.004f * hs) {
+        const float rh_env_x = smoothstep01(0.022f * hs, 0.034f * hs, ax) *
+                               (1.0f - smoothstep01(0.058f * hs, 0.070f * hs, ax));
+        const float rh_env_y = smoothstep01(mouth_y - 0.002f * hs, mouth_y + 0.016f * hs, p.y) *
+                               (1.0f - smoothstep01(eye_y - 0.026f * hs, eye_y - 0.010f * hs, p.y));
+        const float rh_env = rh_env_x * rh_env_y * ant_mask * ear_free;
+        if (rh_env > 1e-4f) {
+          const float du_c = (ax - 0.044f * hs) * (1.0f / hs);
+          const float dv_c = (p.y - (mouth_y + 0.024f * hs)) * (1.0f / hs);
+          const float ph_a = (du_c * 0.78f + dv_c * 0.62f) * (kPi / 0.0070f) +
+                             0.72f * std::sin((du_c * 0.42f - dv_c * 0.55f) * (kPi / 0.020f));
+          const float ph_b = (-du_c * 0.62f + dv_c * 0.78f) * (kPi / 0.0076f) + 1.35f +
+                             0.68f * std::sin((du_c * 0.50f + dv_c * 0.38f) * (kPi / 0.019f) + 0.9f);
+          const float w_a = std::cos(ph_a);
+          const float w_b = std::cos(ph_b);
+          const float diamond = (w_a * 0.60f + w_b * 0.52f) + 0.42f * (w_a * w_b);
+          const float rh_amp = 0.00056f * ger_90 * rh_env *
+                               (0.82f + 0.18f * std::sin(p.y * (kPi / (0.026f * hs)) + ax * 38.0f));
+          p.z += rh_amp * diamond * hs;
+          p.x += sx * rh_amp * 0.30f * diamond * hs;
+        }
+      }
+
       // 2c. Deepened 3D nasolabial fold overhang + oblique static cheek accordion drapery folds.
       if (ant_mask > 0.15f && p.y > chin_y + 0.004f * hs && p.y < eye_y - 0.008f * hs &&
           ax > 0.013f * hs && ax < 0.068f * hs) {
@@ -204,21 +242,28 @@ inline void apply_geriatric_90y_face_and_neck_sculpt(
         const float nl_env = smoothstep01(mouth_y - 0.016f * hs, mouth_y + 0.002f * hs, p.y) *
                              (1.0f - smoothstep01(nose_y - 0.002f * hs, nose_y + 0.012f * hs, p.y)) * ant_mask;
         if (nl_env > 1e-4f) {
-          const float nl_gr = g1(dx_nl, 0.0f, 0.0054f);
-          const float nl_ov = g1(dx_nl, 0.0086f * hs, 0.0092f);
-          p.z += (nl_ov * 0.0018f - nl_gr * 0.0018f) * nl_env * ger_90 * lr_jaw * hs;
-          p.y -= nl_ov * 0.0018f * nl_env * ger_90 * lr_jaw * hs;
+          const float nl_gr = g1(dx_nl, 0.0f, 0.0052f);
+          const float nl_ov = g1(dx_nl, 0.0088f * hs, 0.0092f);
+          p.z += (nl_ov * 0.00215f - nl_gr * 0.00215f) * nl_env * ger_90 * lr_jaw * hs;
+          p.y -= nl_ov * 0.00205f * nl_env * ger_90 * lr_jaw * hs;
         }
-        // Fine cheek cutis-rhomboidalis wrinkles are rendered in 4K/8K skin maps; keep 3D cheek mesh C2 smooth!
+        // Static oblique cheek accordion drapery pleats paralleling the nasolabial sulcus
+        if (ax > nl_x + 0.010f * hs && ax < nl_x + 0.034f * hs && p.y < eye_y - 0.014f * hs) {
+          const float acc_z = g1(dx_nl - 0.020f * hs, 0.0f, 0.011f * hs) * nl_env * ger_90 * lr_jaw;
+          if (acc_z > 1e-4f) {
+            const float acc_ph = (dx_nl * 0.72f + (nose_y - p.y) * 0.42f) * (kPi / 0.0068f);
+            p.z -= 0.00042f * std::cos(acc_ph) * acc_z * hs;
+          }
+        }
       }
 
       // 2d. Smooth marionette sulcus + pre-jowl notch + natural hanging sub-mandibular jowls.
       if (p.y < mouth_y + 0.006f * hs && p.y > chin_y - 0.022f * hs && ax > 0.015f * hs && ax < 0.068f * hs) {
         const float mar_x = (0.0258f + clamp01((mouth_y - p.y) / (0.042f * hs)) * 0.0070f) * hs;
-        const float mar_g = g1(ax, mar_x, 0.0060f) * smoothstep01(chin_y - 0.014f * hs, chin_y + 0.002f * hs, p.y) * ant_mask;
+        const float mar_g = g1(ax, mar_x, 0.0058f) * smoothstep01(chin_y - 0.014f * hs, chin_y + 0.002f * hs, p.y) * ant_mask;
         const float pj_notch = g1(ax, 0.0305f * hs, 0.0088f) * g1(p.y, chin_y + 0.005f * hs, 0.0115f) * ant_mask;
         const float jowl_p = g1(ax, 0.0435f * hs, 0.0165f) * g1(p.y, chin_y + 0.005f * hs, 0.0170f) * w_head_zone;
-        p.z += (-0.0019f * mar_g * lr_jaw - 0.0016f * pj_notch + 0.0018f * jowl_p * lr_jaw) * ger_90 * hs;
+        p.z += (-0.00235f * mar_g * lr_jaw - 0.00165f * pj_notch + 0.0018f * jowl_p * lr_jaw) * ger_90 * hs;
         p.y -= 0.0032f * jowl_p * ger_90 * lr_jaw * hs;
         p.x += sx * 0.0014f * jowl_p * ger_90 * lr_jaw * hs;
       }
@@ -244,11 +289,37 @@ inline void apply_geriatric_90y_face_and_neck_sculpt(
           p.y -= 0.0022f * comm_w * ger_90 * lr_jaw * hs;
           p.z -= 0.0015f * comm_w * ger_90 * hs;
         }
+        // Radial vertical perioral "barcode" pleats fanning perpendicular to thinned vermilion lips
+        // (mouth-region BFAC0001 edge ~1.7 mm so 5.8 mm pleat pitch is cleanly mesh-resolved!).
+        if (p.y > mouth_y - 0.024f * hs && p.y < nose_y - 0.003f * hs && ax < 0.046f * hs) {
+          const float r_dist = std::hypot(p.x, (p.y - mouth_y) * 1.18f);
+          const float po_out_env = smoothstep01(0.012f * hs, 0.020f * hs, r_dist) *
+                                   (1.0f - smoothstep01(0.038f * hs, 0.050f * hs, r_dist)) *
+                                   (1.0f - clamp01(w_lips * 1.35f)) * ant_mask;
+          if (po_out_env > 1e-4f) {
+            const float x_fan = p.x * (1.0f + 0.55f * std::fabs(p.y - mouth_y) / (0.028f * hs));
+            const float bar_ph = (x_fan / (0.0029f * hs)) * kPi;
+            const float bar_sharp = std::cos(bar_ph) + 0.22f * std::cos(2.0f * bar_ph);
+            p.z += 0.00036f * ger_90 * po_out_env * bar_sharp;
+          }
+        }
+        // Tongue-in-groove lateral chin-pebble crepiness (mesh-resolved ~12 mm cobblestone dimpling)
+        if (p.y > chin_y - 0.012f * hs && p.y < mouth_y - 0.014f * hs && ax < 0.036f * hs) {
+          const float chin_env = g1(ax, 0.0f, 0.024f * hs) * g1(p.y, mouth_y - 0.022f * hs, 0.014f * hs) * ant_mask;
+          if (chin_env > 1e-4f) {
+            const float peb1 = std::cos(p.x * (kPi / 0.0062f) + 0.6f * std::sin(p.y * 155.0f));
+            const float peb2 = std::cos((p.y - (mouth_y - 0.022f * hs)) * (kPi / 0.0076f) + p.x * 48.0f);
+            p.z += 0.00044f * ger_90 * chin_env * (peb1 * 0.56f + peb2 * 0.44f);
+          }
+        }
         if (w_lips > 0.06f) {
-          p.z -= 0.0038f * w_lips * ger_90 * hs;
+          p.z -= 0.0041f * w_lips * ger_90 * hs;
+          // Fine vertical dry vermilion lip corrugation (~4.4 mm pitch, resolved on 1.7 mm lip edges)
+          const float lip_corr = std::cos((p.x / (0.0022f * hs)) * kPi);
+          p.z += 0.00030f * w_lips * ger_90 * lip_corr * hs;
           if (st.facs.au25_lips_part < 0.05f && st.facs.au26_jaw_drop < 0.05f) {
             const float dy_lip = clampf(mouth_y - p.y, -0.0065f * hs, 0.0065f * hs);
-            p.y += dy_lip * (0.34f * w_lips * ger_90);
+            p.y += dy_lip * (0.36f * w_lips * ger_90);
           }
         }
         const float mento_w = g1(ax, 0.0f, 0.0245f) * g1(p.y, mouth_y - 0.0155f * hs, 0.0042f) * ant_mask;
