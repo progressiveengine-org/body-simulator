@@ -176,30 +176,30 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
   // Harmonized vestibular baseline elevation along arch.n: clears live torso skin cleanly while
   // remaining softly recessed (~5.5-7.0 mm) below the surrounding organic Labia Majora crowns.
   const float vest_base_n = (0.00135f - 0.00050f * clamp01_f(clf_d - 0.75f)) * st;
-  const float intro_funnel_dip = 0.00185f * st;
+  const float intro_funnel_dip = 0.00148f * st;
   const V3 intro_ctr = pi_u + ni_u * (vest_base_n - intro_funnel_dip) + from_arr3(params.vag_align_offset);
 
   // Entrance slit / aperture half-axes (meters):
   //   Resting: lateral half-width ~1.55-1.80 mm (total apposed slit ~2.0-3.2 mm, strictly < 4.5 mm!),
-  //            AP height ~6.6-7.8 mm (total ~13.2-15.6 mm).
-  //   Parted:  lateral half-width ~7.2-8.6 mm (total opening ~13.0-16.5 mm, strictly > 10 mm!),
-  //            AP height ~9.4-11.2 mm.
+  //            AP height ~6.4-7.6 mm (total ~12.8-15.2 mm).
+  //   Parted:  lateral half-width ~6.2-7.4 mm (total opening ~11.4-14.2 mm, strictly > 10 mm!),
+  //            AP height ~8.4-9.8 mm (soft natural depression without gaping edge!).
   const float rx_ent = ((0.00160f + 0.00025f * parity) * (1.0f - open_01) +
-                        (0.0074f + 0.0014f * parity + 0.0008f * ar_eff) * open_01) *
+                        (0.0063f + 0.0011f * parity + 0.0007f * ar_eff) * open_01) *
                        (1.0f - 0.10f * ger_p) * st;
-  const float rt_ent = ((0.0066f + 0.0011f * parity) * (1.0f - open_01) +
-                        (0.0096f + 0.0016f * parity + 0.0008f * ar_eff) * open_01) *
+  const float rt_ent = ((0.0064f + 0.0010f * parity) * (1.0f - open_01) +
+                        (0.0084f + 0.0013f * parity + 0.0007f * ar_eff) * open_01) *
                        (1.0f - 0.10f * ger_p) * st;
 
-  // Low-profile organic scalloped hymenal carunculae relief scale (1.8..3.1 mm across phenotypes/age/parity).
-  const float carunc_base_m = (0.00225f + 0.00055f * (1.0f - parity) + 0.00030f * ar_eff) * carunc_age * st;
+  // Low-profile, silky-smooth scalloped hymenal carunculae relief scale (1.7..2.5 mm, zero detached tags!).
+  const float carunc_base_m = (0.00192f + 0.00040f * (1.0f - parity) + 0.00022f * ar_eff) * carunc_age * st;
 
-  // Smooth Hart's line -> vestibule -> hymenal rim -> deep venous burgundy-rose canal palette.
-  const RGB col_harts = eval_mucosa_rgb({0.80f, 0.52f, 0.50f}, {0.67f, 0.24f, 0.27f}, ar_eff, ger_p);
-  const RGB col_vest = eval_mucosa_rgb({0.76f, 0.39f, 0.41f}, {0.57f, 0.12f, 0.17f}, ar_eff, ger_p);
-  const RGB col_hymen = eval_mucosa_rgb({0.77f, 0.38f, 0.40f}, {0.55f, 0.11f, 0.16f}, ar_eff, ger_p);
-  const RGB col_canal_mid = eval_mucosa_rgb({0.66f, 0.25f, 0.29f}, {0.44f, 0.07f, 0.12f}, ar_eff, ger_p);
-  const RGB col_canal_deep = eval_mucosa_rgb({0.42f, 0.11f, 0.16f}, {0.26f, 0.03f, 0.07f}, ar_eff, ger_p);
+  // Luminous warm rose-peach Hart's line -> vestibule -> hymenal rim -> soft warm recessed canal palette.
+  const RGB col_harts = eval_mucosa_rgb({0.89f, 0.65f, 0.62f}, {0.75f, 0.30f, 0.33f}, ar_eff, ger_p);
+  const RGB col_vest = eval_mucosa_rgb({0.87f, 0.56f, 0.56f}, {0.70f, 0.21f, 0.26f}, ar_eff, ger_p);
+  const RGB col_hymen = eval_mucosa_rgb({0.86f, 0.53f, 0.54f}, {0.68f, 0.19f, 0.24f}, ar_eff, ger_p);
+  const RGB col_canal_mid = eval_mucosa_rgb({0.76f, 0.39f, 0.41f}, {0.56f, 0.13f, 0.18f}, ar_eff, ger_p);
+  const RGB col_canal_deep = eval_mucosa_rgb({0.52f, 0.20f, 0.24f}, {0.36f, 0.06f, 0.10f}, ar_eff, ger_p);
 
   // ==============================================================================================
   // 1. UPGRADED VAGINAL INTROITUS + HYMENAL CARUNCULAE + DEEP 36-38 mm CURVED RUGATED CANAL COLLAR
@@ -410,12 +410,14 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         io.rgbs[idx] = col;
         io.wets[idx] = clamp01_f((0.64f + 0.16f * depth_fade + 0.30f * ar_eff) * dry_age);
 
-        // Depth-progressive AO: hymenal petal crests ~218, clefts ~138, deep rugated canal darkening down to ~38!
-        const float carunc_ao = (fd < 0.14f) ? (0.14f * (eval_hymenal_carunculae_profile(ang, parity) - 0.6f)) : 0.0f;
-        const float rug_ao = is_inner ? (0.11f * rug_sig) : 0.0f;
-        const float base_ao = is_inner ? (0.84f - 0.66f * std::pow(depth_fade, 0.82f) + carunc_ao + rug_ao)
-                                       : (0.72f - 0.42f * depth_fade);
-        io.aos[idx] = ao_u8(base_ao, 36L, 232L);
+        // Smooth depth-progressive AO: luminous exterior hymenal lip (~238) blending cleanly with
+        // vestibule (zero dark rim crease!), receding smoothly into natural shadowed canal (~58)!
+        const float rim_fade = smoothstep_f(0.08f, 0.94f, fd);
+        const float carunc_ao = (fd < 0.12f) ? (0.035f * (eval_hymenal_carunculae_profile(ang, parity) - 0.55f)) : 0.0f;
+        const float rug_ao = is_inner ? (0.08f * rug_sig * smoothstep_f(0.14f, 0.30f, fd)) : 0.0f;
+        const float base_ao = is_inner ? (0.935f - 0.70f * std::pow(rim_fade, 0.88f) + carunc_ao + rug_ao)
+                                       : (is_lip ? 0.930f : (0.86f - 0.42f * depth_fade));
+        io.aos[idx] = ao_u8(base_ao, 54L, 244L);
         io.uvs[idx] = {vf, uf};
       }
     });
@@ -526,9 +528,9 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
       const float ca = std::cos(ang), sa = std::sin(ang);
       const float w_ant = std::max(0.0f, -sa), w_post = std::max(0.0f, sa);
 
-      // Inner portal rim hugs directly into the VaginalIntroitus hymenal collar (zero gap, zero cover!).
-      const float x_in = ca * (rx_ent + 0.00105f * st);
-      const float du_in = sa * (rt_ent + 0.00105f * st) * du_per_m;
+      // Inner portal rim hugs directly into the VaginalIntroitus hymenal shoulder (zero gap or step!).
+      const float x_in = ca * (rx_ent + 0.00060f * st);
+      const float du_in = sa * (rt_ent + 0.00060f * st) * du_per_m;
       const float u_in = std::clamp(params.u_introitus + du_in, u_ant_lim + 0.05f, u_post_lim - 0.04f);
 
       // Outer boundary sweeps along the curved perineal arch from frenulum -> lateral Hart's line -> fourchette.
@@ -576,13 +578,13 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         const V3 e_r = norm3(V3{ca, 0.0f, 0.0f} + ta * sa);
         vb.out_refs[idx] = to_arr3(norm3(na * s_psi - e_r * (c_psi * 0.55f)));
 
-        // Smooth Hart's-line radial color & AO transition (inner coral-crimson -> outer soft rose Hart's line).
+        // Smooth luminous warm rose-peach Hart's-line gradient (ao >= 0.89 prevents murky darkening!).
         vb.rgbs[idx] = lerp_rgb(col_hymen, col_harts, smoothstep_f(0.15f, 0.95f, s_rad));
         vb.wets[idx] = clamp01_f((0.68f - 0.22f * s_rad + 0.34f * ar_eff) * dry_age);
-        const float ao_top = 0.80f - 0.22f * std::pow(1.0f - s_rad, 1.5f) +
-                             0.09f * carina_u * std::pow(w_ant, 2.0f) -
-                             0.15f * fossa_u * std::pow(w_post, 2.0f);
-        vb.aos[idx] = is_top ? ao_u8(ao_top, 102L, 232L) : 138u;
+        const float ao_top = 0.945f - 0.045f * std::pow(1.0f - s_rad, 1.5f) +
+                             0.025f * carina_u * std::pow(w_ant, 2.0f) -
+                             0.035f * fossa_u * std::pow(w_post, 2.0f);
+        vb.aos[idx] = is_top ? ao_u8(ao_top, 227L, 246L) : 226u;
         vb.uvs[idx] = {rf, af};
       }
     });

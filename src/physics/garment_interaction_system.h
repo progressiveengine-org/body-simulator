@@ -321,6 +321,9 @@ class GarmentInteractionController {
   [[nodiscard]] std::array<float, 3> floor_center_world() const noexcept {
     return floor_center_world_;
   }
+  [[nodiscard]] std::array<float, 3> pickup_pinch_floor_pos_world() const noexcept {
+    return {pickup_pinch_floor_pos_.x, pickup_pinch_floor_pos_.y, pickup_pinch_floor_pos_.z};
+  }
   [[nodiscard]] GarmentInteractionStats compute_stats() const noexcept;
 
  private:
@@ -336,6 +339,14 @@ class GarmentInteractionController {
   void build_topology_and_zones();
   void compute_pinch_cluster_and_geodesic();
   void compute_crumple_pile_pattern();
+
+  float sample_body_envelope_r(float y_local, float theta, float* out_cz_shift = nullptr) const noexcept;
+  void compute_live_garment_grasp_anchors(
+      const V3& char_pos,
+      float char_yaw_rad,
+      bool strap_mode,
+      V3& out_left_world,
+      V3& out_right_world) const noexcept;
 
   V3 evaluate_undress_local_vertex(size_t idx, float progress_01, float* out_peel_local = nullptr) const noexcept;
   V3 evaluate_crumple_world_target(size_t idx, const V3& pile_center_xz, float pile_yaw_rad) const noexcept;
@@ -360,7 +371,9 @@ class GarmentInteractionController {
   void solve_cloth_substep(
       float sub_dt_s,
       bool pin_to_hand,
+      const V3& prev_hand_anchor_world,
       const V3& hand_anchor_world,
+      float pickup_gather_blend,
       bool guide_to_floor_pile,
       const V3& pile_center_world,
       float pile_yaw_rad,
@@ -401,8 +414,15 @@ class GarmentInteractionController {
   std::vector<uint32_t> pinch_vertex_indices_;
   std::vector<V3> pinch_local_offsets_;
   std::vector<float> pinch_graph_dist_m_;
+  std::vector<float> pinch_gather_weight_;
   std::vector<V3> crumple_local_offsets_;
   std::vector<float> vert_wetness_01_;
+
+  // Precomputed rest azimuthal hip/glute envelope for body-hugging gathered tubular sliding
+  static constexpr size_t kAzimuthBins = 32u;
+  std::array<float, kAzimuthBins> hip_contour_r_{};
+  float hip_center_x_ = 0.0f;
+  float hip_center_z_ = 0.0f;
 
   // Rest bounding metrics
   V3 rest_min_{};
@@ -462,6 +482,7 @@ class GarmentInteractionController {
   float drop_anchor_yaw_rad_ = 0.0f;
   bool undress_phase4_detached_ = false;
   V3 pickup_pinch_floor_pos_{0.0f, 0.0f, 0.0f};
+  V3 last_pickup_anchor_world_{0.0f, 0.0f, 0.0f};
   bool put_on_started_from_floor_ = false;
 
   float action_elapsed_s_ = 0.0f;

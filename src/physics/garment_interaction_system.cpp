@@ -88,7 +88,7 @@ constexpr std::array<RomBounds, anatomy::kRigJointCount> kJointRomDeg = {{
     {{-75.f, -20.f, -30.f}, {70.f, 20.f, 25.f}},       {{-75.f, -20.f, -25.f}, {70.f, 20.f, 30.f}},
     {{-130.f, -45.f, -18.f}, {25.f, 45.f, 60.f}},      {{-130.f, -45.f, -60.f}, {25.f, 45.f, 18.f}},
     {{0.f, -15.f, -4.f}, {145.f, 15.f, 4.f}},          {{0.f, -15.f, -4.f}, {145.f, 15.f, 4.f}},
-    {{-25.f, -20.f, -25.f}, {50.f, 20.f, 25.f}},       {{-25.f, -20.f, -25.f}, {50.f, 20.f, 25.f}},
+    {{-38.f, -20.f, -25.f}, {50.f, 20.f, 25.f}},       {{-38.f, -20.f, -25.f}, {50.f, 20.f, 25.f}},
 }};
 
 void clamp_overlay_to_rom(GarmentActionPoseOverlay& ov) noexcept {
@@ -285,23 +285,73 @@ void GarmentInteractionController::build_topology_and_zones() {
     }
   }
 
+  // Precompute azimuthal hip/pelvis cross-section center and 32-bin outer contour from rest fit.
+  double hcx = 0.0, hcz = 0.0;
+  size_t hip_cnt = 0u;
+  const float hip_u_lo = (archetype_ == GarmentArchetype::ShortsOrTrousers) ? 0.20f : 0.12f;
+  const float hip_u_hi = (archetype_ == GarmentArchetype::ShortsOrTrousers) ? 0.72f : 0.42f;
+  for (size_t i = 0u; i < nv_; ++i) {
+    const float u = clamp01((rest_positions_[i].y - y_bottom_) / span_h);
+    if (u >= hip_u_lo && u <= hip_u_hi) {
+      hcx += static_cast<double>(rest_positions_[i].x);
+      hcz += static_cast<double>(rest_positions_[i].z);
+      ++hip_cnt;
+    }
+  }
+  hip_center_x_ = (hip_cnt >= 8u) ? static_cast<float>(hcx / static_cast<double>(hip_cnt)) : rest_centroid_.x;
+  hip_center_z_ = (hip_cnt >= 8u) ? static_cast<float>(hcz / static_cast<double>(hip_cnt)) : rest_centroid_.z;
+  hip_contour_r_.fill(0.0f);
+  std::array<uint8_t, kAzimuthBins> bin_ok{};
+
   float best_ls = -1.0e9f, best_rs = -1.0e9f, best_lw = -1.0e9f, best_rw = -1.0e9f;
   left_strap_rep_idx_ = right_strap_rep_idx_ = left_waist_rep_idx_ = right_waist_rep_idx_ = 0u;
   const float groin_cut = (archetype_ == GarmentArchetype::ShortsOrTrousers) ? 0.55f : 0.38f;
   for (size_t i = 0u; i < nv_; ++i) {
     const V3& p = rest_positions_[i];
     const float u = clamp01((p.y - y_bottom_) / span_h);
-    const float dx = p.x - rest_centroid_.x, dz = p.z - rest_centroid_.z;
+    const float dx = p.x - hip_center_x_, dz = p.z - hip_center_z_;
     const float side = clampf(dx / half_w, -1.0f, 1.0f);
+    const float th = std::atan2(dx, dz);
+    const float rr = std::sqrt(dx * dx + dz * dz);
     vert_u_height_[i] = u; vert_side_x_[i] = side;
-    vert_theta_[i] = std::atan2(dx, dz); vert_rest_r_[i] = std::sqrt(dx * dx + dz * dz);
+    vert_theta_[i] = th; vert_rest_r_[i] = rr;
     is_groin_hip_zone_[i] = (u <= groin_cut) ? 1u : 0u;
+
+    if (u >= hip_u_lo && u <= hip_u_hi) {
+      const float bf = ((th + kPi) / (2.0f * kPi)) * static_cast<float>(kAzimuthBins);
+      const size_t bi = static_cast<size_t>(std::clamp(static_cast<int>(std::floor(bf)),
+                                                       0, static_cast<int>(kAzimuthBins) - 1));
+      hip_contour_r_[bi] = std::max(hip_contour_r_[bi], rr);
+      bin_ok[bi] = 1u;
+    }
 
     const float wp = 1.0f - std::fabs(u - 0.55f);
     if (side >= 0.0f && (u * 2.0f + side * 0.8f) > best_ls) { best_ls = u * 2.0f + side * 0.8f; left_strap_rep_idx_ = static_cast<uint32_t>(i); }
     if (side <= 0.0f && (u * 2.0f - side * 0.8f) > best_rs) { best_rs = u * 2.0f - side * 0.8f; right_strap_rep_idx_ = static_cast<uint32_t>(i); }
     if (side >= 0.0f && (wp * 1.5f + side) > best_lw) { best_lw = wp * 1.5f + side; left_waist_rep_idx_ = static_cast<uint32_t>(i); }
     if (side <= 0.0f && (wp * 1.5f - side) > best_rw) { best_rw = wp * 1.5f - side; right_waist_rep_idx_ = static_cast<uint32_t>(i); }
+  }
+
+  for (size_t b = 0u; b < kAzimuthBins; ++b) {
+    if (bin_ok[b]) continue;
+    float r_fill = half_w * 0.82f;
+    for (size_t step = 1u; step < kAzimuthBins; ++step) {
+      const size_t bp = (b + step) % kAzimuthBins;
+      const size_t bm = (b + kAzimuthBins - step) % kAzimuthBins;
+      if (bin_ok[bp] && bin_ok[bm]) { r_fill = 0.5f * (hip_contour_r_[bp] + hip_contour_r_[bm]); break; }
+      if (bin_ok[bp]) { r_fill = hip_contour_r_[bp]; break; }
+      if (bin_ok[bm]) { r_fill = hip_contour_r_[bm]; break; }
+    }
+    hip_contour_r_[b] = r_fill;
+  }
+  for (int sp = 0; sp < 3; ++sp) {
+    std::array<float, kAzimuthBins> sm{};
+    for (size_t b = 0u; b < kAzimuthBins; ++b) {
+      const size_t bm = (b + kAzimuthBins - 1u) % kAzimuthBins;
+      const size_t bp = (b + 1u) % kAzimuthBins;
+      sm[b] = std::max(0.055f, 0.50f * hip_contour_r_[b] + 0.25f * (hip_contour_r_[bm] + hip_contour_r_[bp]));
+    }
+    hip_contour_r_ = sm;
   }
 }
 
@@ -311,7 +361,7 @@ void GarmentInteractionController::compute_pinch_cluster_and_geodesic() {
   std::vector<std::pair<float, uint32_t>> scored;
   scored.reserve(nv_);
   for (size_t i = 0u; i < nv_; ++i) scored.push_back({len_sq3(sub3(rest_positions_[i], grasp_ref)), static_cast<uint32_t>(i)});
-  const size_t k_pinch = std::min<size_t>(nv_, 6u);
+  const size_t k_pinch = std::min<size_t>(nv_, 10u);
   std::partial_sort(scored.begin(), scored.begin() + static_cast<std::ptrdiff_t>(k_pinch), scored.end(),
                     [](const auto& a, const auto& b) { return (a.first != b.first) ? (a.first < b.first) : (a.second < b.second); });
 
@@ -327,7 +377,7 @@ void GarmentInteractionController::compute_pinch_cluster_and_geodesic() {
   for (uint32_t idx : pinch_vertex_indices_) {
     const V3 d = sub3(rest_positions_[idx], pinch_mean);
     const float l = len3(d);
-    pinch_local_offsets_[idx] = (l > 0.014f) ? mul3(d, 0.014f / l) : d;
+    pinch_local_offsets_[idx] = (l > 0.018f) ? mul3(d, 0.018f / l) : d;
   }
 
   pinch_graph_dist_m_.assign(nv_, std::numeric_limits<float>::infinity());
@@ -345,9 +395,20 @@ void GarmentInteractionController::compute_pinch_cluster_and_geodesic() {
       if (nd < pinch_graph_dist_m_[v]) { pinch_graph_dist_m_[v] = nd; pq.push({nd, v}); }
     }
   }
+  // Broad Gaussian multi-vertex drape gather weights (r = 55 mm) for spike-free floor pickup.
+  pinch_gather_weight_.assign(nv_, 0.0f);
+  constexpr float kGatherSigmaM = 0.055f;
+  const float inv_2sig2 = 0.5f / (kGatherSigmaM * kGatherSigmaM);
   for (size_t i = 0u; i < nv_; ++i) {
     if (!std::isfinite(pinch_graph_dist_m_[i])) pinch_graph_dist_m_[i] = len3(sub3(rest_positions_[i], pinch_mean));
-    if (is_pinch_vertex_[i] == 0u) pinch_graph_dist_m_[i] = std::max(pinch_graph_dist_m_[i], 0.018f);
+    if (is_pinch_vertex_[i] == 0u) {
+      pinch_graph_dist_m_[i] = std::max(pinch_graph_dist_m_[i], 0.018f);
+      const float d = pinch_graph_dist_m_[i];
+      const float gw = std::exp(0.0f - d * d * inv_2sig2);
+      pinch_gather_weight_[i] = (gw > 0.025f) ? gw : 0.0f;
+    } else {
+      pinch_gather_weight_[i] = 1.0f;
+    }
   }
 }
 
@@ -483,6 +544,7 @@ bool GarmentInteractionController::begin_pickup(
   } else {
     pickup_pinch_floor_pos_ = {floor_center_world_[0], config_.floor_y_m + 0.025f, floor_center_world_[2]};
   }
+  last_pickup_anchor_world_ = pickup_pinch_floor_pos_;
   has_prev_hand_world_ = false; floor_wet_footprint_.active = false;
   return true;
 }
@@ -541,6 +603,66 @@ bool GarmentInteractionController::begin_put_on(const std::array<float, 3>& char
 // Biomechanical Undress / Reverse-PutOn Kinematic Manifold
 // ============================================================================
 
+float GarmentInteractionController::sample_body_envelope_r(
+    float y_local, float theta, float* out_cz_shift) const noexcept {
+  const float u_bin = ((theta + kPi) / (2.0f * kPi)) * static_cast<float>(kAzimuthBins) - 0.5f;
+  const int b_raw = static_cast<int>(std::floor(u_bin)), n_bins = static_cast<int>(kAzimuthBins);
+  const float frac = u_bin - static_cast<float>(b_raw);
+  const size_t b0 = static_cast<size_t>(((b_raw % n_bins) + n_bins) % n_bins), b1 = (b0 + 1u) % kAzimuthBins;
+  const float r_hip = hip_contour_r_[b0] * (1.0f - frac) + hip_contour_r_[b1] * frac;
+  const float y_hip = y_bottom_ + 0.24f * std::max(y_top_ - y_bottom_, 0.10f);
+  const float leg_t = clamp01((y_hip - y_local) / std::max(y_hip - y_ankle_, 0.24f));
+  const float st = std::sin(theta), ct = std::cos(theta);
+  const float lat_scale = 1.00f - 0.28f * smootherstep01(0.04f, 0.96f, leg_t);
+  const float ap_scale = 1.00f - 0.36f * smootherstep01(0.00f, 0.92f, leg_t) -
+                         0.13f * clamp01(0.0f - ct) * smoothstep01(0.06f, 0.30f, leg_t);
+  if (out_cz_shift != nullptr) *out_cz_shift = 0.012f * smootherstep01(0.08f, 0.42f, leg_t);
+  return std::max(0.045f, r_hip * (st * st * lat_scale + ct * ct * ap_scale));
+}
+
+void GarmentInteractionController::compute_live_garment_grasp_anchors(
+    const V3& char_pos, float char_yaw_rad, bool strap_mode,
+    V3& out_left_world, V3& out_right_world) const noexcept {
+  if (nv_ == 0u || positions_.size() != nv_) {
+    out_left_world = last_left_hand_world_; out_right_world = last_right_hand_world_; return;
+  }
+  const float cy = std::cos(char_yaw_rad), sy = std::sin(char_yaw_rad);
+  const float rim_y_cut = (cached_aabb_max_.y - char_pos.y) - 0.048f;
+  double lx_s = 0.0, ly_s = 0.0, lz_s = 0.0, lw_s = 0.0;
+  double rx_s = 0.0, ry_s = 0.0, rz_s = 0.0, rw_s = 0.0;
+  for (size_t i = 0u; i < nv_; ++i) {
+    const float dx = positions_[i].x - char_pos.x, ly = positions_[i].y - char_pos.y, dz = positions_[i].z - char_pos.z;
+    const float lx = dx * cy - dz * sy, lz = dx * sy + dz * cy;
+    const float u = vert_u_height_[i], side = vert_side_x_[i];
+    if (strap_mode) {
+      if (u < 0.72f) continue;
+      const float w_u = (u - 0.70f) * (u - 0.70f) * (lz >= -0.02f ? 1.4f : 0.45f);
+      if (side >= 0.22f && lx > 0.035f) {
+        const float w = w_u * (0.4f + side); lx_s += lx * w; ly_s += ly * w; lz_s += lz * w; lw_s += w;
+      } else if (side <= -0.22f && lx < -0.035f) {
+        const float w = w_u * (0.4f - side); rx_s += lx * w; ry_s += ly * w; rz_s += lz * w; rw_s += w;
+      }
+    } else {
+      if (ly < rim_y_cut) continue;
+      const float lat_w = (lz >= -0.06f && lz <= 0.09f) ? 1.0f : 0.25f;
+      if (lx > 0.045f) {
+        const float w = lx * lx * lat_w; lx_s += lx * w; ly_s += ly * w; lz_s += lz * w; lw_s += w;
+      } else if (lx < -0.045f) {
+        const float w = lx * lx * lat_w; rx_s += lx * w; ry_s += ly * w; rz_s += lz * w; rw_s += w;
+      }
+    }
+  }
+  const float lat_pad = strap_mode ? 0.012f : 0.014f, fwd_pad = strap_mode ? 0.014f : 0.008f;
+  out_left_world = (lw_s > 1.0e-7)
+                       ? local_to_world_v(V3{static_cast<float>(lx_s / lw_s) + lat_pad, static_cast<float>(ly_s / lw_s),
+                                             static_cast<float>(lz_s / lw_s) + fwd_pad}, char_pos, char_yaw_rad)
+                       : positions_[strap_mode ? left_strap_rep_idx_ : left_waist_rep_idx_];
+  out_right_world = (rw_s > 1.0e-7)
+                        ? local_to_world_v(V3{static_cast<float>(rx_s / rw_s) - lat_pad, static_cast<float>(ry_s / rw_s),
+                                              static_cast<float>(rz_s / rw_s) + fwd_pad}, char_pos, char_yaw_rad)
+                        : positions_[strap_mode ? right_strap_rep_idx_ : right_waist_rep_idx_];
+}
+
 GarmentInteractionController::V3 GarmentInteractionController::evaluate_undress_local_vertex(
     size_t idx, float progress_01, float* out_peel_local) const noexcept {
   const float p = clamp01(progress_01);
@@ -548,37 +670,59 @@ GarmentInteractionController::V3 GarmentInteractionController::evaluate_undress_
   const float u = vert_u_height_[idx], side = vert_side_x_[idx], theta = vert_theta_[idx];
   const float rx = std::sin(theta), rz = std::cos(theta);
   const float hs = (archetype_ == GarmentArchetype::ShortsOrTrousers) ? 0.0f : 1.0f;
+  const float span_h = std::max(y_top_ - y_bottom_, 0.10f), y_hip = y_bottom_ + 0.24f * span_h;
 
   // Phase 1 (0.00..0.26): bilateral shoulder strap peel over deltoids onto upper chest.
-  const float t1_lat = smootherstep01(0.00f, 0.16f, p), t1_drop = smootherstep01(0.10f, 0.26f, p);
-  const float w_strap = hs * smoothstep01(0.62f, 0.90f, u);
-  float x = p0.x + clampf(side * 3.0f, -1.0f, 1.0f) * 0.072f * t1_lat * w_strap;
-  float y = p0.y + 0.009f * std::sin(kPi * t1_lat) * w_strap - 0.155f * t1_drop * w_strap;
-  float z = p0.z + rz * (0.016f * std::sin(kPi * t1_lat) + 0.014f * t1_drop) * w_strap;
+  const float t1_lat = smootherstep01(0.00f, 0.15f, p), t1_drop = smootherstep01(0.09f, 0.26f, p);
+  const float w_strap = hs * smoothstep01(0.60f, 0.90f, u);
+  float x = p0.x + std::tanh(side * 2.2f) * (0.054f * std::sin(kPi * t1_lat) + 0.020f * t1_drop) * w_strap;
+  float y = p0.y + 0.008f * std::sin(kPi * t1_lat) * w_strap - 0.145f * t1_drop * w_strap;
+  float z = p0.z + rz * (0.014f * std::sin(kPi * t1_lat) + 0.010f * t1_drop) * w_strap;
 
-  // Phase 2 (0.26..0.60): progressive downward roll-peel across chest -> waist -> hips -> groin.
+  // Phase 2 (0.26..0.60): 3D gathered tubular fabric band (72-112 mm vertical height) with organic
+  // stacked circumferential pleats hugging the hip & upper-thigh contour (+3..+12 mm outside skin!).
   const float t2 = smootherstep01(0.26f, 0.60f, p);
-  const float peel_local = (p > 0.26f) ? clamp01((u - (1.02f - 1.16f * t2)) / 0.24f) : (0.35f * t1_lat * w_strap);
+  const float peel_local = (p > 0.26f) ? clamp01((u - (1.03f - 1.19f * t2)) / 0.25f) : (0.35f * t1_lat * w_strap);
   if (out_peel_local != nullptr) *out_peel_local = peel_local;
 
+  const float ridge_u = 0.5f + 0.5f * std::cos(5.0f * kPi * u + 1.2f * std::sin(2.0f * theta));
+  // Smoothly separate outer torso/hip shell vertices from the medial crotch gusset strip (`r < 55 mm`).
+  const float r_rest = vert_rest_r_[idx], w_outer = smoothstep01(0.032f, 0.088f, r_rest);
+  const float dx0 = p0.x - hip_center_x_, dz0 = p0.z - hip_center_z_;
   if (t2 > 0.0f) {
-    const float y_hi = y_top_ - 0.155f * hs, y_lo = std::max(y_knee_ + 0.14f, y_bottom_ - 0.11f);
-    const float y_rolled = (y_hi + (y_lo - y_hi) * t2) + (0.060f - 0.052f * u) * (1.0f - 0.35f * t2);
-    y += (y_rolled - y) * peel_local;
-    const float dr = (0.028f * std::sin(kPi * peel_local) + 0.022f * peel_local) * (0.72f + 0.28f * u) +
-                     0.006f * std::sin(5.0f * theta + 3.0f * u) * peel_local;
-    x += rx * dr; z += rz * dr;
+    const float band_h = clampf(0.145f * span_h, 0.072f, 0.098f);
+    const float y_hi = y_top_ - 0.145f * hs, y_lo_top = std::max(y_knee_ + 0.20f, y_bottom_ + 0.01f);
+    const float y_band_bot = (y_hi + (y_lo_top - y_hi) * t2) - band_h;
+    const float y_wave = (0.0068f * std::sin(3.0f * theta + 1.6f * t2) + 0.0042f * std::cos(5.0f * theta - 2.4f * u)) * w_outer;
+    y += ((y_band_bot + band_h * u + y_wave) - y) * peel_local;
+
+    float cz_shift = 0.0f;
+    const float r_env = sample_body_envelope_r(y, theta, &cz_shift);
+    const float w_below_hip = smoothstep01(y_hip + 0.16f, y_hip - 0.02f, y);
+    const float r_body = std::max(r_rest, r_env * 0.88f) * (1.0f - w_below_hip) + r_env * w_below_hip;
+    const float pleat_th = 0.5f + 0.5f * std::sin(6.0f * theta + 2.4f * u + 1.0f * t2);
+    const float r_band = r_body + 0.0030f + 0.0052f * ridge_u + 0.0026f * pleat_th + 0.0030f * std::sin(kPi * peel_local);
+    const float x_band = (hip_center_x_ + dx0 * 0.96f) * (1.0f - w_outer) + (hip_center_x_ + rx * r_band) * w_outer;
+    const float z_band = hip_center_z_ + cz_shift * w_below_hip + (dz0 * 0.96f) * (1.0f - w_outer) + (rz * r_band) * w_outer;
+    x += (x_band - x) * peel_local; z += (z_band - z) * peel_local;
   }
 
-  // Phase 3 (0.60..0.84): slide down thighs -> knees -> ankles + alternating leg step-out.
+  // Phase 3 (0.60..0.84): slide gathered tubular cuff down thighs -> knees -> ankles + step-out.
   if (p > 0.60f) {
     const float t3_s = smootherstep01(0.60f, 0.74f, p);
     const float t3_l = smootherstep01(0.72f, 0.78f, p), t3_r = smootherstep01(0.78f, 0.84f, p);
-    y += (y_ankle_ + 0.042f + 0.024f * (0.5f + 0.5f * std::sin(3.0f * theta + 2.0f * u)) - y) * t3_s;
-    const float l_mask = smoothstep01(-0.10f, 0.20f, side);
-    const float step_rel = l_mask * t3_l + (1.0f - l_mask) * t3_r;
-    const float ring_exp = 0.020f * t3_s * (1.0f - 0.65f * step_rel);
-    x += rx * ring_exp; z += rz * ring_exp + 0.078f * (0.5f * t3_l + 0.5f * t3_r); y -= 0.026f * step_rel;
+    const float band_h_ank = clampf(0.105f * span_h, 0.056f, 0.072f);
+    y += (((y_ankle_ + 0.020f) + band_h_ank * u + 0.007f * std::sin(3.0f * theta + 2.2f * u) * w_outer) - y) * t3_s;
+
+    float cz_shift = 0.0f;
+    const float r_env_leg = sample_body_envelope_r(y, theta, &cz_shift);
+    const float step_rel = smoothstep01(-0.10f, 0.20f, side) * t3_l + (1.0f - smoothstep01(-0.10f, 0.20f, side)) * t3_r;
+    const float pleat_leg = 0.5f + 0.5f * std::sin(5.0f * theta + 2.0f * u);
+    const float r_leg = r_env_leg + (0.0035f + 0.0050f * ridge_u + 0.0025f * pleat_leg) * (1.0f - 0.35f * step_rel);
+    const float z_step = 0.074f * (0.5f * t3_l + 0.5f * t3_r);
+    const float x_leg = (hip_center_x_ + dx0 * 0.80f) * (1.0f - w_outer) + (hip_center_x_ + rx * r_leg) * w_outer;
+    const float z_leg = hip_center_z_ + cz_shift + z_step + (dz0 * 0.78f) * (1.0f - w_outer) + (rz * r_leg) * w_outer;
+    x += (x_leg - x) * t3_s; z += (z_leg - z) * t3_s; y -= 0.022f * step_rel;
   }
 
   return {x, std::max(y, config_.floor_y_m + std::max(config_.floor_clearance_m, 0.0018f)), z};
@@ -705,7 +849,8 @@ void GarmentInteractionController::step_undressing(
   const uint32_t substeps = std::max<uint32_t>(1u, static_cast<uint32_t>(std::ceil(dt_s / config_.max_substep_dt_s)));
   const float sub_dt = dt_s / static_cast<float>(substeps);
   for (uint32_t s = 0u; s < substeps; ++s) {
-    solve_cloth_substep(sub_dt, false, V3{}, true, drop_landing_center_xz_, floor_pile_yaw_rad_, pile_guide, wet_mass_factor);
+    solve_cloth_substep(sub_dt, false, V3{}, V3{}, 0.0f, true, drop_landing_center_xz_, floor_pile_yaw_rad_,
+                        pile_guide, wet_mass_factor);
   }
   update_floor_wet_footprint(dt_s, wet_mass_factor);
   if (action_progress_01_ >= 1.0f) {
@@ -728,27 +873,43 @@ void GarmentInteractionController::step_picking_up(
   undress_stage_ = UndressStage::None; peel_bridges_.clear();
   const V3 active_hand = (held_hand_ == GarmentHandSide::Left) ? left_hand : right_hand;
 
-  if (action_progress_01_ < 0.48f) {
-    const float gather = smootherstep01(0.36f, 0.48f, action_progress_01_);
+  if (action_progress_01_ < 0.44f) {
+    const float gather = smootherstep01(0.30f, 0.44f, action_progress_01_);
     run_parallel_range(0u, nv_, [&](size_t vb, size_t ve) {
       for (size_t i = vb; i < ve; ++i) {
         V3 p = pickup_start_positions_[i];
-        if (gather > 0.0f && is_pinch_vertex_[i] != 0u) p = lerp3(p, add3(pickup_pinch_floor_pos_, pinch_local_offsets_[i]), gather);
+        const float wg = (i < pinch_gather_weight_.size()) ? pinch_gather_weight_[i] : 0.0f;
+        if (gather > 0.0f && wg > 0.0f) {
+          if (is_pinch_vertex_[i] != 0u) {
+            p = lerp3(p, add3(pickup_pinch_floor_pos_, pinch_local_offsets_[i]), gather);
+          } else {
+            // Broad Gaussian multi-vertex fold gather (r = 55 mm) lifts a soft cloth crest off floor.
+            const V3 gathered{p.x + (pickup_pinch_floor_pos_.x - p.x) * (0.24f * wg),
+                              p.y + 0.014f * wg,
+                              p.z + (pickup_pinch_floor_pos_.z - p.z) * (0.24f * wg)};
+            p = lerp3(p, gathered, gather * wg);
+          }
+        }
         prev_positions_[i] = positions_[i]; positions_[i] = p; velocities_[i] = {};
       }
     }, 64u);
+    last_pickup_anchor_world_ = pickup_pinch_floor_pos_;
     prev_active_hand_world_ = pickup_pinch_floor_pos_; has_prev_hand_world_ = true;
     return;
   }
 
-  const V3 target_anchor = lerp3(pickup_pinch_floor_pos_, active_hand, smootherstep01(0.48f, 1.00f, action_progress_01_));
+  const V3 target_anchor = lerp3(pickup_pinch_floor_pos_, active_hand, smootherstep01(0.44f, 1.00f, action_progress_01_));
   const V3 start_anchor = has_prev_hand_world_ ? prev_active_hand_world_ : target_anchor;
+  const float gather_blend = 1.0f - smootherstep01(0.76f, 1.00f, action_progress_01_);
   const uint32_t substeps = std::max<uint32_t>(2u, static_cast<uint32_t>(std::ceil(dt_s / config_.max_substep_dt_s)));
   const float sub_dt = dt_s / static_cast<float>(substeps);
+  V3 sub_prev = start_anchor;
   for (uint32_t s = 0u; s < substeps; ++s) {
-    solve_cloth_substep(sub_dt, true, lerp3(start_anchor, target_anchor, static_cast<float>(s + 1u) / static_cast<float>(substeps)),
-                        false, V3{}, 0.0f, 0.0f, wet_mass_factor);
+    const V3 sub_cur = lerp3(start_anchor, target_anchor, static_cast<float>(s + 1u) / static_cast<float>(substeps));
+    solve_cloth_substep(sub_dt, true, sub_prev, sub_cur, gather_blend, false, V3{}, 0.0f, 0.0f, wet_mass_factor);
+    sub_prev = sub_cur;
   }
+  last_pickup_anchor_world_ = target_anchor;
   prev_active_hand_world_ = target_anchor; has_prev_hand_world_ = true;
   if (action_progress_01_ >= 1.0f) { state_ = GarmentLifecycleState::HeldInHand; action_progress_01_ = 1.0f; }
 }
@@ -760,9 +921,11 @@ void GarmentInteractionController::step_held_in_hand(
   const V3 start_anchor = has_prev_hand_world_ ? prev_active_hand_world_ : active_hand;
   const uint32_t substeps = std::max<uint32_t>(2u, static_cast<uint32_t>(std::ceil(dt_s / config_.max_substep_dt_s)));
   const float sub_dt = dt_s / static_cast<float>(substeps);
+  V3 sub_prev = start_anchor;
   for (uint32_t s = 0u; s < substeps; ++s) {
-    solve_cloth_substep(sub_dt, true, lerp3(start_anchor, active_hand, static_cast<float>(s + 1u) / static_cast<float>(substeps)),
-                        false, V3{}, 0.0f, 0.0f, wet_mass_factor);
+    const V3 sub_cur = lerp3(start_anchor, active_hand, static_cast<float>(s + 1u) / static_cast<float>(substeps));
+    solve_cloth_substep(sub_dt, true, sub_prev, sub_cur, 0.0f, false, V3{}, 0.0f, 0.0f, wet_mass_factor);
+    sub_prev = sub_cur;
   }
   prev_active_hand_world_ = active_hand; has_prev_hand_world_ = true;
 }
@@ -794,7 +957,7 @@ void GarmentInteractionController::step_dropping_to_floor(float dt_s, float wet_
 
     float guide_s = 0.0f;
     if (drop_has_impacted_floor_) { action_elapsed_s_ += sub_dt; guide_s = smootherstep01(0.0f, 0.55f, action_elapsed_s_); }
-    solve_cloth_substep(sub_dt, false, V3{}, drop_has_impacted_floor_, drop_landing_center_xz_,
+    solve_cloth_substep(sub_dt, false, V3{}, V3{}, 0.0f, drop_has_impacted_floor_, drop_landing_center_xz_,
                         floor_pile_yaw_rad_, guide_s, wet_mass_factor);
   }
   if (drop_has_impacted_floor_) update_floor_wet_footprint(dt_s, wet_mass_factor);
@@ -858,8 +1021,8 @@ void GarmentInteractionController::step_putting_on(float dt_s, const V3& char_po
 // ============================================================================
 
 void GarmentInteractionController::solve_cloth_substep(
-    float sub_dt_s, bool pin_to_hand, const V3& hand_anchor_world,
-    bool guide_to_floor_pile, const V3& pile_center_world, float pile_yaw_rad,
+    float sub_dt_s, bool pin_to_hand, const V3& prev_hand_anchor_world, const V3& hand_anchor_world,
+    float pickup_gather_blend, bool guide_to_floor_pile, const V3& pile_center_world, float pile_yaw_rad,
     float pile_guide_strength, float wet_mass_factor) {
   const float h = clampf(sub_dt_s, 1.0e-5f, 0.02f);
   const float floor_min_y = config_.floor_y_m + std::max(config_.floor_clearance_m, 0.0018f);
@@ -868,8 +1031,10 @@ void GarmentInteractionController::solve_cloth_substep(
   const float grav_y = 0.0f - config_.gravity_m_s2 * (0.92f + 0.08f * wet_mass_factor);
   const float lra_stretch = 1.045f + 0.025f * std::max(0.0f, wet_mass_factor - 1.0f);
   const float guide_s = clamp01(pile_guide_strength);
+  const float pg_blend = clamp01(pickup_gather_blend);
+  const V3 anchor_delta = sub3(hand_anchor_world, prev_hand_anchor_world);
 
-  // Pass 1: Parallel ballistic + drag + height-weighted soft floor buckling prediction.
+  // Pass 1: Parallel ballistic + drag + broad Gaussian pickup fold co-lift + floor buckling prediction.
   run_parallel_range(0u, nv_, [&](size_t vb, size_t ve) {
     for (size_t i = vb; i < ve; ++i) {
       prev_positions_[i] = positions_[i];
@@ -881,7 +1046,12 @@ void GarmentInteractionController::solve_cloth_substep(
         continue;
       }
       V3 p = positions_[i], v = velocities_[i];
-      v.x *= air_damp; v.y = (v.y + grav_y * h) * air_damp; v.z *= air_damp;
+      const float wg = (pin_to_hand && pg_blend > 0.0f && i < pinch_gather_weight_.size())
+                           ? (pinch_gather_weight_[i] * pg_blend)
+                           : 0.0f;
+      v.x *= air_damp;
+      v.y = (v.y + grav_y * (1.0f - 0.80f * wg) * h) * air_damp;
+      v.z *= air_damp;
       if (guide_to_floor_pile && guide_s > 0.0f) {
         const float near_floor = 1.0f - smoothstep01(0.06f, 0.48f, p.y - config_.floor_y_m);
         const float eff_g = guide_s * (0.25f + 0.75f * near_floor);
@@ -891,6 +1061,19 @@ void GarmentInteractionController::solve_cloth_substep(
         v.z += ((goal.z - p.z) * (26.0f * eff_g) - v.z * (8.5f * eff_g)) * h;
       }
       p = add3(p, mul3(v, h));
+      if (pin_to_hand && pg_blend > 0.0f) {
+        // Two-scale smooth lift: broad 55 mm Gaussian pinch dome + gentle geodesic drape lift so
+        // picking the crumpled cloth off the floor NEVER tears a sharp needle spike!
+        const float d_geo = pinch_graph_dist_m_[i];
+        const float w_carrier = std::exp(0.0f - d_geo * d_geo / (2.0f * 0.22f * 0.22f)) * pg_blend;
+        const float lift_w = std::max(0.92f * wg, 0.55f * w_carrier);
+        p = add3(p, mul3(anchor_delta, lift_w));
+        const float lat_pull = clamp01((4.2f * wg + 1.8f * w_carrier) * h) * 0.45f;
+        p.x += (hand_anchor_world.x - p.x) * lat_pull;
+        p.z += (hand_anchor_world.z - p.z) * lat_pull;
+        const float dome_min_y = hand_anchor_world.y - (d_geo * 1.00f + 0.004f);
+        if (p.y < dome_min_y) p.y += (dome_min_y - p.y) * std::max(0.85f * wg, 0.65f * pg_blend);
+      }
       if (p.y < floor_min_y) {
         p.y = floor_min_y; v.x *= floor_damp; v.z *= floor_damp;
         v.y = (v.y < 0.0f) ? (0.0f - v.y * config_.floor_restitution) : 0.0f;
@@ -913,7 +1096,8 @@ void GarmentInteractionController::solve_cloth_substep(
           const float d2 = len_sq3(diff);
           if (d2 <= 1.0e-12f) continue;
           const float d = std::sqrt(d2);
-          const float share = (pin_to_hand && is_pinch_vertex_[j] != 0u) ? 1.0f : 0.5f;
+          float share = (pin_to_hand && is_pinch_vertex_[j] != 0u) ? 1.0f : 0.5f;
+          if (pin_to_hand && d > adj_rest_len_[e] * 1.12f) share = std::min(1.0f, share * 1.38f);
           const float coeff = (adj_stiffness_[e] * share * (d - adj_rest_len_[e])) / d;
           cx += diff.x * coeff; cy += diff.y * coeff; cz += diff.z * coeff; sum_w += adj_stiffness_[e];
         }
@@ -941,6 +1125,12 @@ void GarmentInteractionController::solve_cloth_substep(
       if (pin_to_hand && is_pinch_vertex_[i] != 0u) continue;
       V3 v = mul3(sub3(positions_[i], prev_positions_[i]), inv_h);
       if (positions_[i].y <= floor_min_y + 0.0020f) { v.x *= floor_damp; v.z *= floor_damp; if (v.y < 0.0f) v.y = 0.0f; }
+      if (pin_to_hand && pg_blend > 0.0f) {
+        // Prevent upward launch overshoot when transitioning from fast pickup lift into HeldInHand.
+        v.x = clampf(v.x, -1.8f, 1.8f);
+        v.y = clampf(v.y, -2.5f, 1.2f);
+        v.z = clampf(v.z, -1.8f, 1.8f);
+      }
       const float sp2 = len_sq3(v);
       if (sp2 > 144.0f) v = mul3(v, 12.0f / std::sqrt(sp2));
       velocities_[i] = v;
@@ -1074,39 +1264,41 @@ void GarmentInteractionController::update_pose_overlay(
     const float hs = (archetype_ == GarmentArchetype::ShortsOrTrousers) ? 0.0f : 1.0f;
 
     ov.overall_blend_weight_01 = wa; ov.upper_body_only_mask = (p < 0.52f || p > 0.92f);
-    set_j(anatomy::RigJointId::Lumbar, 18.0f * w2 + 34.0f * w3, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::Thorax, 10.0f * w2 + 16.0f * w3, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::Cervical, 12.0f * w1 + 18.0f * w2 + 16.0f * w3, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::Cranium, 8.0f * w1 + 10.0f * w2 + 8.0f * w3, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::Lumbar, 12.0f * w2 + 30.0f * w3, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::Thorax, 6.0f * w2 + 14.0f * w3, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::Cervical, 10.0f * w1 + 14.0f * w2 + 14.0f * w3, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::Cranium, 6.0f * w1 + 8.0f * w2 + 8.0f * w3, 0.0f, 0.0f, wa);
 
-    const float sh_z = 8.0f * w1 * hs + 4.0f * w2;
+    const float sh_z = 8.0f * w1 * hs + 3.0f * w2;
     set_j(anatomy::RigJointId::ShoulderL, 0.0f, 0.0f, sh_z, wa);
     set_j(anatomy::RigJointId::ShoulderR, 0.0f, 0.0f, 0.0f - sh_z, wa);
-    const float arm_x = (0.0f - 96.0f * hs - 42.0f * (1.0f - hs)) * w1 - 56.0f * w2 - 74.0f * w3;
-    const float arm_z = (30.0f * hs + 14.0f) * w1 + 18.0f * w2 + 14.0f * w3;
-    const float el_x = (0.0f - 112.0f * hs - 55.0f * (1.0f - hs)) * w1 - 64.0f * w2 - 22.0f * w3;
-    set_j(anatomy::RigJointId::UpperArmL, arm_x, 12.0f * w1, arm_z, wa);
-    set_j(anatomy::RigJointId::UpperArmR, arm_x, 0.0f - 12.0f * w1, 0.0f - arm_z, wa);
+    // Natural downward hip/thigh-hugging arm angles (never floating horizontally into empty air!).
+    const float arm_x = (0.0f - 76.0f * hs - 24.0f * (1.0f - hs)) * w1 - 16.0f * w2 - 38.0f * w3;
+    const float arm_y = 12.0f * w1 - 12.0f * w2 - 8.0f * w3;
+    const float arm_z = (26.0f * hs + 12.0f) * w1 + 18.0f * w2 + 14.0f * w3;
+    const float el_x = (0.0f - 104.0f * hs - 40.0f * (1.0f - hs)) * w1 - 32.0f * w2 - 18.0f * w3;
+    set_j(anatomy::RigJointId::UpperArmL, arm_x, arm_y, arm_z, wa);
+    set_j(anatomy::RigJointId::UpperArmR, arm_x, 0.0f - arm_y, 0.0f - arm_z, wa);
     set_j(anatomy::RigJointId::ForearmL, el_x, 0.0f, 0.0f, wa);
     set_j(anatomy::RigJointId::ForearmR, el_x, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::HandL, 18.0f * (w1 + w2), 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::HandR, 18.0f * (w1 + w2), 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::HandL, 14.0f * (w1 + w2), 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::HandR, 14.0f * (w1 + w2), 0.0f, 0.0f, wa);
 
     const float lw = ov.upper_body_only_mask ? 0.0f : wa;
-    set_j(anatomy::RigJointId::ThighL, (0.0f - 28.0f * w3) - 46.0f * wl, 0.0f, 14.0f * wl, lw);
-    set_j(anatomy::RigJointId::ThighR, (0.0f - 28.0f * w3) - 46.0f * wr, 0.0f, 0.0f - 14.0f * wr, lw);
-    set_j(anatomy::RigJointId::LowerLegL, 38.0f * w3 + 54.0f * wl, 0.0f, 0.0f, lw);
-    set_j(anatomy::RigJointId::LowerLegR, 38.0f * w3 + 54.0f * wr, 0.0f, 0.0f, lw);
+    set_j(anatomy::RigJointId::ThighL, (0.0f - 24.0f * w3) - 44.0f * wl, 0.0f, 12.0f * wl, lw);
+    set_j(anatomy::RigJointId::ThighR, (0.0f - 24.0f * w3) - 44.0f * wr, 0.0f, 0.0f - 12.0f * wr, lw);
+    set_j(anatomy::RigJointId::LowerLegL, 34.0f * w3 + 52.0f * wl, 0.0f, 0.0f, lw);
+    set_j(anatomy::RigJointId::LowerLegR, 34.0f * w3 + 52.0f * wr, 0.0f, 0.0f, lw);
     set_j(anatomy::RigJointId::FootL, 20.0f * wl, 0.0f, 0.0f, lw);
     set_j(anatomy::RigJointId::FootR, 20.0f * wr, 0.0f, 0.0f, lw);
     ov.root_rot_deg = {0.0f, 0.0f, 4.0f * (wr - wl)};
-    ov.pelvis_y_offset_m = 0.0f - 0.045f * w2 - 0.135f * w3;
+    ov.pelvis_y_offset_m = 0.0f - 0.030f * w2 - 0.115f * w3;
 
-    const uint32_t li = (p < 0.28f) ? left_strap_rep_idx_ : left_waist_rep_idx_;
-    const uint32_t ri = (p < 0.28f) ? right_strap_rep_idx_ : right_waist_rep_idx_;
+    V3 live_l{}, live_r{};
+    compute_live_garment_grasp_anchors(char_pos, char_yaw_rad, (p < 0.26f), live_l, live_r);
     const float ret = (p < 0.84f) ? 0.0f : smootherstep01(0.84f, 1.00f, p);
-    ov.left_hand_target_world = to_arr3(lerp3(positions_[li], left_hand, ret));
-    ov.right_hand_target_world = to_arr3(lerp3(positions_[ri], right_hand, ret));
+    ov.left_hand_target_world = to_arr3(lerp3(live_l, left_hand, ret));
+    ov.right_hand_target_world = to_arr3(lerp3(live_r, right_hand, ret));
   };
 
   if (state_ == GarmentLifecycleState::Undressing) {
@@ -1114,30 +1306,45 @@ void GarmentInteractionController::update_pose_overlay(
                        smootherstep01(0.00f, 0.06f, action_progress_01_) *
                            (1.0f - smootherstep01(0.88f, 1.00f, action_progress_01_)));
   } else if (state_ == GarmentLifecycleState::PickingUp) {
-    const float p = action_progress_01_, stoop = bell_pulse(p, 0.00f, 0.48f, 0.96f);
-    const float carry = smootherstep01(0.48f, 1.00f, p), wa = smootherstep01(0.00f, 0.08f, p);
-    ov.overall_blend_weight_01 = wa; ov.upper_body_only_mask = false;
-    set_j(anatomy::RigJointId::Lumbar, 40.0f * stoop, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::Thorax, 22.0f * stoop, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::Cervical, 20.0f * stoop, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::ThighL, 0.0f - 52.0f * stoop, 0.0f, 6.0f * stoop, wa);
-    set_j(anatomy::RigJointId::ThighR, 0.0f - 52.0f * stoop, 0.0f, 0.0f - 6.0f * stoop, wa);
-    set_j(anatomy::RigJointId::LowerLegL, 68.0f * stoop, 0.0f, 0.0f, wa);
-    set_j(anatomy::RigJointId::LowerLegR, 68.0f * stoop, 0.0f, 0.0f, wa);
-    ov.pelvis_y_offset_m = 0.0f - 0.28f * stoop;
-
+    const float p = action_progress_01_;
+    const float stoop = smootherstep01(0.00f, 0.38f, p) * (1.0f - smootherstep01(0.56f, 0.98f, p));
+    const float carry = smootherstep01(0.44f, 1.00f, p), wa = smootherstep01(0.00f, 0.08f, p);
     const bool is_l = (held_hand_ == GarmentHandSide::Left);
+    const float reach_sgn = is_l ? 1.0f : -1.0f;
+    ov.overall_blend_weight_01 = wa; ov.upper_body_only_mask = false;
+    // Balanced flat-footed athletic deep squat + forward hip-hinge stoop: zero lateral root roll,
+    // thighs near horizontal, shins pitched ~32 deg forward over midfoot (CoM inside support polygon!),
+    // and matching ankle dorsiflexion so both soles stay 100% flush while right hand reaches the floor.
+    ov.root_rot_deg = {24.0f * stoop, 0.0f, 0.0f};
+    set_j(anatomy::RigJointId::Lumbar, 48.0f * stoop, 0.0f - 8.0f * reach_sgn * stoop, 0.0f, wa);
+    set_j(anatomy::RigJointId::Thorax, 32.0f * stoop, 0.0f - 8.0f * reach_sgn * stoop, 0.0f, wa);
+    set_j(anatomy::RigJointId::Cervical, 8.0f * stoop, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::ThighL, 0.0f - 108.0f * stoop, 5.0f * stoop, 6.0f * stoop, wa);
+    set_j(anatomy::RigJointId::ThighR, 0.0f - 108.0f * stoop, 0.0f - 5.0f * stoop, 0.0f - 6.0f * stoop, wa);
+    set_j(anatomy::RigJointId::LowerLegL, 116.0f * stoop, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::LowerLegR, 116.0f * stoop, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::FootL, 0.0f - 32.0f * stoop, 0.0f, 0.0f, wa);
+    set_j(anatomy::RigJointId::FootR, 0.0f - 32.0f * stoop, 0.0f, 0.0f, wa);
+    ov.pelvis_y_offset_m = 0.0f - 0.42f * stoop;
+
+    // Grasping arm reaches smoothly downward to floor gather fold and lifts to carry height.
     set_j(is_l ? anatomy::RigJointId::UpperArmL : anatomy::RigJointId::UpperArmR,
-          (0.0f - 76.0f) * stoop + (0.0f - 32.0f) * carry * (1.0f - stoop), 0.0f,
-          (is_l ? 14.0f : -14.0f) * (0.5f * stoop + carry), wa);
+          (0.0f - 60.0f) * stoop + (0.0f - 28.0f) * carry * (1.0f - stoop), 0.0f,
+          (is_l ? 12.0f : -12.0f) * (0.4f * stoop + carry), wa);
     set_j(is_l ? anatomy::RigJointId::ForearmL : anatomy::RigJointId::ForearmR,
-          (0.0f - 18.0f) * stoop + (0.0f - 64.0f) * carry * (1.0f - stoop), 0.0f, 0.0f, wa);
-    set_j(is_l ? anatomy::RigJointId::HandL : anatomy::RigJointId::HandR, 24.0f * carry, 0.0f, 0.0f, wa);
+          (0.0f - 14.0f) * stoop + (0.0f - 58.0f) * carry * (1.0f - stoop), 0.0f, 0.0f, wa);
+    set_j(is_l ? anatomy::RigJointId::HandL : anatomy::RigJointId::HandR, 22.0f * carry, 0.0f, 0.0f, wa);
+    // Balanced non-grasping arm steadies naturally forward/down on the outer thigh/knee (NO flung-back arm!).
     set_j(is_l ? anatomy::RigJointId::UpperArmR : anatomy::RigJointId::UpperArmL,
-          16.0f * stoop, 0.0f, is_l ? -10.0f * stoop : 10.0f * stoop, wa);
+          (0.0f - 26.0f) * stoop, (is_l ? 12.0f : -12.0f) * stoop,
+          (is_l ? -12.0f : 12.0f) * stoop, wa);
+    set_j(is_l ? anatomy::RigJointId::ForearmR : anatomy::RigJointId::ForearmL,
+          (0.0f - 42.0f) * stoop, 0.0f, 0.0f, wa);
+    set_j(is_l ? anatomy::RigJointId::HandR : anatomy::RigJointId::HandL, 14.0f * stoop, 0.0f, 0.0f, wa);
+
     const V3 carry_pt = is_l ? left_hand : right_hand;
-    const V3 target_pt = (p < 0.48f) ? lerp3(carry_pt, pickup_pinch_floor_pos_, smootherstep01(0.0f, 0.48f, p))
-                                     : lerp3(pickup_pinch_floor_pos_, carry_pt, smootherstep01(0.48f, 1.0f, p));
+    const V3 target_pt = (p < 0.44f) ? lerp3(carry_pt, pickup_pinch_floor_pos_, smootherstep01(0.0f, 0.44f, p))
+                                     : last_pickup_anchor_world_;
     if (is_l) ov.left_hand_target_world = to_arr3(target_pt); else ov.right_hand_target_world = to_arr3(target_pt);
   } else if (state_ == GarmentLifecycleState::HeldInHand) {
     ov.overall_blend_weight_01 = 1.0f; ov.upper_body_only_mask = true;
@@ -1158,15 +1365,16 @@ void GarmentInteractionController::update_pose_overlay(
     set_j(is_l ? anatomy::RigJointId::HandL : anatomy::RigJointId::HandR, -14.0f * fade, 0.0f, 0.0f, fade);
   } else if (state_ == GarmentLifecycleState::PuttingOn) {
     const float p = action_progress_01_;
-    apply_undress_pose(clamp01(0.84f * (1.0f - smootherstep01(0.18f, 0.92f, p))),
+    const float u_rev_pose = clamp01(0.84f * (1.0f - smootherstep01(0.18f, 0.92f, p)));
+    apply_undress_pose(u_rev_pose,
                        smootherstep01(0.00f, 0.06f, p) * (1.0f - smootherstep01(0.92f, 1.00f, p)));
     if (p < 0.22f) {
       ov.upper_body_only_mask = false;
-      ov.pelvis_y_offset_m = 0.0f - 0.16f * smootherstep01(0.0f, 0.20f, p);
-      const V3 fwd = local_dir_to_world_v(V3{0.0f, 0.0f, 0.14f}, char_yaw_rad);
-      const float cy = std::cos(char_yaw_rad), sy = std::sin(char_yaw_rad);
-      ov.left_hand_target_world = {char_pos.x + fwd.x + 0.16f * cy, config_.floor_y_m + 0.26f, char_pos.z + fwd.z - 0.16f * sy};
-      ov.right_hand_target_world = {char_pos.x + fwd.x - 0.16f * cy, config_.floor_y_m + 0.26f, char_pos.z + fwd.z + 0.16f * sy};
+      ov.pelvis_y_offset_m = 0.0f - 0.15f * smootherstep01(0.0f, 0.20f, p);
+      V3 live_l{}, live_r{};
+      compute_live_garment_grasp_anchors(char_pos, char_yaw_rad, false, live_l, live_r);
+      ov.left_hand_target_world = to_arr3(live_l);
+      ov.right_hand_target_world = to_arr3(live_r);
     }
   }
 

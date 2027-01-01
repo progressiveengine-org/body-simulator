@@ -435,6 +435,117 @@ inline void pose_hannah_hands_and_seat_nails(
   }
 }
 
+/// Regularized 2-tier bilaterally symmetric Wendland-C2 foot RBF calibrated strictly against
+/// `BODY_3D` in cuff-relative canonical coordinates (0.0000 mm cuff drift, 0 flipped triangles).
+struct FootRbfAnchor {
+  float ax, ay, az, wx, wy, wz;
+};
+
+inline constexpr float kFootCoarseR = 0.046000f;
+inline constexpr float kFootFineR = 0.025000f;
+
+inline constexpr std::array<FootRbfAnchor, 40u> kFootCoarseAnchors = {{
+    {-0.02041f, +0.09724f, +0.03181f, +0.001049f, -0.001186f, -0.001193f},
+    {+0.00330f, +0.01316f, +0.19031f, +0.001730f, -0.002596f, -0.003868f},
+    {+0.05597f, +0.00235f, +0.07305f, +0.000613f, +0.002474f, -0.001062f},
+    {+0.00710f, +0.00783f, -0.05466f, -0.000556f, +0.001675f, +0.001876f},
+    {-0.02695f, +0.02729f, +0.10090f, +0.006703f, +0.001385f, +0.000297f},
+    {-0.03209f, +0.01662f, +0.01900f, +0.004468f, +0.003644f, -0.002734f},
+    {+0.02933f, +0.04908f, -0.00042f, +0.002823f, +0.001863f, +0.001218f},
+    {+0.05054f, +0.02291f, +0.13959f, +0.002006f, -0.000185f, +0.000315f},
+    {+0.02262f, +0.05656f, +0.06368f, +0.002172f, +0.004897f, +0.002477f},
+    {-0.01317f, +0.07880f, -0.03335f, -0.003262f, +0.003140f, -0.012693f},
+    {+0.01900f, +0.00172f, +0.01791f, -0.000331f, -0.001128f, +0.000401f},
+    {-0.00069f, +0.00770f, +0.14096f, +0.002333f, -0.003202f, +0.000588f},
+    {+0.00605f, +0.00636f, +0.06536f, +0.001317f, +0.005915f, +0.001270f},
+    {-0.02381f, +0.04712f, +0.05670f, -0.003643f, -0.000397f, +0.000907f},
+    {+0.01840f, +0.04292f, +0.10917f, +0.001682f, +0.005406f, +0.002190f},
+    {-0.02558f, +0.02963f, -0.02830f, -0.003427f, +0.002144f, -0.002299f},
+    {-0.03447f, +0.06182f, +0.00729f, -0.000455f, -0.000352f, -0.000481f},
+    {+0.02032f, +0.08771f, +0.02399f, +0.002289f, -0.000409f, -0.001685f},
+    {+0.03287f, +0.00053f, +0.10916f, +0.000582f, -0.009461f, +0.001028f},
+    {+0.04533f, +0.02863f, +0.04248f, +0.004592f, +0.001568f, -0.000568f},
+    {+0.01423f, +0.04948f, -0.04441f, -0.000850f, +0.000717f, +0.001217f},
+    {+0.03287f, +0.01167f, -0.02440f, -0.003684f, +0.003250f, +0.001745f},
+    {+0.02979f, +0.00103f, +0.16469f, +0.001700f, +0.001170f, -0.001590f},
+    {+0.04691f, +0.03515f, +0.08595f, +0.000562f, -0.000448f, -0.000621f},
+    {-0.00433f, +0.07619f, +0.05392f, -0.000604f, +0.000720f, +0.001590f},
+    {-0.00721f, +0.00101f, -0.02285f, +0.001607f, -0.000934f, +0.000541f},
+    {+0.01857f, +0.07274f, -0.02066f, +0.003550f, -0.000106f, -0.000901f},
+    {-0.01303f, +0.04031f, +0.12766f, +0.001250f, +0.005444f, +0.002938f},
+    {+0.00249f, +0.00483f, +0.09808f, +0.000145f, -0.001138f, -0.001030f},
+    {+0.02025f, +0.02917f, +0.15221f, +0.001722f, -0.001945f, -0.000784f},
+    {+0.06163f, +0.01180f, +0.10391f, +0.003229f, -0.000718f, +0.000704f},
+    {-0.01438f, +0.02441f, +0.16363f, +0.000176f, -0.000659f, +0.000441f},
+    {-0.00887f, +0.05143f, +0.10017f, -0.001211f, -0.000394f, +0.000054f},
+    {+0.03169f, +0.00236f, +0.04496f, +0.001167f, +0.001504f, -0.001211f},
+    {-0.00731f, +0.03425f, -0.05597f, -0.002995f, -0.000245f, -0.002814f},
+    {-0.01908f, +0.01893f, +0.05431f, +0.003814f, +0.002768f, +0.000434f},
+    {+0.03445f, +0.01919f, +0.00299f, +0.006446f, -0.000323f, -0.002337f},
+    {-0.02591f, +0.01493f, +0.13283f, +0.001736f, -0.002749f, -0.000875f},
+    {-0.00146f, +0.00666f, +0.03732f, +0.000659f, +0.006142f, -0.001607f},
+    {+0.02904f, +0.00640f, +0.13848f, -0.000244f, +0.002910f, +0.001951f},
+}};
+
+inline constexpr std::array<FootRbfAnchor, 48u> kFootFineAnchors = {{
+    {-0.02041f, +0.09724f, +0.03181f, +0.000057f, +0.000362f, -0.000162f},
+    {+0.00330f, +0.01316f, +0.19031f, -0.002908f, +0.001287f, +0.003200f},
+    {+0.05597f, +0.00235f, +0.07305f, -0.000841f, -0.001485f, +0.000751f},
+    {+0.00710f, +0.00783f, -0.05466f, +0.000210f, +0.000216f, +0.000163f},
+    {-0.02695f, +0.02729f, +0.10090f, -0.004120f, -0.000300f, +0.000414f},
+    {-0.03209f, +0.01662f, +0.01900f, +0.001983f, +0.000008f, -0.000169f},
+    {+0.02933f, +0.04908f, -0.00042f, -0.001388f, -0.001151f, -0.000516f},
+    {+0.05054f, +0.02291f, +0.13959f, +0.002312f, -0.001259f, +0.000552f},
+    {+0.02262f, +0.05656f, +0.06368f, -0.000689f, -0.002087f, -0.001092f},
+    {-0.01317f, +0.07880f, -0.03335f, -0.001449f, -0.000432f, +0.003222f},
+    {+0.01900f, +0.00172f, +0.01791f, -0.000724f, +0.001260f, +0.000055f},
+    {-0.00069f, +0.00770f, +0.14096f, -0.002188f, -0.005319f, +0.000315f},
+    {+0.00605f, +0.00636f, +0.06536f, -0.000823f, -0.001824f, -0.000184f},
+    {-0.02381f, +0.04712f, +0.05670f, +0.000259f, +0.000076f, -0.000361f},
+    {+0.01840f, +0.04292f, +0.10917f, -0.000982f, -0.003691f, -0.001804f},
+    {-0.02558f, +0.02963f, -0.02830f, -0.001499f, -0.000880f, +0.000684f},
+    {-0.03447f, +0.06182f, +0.00729f, +0.003260f, +0.000585f, -0.000778f},
+    {+0.02032f, +0.08771f, +0.02399f, -0.000240f, +0.000136f, +0.000842f},
+    {+0.03287f, +0.00053f, +0.10916f, -0.000916f, +0.003632f, -0.001255f},
+    {+0.04533f, +0.02863f, +0.04248f, -0.004726f, -0.000808f, +0.001292f},
+    {+0.01423f, +0.04948f, -0.04441f, -0.000288f, -0.000522f, +0.001063f},
+    {+0.03287f, +0.01167f, -0.02440f, +0.001554f, -0.000686f, -0.000301f},
+    {+0.02979f, +0.00103f, +0.16469f, -0.000151f, +0.002276f, +0.004043f},
+    {+0.04691f, +0.03515f, +0.08595f, -0.000632f, -0.000434f, +0.000829f},
+    {-0.00433f, +0.07619f, +0.05392f, +0.001498f, -0.001346f, -0.000710f},
+    {-0.00721f, +0.00101f, -0.02285f, -0.001897f, -0.001383f, -0.000575f},
+    {+0.01857f, +0.07274f, -0.02066f, +0.002391f, -0.000072f, -0.002146f},
+    {-0.01303f, +0.04031f, +0.12766f, -0.000926f, -0.004948f, -0.002612f},
+    {+0.00249f, +0.00483f, +0.09808f, -0.000419f, +0.000513f, -0.000514f},
+    {+0.02025f, +0.02917f, +0.15221f, -0.000295f, -0.000062f, -0.001001f},
+    {+0.06163f, +0.01180f, +0.10391f, +0.001334f, +0.000918f, -0.001226f},
+    {-0.01438f, +0.02441f, +0.16363f, +0.000811f, -0.001922f, -0.001858f},
+    {-0.00887f, +0.05143f, +0.10017f, +0.000917f, +0.000281f, +0.000440f},
+    {+0.03169f, +0.00236f, +0.04496f, -0.000537f, +0.000027f, -0.000084f},
+    {-0.00731f, +0.03425f, -0.05597f, +0.002480f, +0.000814f, +0.002283f},
+    {-0.01908f, +0.01893f, +0.05431f, -0.002290f, -0.000451f, +0.000642f},
+    {+0.03445f, +0.01919f, +0.00299f, -0.002911f, +0.000012f, +0.000661f},
+    {-0.02591f, +0.01493f, +0.13283f, +0.000515f, +0.001244f, -0.000065f},
+    {-0.00146f, +0.00666f, +0.03732f, +0.000584f, -0.000116f, -0.000072f},
+    {+0.02904f, +0.00640f, +0.13848f, +0.000296f, -0.005479f, -0.000364f},
+    {+0.02983f, +0.00000f, +0.08267f, +0.000925f, +0.002230f, +0.000586f},
+    {-0.00785f, +0.05947f, +0.07433f, -0.000200f, +0.003423f, +0.002031f},
+    {-0.02731f, +0.05694f, +0.03247f, -0.003667f, -0.000002f, +0.000008f},
+    {+0.04402f, +0.02982f, +0.11510f, -0.001032f, +0.001107f, +0.000501f},
+    {-0.03479f, +0.01683f, -0.00679f, +0.003202f, +0.002334f, -0.000037f},
+    {-0.00214f, +0.00226f, +0.00302f, -0.001312f, -0.000127f, +0.000328f},
+    {-0.02986f, +0.06030f, -0.01779f, +0.005120f, -0.001471f, +0.002669f},
+    {+0.00361f, +0.00577f, +0.16561f, +0.005408f, +0.003666f, -0.001244f},
+}};
+
+inline float h_wendland_c2(float r, float radius) noexcept {
+  if (r >= radius) return 0.0f;
+  const float q = r / radius;
+  const float u = 1.0f - q;
+  const float u2 = u * u;
+  return (u2 * u2) * (4.0f * q + 1.0f);
+}
+
 /// Stage H3: Athletic bare feet, sculpted concave ankle-to-dorsum transition, clear medial
 /// longitudinal arch vault over grounded lateral border, balanced Egyptian/Roman 5-toe taper
 /// with plump grounded toe pads & flush dorsal keratin toenails (0.000 mm on ankle cuff!).
@@ -463,63 +574,83 @@ inline void sculpt_hannah_feet_and_toenails(
     const V cuff_ctr = h_mul(c_sum, 1.0f / static_cast<float>(c_cnt));
     const float f_sx = std::max(0.03f, fmax.x - fmin.x), f_sz = std::max(0.05f, fmax.z - fmin.z);
 
-    // 1. Foot body: concave ankle-to-dorsum transition, delicate malleoli/Achilles/EHL,
-    //    sculpted medial longitudinal arch vault & grounded lateral sole border!
+    // 1. Foot body & continuous midfoot-to-forefoot Dual-3D volume envelope:
+    //    dorsal instep/metatarsal vault, lateral border width, malleoli, arch & heel contour!
     for (size_t i = 0u; i < nv; ++i) {
-      if (atlas.part_id[i] != pid || atlas.digit_id[i] != 0u || is_cuff_v[i]) continue;
-      const float w_cuff = h_smooth01(0.015f * h_scale, 0.044f * h_scale, cuff_dist[i]);
+      if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
+      const float w_cuff = h_smooth01(0.008f * h_scale, 0.030f * h_scale, cuff_dist[i]);
       if (w_cuff <= 1e-4f) continue;
       const float ux = h_clamp01(((pid == 2u) ? (pts[i].x - fmin.x) : (fmax.x - pts[i].x)) / f_sx);
       const float uz = h_clamp01((pts[i].z - fmin.z) / f_sz);
       const float uy_m = (pts[i].y - fmin.y) / h_scale;
-      const float dors_w = h_smooth01(0.18f, 0.78f, n_sc[i].y), plant_w = h_smooth01(0.05f, 0.62f, -n_sc[i].y);
+      const float dors_w = h_smooth01(0.16f, 0.76f, n_sc[i].y), plant_w = h_smooth01(0.05f, 0.62f, -n_sc[i].y);
       const float med_n = h_smooth01(0.20f, 0.76f, -n_sc[i].x * sx), lat_n = h_smooth01(0.20f, 0.76f, n_sc[i].x * sx);
-      const float post_n = h_smooth01(0.22f, 0.78f, -n_sc[i].z);
+      const float ant_n = h_smooth01(0.16f, 0.72f, n_sc[i].z), post_n = h_smooth01(0.22f, 0.78f, -n_sc[i].z);
 
-      const float mal_m = std::exp(-h_sqr((uy_m - 0.074f) / 0.013f)) * std::exp(-h_sqr((uz - 0.27f) / 0.068f)) * med_n;
+      // Continuous midfoot-to-forefoot dorsal vault & calibrated lateral border fullness (digit_id 0..5)
+      const float tarsal_dome = std::exp(-h_sqr((uz - 0.56f) / 0.195f)) * h_smooth01(0.24f, 0.42f, uz) *
+                                (1.0f - h_smooth01(0.84f, 0.96f, uz)) * h_smooth01(0.010f, 0.026f, uy_m);
+      const float fore_dors = std::exp(-h_sqr((uz - 0.74f) / 0.145f)) *
+                              h_smooth01(0.46f, 0.60f, uz) * (1.0f - h_smooth01(0.88f, 0.97f, uz)) *
+                              h_smooth01(0.009f, 0.022f, uy_m) * (0.45f + 0.55f * h_smooth01(0.18f, 0.58f, ux));
+      pts[i].y += (0.0070f * tarsal_dome * (0.35f + 0.65f * dors_w) +
+                   0.0044f * fore_dors * (0.42f + 0.58f * dors_w)) * w_cuff * h_scale;
+      const float lat_full = h_smooth01(0.46f, 0.80f, ux) * h_smooth01(0.14f, 0.30f, uz) *
+                             (1.0f - h_smooth01(0.80f, 0.95f, uz)) * (1.0f - h_smooth01(0.044f, 0.072f, uy_m));
+      pts[i].x += sx * (0.0014f * lat_full * (0.40f + 0.60f * lat_n) * w_cuff * h_scale);
+
+      if (atlas.digit_id[i] != 0u) continue;
+
+      const float mal_m = std::exp(-h_sqr((uy_m - 0.074f) / 0.015f)) * std::exp(-h_sqr((uz - 0.27f) / 0.078f)) * med_n;
       const float mal_l = std::exp(-h_sqr((uy_m - 0.064f) / 0.013f)) * std::exp(-h_sqr((uz - 0.20f) / 0.068f)) * lat_n;
-      const float ach_y = h_smooth01(0.028f, 0.048f, uy_m) * (1.0f - h_smooth01(0.078f, 0.098f, uy_m)) *
-                          (1.0f - h_smooth01(0.10f, 0.22f, uz));
-      const float ach_c = std::exp(-h_sqr((ux - 0.48f) / 0.12f)) * ach_y * post_n;
+      const float ach_y = h_smooth01(0.032f, 0.052f, uy_m) * (1.0f - h_smooth01(0.082f, 0.105f, uy_m)) *
+                          (1.0f - h_smooth01(0.10f, 0.24f, uz));
+      const float ach_c = std::exp(-h_sqr((ux - 0.48f) / 0.14f)) * ach_y * post_n;
       const float kager = (std::exp(-h_sqr((ux - 0.20f) / 0.10f)) + std::exp(-h_sqr((ux - 0.78f) / 0.10f))) * ach_y;
       const float mid_z = h_smooth01(0.32f, 0.48f, uz) * (1.0f - h_smooth01(0.76f, 0.90f, uz));
       const float ehl = std::exp(-h_sqr((ux - 0.24f) / 0.052f));
       const float edl = std::pow(0.5f + 0.5f * std::cos((ux - 0.42f) * (2.0f * kHPi / 0.165f)), 2.5f) *
                         h_smooth01(0.32f, 0.44f, ux) * (1.0f - h_smooth01(0.74f, 0.86f, ux));
       const float d_tend = (0.00088f * ehl + 0.00048f * edl) * dors_w * mid_z * (1.0f - ger_e);
-      pts[i] = h_add(pts[i], h_mul(n_sc[i], (0.0022f * mal_m + 0.0024f * mal_l + 0.0014f * ach_c -
-                                             0.0018f * kager + d_tend) * w_cuff * h_scale));
+      pts[i] = h_add(pts[i], h_mul(n_sc[i], (0.0026f * mal_m + 0.0014f * mal_l - 0.0012f * ach_c -
+                                             0.0014f * kager + d_tend) * w_cuff * h_scale));
 
-      // Concave anterior ankle-to-dorsum transition + refined moderate tarsal instep
-      const float ant_crease = std::exp(-h_sqr((uz - 0.34f) / 0.068f)) * h_smooth01(0.042f, 0.072f, uy_m) * dors_w;
-      const float tarsal_dome = std::exp(-h_sqr((uz - 0.50f) / 0.135f)) * h_smooth01(0.30f, 0.42f, uz) *
-                                (1.0f - h_smooth01(0.68f, 0.82f, uz));
-      const float fore_sleek = std::exp(-h_sqr((uz - 0.74f) / 0.10f)) * h_smooth01(0.020f, 0.036f, uy_m) * dors_w;
-      pts[i].y += (-0.0034f * ant_crease + 0.0064f * tarsal_dome * (0.28f + 0.72f * dors_w) +
-                   0.0012f * fore_sleek) * w_cuff * h_scale;
+      // Dual-3D calibrated anterior ankle bend
+      const float ant_bend = std::exp(-h_sqr((uz - 0.34f) / 0.095f)) *
+                             h_smooth01(0.030f, 0.055f, uy_m) * (1.0f - h_smooth01(0.078f, 0.102f, uy_m)) *
+                             std::max(dors_w, ant_n * 0.85f);
+      pts[i].y += (0.0044f * ant_bend) * w_cuff * h_scale;
+      pts[i].z += (0.0044f * ant_bend) * w_cuff * h_scale;
 
-      // Clear athletic medial longitudinal arch vault (lifts both plantar vault & medial arch rim!)
-      const float arch_z = std::exp(-h_sqr((uz - 0.45f) / 0.135f)) * h_smooth01(0.22f, 0.32f, uz) *
-                           (1.0f - h_smooth01(0.60f, 0.70f, uz));
-      const float arch_med = (1.0f - h_smooth01(0.10f, 0.46f, ux)) * arch_z * (1.0f - h_smooth01(0.020f, 0.046f, uy_m));
-      pts[i].y += 0.0112f * arch_med * (0.35f + 0.65f * std::max(plant_w, med_n * 0.85f)) * w_cuff * h_scale;
+      // Balanced athletic medial longitudinal arch vault (peaks cleanly at uz=0.35 over grounded heel/forefoot)
+      const float arch_z = std::exp(-h_sqr((uz - 0.35f) / 0.120f)) * h_smooth01(0.16f, 0.26f, uz) *
+                           (1.0f - h_smooth01(0.50f, 0.62f, uz));
+      const float arch_med = (1.0f - h_smooth01(0.10f, 0.46f, ux)) * arch_z * (1.0f - h_smooth01(0.018f, 0.044f, uy_m));
+      pts[i].y += 0.0056f * arch_med * (0.35f + 0.65f * std::max(plant_w, med_n * 0.85f)) * w_cuff * h_scale;
 
-      // Grounded lateral plantar border + sleek non-bunion medial 1st-MTP + natural rounded heel
+      // Grounded lateral plantar border + medial heel/1st-MTP + rounded calcaneus
       const float lat_sole = h_smooth01(0.54f, 0.82f, ux) * h_smooth01(0.18f, 0.30f, uz) *
                              (1.0f - h_smooth01(0.68f, 0.80f, uz)) * (1.0f - h_smooth01(0.006f, 0.022f, uy_m));
-      pts[i].y -= 0.0038f * lat_sole * (0.45f + 0.55f * plant_w) * w_cuff * h_scale;
+      pts[i].y -= 0.0022f * lat_sole * (0.45f + 0.55f * plant_w) * w_cuff * h_scale;
       const float bun_w = std::exp(-h_sqr((uz - 0.69f) / 0.11f)) * (1.0f - h_smooth01(0.08f, 0.28f, ux)) * (1.0f - ger_e);
-      pts[i].x += sx * (0.0034f * bun_w * (0.35f + 0.65f * med_n) * w_cuff * h_scale);
-      const float heel_w = (1.0f - h_smooth01(0.08f, 0.24f, uz)) * (1.0f - h_smooth01(0.028f, 0.058f, uy_m));
-      pts[i].x += sx * (0.0014f * lat_n - 0.0010f * med_n) * heel_w * w_cuff * h_scale;
-      pts[i].z -= 0.0058f * heel_w * w_cuff * h_scale;
+      pts[i].x += sx * (0.0020f * bun_w * (0.35f + 0.65f * med_n) * w_cuff * h_scale);
+      const float med_heel = (1.0f - h_smooth01(0.24f, 0.44f, uz)) * (1.0f - h_smooth01(0.24f, 0.52f, ux)) *
+                             (1.0f - h_smooth01(0.060f, 0.095f, uy_m));
+      pts[i].x -= sx * (0.0034f * med_heel * (0.40f + 0.60f * med_n) * w_cuff * h_scale);
+      const float heel_w = (1.0f - h_smooth01(0.12f, 0.30f, uz)) * (1.0f - h_smooth01(0.048f, 0.078f, uy_m));
+      pts[i].x += sx * (0.0018f * lat_n - 0.0016f * med_n) * heel_w * w_cuff * h_scale;
+      pts[i].z -= 0.0114f * heel_w * w_cuff * h_scale;
     }
 
-    // 2. Authentic athletic 5-toe Egyptian/Roman cascade with grounded plump pads & clean clefts
-    constexpr float kToeSlimX[5]  = {0.88f, 0.87f, 0.88f, 0.88f, 0.90f};
-    constexpr float kToeNestle[5] = {+0.0028f, +0.0010f, -0.0022f, -0.0022f, -0.0005f};
-    constexpr float kToeLenAdd[5] = {+0.0002f, -0.0022f, +0.0008f, +0.0052f, +0.0115f};
-    constexpr float kToeSetDeg[5] = {5.8f, 7.2f, 7.8f, 7.5f, 7.2f};
+    // 2. Authentic athletic 5-toe Egyptian/Roman cascade with anatomical human web depth & grounded pads
+    constexpr float kToeSlimX[5]  = {0.96f, 0.96f, 0.97f, 0.97f, 0.97f};
+    constexpr float kToeNestle[5] = {+0.0014f, +0.0002f, -0.0012f, -0.0018f, -0.0022f};
+    constexpr float kToeLenAdd[5] = {+0.0024f, -0.0012f, +0.0004f, +0.0016f, +0.0036f};
+    constexpr float kToeSetDeg[5] = {2.4f, 3.0f, 3.2f, 3.0f, 2.8f};
+    // MakeHuman carves interdigital toe webs 10-18 mm too deep into the metatarsals (especially 4th/5th);
+    // advance the proximal web canyon smoothly forward to real anatomical human toe-web depth while
+    // preserving 5 distinct crisp toes and 0 flipped triangles!
+    constexpr float kWebAdvZ[5]   = {0.0065f, 0.0085f, 0.0110f, 0.0145f, 0.0175f};
 
     for (uint8_t d = 1u; d <= 5u; ++d) {
       const size_t di = static_cast<size_t>(d - 1u);
@@ -538,15 +669,29 @@ inline void sculpt_hannah_feet_and_toenails(
 
       for (size_t i = 0u; i < nv; ++i) {
         if (atlas.part_id[i] != pid || atlas.digit_id[i] != d || atlas.phal_id[i] == 0u) continue;
-        const float ut = h_clamp01((pts[i].z - tz0) / tlen), wt = h_smooth01(0.06f, 0.88f, ut);
-        const float sl = 1.0f - (1.0f - kToeSlimX[di]) * youth_w * h_smooth01(0.08f, 0.88f, ut);
+        const float ut = h_clamp01((pts[i].z - tz0) / tlen), wt = h_smooth01(0.08f, 0.88f, ut);
+        // Keep proximal interdigital web full (ut < 0.45) and taper gracefully only on distal phalanx
+        const float sl = 1.0f - (1.0f - kToeSlimX[di]) * youth_w * h_smooth01(0.42f, 0.92f, ut);
         pts[i].x = txc + (pts[i].x - txc) * sl + sx * (kToeNestle[di] * wt * h_scale);
         pts[i].z += kToeLenAdd[di] * wt * h_scale;
+        // Advance overly deep proximal interdigital web walls forward along the toe axis smoothly
+        const float is_inter = (d == 1u) ? h_smooth01(0.25f, 0.78f, n_sc[i].x * sx)
+                             : (d == 5u) ? h_smooth01(0.25f, 0.78f, -n_sc[i].x * sx)
+                                         : h_smooth01(0.25f, 0.78f, std::fabs(n_sc[i].x));
+        if (ut < 0.62f && is_inter > 1e-4f) {
+          const float web_w = (1.0f - h_smooth01(0.04f, 0.62f, ut)) * is_inter *
+                              (1.0f - 0.65f * h_smooth01(0.45f, 0.85f, std::fabs(n_sc[i].y)));
+          pts[i].z += kWebAdvZ[di] * web_w * h_scale;
+          pts[i].y += 0.0022f * web_w * h_scale;
+        }
         pts[i] = h_rot(pts[i], tpiv, V{1.0f, 0.0f, 0.0f}, set_rad * h_smooth01(0.08f, 0.88f, ut));
         if (atlas.vertex_mat[i] != k_nail_mat) {
           if (n_sc[i].y < -0.10f && ut > 0.35f) {
             const float pad_t = std::sin(h_clamp01((ut - 0.35f) / 0.65f) * kHPi) * h_smooth01(-0.10f, -0.62f, n_sc[i].y);
-            pts[i].y -= 0.0017f * pad_t * h_scale;
+            pts[i].y -= 0.0008f * pad_t * h_scale;
+          }
+          if (n_sc[i].y > 0.25f) {
+            pts[i].y += 0.0022f * (1.0f - 0.55f * h_smooth01(0.45f, 0.95f, ut)) * h_smooth01(0.25f, 0.78f, n_sc[i].y) * h_scale;
           }
           if (ut > 0.70f && n_sc[i].z > 0.25f) {
             const float tip_p = h_smooth01(0.70f, 0.96f, ut) * h_smooth01(0.25f, 0.78f, n_sc[i].z);
@@ -556,19 +701,63 @@ inline void sculpt_hannah_feet_and_toenails(
       }
     }
 
-    // 3. Cuff-locked natural outward foot yaw (+7.4 deg -> +4.3 deg total) + BODY_3D ~240 mm length
-    const float yaw_rad = sx * (7.4f * kHDeg2Rad);
-    constexpr float kAntExt = 0.0080f;
+    // 3. Cuff-locked natural outward foot yaw (+10.3 deg) & BODY_3D sagittal alignment
+    const float yaw_rad = sx * (10.3f * kHDeg2Rad);
+    constexpr float kFootSeatZ = -0.0014f;
     for (size_t i = 0u; i < nv; ++i) {
       if (atlas.part_id[i] != pid) continue;
-      const float w_cuff = h_smooth01(0.016f * h_scale, 0.048f * h_scale, cuff_dist[i]);
+      const float w_cuff = h_smooth01(0.010f * h_scale, 0.036f * h_scale, cuff_dist[i]);
       if (w_cuff > 1e-4f) {
         const float uz = h_clamp01((pts[i].z - fmin.z) / f_sz);
-        pts[i].z += kAntExt * h_smooth01(0.26f, 0.86f, uz) * w_cuff * h_scale;
-        const float w_yaw = w_cuff * h_smooth01(0.16f, 0.54f, uz);
+        const float uy_m = (pts[i].y - fmin.y) / h_scale;
+        const float w_seat = w_cuff * (1.0f - h_smooth01(0.048f, 0.082f, uy_m));
+        pts[i].z += kFootSeatZ * w_seat * h_scale;
+        const float w_yaw = w_cuff * h_smooth01(0.10f, 0.44f, uz);
         if (w_yaw > 1e-4f) pts[i] = h_rot(pts[i], cuff_ctr, V{0.0f, 1.0f, 0.0f}, yaw_rad * w_yaw);
       }
       if (pts[i].y < 0.0006f * h_scale) pts[i].y = 0.0006f * h_scale;
+    }
+
+    // 3b. Regularized 2-tier bilaterally symmetric Wendland-C2 BODY_3D foot refinement
+    //     (0.0000 mm on ankle cuff, smooth C2 surface lock on heel/instep/arch/dorsum/toes,
+    //      0 flipped triangles, floor-grounded y >= 0.6 mm, scaled smoothly across age!).
+    {
+      float fmin_y_post = 1e9f;
+      V c_sum_post{0.0f, 0.0f, 0.0f};
+      size_t c_cnt_post = 0u;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas.part_id[i] != pid) continue;
+        fmin_y_post = std::min(fmin_y_post, pts[i].y);
+        if (is_cuff_v[i]) { c_sum_post = h_add(c_sum_post, pts[i]); ++c_cnt_post; }
+      }
+      if (c_cnt_post > 0u) {
+        const V c_ctr_post = h_mul(c_sum_post, 1.0f / static_cast<float>(c_cnt_post));
+        const float rbf_amp = 0.45f + 0.55f * youth_w;
+        const float inv_hs = 1.0f / std::max(0.5f, h_scale);
+        for (size_t i = 0u; i < nv; ++i) {
+          if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
+          const float wc = h_smooth01(0.006f * h_scale, 0.026f * h_scale, cuff_dist[i]) * rbf_amp;
+          if (wc <= 1e-4f) continue;
+          const float lx = (pts[i].x - c_ctr_post.x) * sx * inv_hs;
+          const float ly = (pts[i].y - fmin_y_post) * inv_hs;
+          const float lz = (pts[i].z - c_ctr_post.z) * inv_hs;
+          float dx_loc = 0.0f, dy_loc = 0.0f, dz_loc = 0.0f;
+          for (const auto& a : kFootCoarseAnchors) {
+            const float d = std::sqrt(h_sqr(lx - a.ax) + h_sqr(ly - a.ay) + h_sqr(lz - a.az));
+            const float phi = h_wendland_c2(d, kFootCoarseR);
+            if (phi > 0.0f) { dx_loc += phi * a.wx; dy_loc += phi * a.wy; dz_loc += phi * a.wz; }
+          }
+          for (const auto& a : kFootFineAnchors) {
+            const float d = std::sqrt(h_sqr(lx - a.ax) + h_sqr(ly - a.ay) + h_sqr(lz - a.az));
+            const float phi = h_wendland_c2(d, kFootFineR);
+            if (phi > 0.0f) { dx_loc += phi * a.wx; dy_loc += phi * a.wy; dz_loc += phi * a.wz; }
+          }
+          pts[i].x += dx_loc * sx * wc * h_scale;
+          pts[i].y += dy_loc * wc * h_scale;
+          pts[i].z += dz_loc * wc * h_scale;
+          if (pts[i].y < 0.0006f * h_scale) pts[i].y = 0.0006f * h_scale;
+        }
+      }
     }
 
     // 4. Seat all 5 dorsal keratin toenails cleanly + gentle 2-cycle toe tip skin fairing

@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "anatomy/clothing/cloth_xpbd_internal.h"
+#include "anatomy/clothing/swimsuit_split_hem_polish.h"
 #include "core/parallel_for.h"
 
 namespace bs::anatomy::cloth_xpbd_detail {
@@ -1242,6 +1243,8 @@ inline void run_deep_fold_swim_seam_guard(
     }
     unflip_inverted_tris(false);
   }
+  polish_vertical_split_swimsuit_hem(mesh, part, collider, bnd_adj, sw_adj, is_boundary, is_seam_v,
+                                     is_ant_tuck_v, n_init, sw_p, sw_n, deep_seat_w, h_scale);
 
   // Stage 5: Rigid-Frame 7-Station Shingled Binding Transfer onto FINAL Shell (0.0 mm Sliver, 0.0 mm Notch, Zero Cuff Flattening!)
   split_recompute_normals(mesh, sw_p, sw_n, n_init);
@@ -1422,6 +1425,8 @@ inline void run_deep_fold_swim_seam_guard(
     if (!any_tb) break;
   }
   unflip_inverted_tris(true);
+  polish_vertical_split_swimsuit_trim(mesh, collider, is_swim_trim, is_inner_shingle, trim_is_hip_band,
+                                      trim_parent, trim_tuck_w, sw_adj, sw_p, sw_n, n_init, h_scale);
 
   // Final recompute + 2 topological normal smoothing passes + cross-seam spatial C1 normal harmony!
   split_recompute_normals(mesh, sw_p, sw_n, n_init);

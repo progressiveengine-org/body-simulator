@@ -673,11 +673,10 @@ void refine_hannah_lower_body_and_glute_sat(
     out_cz = cz_bin[k0] * (1.0f - t) + cz_bin[k0 + 1u] * t;
   };
 
-  // 2. Apply C2-smooth waist, lower-limb, ankle & seamless gluteal anatomical sculpture
+  // 2. Apply C2-smooth neck collar, waist, upper-back, shoulder, lower-limb, ankle & gluteal sculpture
   bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
       const uint8_t pr = pr_clean[i];
-      if (pr != 0u && pr != 3u && pr != 4u) continue;
 
       const V3& p = pts_sat[i];
       const V3& n = nrm_sat[i];
@@ -691,7 +690,71 @@ void refine_hannah_lower_body_and_glute_sat(
       float dz = 0.0f;
       float sh_ao = 0.0f;
 
-      // A0. Smooth anterior ankle / talocrural fullness across distal shank & ankle rim (pr == 3, 4)
+      // N0. Seamless Dual-3D upper-neck collar contour & clavicular/supraclavicular fossa balance
+      //     (pr == 0, including open top neck ring; st_scale = 1.69/1.74 = 0.97126 so lower neck
+      //      y=1.375..1.422 -> yn=1.416..1.464 and Head-Torso collar y=1.424..1.476 -> yn=1.467..1.520).
+      if (pr == 0u && yn > 1.398f && yn < 1.545f && axn < 0.088f) {
+        const float dz_nk = zn + 0.012f;
+        const float r_nk = std::max(0.018f, std::hypot(axn, dz_nk));
+        const float th_deg = std::atan2(axn, dz_nk) * (180.0f / kPi);
+        const float ux_nk = sgn * (axn / r_nk);
+        const float uz_nk = dz_nk / r_nk;
+        // Exact azimuthal height of Head-Torso weld seam (1.467 front -> 1.519 back in yn);
+        // contour collar cleanly onto HEAD_3D while tapering promptly above yn_col + 12 mm
+        // so hidden upper torso lip is never double-recessed against BODY_3D!
+        const float yn_col = 1.467f + 0.048f * smoothstep01(24.0f, 140.0f, th_deg);
+        const float w_al_col = smoothstep01(20.0f, 40.0f, th_deg) * (1.0f - smoothstep01(68.0f, 88.0f, th_deg));
+        const float col_cut_lo = yn_col + 0.008f;
+        const float col_cut_hi = col_cut_lo + 0.014f;
+        const float y_col_w = std::exp(-sqf((yn - yn_col) / 0.017f)) *
+                              smoothstep01(1.454f, 1.468f, yn) *
+                              (1.0f - smoothstep01(col_cut_lo, col_cut_hi, yn)) *
+                              (1.0f - smoothstep01(0.058f, 0.076f, axn));
+        if (y_col_w > 1e-4f) {
+          const float w_fr = 1.0f - smoothstep01(22.0f, 40.0f, th_deg);
+          const float w_lt = smoothstep01(66.0f, 86.0f, th_deg) * (1.0f - smoothstep01(104.0f, 124.0f, th_deg));
+          const float dr_nk = -(0.0014f * w_fr + 0.0026f * w_al_col + 0.0007f * w_lt) * y_col_w * st_scale;
+          dx += ux_nk * dr_nk;
+          dz += uz_nk * dr_nk;
+        }
+        // Soften proud clavicle ridge (+3.3..+4.8 mm), anterior lower SCM (+3.2 mm), fill over-carved
+        // supraclavicular fossa (-4.3 mm) & trapezius-neck lateral edge (-3.3 mm) -- strictly below
+        // Head-Torso collar (yn=1.415..1.466 -> y=1.374..1.424, zero HEAD_3D conflict!).
+        const float clav_med = std::exp(-sqf((yn - 1.423f) / 0.009f)) *
+                               std::exp(-sqf((axn - 0.034f) / 0.015f)) *
+                               smoothstep01(0.032f, 0.046f, zn);
+        const float clav_lat = std::exp(-sqf((yn - 1.427f) / 0.010f)) *
+                               std::exp(-sqf((axn - 0.061f) / 0.015f)) *
+                               smoothstep01(0.024f, 0.038f, zn);
+        const float scm_lo_t = std::exp(-sqf((yn - 1.448f) / 0.010f)) *
+                               std::exp(-sqf((axn - 0.028f) / 0.013f)) *
+                               smoothstep01(0.030f, 0.042f, zn);
+        const float sclf_fill = std::exp(-sqf((yn - 1.438f) / 0.010f)) *
+                                std::exp(-sqf((axn - 0.050f) / 0.013f)) *
+                                std::exp(-sqf((zn - 0.019f) / 0.012f));
+        const float trap_edge = std::exp(-sqf((yn - 1.460f) / 0.010f)) *
+                                std::exp(-sqf((axn - 0.070f) / 0.012f)) *
+                                smoothstep01(0.005f, -0.014f, zn);
+        if (clav_med > 1e-4f || clav_lat > 1e-4f || scm_lo_t > 1e-4f || sclf_fill > 1e-4f || trap_edge > 1e-4f) {
+          dx += sgn * (-0.0009f * clav_med - 0.0015f * clav_lat - 0.0015f * scm_lo_t +
+                       0.0024f * sclf_fill + 0.0026f * trap_edge) * st_scale;
+          dy += (-0.0024f * clav_med - 0.0019f * clav_lat + 0.0015f * sclf_fill + 0.0012f * trap_edge) * st_scale;
+          dz += (-0.0030f * clav_med - 0.0024f * clav_lat - 0.0025f * scm_lo_t +
+                 0.0030f * sclf_fill - 0.0016f * trap_edge) * st_scale;
+        }
+        // Calibrate lateral/posterolateral lower torso neck (y=1.390..1.422 -> yn=1.431..1.464) to BODY_3D
+        const float y_base_mid = smoothstep01(1.428f, 1.440f, yn) * (1.0f - smoothstep01(1.456f, 1.470f, yn)) *
+                                 (1.0f - smoothstep01(0.074f, 0.088f, axn));
+        if (y_base_mid > 1e-4f) {
+          const float w_lt_b = smoothstep01(60.0f, 78.0f, th_deg) * (1.0f - smoothstep01(106.0f, 126.0f, th_deg));
+          const float w_pl_b = smoothstep01(104.0f, 124.0f, th_deg) * (1.0f - smoothstep01(142.0f, 162.0f, th_deg));
+          const float dr_base = (0.0016f * w_lt_b + 0.0014f * w_pl_b) * y_base_mid * st_scale;
+          dx += ux_nk * dr_base;
+          dz += uz_nk * dr_base;
+        }
+      }
+
+      // A0. Calibrated supramalleolar ankle cuff & talocrural contour (pr == 3, 4)
       //     Extends continuously through the ankle cuff rim so Skin_Feet welds 0.000 mm cleanly onto it.
       if ((pr == 3u || pr == 4u) && yn > 0.070f && yn < 0.215f) {
         float cxl_a = 0.080f;
@@ -701,18 +764,68 @@ void refine_hannah_lower_body_and_glute_sat(
         const float vl_a = zn - czl_a;
         const float rl_a = std::max(0.018f, std::hypot(ul_a, vl_a));
         const float irl_a = 1.0f / rl_a;
-        const float w_ant_a = smoothstep01(0.10f, 0.65f, vl_a * irl_a);
-        const float w_pos_a = smoothstep01(0.15f, 0.70f, -vl_a * irl_a);
+        const float ca_x = ul_a * irl_a;
+        const float ca_z = vl_a * irl_a;
+        const float w_ant_a = smoothstep01(0.10f, 0.65f, ca_z);
+        const float w_pos_a = smoothstep01(0.15f, 0.70f, -ca_z);
+        const float w_med_a = smoothstep01(0.15f, 0.75f, -ca_x);
+        const float w_lat_a = smoothstep01(0.15f, 0.75f, ca_x);
+        const float w_amed_a = smoothstep01(0.15f, 0.68f, 0.70f * ca_z - 0.71f * ca_x);
+        const float w_alat_a = smoothstep01(0.15f, 0.68f, 0.65f * ca_z + 0.76f * ca_x);
+        const float w_plat_a = smoothstep01(0.15f, 0.68f, -0.68f * ca_z + 0.73f * ca_x);
+        const float w_pmed_a = smoothstep01(0.15f, 0.68f, -0.68f * ca_z - 0.73f * ca_x);
+
         const float ank_y = std::exp(-sqf((yn - 0.098f) / 0.044f)) *
                             (1.0f - smoothstep01(0.155f, 0.210f, yn));
-        const float dr_ank = (0.0028f * ank_y * (1.0f - w_pos_a)) * st_scale;
-        dx += sgn * (ul_a * irl_a) * dr_ank;
-        dz += (vl_a * irl_a) * dr_ank + (0.0072f * ank_y * w_ant_a) * st_scale;
+        const float ank_cuff_y = 1.0f - smoothstep01(0.102f, 0.148f, yn);
+        const float ank_lo = 1.0f - smoothstep01(0.098f, 0.122f, yn);
+        const float ank_mid = std::exp(-sqf((yn - 0.124f) / 0.024f)) *
+                              smoothstep01(0.096f, 0.112f, yn) * (1.0f - smoothstep01(0.150f, 0.180f, yn));
+        const float ank_env = 1.0f - smoothstep01(0.135f, 0.172f, yn);
+
+        // Baseline talocrural forward contour + exact BODY_3D azimuthal residual polish
+        const float dr_base_a = 0.0028f * ank_y * (1.0f - w_pos_a);
+        const float dr_pol_a = -(0.0027f * w_med_a * ank_env +
+                                 0.0021f * w_lat_a * ank_env +
+                                 0.0018f * w_alat_a * ank_mid +
+                                 0.0022f * w_plat_a * ank_lo +
+                                 0.0020f * w_pmed_a * ank_env +
+                                 0.0016f * w_ant_a * ank_lo) +
+                                (0.0023f * w_amed_a * ank_env +
+                                 0.0017f * w_ant_a * ank_mid +
+                                 0.0009f * w_pos_a * ank_mid);
+        const float dr_ank = (dr_base_a + dr_pol_a) * st_scale;
+        dx += sgn * ca_x * dr_ank - sgn * (0.0028f * ank_cuff_y + 0.0026f * ank_cuff_y * w_med_a) * st_scale;
+        dz += ca_z * dr_ank +
+              (0.0078f * ank_y * w_ant_a + 0.0014f * ank_cuff_y * w_pos_a * w_lat_a) * st_scale;
       }
 
       if (is_cuff[i]) {
         if (dx != 0.0f || dz != 0.0f) {
           pts_sat[i].x += dx;
+          pts_sat[i].z += dz;
+        }
+        continue;
+      }
+
+      // S_delt. Shared superior-lateral deltoid cap fullness across pr == 0, 1, 2 (0.000 mm seam step)
+      //         Fills the -2.8 mm lateral deltoid deficit vs BODY_3D to tighten shoulders RMS.
+      if ((pr == 0u || pr == 1u || pr == 2u) && yn > 1.255f && yn < 1.425f && axn > 0.132f) {
+        const float delt_y = std::exp(-sqf((yn - 1.345f) / 0.044f)) *
+                             smoothstep01(1.260f, 1.298f, yn) * (1.0f - smoothstep01(1.388f, 1.422f, yn));
+        const float delt_x = smoothstep01(0.134f, 0.165f, axn);
+        const float w_delt = delt_y * delt_x * cuff_w[i];
+        if (w_delt > 1e-4f) {
+          dx += sgn * (0.0022f * smoothstep01(0.15f, 0.65f, n.x * sgn) * w_delt) * st_scale;
+          dz += (0.0014f * smoothstep01(0.20f, 0.70f, n.z) -
+                 0.0014f * smoothstep01(0.20f, 0.70f, -n.z)) * w_delt * st_scale;
+        }
+      }
+
+      if (pr != 0u && pr != 3u && pr != 4u) {
+        if (dx != 0.0f || dy != 0.0f || dz != 0.0f) {
+          pts_sat[i].x += dx;
+          pts_sat[i].y += dy;
           pts_sat[i].z += dz;
         }
         continue;
@@ -727,23 +840,45 @@ void refine_hannah_lower_body_and_glute_sat(
         const float w_post_w = smoothstep01(0.008f, -0.034f, zn) *
                                (0.48f + 0.52f * smoothstep01(0.012f, 0.042f, axn));
         const float w_ant_w = smoothstep01(0.016f, 0.064f, zn);
-        dx += sgn * (0.0080f * waist_y * w_lat_w) * st_scale;
-        dz += (-0.0064f * waist_y * w_post_w + 0.0040f * waist_y * w_ant_w) * st_scale;
+        dx += sgn * (0.0094f * waist_y * w_lat_w) * st_scale;
+        dz += (-0.0064f * waist_y * w_post_w + 0.0032f * waist_y * w_ant_w) * st_scale;
       }
 
-      // W2. Exposed upper-back scapular medial-border contrast & central spinal furrow refinement
-      //     (strictly Hannah-gated, 0.0000 mm neck-collar drift, keeps Dual-3D bare-skin <= +/-1.5 mm!)
-      if (pr == 0u && yn > 1.040f && yn < 1.445f && zn < -0.022f && n.z < -0.14f) {
-        const float neck_safe = 1.0f - smoothstep01(1.425f, 1.452f, yn);
-        const float post_b = smoothstep01(-0.024f, -0.064f, zn) * smoothstep01(0.16f, 0.54f, -n.z) * neck_safe;
-        const float sp_furrow = std::exp(-sqf(axn / 0.017f)) *
-                                smoothstep01(1.050f, 1.110f, yn) * (1.0f - smoothstep01(1.365f, 1.410f, yn)) * post_b;
-        const float inter_scap = std::exp(-sqf((axn - 0.044f) / 0.018f)) *
-                                 smoothstep01(1.235f, 1.270f, yn) * (1.0f - smoothstep01(1.350f, 1.390f, yn)) * post_b;
+      // W2. Mid-thoracic paraspinal / sub-scapular back polish & lumbar furrow balance
+      //     (strictly Hannah-gated, 0.0000 mm neck-collar drift, fills -2.1 mm interscapular & lumbar midline hollows!)
+      if (pr == 0u && yn > 0.995f && yn < 1.455f && zn < -0.020f && n.z < -0.14f) {
+        const float neck_safe = 1.0f - smoothstep01(1.428f, 1.454f, yn);
+        const float post_b = smoothstep01(-0.022f, -0.062f, zn) * smoothstep01(0.16f, 0.54f, -n.z) * neck_safe;
+        // Fill the -2.1 mm mid-thoracic paraspinal/interscapular hollow (y=1.30..1.37 -> yn=1.34..1.41, |x|<85 mm)
+        const float thor_fill = std::exp(-sqf((yn - 1.372f) / 0.038f)) *
+                                (1.0f - smoothstep01(0.055f, 0.098f, axn)) * post_b;
+        // Fill the -2.5 mm over-carved lumbar midline spinal furrow (y=1.00..1.17 -> yn=1.03..1.20, |x|<34 mm)
+        const float lumb_mid_fill = std::exp(-sqf(axn / 0.024f)) *
+                                    smoothstep01(1.015f, 1.055f, yn) * (1.0f - smoothstep01(1.185f, 1.240f, yn)) * post_b;
+        // Trim slightly proud lumbar paraspinal erector ridge (y=1.00..1.21 -> yn=1.03..1.24, |x| 34..76 mm)
+        const float lumb_para_trim = std::exp(-sqf((axn - 0.052f) / 0.022f)) *
+                                     smoothstep01(1.020f, 1.060f, yn) * (1.0f - smoothstep01(1.205f, 1.255f, yn)) * post_b;
+        // Fill subtly recessed posterolateral mid-waist (y=1.08..1.16 -> yn=1.11..1.20, |x| 78..136 mm)
+        const float post_lat_fill = std::exp(-sqf((yn - 1.148f) / 0.036f)) *
+                                    std::exp(-sqf((axn - 0.105f) / 0.030f)) * post_b;
+        // Preserve delicate scapular visual contrast via subtle AO without digging a geometric hollow
         const float scap_prom = std::exp(-sqf((axn - 0.088f) / 0.028f)) *
-                                std::exp(-sqf((yn - 1.305f) / 0.042f)) * post_b;
-        dz += (0.0015f * sp_furrow + 0.0014f * inter_scap - 0.0010f * scap_prom) * st_scale;
-        sh_ao += 0.075f * sp_furrow + 0.068f * inter_scap;
+                                std::exp(-sqf((yn - 1.335f) / 0.042f)) * post_b;
+        const float sp_ao = std::exp(-sqf(axn / 0.017f)) *
+                            smoothstep01(1.070f, 1.130f, yn) * (1.0f - smoothstep01(1.385f, 1.425f, yn)) * post_b;
+        const float is_ao = std::exp(-sqf((axn - 0.044f) / 0.018f)) *
+                            smoothstep01(1.265f, 1.300f, yn) * (1.0f - smoothstep01(1.380f, 1.420f, yn)) * post_b;
+        dz += (-0.0022f * thor_fill - 0.0024f * lumb_mid_fill + 0.0018f * lumb_para_trim -
+               0.0015f * post_lat_fill - 0.0006f * scap_prom) * st_scale;
+        sh_ao += 0.055f * sp_ao + 0.048f * is_ao;
+      }
+
+      // H_lat. Gentle lateral iliac/trochanteric hip fullness (pr == 0, yn 0.85..0.99, fills -1.5 mm Hips lat)
+      if (pr == 0u && yn > 0.840f && yn < 1.010f && axn > 0.110f) {
+        const float hip_y = std::exp(-sqf((yn - 0.925f) / 0.052f)) *
+                            smoothstep01(0.845f, 0.875f, yn) * (1.0f - smoothstep01(0.968f, 1.005f, yn));
+        const float hip_lat_w = smoothstep01(0.112f, 0.148f, axn) * smoothstep01(0.25f, 0.72f, n.x * sgn);
+        dx += sgn * (0.0024f * hip_y * hip_lat_w) * st_scale;
       }
 
       // A. Athletic swimmer/gymnast knee, thigh, shin, gastrocnemius & Achilles sculpture (pr == 3, 4)
@@ -816,6 +951,17 @@ void refine_hannah_lower_body_and_glute_sat(
         const float calf_post_trim = std::exp(-sqf((yn - 0.332f) / 0.050f)) *
                                      smoothstep01(0.225f, 0.270f, yn) *
                                      (1.0f - smoothstep01(0.385f, 0.435f, yn)) * w_pos;
+        // Upper posterior gastrocnemius + posterolateral calf trim (closes +2.4..+3.6 mm ovals on Back 180)
+        const float calf_up_post = std::exp(-sqf((yn - 0.360f) / 0.048f)) *
+                                   smoothstep01(0.265f, 0.308f, yn) *
+                                   (1.0f - smoothstep01(0.408f, 0.440f, yn)) * w_pos;
+        const float calf_up_lat = std::exp(-sqf((yn - 0.355f) / 0.042f)) *
+                                  smoothstep01(0.295f, 0.328f, yn) *
+                                  (1.0f - smoothstep01(0.392f, 0.425f, yn)) * clamp01(ul * irl);
+        // Gentle lower posterior Achilles transition fill (yn 0.155..0.228, closes -1.3..-1.6 mm recess)
+        const float calf_lo_fill = std::exp(-sqf((yn - 0.185f) / 0.036f)) *
+                                   smoothstep01(0.140f, 0.165f, yn) *
+                                   (1.0f - smoothstep01(0.218f, 0.255f, yn)) * w_pos * ankle_safe;
         const float calf_ml_trim = std::exp(-sqf((yn - 0.325f) / 0.055f)) *
                                    smoothstep01(0.220f, 0.265f, yn) *
                                    (1.0f - smoothstep01(0.390f, 0.435f, yn)) *
@@ -827,15 +973,15 @@ void refine_hannah_lower_body_and_glute_sat(
 
         const float dz_leg = (0.0034f * pat_oval - 0.0016f * supra_h - 0.0020f * par_med -
                               0.0019f * par_lat + 0.0023f * tib_tub - 0.0013f * inf_hol +
-                              0.0017f * tib_cr + 0.0011f * tib_ant +
+                              0.0017f * tib_cr + 0.0011f * tib_ant - 0.0010f * shin_env * w_ant * ankle_safe +
                               0.0034f * pop_f + 0.0018f * pop_cr + 0.0009f * pop_cr2 -
                               0.0021f * ham_med - 0.0020f * ham_lat -
                               0.0008f * gas_med - 0.0006f * gas_lat + 0.0014f * gas_grv +
-                              0.0074f * calf_post_trim -
+                              0.0074f * calf_post_trim + 0.0030f * calf_up_post - 0.0014f * calf_lo_fill -
                               0.0028f * ach_cord + 0.0034f * ach_grv) * st_scale;
         const float dr_leg = (0.0021f * vmo_w + 0.0008f * vlat_w + 0.0011f * med_cond - 0.0011f * sub_cond -
                               0.0042f * thigh_trim_y * (0.65f + 0.35f * (1.0f - w_med)) -
-                              0.0020f * calf_ml_trim) * st_scale;
+                              0.0020f * calf_ml_trim - 0.0014f * calf_up_lat) * st_scale;
         dx += dir_x * dr_leg + sgn * (-0.0008f * gas_med + 0.0006f * gas_lat) * st_scale;
         dz += dz_leg + dir_z * dr_leg;
         sh_ao += 0.045f * supra_h + 0.068f * par_med + 0.064f * par_lat + 0.042f * inf_hol +
@@ -857,12 +1003,12 @@ void refine_hannah_lower_body_and_glute_sat(
         const float ig_x = smoothstep01(0.020f, 0.044f, axn) * (1.0f - smoothstep01(0.116f, 0.144f, axn));
         const float ig_cr = std::exp(-sqf((yn - y_ig) / 0.0095f)) * ig_x * post_gl;
         const float sub_th = std::exp(-sqf((yn - (y_ig - 0.018f)) / 0.015f)) * ig_x * post_gl;
-        const float gl_clf = std::exp(-sqf(axn / 0.015f)) *
-                             smoothstep01(0.785f, 0.815f, yn) * (1.0f - smoothstep01(0.895f, 0.935f, yn)) *
-                             smoothstep01(-0.055f, -0.095f, zn) * smoothstep01(0.15f, 0.55f, -n.z);
+        const float gl_clf = std::exp(-sqf(axn / 0.016f)) *
+                             smoothstep01(0.775f, 0.808f, yn) * (1.0f - smoothstep01(0.898f, 0.938f, yn)) *
+                             smoothstep01(-0.048f, -0.090f, zn) * smoothstep01(0.15f, 0.55f, -n.z);
 
-        dz += (0.0028f * gl_dome + 0.0004f * gl_lat - 0.0026f * gl_low +
-               0.0056f * ig_cr + 0.0016f * sub_th + 0.0024f * gl_clf) * st_scale;
+        dz += (0.0028f * gl_dome + 0.0004f * gl_lat - 0.0008f * gl_low +
+               0.0068f * ig_cr + 0.0018f * sub_th + 0.0044f * gl_clf) * st_scale;
         dy += (0.0016f * ig_cr - 0.0010f * gl_low) * st_scale;
         sh_ao += 0.280f * ig_cr + 0.070f * gl_clf;
       }

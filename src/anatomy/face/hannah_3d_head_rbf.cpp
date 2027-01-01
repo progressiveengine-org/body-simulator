@@ -372,7 +372,6 @@ void apply_hannah_3d_head_rbf_refinement(
       const float sx = (qx >= 0.0f) ? 1.0f : -1.0f;
 
       const float w_col = eval_collar_fade(st, p, qy, qz);
-      if (w_col <= 1e-5f) continue;
 
       const float w_ear = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
       const float w_ear_p = 1.0f - smoothstep01(0.005f, 0.140f, w_ear);
@@ -382,6 +381,8 @@ void apply_hannah_3d_head_rbf_refinement(
       const float w_lid_up = static_cast<float>(atlas->facs_weights[i * 8u + 1u]) / 255.0f;
       const float w_lips = static_cast<float>(atlas->facs_weights[i * 8u + 6u]) / 255.0f;
 
+      const float ant_mask = smoothstep01(hc_z - 0.010f * hs, hc_z + 0.040f * hs, p.z);
+      if (w_col > 1e-5f) {
       // 1. Direct 3D-OBJ 2-tier bilaterally symmetric Wendland-C2 RBF displacement.
       const float prot = eval_protection_mask(ax_q, qy, qz, w_col, w_ear_p);
       if (prot > 1e-5f) {
@@ -396,7 +397,6 @@ void apply_hannah_3d_head_rbf_refinement(
         p = p + disp;
       }
 
-      const float ant_mask = smoothstep01(hc_z - 0.010f * hs, hc_z + 0.040f * hs, p.z);
       if (ant_mask > 1e-4f) {
         // 2. Isometric spherical-tangent upper-eyelid drape around Gullstrand globe center `ec`.
         const V3 eye_lm = (sx >= 0.0f) ? st.eye_l : st.eye_r;
@@ -552,11 +552,59 @@ void apply_hannah_3d_head_rbf_refinement(
           p = p + d_jaw;
         }
       }
+      }  // if (w_col > 1e-5f)
+
+      // 5d. Seamless lower-neck collar transition slimming strictly at the bottom collar rim
+      //     (runs even inside d_col < 10 mm where w_col == 0, while keeping is_collar_v 0.0000 mm
+      //      so weld_neck_collar stays <0.5 mm seamless and turns the HEAD_3D lower-neck collar green
+      //      while keeping neck vs BODY_3D <= 2.4 mm and Face Core <= 0.92 mm!).
+      {
+        const float dy_nk = eye_y - p.y;
+        const float dz_nk = p.z - (hc_z - 0.015f * hs);
+        const float ax_nk = std::fabs(p.x);
+        if (dy_nk > 0.086f * hs && dy_nk < 0.152f * hs && dz_nk < 0.058f * hs &&
+            !st.collar_rest_pts.empty()) {
+          float best_nk2 = 0.032f * 0.032f * hs * hs;
+          for (const V3& cp : st.collar_rest_pts) {
+            const V3 diff = p - cp;
+            const float d2 = dot3(diff, diff);
+            if (d2 < best_nk2) best_nk2 = d2;
+          }
+          const float d_nk_col = std::sqrt(best_nk2);
+          const float w_col_nk = smoothstep01(0.001f * hs, 0.006f * hs, d_nk_col) *
+                                 (1.0f - smoothstep01(0.018f * hs, 0.030f * hs, d_nk_col));
+          if (w_col_nk > 1e-4f) {
+            const float r_nk = std::max(0.018f * hs, std::hypot(ax_nk, dz_nk));
+            const float th_deg = std::atan2(ax_nk, dz_nk) * (180.0f / kPi);
+            const float w_front = 1.0f - smoothstep01(22.0f, 38.0f, th_deg);
+            const float w_antlat = smoothstep01(24.0f, 42.0f, th_deg) *
+                                   (1.0f - smoothstep01(74.0f, 94.0f, th_deg));
+            const float w_lat = smoothstep01(70.0f, 88.0f, th_deg) *
+                                (1.0f - smoothstep01(106.0f, 124.0f, th_deg));
+            const float w_back = smoothstep01(142.0f, 162.0f, th_deg);
+            // Clear chin/jaw cleanly in front (dy_nk > 112 mm) while reaching the SCM collar patch
+            // along the lateral neck (th_deg 34..85 deg, dy_nk > 96 mm -> y < 1.468 m)
+            const float jaw_lo = (0.106f - 0.014f * smoothstep01(34.0f, 75.0f, th_deg)) * hs;
+            const float jaw_hi = jaw_lo + 0.013f * hs;
+            const float w_jaw_clear =
+                smoothstep01(jaw_lo, jaw_hi, dy_nk) *
+                (1.0f - smoothstep01(0.044f * hs, 0.056f * hs, dz_nk));
+            const float dr_in_mm = (1.8f * w_front + 3.8f * w_antlat + 0.9f * w_lat + 0.8f * w_back) *
+                                   w_col_nk * w_jaw_clear * w_ear_p * (0.35f + 0.65f * yw);
+            if (dr_in_mm > 1e-4f) {
+              const float ux = sx * (ax_nk / r_nk);
+              const float uz = dz_nk / r_nk;
+              p.x -= ux * dr_in_mm * mm;
+              p.z -= uz * dr_in_mm * mm;
+            }
+          }
+        }
+      }
 
       st.pts[i] = p;
 
       // Record per-vertex resting stomion weight for deterministic serial bin reduction below.
-      if (apply_closed_lip_seal && w_lips > 0.45f && ax_q < 0.033f && p.z > hc_z + 0.056f * hs) {
+      if (w_col > 1e-5f && apply_closed_lip_seal && w_lips > 0.45f && ax_q < 0.033f && p.z > hc_z + 0.056f * hs) {
         const float ax_m = std::fabs(p.x);
         if (ax_m < 0.033f * hs) {
           const float t_s = clamp01(ax_q / 0.0195f);

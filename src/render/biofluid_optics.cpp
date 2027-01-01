@@ -357,17 +357,17 @@ BioFluidOpticalParams make_biofluid_optical_params(
     }
 
     case BioFluidOpticalKind::Urine: {
-      // 0.0: crystal-clear pale straw (100 mOsm/kg) -> 1.0: deep concentrated amber (1200 mOsm/kg)
+      // 0.0: crystal-clear pale champagne-gold (100 mOsm/kg) -> 1.0: deep concentrated amber (1200 mOsm/kg)
       p.ior = mix_f(1.335f, 1.341f, m);
-      p.roughness = mix_f(0.009f, 0.014f, m);
-      p.sigma_a_rgb = mix_rgb({1.5f, 4.0f, 18.0f}, {18.0f, 115.0f, 420.0f}, m);
-      p.sigma_s_rgb = mix_rgb({0.15f, 0.18f, 0.25f}, {1.80f, 2.40f, 3.50f}, m);
+      p.roughness = mix_f(0.006f, 0.011f, m);
+      p.sigma_a_rgb = mix_rgb({0.90f, 2.80f, 14.5f}, {16.5f, 112.0f, 415.0f}, m);
+      p.sigma_s_rgb = mix_rgb({0.08f, 0.10f, 0.14f}, {1.60f, 2.20f, 3.20f}, m);
       p.g_hg = 0.35f;
-      p.turbidity_01 = mix_f(0.01f, 0.08f, m);
-      p.meniscus_wet_darkening_01 = 0.25f;
-      p.film_thickness_mm = 0.22f;
-      p.scatter_tint_rgb = mix_rgb({0.98f, 0.95f, 0.78f}, {0.92f, 0.56f, 0.08f}, m);
-      p.clearcoat_boost_01 = 0.97f;
+      p.turbidity_01 = mix_f(0.005f, 0.06f, m);
+      p.meniscus_wet_darkening_01 = 0.16f;
+      p.film_thickness_mm = 0.20f;
+      p.scatter_tint_rgb = mix_rgb({1.00f, 0.96f, 0.78f}, {0.94f, 0.60f, 0.10f}, m);
+      p.clearcoat_boost_01 = 0.98f;
       return p;
     }
 

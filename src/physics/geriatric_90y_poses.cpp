@@ -204,10 +204,10 @@ bool fill_geriatric_90y_body_pose(
     out_joint_euler_deg[2]  = { 35.0f,   0.8f,  -1.2f};  // Deep senile thoracic hyperkyphosis (T6 ~ +38.3 deg)
     out_joint_euler_deg[3]  = {-10.5f,   0.0f,   0.5f};  // Forward-thrust neck with partial extension
     out_joint_euler_deg[4]  = {-18.0f,   0.0f,   0.5f};  // Natural forward-down gaze (~ +20 deg)
-    out_joint_euler_deg[6]  = {  5.0f, -14.0f,  -6.0f};  // Heavily rounded forward L shoulder
-    out_joint_euler_deg[7]  = {  5.0f,  14.0f,   6.0f};  // Heavily rounded forward R shoulder
-    out_joint_euler_deg[8]  = {-47.0f,   6.0f,   9.5f};  // Dead-vertical hanging L humerus anterior to pelvis
-    out_joint_euler_deg[9]  = {-44.5f,  -6.0f,  -9.5f};  // Dead-vertical hanging R humerus anterior to pelvis
+    out_joint_euler_deg[6]  = { -6.0f, -14.0f,  -6.0f};  // Heavily rounded forward L shoulder + scapular pitch share
+    out_joint_euler_deg[7]  = { -6.0f,  14.0f,   6.0f};  // Heavily rounded forward R shoulder + scapular pitch share
+    out_joint_euler_deg[8]  = {-36.0f,   6.0f,   9.5f};  // Dead-vertical hanging L humerus anterior to pelvis
+    out_joint_euler_deg[9]  = {-33.5f,  -6.0f,  -9.5f};  // Dead-vertical hanging R humerus anterior to pelvis
     out_joint_euler_deg[10] = {-15.0f,   0.0f,   0.0f};  // Mild relaxed L elbow flexion
     out_joint_euler_deg[11] = {-18.0f,   0.0f,   0.0f};  // Mild relaxed R elbow flexion
     out_joint_euler_deg[12] = { -6.0f,   0.0f,  -4.0f};
@@ -259,10 +259,10 @@ bool fill_geriatric_90y_body_pose(
     out_joint_euler_deg[2]  = { 32.0f,   0.8f,  -0.8f};  // Kyphotic upper thorax (T6 world ~ +66.1 deg)
     out_joint_euler_deg[3]  = {-24.0f,   0.0f,   0.5f};  // Cervical extension lifting head off chest
     out_joint_euler_deg[4]  = {-22.0f,   0.0f,   0.5f};  // Forward-down gaze (~ +32 deg)
-    out_joint_euler_deg[6]  = {  4.0f, -11.0f,  -4.0f};  // Gravity-protracted L shoulder
-    out_joint_euler_deg[7]  = {  4.0f,  11.0f,   4.0f};  // Gravity-protracted R shoulder
-    out_joint_euler_deg[8]  = {-76.0f,   7.5f,   9.0f};  // Dead-vertical gravity-hanging L arm
-    out_joint_euler_deg[9]  = {-74.0f,  -7.5f,  -9.0f};  // Dead-vertical gravity-hanging R arm
+    out_joint_euler_deg[6]  = {-14.5f, -11.0f,  -4.0f};  // Scapulohumeral anterior flexion share + gravity protraction (L)
+    out_joint_euler_deg[7]  = {-14.5f,  11.0f,   4.0f};  // Scapulohumeral anterior flexion share + gravity protraction (R)
+    out_joint_euler_deg[8]  = {-57.5f,   7.5f,   9.0f};  // Dead-vertical gravity-hanging L arm (zero glenohumeral Z-fold!)
+    out_joint_euler_deg[9]  = {-55.5f,  -7.5f,  -9.0f};  // Dead-vertical gravity-hanging R arm (zero glenohumeral Z-fold!)
     out_joint_euler_deg[10] = { -8.0f,   0.0f,   0.0f};  // Nearly straight hanging L elbow
     out_joint_euler_deg[11] = {-10.0f,   0.0f,   0.0f};  // Nearly straight hanging R elbow
     out_joint_euler_deg[14] = {-44.0f,   8.0f,   5.5f};  // 44 deg hip flexion keeping legs grounded
@@ -324,10 +324,10 @@ bool fill_geriatric_90y_body_pose(
     out_joint_euler_deg[11] = {-66.0f,   0.0f,   0.0f};
     out_joint_euler_deg[12] = {-12.0f,   0.0f,   6.0f};  // Palms resting gently beside outer thighs
     out_joint_euler_deg[13] = {-10.0f,   0.0f,  -6.0f};
-    out_joint_euler_deg[14] = {-91.0f,  16.0f,   9.0f};  // 91 deg hip flexion (horizontal thighs) + seated spread
-    out_joint_euler_deg[15] = {-92.0f, -16.5f,  -9.5f};
-    out_joint_euler_deg[16] = { 97.0f,   0.0f,   0.0f};  // Vertical shins (97 deg knee flexion)
-    out_joint_euler_deg[17] = { 99.0f,   0.0f,   0.0f};
+    out_joint_euler_deg[14] = {-90.0f,  15.5f,   8.5f};  // 90 deg hip flexion (horizontal cushioned thighs) + spread
+    out_joint_euler_deg[15] = {-91.0f, -16.0f,  -9.0f};
+    out_joint_euler_deg[16] = { 96.0f,   0.0f,   0.0f};  // Vertical shins (96 deg knee flexion)
+    out_joint_euler_deg[17] = { 98.0f,   0.0f,   0.0f};
     out_joint_euler_deg[18] = {  2.0f,   3.0f,   0.0f};  // Flat soles on floor
     out_joint_euler_deg[19] = {  1.0f,  -3.0f,   0.0f};
     return true;

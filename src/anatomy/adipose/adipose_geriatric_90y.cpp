@@ -25,9 +25,9 @@ struct LiveBodyCenterlines {
   static constexpr int kTorBins = 25;
   static constexpr float kTorYLo = 0.78f;
   static constexpr float kTorYHi = 1.48f;
-  static constexpr int kArmBins = 17;
+  static constexpr int kArmBins = 19;
   static constexpr float kArmYLo = 0.86f;
-  static constexpr float kArmYHi = 1.38f;
+  static constexpr float kArmYHi = 1.41f;
   static constexpr int kLegBins = 25;
   static constexpr float kLegYLo = 0.10f;
   static constexpr float kLegYHi = 0.82f;
@@ -146,7 +146,8 @@ LiveBodyCenterlines build_live_centerlines(
       tz_lo[ku] = std::min(tz_lo[ku], zn);
       tz_hi[ku] = std::max(tz_hi[ku], zn);
       ++t_cnt[ku];
-    } else if ((pr == 1u || pr == 2u) && yn >= 0.84f && yn <= 1.40f) {
+    } else if (((pr == 1u || pr == 2u) || (pr == 0u && axn > 0.145f && yn >= 1.24f)) &&
+               yn >= 0.84f && yn <= 1.415f) {
       const size_t ku = bin_of(yn, LiveBodyCenterlines::kArmYLo, LiveBodyCenterlines::kArmYHi, LiveBodyCenterlines::kArmBins);
       ax_s[ku] += axn;
       az_s[ku] += zn;
@@ -220,23 +221,52 @@ inline float eval_female_breast_core_guard(
 }
 
 // Feature 2: Upper thorax fat loss, sharp clavicles/acromion, deep supra/infraclavicular fossae,
+// continuous C2 deltoid-to-humerus sarcopenia taper across pr == 0, 1, 2 (zero shoulder seam shelf!),
 // thoracic kyphotic dorsal hump (T3-T8), winged medial scapulae & spinous processes (#01/#04/#05/#16/#18).
-void eval_upper_thorax_and_back_90y(VertexEvalCtx& v) noexcept {
+void eval_upper_thorax_and_back_90y(VertexEvalCtx& v, const LiveBodyCenterlines& cl) noexcept {
   const float g = 0.55f * v.ger_w + 0.45f * v.sen_w;
 
-  // 2A. Shared angular bony acromion tip & outer lateral subacromial deltoid hollow across pr == 0, 1, 2
-  //     (strictly lateral of axillary crease `axn >= 0.168` -> zero seam step & zero crease foldovers!).
+  // 2A. Shared angular bony acromion tip & continuous C2 deltoid-to-upper-arm sarcopenic taper
+  //     evaluated IDENTICALLY across pr == 0, 1, 2 -> exact 0.000 mm step at the shoulder/arm seam!
   if (v.yn > 1.280f && v.yn < 1.455f && v.axn > 0.118f && v.axn < 0.235f && v.neck_safe > 1e-4f) {
     const float y_acr = v.y_clav_base - 0.028f;
-    const float acr_tip = std::exp(-sqf((v.axn - 0.174f) / 0.024f)) *
-                          std::exp(-sqf((v.yn - y_acr) / 0.020f)) *
+    const float acr_tip = std::exp(-sqf((v.axn - 0.174f) / 0.025f)) *
+                          std::exp(-sqf((v.yn - y_acr) / 0.022f)) *
                           smoothstep01(-0.08f, 0.55f, v.n.y) * v.neck_safe;
-    const float sub_acr = smoothstep01(0.168f, 0.196f, v.axn) *
-                          std::exp(-sqf((v.yn - (y_acr - 0.045f)) / 0.028f)) *
-                          smoothstep01(0.28f, 0.78f, std::fabs(v.n.x)) * v.neck_safe;
-    v.dy += 0.0036f * acr_tip * g;
-    v.dx += v.sgn * (0.0024f * acr_tip - 0.0054f * sub_acr) * g;
-    v.ao_add += 0.05f * sub_acr * g;
+    v.dy += 0.0028f * acr_tip * g;
+    v.dx += v.sgn * (0.0018f * acr_tip) * g;
+  }
+  // Unified C2 deltoid cap + upper-arm shaft sarcopenia (55-65 mm continuous slender arm from
+  // acromion to elbow, zero horizontal notch/step at yn = 1.26..1.31!)
+  if (v.yn > 1.085f && v.yn < 1.390f && v.axn > 0.138f && v.neck_safe > 1e-4f && v.wrist_safe > 1e-4f) {
+    float cx_a = 0.0f, cz_a = 0.0f;
+    cl.arm_at(v.yn, cx_a, cz_a);
+    const float u_lat = v.axn - cx_a;
+    const float v_ant = v.zn - cz_a;
+    const float r_loc = std::max(0.018f, std::hypot(u_lat, v_ant));
+    const float inv_r = 1.0f / r_loc;
+    const float u_hat = u_lat * inv_r;
+    const float v_hat = v_ant * inv_r;
+    const float w_lat = clamp01(u_hat);
+    const float w_med = clamp01(-u_hat);
+    const float w_ant = clamp01(v_hat);
+    const float w_pos = clamp01(-v_hat);
+
+    // Smooth spatial gate clearing lateral ribcage & deep axillary vault identically on pr == 0, 1, 2
+    const float outer_arm_x = smoothstep01(0.142f, 0.174f, v.axn);
+    const float ua_y = smoothstep01(1.095f, 1.152f, v.yn) * (1.0f - smoothstep01(1.318f, 1.382f, v.yn));
+    const float lat_ap = 0.42f + 0.58f * clamp01(w_lat + 0.55f * w_ant + 0.55f * w_pos);
+    // Keep medial upper-arm slimming strictly below the axillary fold (yn <= 1.245) to avoid vault pinch
+    const float med_low = w_med * smoothstep01(1.098f, 1.148f, v.yn) * (1.0f - smoothstep01(1.192f, 1.248f, v.yn));
+    const float dr_ua = std::max(
+        (-0.0056f * ua_y * lat_ap * outer_arm_x - 0.0038f * med_low * smoothstep01(0.138f, 0.156f, v.axn)) *
+            g * v.neck_safe * v.wrist_safe,
+        -0.28f * r_loc);
+    v.dx += v.sgn * u_hat * dr_ua;
+    v.dz += v_hat * dr_ua;
+    // Gentle polish across the deltoid-to-humerus transition band (unified manifold smooths across seam!)
+    const float trans_w = smoothstep01(1.205f, 1.245f, v.yn) * (1.0f - smoothstep01(1.320f, 1.365f, v.yn)) * outer_arm_x;
+    v.fold_w = std::max(v.fold_w, 0.62f * trans_w * g);
   }
   if (v.pr != 0u) return;
 
@@ -285,10 +315,10 @@ void eval_upper_thorax_and_back_90y(VertexEvalCtx& v) noexcept {
       const float epig_h = std::exp(-sqf((v.yn - 1.135f) / 0.034f)) *
                            std::exp(-sqf(v.axn / 0.052f)) * ant_w;
       const float lat_rib_e = smoothstep01(1.090f, 1.145f, v.yn) *
-                              (1.0f - smoothstep01(1.245f, 1.290f, v.yn)) *
-                              smoothstep01(0.095f, 0.125f, v.axn) *
+                              (1.0f - smoothstep01(1.225f, 1.275f, v.yn)) *
+                              smoothstep01(0.095f, 0.125f, v.axn) * (1.0f - smoothstep01(0.130f, 0.155f, v.axn)) *
                               (1.0f - v.breast_guard) * smoothstep01(-0.025f, 0.025f, v.z_rel);
-      const float lat_rib_w = std::cos((v.yn - 1.115f + 0.22f * v.axn) * 205.0f) * 0.0015f * lat_rib_e;
+      const float lat_rib_w = std::cos((v.yn - 1.115f + 0.22f * v.axn) * 205.0f) * 0.0011f * lat_rib_e;
       v.dz += (-0.0052f * stern_val - 0.0054f * epig_h) * g * (1.0f - v.breast_guard) + lat_rib_w * 0.45f * v.sen_w;
       v.dx += v.sgn * lat_rib_w * v.sen_w;
       v.ao_add += (0.09f * stern_val + 0.08f * epig_h) * g;
@@ -329,8 +359,9 @@ void eval_upper_thorax_and_back_90y(VertexEvalCtx& v) noexcept {
   }
 }
 
-// Feature 3: Sarcopenic arms (deltoid/biceps/forearm wasting, bony elbow) & posterior-medial
+// Feature 3: Sarcopenic forearms, bony elbows & gentle diffeomorphic posterior-medial
 // triceps batwing skin/fat laxity pouch (#01, #04, #05, #13, #16).
+// Upper-arm & deltoid radial wasting is handled uniformly across pr == 0, 1, 2 in Feature 2A!
 void eval_sarcopenic_arms_and_batwing_90y(VertexEvalCtx& v, const LiveBodyCenterlines& cl) noexcept {
   if (v.wrist_safe <= 1e-5f) return;
   float cx_a = 0.0f, cz_a = 0.0f;
@@ -345,40 +376,36 @@ void eval_sarcopenic_arms_and_batwing_90y(VertexEvalCtx& v, const LiveBodyCenter
   const float w_med = clamp01(-u_hat);
   const float w_ant = clamp01(v_hat);
   const float w_pos = clamp01(-v_hat);
-  const float arm_seam_safe = 1.0f - smoothstep01(1.268f, 1.308f, v.yn);
-  const float axilla_safe = 1.0f - smoothstep01(1.230f, 1.280f, v.yn) * w_med;
+  const float axilla_safe = 1.0f - smoothstep01(1.205f, 1.265f, v.yn) * clamp01(w_med + 0.45f * w_pos);
   const float g = 0.55f * v.ger_w + 0.45f * v.sen_w;
 
-  const float delt_w = std::exp(-sqf((v.yn - 1.260f) / 0.036f)) *
-                       (0.35f + 0.65f * (w_lat + 0.55f * w_ant + 0.55f * w_pos)) * arm_seam_safe;
-  const float bi_w = smoothstep01(1.095f, 1.145f, v.yn) * (1.0f - smoothstep01(1.250f, 1.298f, v.yn)) *
-                     arm_seam_safe * (0.25f + 0.75f * clamp01(0.75f * w_ant + 0.65f * w_lat + 0.35f * w_med));
-  const float fore_w = smoothstep01(0.905f, 0.960f, v.yn) * (1.0f - smoothstep01(1.045f, 1.085f, v.yn));
-  const float olec = std::exp(-sqf((v.yn - 1.078f) / 0.018f)) * std::exp(-sqf(u_lat / 0.015f)) * w_pos;
-  const float epi = std::exp(-sqf((v.yn - 1.082f) / 0.022f)) * (w_lat * w_lat + w_med * w_med);
-  const float antecub = std::exp(-sqf((v.yn - 1.068f) / 0.020f)) * std::exp(-sqf(u_lat / 0.016f)) * w_ant;
-  const float para_ol = std::exp(-sqf((v.yn - 1.082f) / 0.022f)) *
-                        std::exp(-sqf((std::fabs(u_lat) - 0.020f) / 0.011f)) * w_pos;
+  const float fore_w = smoothstep01(0.905f, 0.960f, v.yn) * (1.0f - smoothstep01(1.045f, 1.088f, v.yn));
+  const float olec = std::exp(-sqf((v.yn - 1.078f) / 0.019f)) * std::exp(-sqf(u_lat / 0.016f)) * w_pos;
+  const float epi = std::exp(-sqf((v.yn - 1.082f) / 0.023f)) * (w_lat * w_lat + w_med * w_med);
+  const float antecub = std::exp(-sqf((v.yn - 1.068f) / 0.021f)) * std::exp(-sqf(u_lat / 0.017f)) * w_ant;
+  const float para_ol = std::exp(-sqf((v.yn - 1.082f) / 0.023f)) *
+                        std::exp(-sqf((std::fabs(u_lat) - 0.020f) / 0.012f)) * w_pos;
 
   const float dr_arm = std::max(
-      (-0.0062f * delt_w - 0.0066f * bi_w - 0.0050f * fore_w +
-       0.0022f * olec + 0.0020f * epi - 0.0032f * antecub - 0.0024f * para_ol) * g * v.wrist_safe,
-      -0.34f * r_loc);
+      (-0.0050f * fore_w + 0.0022f * olec + 0.0020f * epi - 0.0030f * antecub - 0.0022f * para_ol) *
+          g * v.wrist_safe,
+      -0.30f * r_loc);
   v.dx += v.sgn * u_hat * dr_arm;
   v.dz += v_hat * dr_arm;
-  v.ao_add += (0.09f * antecub + 0.07f * para_ol) * g * v.wrist_safe;
+  v.ao_add += (0.08f * antecub + 0.06f * para_ol) * g * v.wrist_safe;
 
-  // Inferior-posterior-medial triceps batwing pouch (pure -Y/-Z drape -> zero torso collision & zero flips!)
-  if (v.yn > 1.085f && v.yn < 1.292f) {
-    const float w_pm = smoothstep01(-0.08f, 0.75f, -0.86f * v_hat - 0.42f * u_hat);
-    const float bat = std::exp(-sqf((v.yn - 1.190f) / 0.058f)) *
-                      smoothstep01(1.092f, 1.135f, v.yn) * (1.0f - smoothstep01(1.245f, 1.290f, v.yn)) *
+  // Gentle diffeomorphic rest-pose triceps batwing drape (full live gravity drape layers post-pose
+  // in geriatric_ptosis_physics.cpp; wide C2 vertical ramps guarantee 0 inverted triangles!)
+  if (v.yn > 1.090f && v.yn < 1.285f) {
+    const float w_pm = smoothstep01(-0.05f, 0.78f, -0.86f * v_hat - 0.40f * u_hat);
+    const float bat = std::exp(-sqf((v.yn - 1.188f) / 0.056f)) *
+                      smoothstep01(1.095f, 1.162f, v.yn) * (1.0f - smoothstep01(1.222f, 1.282f, v.yn)) *
                       w_pm * axilla_safe * v.wrist_safe;
     if (bat > 1e-4f) {
-      const float crepe = std::sin((v.yn - 1.16f) * 85.0f + u_lat * 45.0f) * 0.0008f * bat;
-      v.dy -= (0.0165f * g + 0.0030f * v.mid_w) * bat;
-      v.dz -= (0.0110f * g + 0.0020f * v.mid_w) * bat + crepe * v.sen_w;
-      v.ao_add += 0.11f * bat * g;
+      const float crepe = std::sin((v.yn - 1.16f) * 78.0f + u_lat * 40.0f) * 0.0006f * bat;
+      v.dy -= (0.0092f * g + 0.0020f * v.mid_w) * bat;
+      v.dz -= (0.0064f * g + 0.0014f * v.mid_w) * bat + crepe * v.sen_w;
+      v.ao_add += 0.08f * bat * g;
       v.fold_w = std::max(v.fold_w, bat * g);
     }
   }
@@ -485,19 +512,19 @@ void eval_glutes_and_subgluteal_90y(VertexEvalCtx& v) noexcept {
                             smoothstep01(0.068f, 0.122f, v.axn) * post_w;
     v.dx -= v.sgn * 0.0092f * gl_narrow * g;
 
-    const float gl_sag = smoothstep01(0.718f, 0.775f, v.yn) * (1.0f - smoothstep01(0.860f, 0.935f, v.yn)) *
+    const float gl_sag = smoothstep01(0.718f, 0.780f, v.yn) * (1.0f - smoothstep01(0.860f, 0.935f, v.yn)) *
                          cheek_x * post_w;
-    v.dy -= (0.0150f * g + 0.0040f * v.mid_w) * gl_sag;
+    v.dy -= (0.0122f * g + 0.0032f * v.mid_w) * gl_sag;
 
     // Double subgluteal crease & banana fold curving gently upward laterally (#16)
     const float y_ig = 0.772f + 0.016f * smoothstep01(0.030f, 0.125f, v.axn);
-    const float lip1 = std::exp(-sqf((v.yn - (y_ig + 0.016f)) / 0.015f)) * cheek_x * post_w;
-    const float cr1  = std::exp(-sqf((v.yn - y_ig) / 0.013f)) * cheek_x * post_w;
-    const float lip2 = std::exp(-sqf((v.yn - (y_ig - 0.028f)) / 0.015f)) * cheek_x * post_w;
-    const float cr2  = std::exp(-sqf((v.yn - (y_ig - 0.044f)) / 0.013f)) * cheek_x * post_w;
-    v.dz += (-0.0040f * lip1 + 0.0054f * cr1 - 0.0034f * lip2 + 0.0036f * cr2) * g;
-    v.dy -= (0.0060f * lip1 + 0.0042f * lip2) * v.sen_w;
-    v.ao_add += (0.16f * cr1 + 0.12f * cr2) * g;
+    const float lip1 = std::exp(-sqf((v.yn - (y_ig + 0.016f)) / 0.017f)) * cheek_x * post_w;
+    const float cr1  = std::exp(-sqf((v.yn - y_ig) / 0.015f)) * cheek_x * post_w;
+    const float lip2 = std::exp(-sqf((v.yn - (y_ig - 0.028f)) / 0.017f)) * cheek_x * post_w;
+    const float cr2  = std::exp(-sqf((v.yn - (y_ig - 0.044f)) / 0.015f)) * cheek_x * post_w;
+    v.dz += (-0.0034f * lip1 + 0.0046f * cr1 - 0.0028f * lip2 + 0.0030f * cr2) * g;
+    v.dy -= (0.0044f * lip1 + 0.0030f * lip2) * v.sen_w;
+    v.ao_add += (0.14f * cr1 + 0.10f * cr2) * g;
     v.fold_w = std::max(v.fold_w, std::max(gl_sag, lip1 + lip2) * g * 0.85f);
   }
 }
@@ -523,8 +550,8 @@ void eval_thighs_knees_calves_90y(VertexEvalCtx& v, const LiveBodyCenterlines& c
   float dr_leg = 0.0f;
 
   // 6A. Quadriceps/hamstring/medial wasting (wide medial thigh gap) & medial hanging skin curtain
-  if (v.yn > 0.515f && v.yn < 0.776f) {
-    const float th_y = smoothstep01(0.515f, 0.558f, v.yn) * (1.0f - smoothstep01(0.718f, 0.774f, v.yn));
+  if (v.yn > 0.505f && v.yn < 0.776f) {
+    const float th_y = smoothstep01(0.508f, 0.568f, v.yn) * (1.0f - smoothstep01(0.718f, 0.774f, v.yn));
     const float dist_b = 0.75f + 0.35f * std::exp(-sqf((v.yn - 0.595f) / 0.068f));
     dr_leg += (-0.0135f * th_y * dist_b * w_ant - 0.0120f * th_y * w_pos -
                0.0092f * th_y * w_lat - 0.0132f * th_y * w_med) * g - 0.0024f * th_y * v.mid_w;
@@ -539,39 +566,45 @@ void eval_thighs_knees_calves_90y(VertexEvalCtx& v, const LiveBodyCenterlines& c
     }
   }
 
-  // 6B. Bony prominent knees (patella + femoral condyles), popliteal hollow & suprapatellar shelves
-  if (v.yn > 0.440f && v.yn < 0.580f) {
-    const float pat = std::exp(-sqf((v.yn - 0.488f) / 0.022f)) * std::exp(-sqf(u_lat / 0.023f)) *
-                      smoothstep01(0.32f, 0.82f, w_ant);
-    const float cond = std::exp(-sqf((v.yn - 0.494f) / 0.025f)) *
+  // 6B. Bony prominent knees (natural patella + femoral condyles), popliteal hollow & smooth
+  //     diffeomorphic peri-patellar/suprapatellar draping (strictly zero horizontal kneecap cut!)
+  if (v.yn > 0.435f && v.yn < 0.605f) {
+    const float pat = std::exp(-sqf((v.yn - 0.480f) / 0.026f)) * std::exp(-sqf(u_lat / 0.024f)) *
+                      smoothstep01(0.30f, 0.82f, w_ant);
+    const float cond = std::exp(-sqf((v.yn - 0.488f) / 0.030f)) *
                        (smoothstep01(0.38f, 0.88f, w_lat) + smoothstep01(0.38f, 0.88f, w_med));
-    const float parapat = std::exp(-sqf((v.yn - 0.480f) / 0.020f)) *
-                          std::exp(-sqf((std::fabs(u_lat) - 0.030f) / 0.013f)) * smoothstep01(0.18f, 0.72f, w_ant);
+    const float parapat = std::exp(-sqf((v.yn - 0.476f) / 0.024f)) *
+                          std::exp(-sqf((std::fabs(u_lat) - 0.030f) / 0.015f)) * smoothstep01(0.18f, 0.72f, w_ant);
     const float pop = std::exp(-sqf((v.yn - 0.486f) / 0.028f)) * std::exp(-sqf(u_lat / 0.020f)) *
                       smoothstep01(0.35f, 0.85f, w_pos);
     const float ham_t = std::exp(-sqf((v.yn - 0.492f) / 0.034f)) *
                         std::exp(-sqf((std::fabs(u_lat) - 0.026f) / 0.010f)) * smoothstep01(0.28f, 0.80f, w_pos);
-    dr_leg += (0.0044f * pat + 0.0050f * cond - 0.0036f * parapat - 0.0058f * pop + 0.0024f * ham_t) * g;
-    v.ao_add += (0.10f * parapat + 0.12f * pop) * g;
+    dr_leg += (0.0036f * pat + 0.0034f * cond - 0.0026f * parapat - 0.0056f * pop + 0.0024f * ham_t) * g;
+    v.ao_add += (0.06f * parapat + 0.11f * pop) * g;
 
-    if (v.yn > 0.492f && v.yn < 0.568f && w_ant > 0.10f) {
-      const float sp_e = smoothstep01(0.494f, 0.510f, v.yn) * (1.0f - smoothstep01(0.545f, 0.568f, v.yn)) *
-                         smoothstep01(0.12f, 0.62f, w_ant);
-      const float y_arc = v.yn + 0.0085f * sqf(u_lat / 0.042f);
-      const float r1 = std::exp(-sqf((y_arc - 0.515f) / 0.0095f));
-      const float c1 = std::exp(-sqf((y_arc - 0.503f) / 0.0085f));
-      const float r2 = std::exp(-sqf((y_arc - 0.538f) / 0.0100f));
-      const float c2 = std::exp(-sqf((y_arc - 0.526f) / 0.0085f));
-      dr_leg += (0.0044f * r1 - 0.0032f * c1 + 0.0030f * r2 - 0.0022f * c2) * sp_e * g;
-      v.dy -= 0.0105f * sp_e * g;
-      v.ao_add += (0.15f * c1 + 0.11f * c2) * sp_e * g;
-      v.fold_w = std::max(v.fold_w, sp_e * g * 0.90f);
+    // Gentle crescentic suprapatellar drape strictly ABOVE the patella cap (`yn in [0.512..0.602]`),
+    // keeping |d(dy)/dy| <= 0.15 so anterior knee vertices NEVER pile up into a horizontal crease!
+    if (v.yn > 0.510f && v.yn < 0.602f && w_ant > 0.10f) {
+      const float sp_e = smoothstep01(0.512f, 0.550f, v.yn) * (1.0f - smoothstep01(0.566f, 0.602f, v.yn)) *
+                         smoothstep01(0.14f, 0.64f, w_ant);
+      const float y_arc = v.yn + 0.014f * sqf(u_lat / 0.038f);
+      const float r1 = std::exp(-sqf((y_arc - 0.542f) / 0.015f));
+      const float c1 = std::exp(-sqf((y_arc - 0.526f) / 0.014f));
+      const float r2 = std::exp(-sqf((y_arc - 0.568f) / 0.016f));
+      const float c2 = std::exp(-sqf((y_arc - 0.554f) / 0.014f));
+      dr_leg += (0.0018f * r1 - 0.0011f * c1 + 0.0013f * r2 - 0.0008f * c2) * sp_e * g;
+      v.dy -= 0.0036f * sp_e * g;
+      v.ao_add += (0.042f * c1 + 0.032f * c2) * sp_e * g;
+      v.fold_w = std::max(v.fold_w, sp_e * g * 0.70f);
     }
+    // Gentle C2 polish over the bony patella & suprapatellar transition
+    const float pat_pol = std::exp(-sqf((v.yn - 0.502f) / 0.038f)) * smoothstep01(0.15f, 0.65f, w_ant);
+    v.fold_w = std::max(v.fold_w, 0.55f * pat_pol * g);
   }
 
   // 6C. Thin straight atrophic calves, visible sharp tibial crest, cord-like Achilles & Kager hollow
-  if (v.yn > 0.122f && v.yn < 0.455f) {
-    const float calf_y = smoothstep01(0.135f, 0.215f, v.yn) * (1.0f - smoothstep01(0.405f, 0.452f, v.yn));
+  if (v.yn > 0.122f && v.yn < 0.468f) {
+    const float calf_y = smoothstep01(0.135f, 0.215f, v.yn) * (1.0f - smoothstep01(0.405f, 0.462f, v.yn));
     const float gastroc = std::exp(-sqf((v.yn - 0.332f) / 0.088f));
     const float post_w = calf_y * (0.45f + 0.55f * gastroc) * w_pos;
     const float ml_w = calf_y * (0.40f + 0.60f * gastroc) * (w_lat + w_med);
@@ -697,7 +730,7 @@ Geriatric90yDeltaReport apply_geriatric_90y_body_morph(
 
     if (any_aging) {
       if (pr == 0u) v.breast_guard = eval_female_breast_core_guard(v.yn, v.axn, v.z_rel, v.n.z, params.is_male);
-      if (pr == 0u || pr == 1u || pr == 2u) eval_upper_thorax_and_back_90y(v);
+      if (pr == 0u || pr == 1u || pr == 2u) eval_upper_thorax_and_back_90y(v, cl);
       if (pr == 1u || pr == 2u) eval_sarcopenic_arms_and_batwing_90y(v, cl);
       if (pr == 0u || pr == 3u || pr == 4u) {
         eval_abdomen_waist_and_iliac_90y(v);

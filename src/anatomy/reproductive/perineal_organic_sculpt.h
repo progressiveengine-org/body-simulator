@@ -217,18 +217,18 @@ inline MajoraLongitudinalSample eval_majora_longitudinal(
   const float ant_full = 1.0f + 0.20f * std::exp(-std::pow((u - u_peak) / 0.23f, 2.0f)) -
                          0.20f * smootherstep(0.54f, 0.96f, u);
 
-  // Smooth C2 pole taper: height flattens faster (pow 1.38) than width (pow 1.02) so both
+  // Smooth C2 pole taper: height flattens faster (pow 1.55) than width (pow 1.04) so both
   // anterior and posterior ends melt seamlessly into mons pubis and perineal body (0 sausage cap!).
-  const float env_x_raw = std::pow(s_u, 1.02f) * ant_full * out.side_asym_scale;
-  const float env_n_raw = std::pow(s_u, 1.38f) * ant_full * out.side_asym_scale;
-  out.env_x = 0.065f + 0.935f * env_x_raw;
-  out.env_n = 0.048f + 0.952f * env_n_raw;
+  const float env_x_raw = std::pow(s_u, 1.04f) * ant_full * out.side_asym_scale;
+  const float env_n_raw = std::pow(s_u, 1.55f) * ant_full * out.side_asym_scale;
+  out.env_x = 0.055f + 0.945f * env_x_raw;
+  out.env_n = 0.036f + 0.964f * env_n_raw;
 
-  // Smooth commissural tuck pulling both pole tips gently below surrounding mons & perineal skin.
-  const float ant_tuck = 1.0f - smootherstep(0.0f, 0.26f, u);
-  const float post_tuck = smootherstep(0.72f, 1.0f, u);
+  // Wide C2 commissural tuck pulling both pole tips gently flush into mons pubis & perineal body.
+  const float ant_tuck = 1.0f - smootherstep(0.0f, 0.34f, u);
+  const float post_tuck = smootherstep(0.68f, 1.0f, u);
   out.pole_blend_w = std::max(ant_tuck, post_tuck);
-  out.pole_tuck_m = (-0.0038f * ant_tuck - 0.0034f * post_tuck) * st_scale;
+  out.pole_tuck_m = (-0.0044f * ant_tuck - 0.0038f * post_tuck) * st_scale;
 
   // Delicate non-mirrored organic meander along the medial cleft margin (~0.35 mm).
   const float phase_s = (side_s > 0.0f) ? 0.42f : -0.88f;
@@ -261,34 +261,39 @@ inline MajoraCrossSectionSample eval_majora_cross_section(
   const float u = clamp01(uf);
   const float s_u = std::max(0.0f, std::sin(kPi * u));
 
-  // Lateral shoulder mask (0 on medial cheek & crown apex, rising smoothly to 1 at lateral apron)
-  // and gentle medial slope mask so light wraps softly into the rima pudendi (zero black canyon!).
+  // Wide C2 smoothstep lateral apron mask (0 on medial cheek & crown apex, rising smoothly to 1
+  // across a 12-16 mm feathered groin margin) so majora blend seamlessly into groin/mons skin!
   const float lat_pos = clamp01(cph);
   const float med_pos = clamp01(-cph);
-  const float lat_w = smootherstep(0.06f, 0.94f, lat_pos);
-  const float med_w = smootherstep(0.12f, 0.92f, med_pos);
-  out.lat_skirt_w = smootherstep(0.24f, 0.92f, lat_pos);
+  const float lat_w = smootherstep(0.02f, 0.90f, lat_pos);
+  const float med_w = smootherstep(0.10f, 0.92f, med_pos);
+  out.lat_skirt_w = smootherstep(0.16f, 0.88f, lat_pos);
 
-  // Medial Hart's line mucocutaneous transition along the cleft-facing inner slope
-  // (fades cleanly to 0 at cutaneous anterior/posterior commissures so pole caps stay smooth!).
-  const float body_u_w = smoothstep(0.05f, 0.22f, u) * (1.0f - smoothstep(0.78f, 0.95f, u));
-  out.harts_w = smoothstep(-0.26f, -0.80f, cph) * smoothstep(-0.35f, 0.50f, sph) * body_u_w;
+  // Keep the entire visible medial cheek of LabiaMajora (sph >= 0) continuous fair skin; tuck the
+  // Hart's-line mucocutaneous transition gently onto the hidden deep medial sulcus underside
+  // (smoothly spanning ~5 rows with zero visible dark vertical stripe and zero geometric pinch!).
+  const float body_u_w = smoothstep(0.12f, 0.28f, u) * (1.0f - smoothstep(0.72f, 0.88f, u));
+  out.harts_w = smoothstep(-0.68f, -0.94f, cph) *
+                smoothstep(-0.92f, -0.45f, sph) * (1.0f - smoothstep(-0.18f, 0.0f, sph)) * body_u_w;
 
-  // Wide feathered lateral genitocrural apron (1.58x) + open soft medial roll (1.02x)
-  // so majora rise organically out of groin skin instead of sitting like tall separate ovals!
-  const float lat_flare = (cph > 0.0f) ? (1.0f + 0.58f * lat_pos * lat_pos) : (1.0f + 0.06f * med_pos * med_pos);
+  // Wide feathered lateral genitocrural apron (1.82x -> >=14 mm smooth taper) + gentle medial roll
+  // so majora emerge organically from surrounding groin skin instead of pasted-on oval pillows!
+  const float lat_flare = (cph > 0.0f)
+                              ? (1.0f + 0.82f * std::pow(lat_pos, 1.55f))
+                              : (1.0f + 0.08f * med_pos * med_pos);
   out.lx = side_s * cph * rx * lat_flare;
 
-  // Gentle bell-shaped lateral fade + soft light-wrapping medial roll on exposed top (sph >= 0).
+  // Smooth C1/C2 bell-shaped lateral feathering descending flush beneath groin plane before turn-under.
   float ln_base = 0.0f;
   if (sph >= 0.0f) {
-    const float crown_exp = 1.0f + 1.30f * lat_w + 0.34f * med_w;
-    const float crown_dome = 0.28f * sph + 0.72f * std::pow(sph, crown_exp);
-    const float skirt_tuck = (-0.18f * lat_w - 0.05f * med_w) * (1.0f - sph);
+    const float crown_exp = 1.0f + 1.32f * lat_w + 0.32f * med_w;
+    const float lat_feather = 1.0f - 0.42f * smootherstep(0.34f, 0.96f, lat_pos);
+    const float crown_dome = (0.22f * sph + 0.78f * std::pow(sph, crown_exp)) * lat_feather;
+    const float skirt_tuck = (-0.23f * lat_w - 0.05f * med_w) * (1.0f - sph);
     ln_base = (crown_dome + skirt_tuck) * rn;
   } else {
-    const float skirt_tuck = -0.18f * lat_w - 0.05f * med_w;
-    ln_base = (skirt_tuck + (0.60f - 0.16f * lat_w) * sph) * rn;
+    const float skirt_tuck = -0.23f * lat_w - 0.05f * med_w;
+    ln_base = (skirt_tuck + (0.78f - 0.06f * lat_w) * sph) * rn;
   }
 
   // Delicate adult cutaneous transverse micro-rugae (0.25-0.45 mm) along Langer's lines,
@@ -311,8 +316,9 @@ inline MajoraCrossSectionSample eval_majora_cross_section(
   const float rug_amp_m = (0.000175f + 0.000095f * ger_p) * std::clamp(env_n, 0.25f, 1.15f) * st_scale;
   out.rugae_m = rug_amp_m * (0.58f * w1 + 0.27f * w2 + 0.15f * w3) * cutaneous_mask;
 
-  // Compensate +0.50 mm skin/mucosa wrap delta across Hart's line (faded cleanly at pole caps).
-  const float step_comp = skin_mucosa_step_comp_m(out.harts_w, st_scale) * body_u_w;
+  // Compensate +0.50 mm skin/mucosa wrap delta strictly on exposed outward faces (sph > 0)
+  // so hidden underside Hart's-line vertices never pinch inward or invert triangles.
+  const float step_comp = skin_mucosa_step_comp_m(out.harts_w, st_scale) * clamp01(sph) * body_u_w;
   out.ln = ln_base + out.rugae_m + step_comp;
   return out;
 }
@@ -349,58 +355,59 @@ inline ClitoralHoodSample eval_clitoral_hood_sample(
   const float sph = std::sin(ph);               // +1 = outer dorsal surface, -1 = inner preputial surface
   const float t_ap = 0.5f * (1.0f + cph);       // 0 = anterior commissural root, 1 = posterior free rim
 
-  // Scale-invariant slim inverted-U / pointed-teardrop prepuce (~45% slimmer than legacy shield!)
-  // C-infinity smooth crus rounding eliminates end-ring clamp kinks -> 0 inverted tris across all poses!
-  const float span_u = std::max(0.024f, u_hood_post_mid - u_hood_ant);
-  const float u_post_k = u_hood_post_mid + (0.14f * span_u) * lf * lf;
+  // Soft, low-profile, smoothly rounded dermal prepuce arch (NO sharp conical peak/helmet!)
+  // whose lateral crura sweep gently posteriorly to merge seamlessly into LabiaMinoraL/R.
+  const float span_u = std::max(0.022f, u_hood_post_mid - u_hood_ant);
+  const float u_post_k = u_hood_post_mid + (0.20f * span_u) * lf * lf;
   const float u_ant_k = u_hood_ant + (0.16f * span_u) * lf * lf;
   const float u_mk = 0.5f * (u_ant_k + u_post_k);
-  const float crus_round = 0.22f + 0.78f * std::cos(0.46f * kPi * lf);
-  const float hu = std::max(0.006f, 0.5f * (u_post_k - u_ant_k) * (0.24f + 0.76f * crus_round));
-  out.u_arch = std::clamp(u_mk + cph * hu, 0.06f, u_meatus - 0.025f);
+  const float crus_round = 0.28f + 0.72f * std::cos(0.45f * kPi * lf);
+  const float hu = std::max(0.0058f, 0.5f * (u_post_k - u_ant_k) * (0.28f + 0.72f * crus_round));
+  out.u_arch = std::clamp(u_mk + cph * hu, 0.07f, u_meatus - 0.025f);
 
-  // Slim lateral span (~6.8-7.1 mm total vs legacy 10-13 mm shield) with gentle taper -> J strictly > 0!
-  const float asym_x = 1.0f + 0.024f * sl;
-  const float rx_peak = (0.00265f + 0.00055f * clit_s + 0.00045f * arousal_eff) * glans_age * st_scale;
-  const float rx_t = rx_peak * (0.94f + 0.06f * smootherstep(0.0f, 0.90f, t_ap)) * asym_x;
-  out.x_off = sl * rx_t + 0.00006f * std::sin(t_ap * kPi) * std::cos(sl * 2.0f) * st_scale;
+  // Softly rounded organic hood span (~6.8-7.2 mm total) seamlessly matching anterior minora crura.
+  const float asym_x = 1.0f + 0.020f * sl;
+  const float rx_peak = (0.00285f + 0.00050f * clit_s + 0.00040f * arousal_eff) * glans_age * st_scale;
+  const float rx_t = rx_peak * (0.96f + 0.04f * smootherstep(0.0f, 0.85f, t_ap)) * asym_x;
+  out.x_off = sl * rx_t + 0.00004f * std::sin(t_ap * kPi) * std::cos(sl * 2.0f) * st_scale;
 
-  // Delicate pointed teardrop hood arch nestled beneath anterior commissure, curving softly
-  // over the glans shoulders with >= 0.60 mm clearance and a gently rolled organic free edge!
-  const float hood_clear_n = glans_top_n + 0.00185f * st_scale;
-  const float ridge_w = 0.48f + 0.72f * smootherstep(0.0f, 0.70f, t_ap);
-  const float dome_s = std::exp(-std::pow(lf / ridge_w, 2.2f)) * std::cos(0.40f * kPi * lf);
-  const float arch_rise = smootherstep(0.0f, 0.52f, t_ap) * (1.0f - 0.08f * smootherstep(0.78f, 1.0f, t_ap));
-  const float root_tuck = -0.00110f * (1.0f - t_ap) * (1.0f - t_ap) * crus_round * st_scale;
-  const float wing_blend = hood_base_n + 0.00065f * st_scale;
+  // Low-profile, softly domed organic dermal fold (broad rounded crest, zero pointed beak!)
+  // arching gently over the glans with >= 0.60 mm positive clearance and a softly rolled free lip.
+  const float hood_clear_n = glans_top_n + 0.00168f * st_scale;
+  const float ridge_w = 0.80f + 0.32f * smootherstep(0.0f, 0.75f, t_ap);
+  const float dome_s = std::exp(-std::pow(lf / ridge_w, 2.0f)) * std::cos(0.41f * kPi * lf);
+  const float arch_rise = smootherstep(0.0f, 0.36f, t_ap) * (1.0f - 0.06f * smootherstep(0.76f, 1.0f, t_ap));
+  const float root_tuck = -0.00145f * (1.0f - t_ap) * (1.0f - t_ap) * crus_round * st_scale;
+  const float wing_blend = hood_base_n + 0.00032f * st_scale;
   out.n_mid = wing_blend * (1.0f - arch_rise * dome_s) + hood_clear_n * (arch_rise * dome_s) + root_tuck;
 
   // Smooth outward cowl normal tilting gently laterally -> strictly non-inverting!
-  const float cx_raw = 0.34f * sl;
-  const float cn_raw = 0.92f + 0.08f * (1.0f - lf * lf);
+  const float cx_raw = 0.30f * sl;
+  const float cn_raw = 0.94f + 0.06f * (1.0f - lf * lf);
   const float clen = std::sqrt(cx_raw * cx_raw + cn_raw * cn_raw);
   out.cowl_x = cx_raw / std::max(1e-6f, clen);
   out.cowl_n = cn_raw / std::max(1e-6f, clen);
 
   // Delicate thin cutaneous-mucosal fold: ~2.04 mm body thickness tapering to ~0.88 mm softly rolled rim.
-  const float rim_taper = smootherstep(0.26f, 1.0f, t_ap);
+  const float rim_taper = smootherstep(0.28f, 1.0f, t_ap);
   const float body_half_th = 0.00102f * (1.0f - 0.16f * ger_p);
   const float rim_half_th = 0.00044f * (1.0f - 0.12f * ger_p);
-  const float lat_thin = 0.50f + 0.50f * crus_round;
+  const float lat_thin = 0.54f + 0.46f * crus_round;
   const float h_th = (body_half_th * (1.0f - rim_taper) + rim_half_th * rim_taper) * lat_thin * st_scale;
   out.total_thick_m = 2.0f * h_th;
 
-  // Keep the cutaneous-to-mucosal boundary tucked cleanly at the anterior commissure root (t_ap < 0.22)
-  // so the entire visible arched hood & free lip render as seamless soft mucosa with ZERO horizontal cut line!
-  const float outer_skin_w = smoothstep(0.22f, 0.72f, sph) * (1.0f - smoothstep(0.08f, 0.26f, t_ap));
-  out.muc_w = clamp01(1.0f - outer_skin_w);
+  // Keep the entire visible arched ClitoralHood (sph >= 0) unified seamless moist LipMucosa matching
+  // LabiaMinora and Vestibule (ZERO stark pale skin sticker cutout on top of the hood!),
+  // while tucking the cutaneous commissure attachment root cleanly inside the buried anterior underside.
+  const float buried_root_skin = (1.0f - smoothstep(0.03f, 0.14f, t_ap)) * smoothstep(-0.02f, -0.32f, sph);
+  out.muc_w = clamp01(1.0f - buried_root_skin);
 
   // Smooth skin/mucosa wrap compensation strictly on the outer surface (faded at crus tips).
   const float comp = (sph > 0.0f) ? (skin_mucosa_step_comp_m(out.muc_w, st_scale) * sph * (1.0f - 0.7f * lf * lf)) : 0.0f;
   out.th_off = sph * h_th + comp;
 
-  // Soft living AO gradient (brighter across arched hood, gentle shading strictly under free lip).
-  out.ao_01 = std::clamp(0.92f - 0.11f * clamp01(-sph) - 0.05f * lf * (1.0f - 0.4f * t_ap), 0.68f, 0.96f);
+  // Luminous soft AO gradient (stays >= 0.89 so moist inner rim never darkens murky grey-brown).
+  out.ao_01 = std::clamp(0.955f - 0.045f * clamp01(-sph) - 0.025f * lf * (1.0f - 0.4f * t_ap), 0.89f, 0.98f);
   return out;
 }
 
@@ -421,41 +428,42 @@ inline MinoraStationSample eval_minora_station(
   const float u = clamp01(uf);
   const float s_u = std::max(0.0f, std::sin(kPi * u));
 
-  // Smooth organic fold height profile: emerges cleanly from anterior hood crura/frenulum,
-  // peaks in anterior-mid third, and tapers seamlessly posteriorly into the fourchette.
-  const float ant_merge = smootherstep(0.0f, 0.16f, u);
-  const float post_merge = 1.0f - smootherstep(0.80f, 1.0f, u);
-  out.env = (0.09f + 0.91f * std::pow(s_u, 0.72f)) * (1.10f - 0.28f * u) * (0.42f + 0.58f * ant_merge * post_merge);
+  // Smooth organic fold height profile: emerges seamlessly from anterior hood lateral crura
+  // (zero detached side tabs!), peaks gently mid-vestibule, and tapers softly into fourchette.
+  const float ant_merge = smootherstep(0.0f, 0.26f, u);
+  const float post_merge = 1.0f - smootherstep(0.76f, 1.0f, u);
+  out.env = (0.05f + 0.95f * std::pow(s_u, 0.78f)) * (1.06f - 0.24f * u) * (0.28f + 0.72f * ant_merge * post_merge);
 
   // Subtle biological L/R scalloped edge undulation (distinct non-mirrored phases L vs R).
   const float ph_s = (side_s > 0.0f) ? 0.62f : -1.04f;
-  out.scal = 1.0f + 0.068f * std::sin(u * 5.0f * kPi + ph_s) +
-             0.036f * std::cos(u * 9.0f * kPi - 1.25f * ph_s) +
-             0.015f * std::sin(u * 14.0f * kPi + 0.55f * ph_s);
+  out.scal = 1.0f + 0.052f * std::sin(u * 5.0f * kPi + ph_s) +
+             0.028f * std::cos(u * 9.0f * kPi - 1.25f * ph_s) +
+             0.012f * std::sin(u * 14.0f * kPi + 0.55f * ph_s);
 
-  // Delicate organic margin undulation (0.5-1.2 mm at baseline, gracefully deeper with protrusion).
+  // Delicate organic margin undulation (0.45-1.1 mm at baseline, gracefully deeper with protrusion).
   const float prot_01 = clamp01(min_pm / (0.020f * st_scale));
-  const float asym_wave = 1.0f + side_s * (0.06f + 0.12f * min_as);
-  const float wave_amp = (0.00072f + 0.00105f * prot_01 + 0.00040f * labial_open) * asym_wave * st_scale;
+  const float asym_wave = 1.0f + side_s * (0.05f + 0.11f * min_as);
+  const float wave_amp = (0.00055f + 0.00090f * prot_01 + 0.00022f * labial_open) * asym_wave * st_scale;
   out.wave_m = wave_amp *
                (0.72f * std::sin(u * 4.5f * kPi + ph_s * 1.4f) +
                 0.28f * std::cos(u * 8.5f * kPi - ph_s * 0.9f)) *
-               std::pow(s_u, 0.85f);
+               std::pow(s_u, 1.05f);
 
-  // Attached base curves organically from slim anterior hood crus (~2.8 mm) around vestibule (~5.6 mm)
-  // and narrows smoothly posteriorly into the fourchette (~3.0 mm).
-  const float x_ant_crus = 0.0028f * (1.0f - smootherstep(0.0f, 0.22f, u));
-  const float x_vest_arc = (0.0029f + 0.0027f * s_u + 0.0008f * arousal_eff + 0.0036f * labial_open * s_u) *
-                           (1.0f - 0.22f * smoothstep(0.78f, 1.0f, u));
-  out.x_base_m = side_s * (x_vest_arc + 0.18f * x_ant_crus) * st_scale;
+  // Attached base emerges flush from ClitoralHood lateral crura (~3.1 mm), curves gracefully
+  // around the vestibule staying strictly medial to LabiaMajora even when parted, and merges into fourchette.
+  const float ant_blend = smootherstep(0.0f, 0.26f, u);
+  const float x_ant_crus = 0.0031f;
+  const float x_vest_arc = (0.0031f + 0.0023f * s_u + 0.0006f * arousal_eff + 0.0014f * labial_open * s_u) *
+                           (1.0f - 0.18f * smoothstep(0.78f, 1.0f, u));
+  out.x_base_m = side_s * (x_ant_crus * (1.0f - ant_blend) + x_vest_arc * ant_blend) * st_scale;
 
-  // Fold half-thickness tapers softly toward anterior/posterior attachments.
-  out.half_thick_m = std::max(0.00038f * st_scale, 0.5f * full_th * (0.54f + 0.46f * s_u));
+  // Fold half-thickness tapers delicately toward anterior hood crus & posterior fourchette attachments.
+  out.half_thick_m = std::max(0.00034f * st_scale, 0.5f * full_th * (0.44f + 0.56f * s_u));
   return out;
 }
 
 /// Evaluates organic, bilaterally asymmetric, low-profile scalloped hymenal carunculae myrtiformes
-/// profile [0.10..1.25] smoothly welded to the vestibular introital rim.
+/// profile [0.18..1.05] smoothly welded to the vestibular introital rim (zero detached petals!).
 inline float eval_organic_carunculae_profile(float ang, float parity_mod) noexcept {
   auto wrap_diff = [](float a, float b) noexcept {
     float d = a - b;
@@ -464,24 +472,24 @@ inline float eval_organic_carunculae_profile(float ang, float parity_mod) noexce
     return d;
   };
   struct Lobule { float center; float width; float weight; };
-  // Seven broad, soft, non-mirrored mucosal lobules (Left +X vs Right -X organically distinct).
+  // Seven broad, ultra-soft, non-mirrored mucosal scallops (Left +X vs Right -X organically distinct).
   static constexpr std::array<Lobule, 7> kLobules{{
-      { 0.20f, 0.42f, 0.78f},  // Left mid-lateral soft lobule
-      { 0.98f, 0.38f, 0.70f},  // Left posterolateral caruncle
-      { 1.76f, 0.44f, 0.62f},  // Posterior-left soft scalloped rim
-      {-0.60f, 0.40f, 0.68f},  // Left anterolateral lobule
-      { 2.58f, 0.41f, 0.76f},  // Right posterolateral caruncle
-      {-2.82f, 0.43f, 1.04f},  // Right mid-lateral fuller lobule (natural L/R asymmetry)
-      {-2.00f, 0.38f, 0.66f},  // Right anterolateral lobule
+      { 0.20f, 0.48f, 0.58f},  // Left mid-lateral soft scallop
+      { 0.98f, 0.46f, 0.52f},  // Left posterolateral scallop
+      { 1.76f, 0.52f, 0.48f},  // Posterior-left soft continuous rim
+      {-0.60f, 0.46f, 0.52f},  // Left anterolateral scallop
+      { 2.58f, 0.48f, 0.58f},  // Right posterolateral scallop
+      {-2.82f, 0.50f, 0.94f},  // Right mid-lateral fuller scallop (natural L/R asymmetry)
+      {-2.00f, 0.46f, 0.50f},  // Right anterolateral scallop
   }};
-  float val = 0.20f * (1.0f - 0.50f * parity_mod);
+  float val = 0.24f * (1.0f - 0.42f * parity_mod);
   for (const auto& lb : kLobules) {
     const float d = wrap_diff(ang, lb.center);
-    const float w_eff = lb.width * (1.0f - 0.14f * parity_mod);
+    const float w_eff = lb.width * (1.0f - 0.12f * parity_mod);
     val += lb.weight * std::exp(-(d * d) / (2.0f * w_eff * w_eff));
   }
-  const float micro = 0.042f * std::sin(7.0f * ang + 0.45f) + 0.026f * std::cos(11.0f * ang - 0.82f);
-  return std::clamp(val + micro, 0.12f, 1.24f);
+  const float micro = 0.022f * std::sin(7.0f * ang + 0.45f) + 0.014f * std::cos(11.0f * ang - 0.82f);
+  return std::clamp(val + micro, 0.18f, 1.06f);
 }
 
 }  // namespace bs::anatomy::perineal_sculpt

@@ -260,15 +260,16 @@ inline void apply_body_tile_90y(
       occ *= (1.0f - (neck_cr * 0.24f + cords * 0.08f) * ger_90);
     }
 
-    // Diagonal decolletage & stretched upper-breast pedicle crepe striae
+    // Diagonal decolletage & softly warped upper-breast pedicle crepe striae (no harsh vertical seam stripe!)
     const float decol_z = smoothstep01(0.54f, 0.62f, v_n) * (1.0f - smoothstep01(0.79f, 0.86f, v_n)) *
                           front_w * (1.0f - smoothstep01(0.55f, 0.82f, std::fabs(sth)));
     const float diag_stria = crease_ridge(std::fabs(sth) * 135.0f + v_n * 95.0f + (m_med - 0.5f) * 3.0f, 2.8f) *
                              (0.60f + 0.40f * m_fin) * decol_z;
     const float ped_vert = (!is_male)
-                               ? (crease_ridge((std::fabs(sth) - 0.45f) * 225.0f + v_n * 38.0f + (m_mac - 0.5f) * 2.6f, 2.6f) *
+                               ? (crease_ridge((std::fabs(sth) - 0.42f) * 165.0f + v_n * 62.0f +
+                                               (m_mac - 0.5f) * 4.2f + (m_med - 0.5f) * 2.4f + 1.15f, 2.4f) *
                                   smoothstep01(0.50f, 0.58f, v_n) * (1.0f - smoothstep01(0.73f, 0.80f, v_n)) *
-                                  smoothstep01(0.14f, 0.28f, std::fabs(sth)) * (1.0f - smoothstep01(0.68f, 0.85f, std::fabs(sth))) * front_w)
+                                  smoothstep01(0.14f, 0.28f, std::fabs(sth)) * (1.0f - smoothstep01(0.62f, 0.80f, std::fabs(sth))) * front_w)
                                : 0.0f;
 
     // Pale desaturated involuted 90y areola/nipple texture fallback (in FULL edition, females use the
@@ -314,9 +315,9 @@ inline void apply_body_tile_90y(
     const float subgl_arch = v_n - (0.105f + 0.032f * smoothstep01(0.16f, 0.58f, std::fabs(sth)));
     const float subgl_f = (std::exp(-std::pow(subgl_arch / 0.012f, 2.0f)) +
                            0.72f * std::exp(-std::pow((subgl_arch - 0.034f) / 0.014f, 2.0f))) * gl_back_z;
-    h -= (crepe_base * 0.068f + diag_stria * 0.112f + ped_vert * 0.115f +
+    h -= (crepe_base * 0.068f + diag_stria * 0.112f + ped_vert * 0.068f +
           abd_cr * 0.145f + epi_arch * 0.140f + umb_slit * 0.220f + flank_cr * 0.108f + subgl_f * 0.145f) * ger_90;
-    occ *= (1.0f - clamp01((crepe_base * 0.054f + diag_stria * 0.095f + ped_vert * 0.098f +
+    occ *= (1.0f - clamp01((crepe_base * 0.054f + diag_stria * 0.095f + ped_vert * 0.055f +
                             abd_cr * 0.125f + epi_arch * 0.130f + umb_slit * 0.22f +
                             flank_cr * 0.082f + subgl_f * 0.135f) * ger_90));
     add_ger_veins(clamp01(decol_z * 0.72f + smoothstep01(0.38f, 0.64f, v_n) * (1.0f - smoothstep01(0.74f, 0.84f, v_n)) *
@@ -334,11 +335,17 @@ inline void apply_body_tile_90y(
     const float med_th_z = smoothstep01(0.56f, 0.64f, v_n) * (1.0f - smoothstep01(0.92f, 0.99f, v_n)) *
                            clamp01(med_w * 0.95f + ant_w * 0.30f + post_w * 0.55f);
     const float med_th_cr = crease_ridge(sth * 145.0f + cth * 78.0f + v_n * 42.0f + (m_mac - 0.5f) * 3.0f, 2.5f) * med_th_z;
-    // Soft C2-feathered suprapatellar draping (no sharp horizontal knee-band stripe!)
-    const float sup_pat_z = smoothstep01(0.455f, 0.525f, v_n) * (1.0f - smoothstep01(0.575f, 0.640f, v_n)) * ant_w;
-    const float pat_arch = (v_n - 0.500f) + 0.022f * sth * sth;
-    const float sup_pat_f = (crease_ridge(pat_arch * 220.0f + (m_med - 0.5f) * 2.6f, 2.6f) +
-                             crease_ridge(pat_arch * 380.0f + (m_fin - 0.5f) * 2.4f, 3.0f) * 0.45f) * sup_pat_z;
+    // Organic diagonal/peri-patellar & suprapatellar crepe folds (strictly zero horizontal cut across patella!)
+    const float pat_cap_guard = 1.0f - std::exp(-std::pow((v_n - 0.500f) / 0.026f, 2.0f)) *
+                                           std::exp(-std::pow(sth / 0.34f, 2.0f));
+    const float sup_pat_z = smoothstep01(0.512f, 0.548f, v_n) * (1.0f - smoothstep01(0.585f, 0.642f, v_n)) * ant_w;
+    const float peri_pat_z = std::exp(-std::pow((v_n - 0.502f) / 0.054f, 2.0f)) *
+                             smoothstep01(0.18f, 0.46f, std::fabs(sth)) * ant_w;
+    const float pat_warp = (m_mac - 0.5f) * 4.2f + (m_med - 0.5f) * 2.6f + (m_fin - 0.5f) * 1.4f;
+    const float pat_diag_a = (v_n - 0.525f) * 138.0f + std::fabs(sth) * 18.0f + 0.030f * sth * sth * 138.0f + pat_warp + 1.35f;
+    const float pat_diag_b = (v_n - 0.525f) * 112.0f - std::fabs(sth) * 24.0f + pat_warp * 0.85f + 2.45f;
+    const float sup_pat_f = (crease_ridge(pat_diag_a, 2.2f) * 0.58f + crease_ridge(pat_diag_b, 2.4f) * 0.42f) *
+                            clamp01(sup_pat_z + peri_pat_z * 0.72f) * pat_cap_guard;
     const float pat_prom = std::exp(-std::pow((v_n - 0.500f) / 0.062f, 2.0f)) * ant_w;
     const float pop_z = std::exp(-std::pow((v_n - 0.500f) / 0.058f, 2.0f)) * post_w;
     const float pop_f = crease_ridge((v_n - 0.500f) * 195.0f + (m_med - 0.5f) * 2.0f, 2.8f) * pop_z;
@@ -347,10 +354,10 @@ inline void apply_body_tile_90y(
     const float shin_acc = (crease_ridge(v_n * 225.0f + 0.25f * std::sin(sth * 5.0f) + (m_med - 0.5f) * 2.2f, 2.6f) * 0.65f +
                             crease_ridge(v_n * 140.0f + (m_mac - 0.5f) * 2.0f, 2.8f) * 0.40f) * shin_acc_z;
 
-    hb += pat_prom * 0.042f * ger_90 * vasc_vis;
-    pheo -= (pat_prom * 0.050f + shin_lo * 0.045f * m_mac) * ger_90;
-    h -= (crepe_base * 0.068f + med_th_cr * 0.132f + sup_pat_f * 0.072f + pop_f * 0.115f + shin_acc * 0.095f) * ger_90;
-    occ *= (1.0f - clamp01((crepe_base * 0.052f + med_th_cr * 0.105f + sup_pat_f * 0.055f +
+    hb += pat_prom * 0.036f * ger_90 * vasc_vis;
+    pheo -= (pat_prom * 0.044f + shin_lo * 0.045f * m_mac) * ger_90;
+    h -= (crepe_base * 0.062f + med_th_cr * 0.132f + sup_pat_f * 0.052f + pop_f * 0.115f + shin_acc * 0.095f) * ger_90;
+    occ *= (1.0f - clamp01((crepe_base * 0.048f + med_th_cr * 0.105f + sup_pat_f * 0.038f +
                             pop_f * 0.098f + shin_acc * 0.078f) * ger_90));
     add_ger_veins(clamp01((1.0f - smoothstep01(0.38f, 0.52f, v_n)) * (0.72f + 0.28f * clamp01(post_w + med_w)) +
                           pop_z * 0.85f + med_th_z * 0.58f + thigh_w * 0.36f), 0.054f, 1.15f);

@@ -30,6 +30,7 @@
 
 #include "scene/apartment_botanical_props.h"
 #include "scene/apartment_decor_details.h"
+#include "scene/apartment_interior_microprops.h"
 
 namespace bs::scene::detail::twin {
 
@@ -275,25 +276,46 @@ inline void append_layered_wall_art_z(ApartmentMeshBuilder& mb, float x0, float 
                                       float z_wall, bool faces_pos_z, float accent_u_tag) {
   using namespace apartment_mat;
   const float dir = faces_pos_z ? 1.0f : -1.0f, fw = 0.028f;
-  const float z_lo = std::min(z_wall, z_wall + dir * 0.032f), z_hi = std::max(z_wall, z_wall + dir * 0.032f);
+  const float z_lo = std::min(z_wall, z_wall + dir * 0.036f), z_hi = std::max(z_wall, z_wall + dir * 0.036f);
+  // Deep gallery oak box frame with dark shadow-gap inner rabbet liner.
   mb.add_box(x0, y0, z_lo, x1, y0 + fw, z_hi, kTurnedOakWood, 0.56f, 232u);
   mb.add_box(x0, y1 - fw, z_lo, x1, y1, z_hi, kTurnedOakWood, 0.56f, 232u);
   mb.add_box(x0, y0 + fw, z_lo, x0 + fw, y1 - fw, z_hi, kTurnedOakWood, 0.56f, 232u);
   mb.add_box(x1 - fw, y0 + fw, z_lo, x1, y1 - fw, z_hi, kTurnedOakWood, 0.56f, 232u);
-  const float zc0 = faces_pos_z ? (z_wall + 0.004f) : (z_wall - 0.015f);
-  const float zc1 = faces_pos_z ? (z_wall + 0.015f) : (z_wall - 0.004f);
+  const float zc0 = faces_pos_z ? (z_wall + 0.004f) : (z_wall - 0.012f);
+  const float zc1 = faces_pos_z ? (z_wall + 0.012f) : (z_wall - 0.004f);
   const float z_face = faces_pos_z ? zc1 : zc0;
-  mb.add_box(x0 + fw, y0 + fw, zc0, x1 - fw, y1 - fw, zc1, kWallPlasterFine, 0.94f, 242u);
-  const float iw = (x1 - x0) - 2.0f * fw, ih = (y1 - y0) - 2.0f * fw;
-  const float pad_x = 0.065f * iw, pad_y = 0.095f * ih;
+  mb.add_box(x0 + fw, y0 + fw, zc0, x1 - fw, y1 - fw, zc1, kWallPlasterFine, 0.92f, 238u);
+  // Crisp dark rabbet shadow-gap trim recessed inside oak frame perimeter.
+  const float zr0 = std::min(z_face, z_face + dir * 0.014f), zr1 = std::max(z_face, z_face + dir * 0.014f);
+  mb.add_box(x0 + fw, y0 + fw, zr0, x1 - fw, y0 + fw + 0.005f, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(x0 + fw, y1 - fw - 0.005f, zr0, x1 - fw, y1 - fw, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(x0 + fw, y0 + fw + 0.005f, zr0, x0 + fw + 0.005f, y1 - fw - 0.005f, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(x1 - fw - 0.005f, y0 + fw + 0.005f, zr0, x1 - fw, y1 - fw - 0.005f, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  // Recessed museum-board passe-partout mat with crisp 45-degree inner bevel windows.
+  const float ix0 = x0 + fw + 0.005f, ix1 = x1 - fw - 0.005f;
+  const float iy0 = y0 + fw + 0.005f, iy1 = y1 - fw - 0.005f;
+  const float iw = ix1 - ix0, ih = iy1 - iy0;
+  const float z_mat_front = z_face + dir * 0.0085f;
   if (iw > 0.72f) {
-    const float gap = 0.036f, pw = (iw - 2.0f * pad_x - 2.0f * gap) / 3.0f;
+    const float cell_w = iw / 3.0f;
     for (int p = 0; p < 3; ++p) {
-      const float px0 = x0 + fw + pad_x + static_cast<float>(p) * (pw + gap);
-      append_relief_botanical_panel_z(mb, px0, px0 + pw, y0 + fw + pad_y, y1 - fw - pad_y, z_face, dir, accent_u_tag, p);
+      const float cx0 = ix0 + static_cast<float>(p) * cell_w;
+      const float cx1 = cx0 + cell_w;
+      const float bx = std::clamp(0.11f * cell_w, 0.022f, 0.044f);
+      const float by = std::clamp(0.105f * ih, 0.032f, 0.062f);
+      microprops::append_beveled_mat_aperture_z(mb, cx0, cx1, iy0, iy1, z_face, z_mat_front, dir,
+                                                bx, by, 0.0085f, kWallPlasterFine, 0.95f, 242u);
+      append_relief_botanical_panel_z(mb, cx0 + bx + 0.0085f, cx1 - bx - 0.0085f,
+                                      iy0 + by + 0.0085f, iy1 - by - 0.0085f, z_face, dir, accent_u_tag, p);
     }
   } else {
-    append_relief_botanical_panel_z(mb, x0 + fw + pad_x, x1 - fw - pad_x, y0 + fw + pad_y, y1 - fw - pad_y,
+    const float bx = std::clamp(0.10f * iw, 0.028f, 0.056f);
+    const float by = std::clamp(0.105f * ih, 0.032f, 0.062f);
+    microprops::append_beveled_mat_aperture_z(mb, ix0, ix1, iy0, iy1, z_face, z_mat_front, dir,
+                                              bx, by, 0.0085f, kWallPlasterFine, 0.95f, 242u);
+    append_relief_botanical_panel_z(mb, ix0 + bx + 0.0085f, ix1 - bx - 0.0085f,
+                                    iy0 + by + 0.0085f, iy1 - by - 0.0085f,
                                     z_face, dir, accent_u_tag, (accent_u_tag > 0.50f) ? 1 : 0);
   }
 }
@@ -302,40 +324,52 @@ inline void append_layered_wall_art_x(ApartmentMeshBuilder& mb, float z0, float 
                                       float x_wall, bool faces_pos_x, float accent_u_tag) {
   using namespace apartment_mat;
   const float dir = faces_pos_x ? 1.0f : -1.0f, fw = 0.028f;
-  const float x_lo = std::min(x_wall, x_wall + dir * 0.032f), x_hi = std::max(x_wall, x_wall + dir * 0.032f);
+  const float x_lo = std::min(x_wall, x_wall + dir * 0.036f), x_hi = std::max(x_wall, x_wall + dir * 0.036f);
   mb.add_box(x_lo, y0, z0, x_hi, y0 + fw, z1, kTurnedOakWood, 0.56f, 232u);
   mb.add_box(x_lo, y1 - fw, z0, x_hi, y1, z1, kTurnedOakWood, 0.56f, 232u);
   mb.add_box(x_lo, y0 + fw, z0, x_hi, y1 - fw, z0 + fw, kTurnedOakWood, 0.56f, 232u);
   mb.add_box(x_lo, y0 + fw, z1 - fw, x_hi, y1 - fw, z1, kTurnedOakWood, 0.56f, 232u);
-  const float xc0 = faces_pos_x ? (x_wall + 0.004f) : (x_wall - 0.015f);
-  const float xc1 = faces_pos_x ? (x_wall + 0.015f) : (x_wall - 0.004f);
+  const float xc0 = faces_pos_x ? (x_wall + 0.004f) : (x_wall - 0.012f);
+  const float xc1 = faces_pos_x ? (x_wall + 0.012f) : (x_wall - 0.004f);
   const float x_face = faces_pos_x ? xc1 : xc0;
-  mb.add_box(xc0, y0 + fw, z0 + fw, xc1, y1 - fw, z1 - fw, kWallPlasterFine, 0.94f, 242u);
-  const float iw = (z1 - z0) - 2.0f * fw, ih = (y1 - y0) - 2.0f * fw;
-  const float pad_z = 0.075f * iw, pad_y = 0.095f * ih;
+  mb.add_box(xc0, y0 + fw, z0 + fw, xc1, y1 - fw, z1 - fw, kWallPlasterFine, 0.92f, 238u);
+  const float xr_lo = std::min(x_face, x_face + dir * 0.014f), xr_hi = std::max(x_face, x_face + dir * 0.014f);
+  mb.add_box(xr_lo, y0 + fw, z0 + fw, xr_hi, y0 + fw + 0.005f, z1 - fw, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(xr_lo, y1 - fw - 0.005f, z0 + fw, xr_hi, y1 - fw, z1 - fw, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(xr_lo, y0 + fw + 0.005f, z0 + fw, xr_hi, y1 - fw - 0.005f, z0 + fw + 0.005f, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(xr_lo, y0 + fw + 0.005f, z1 - fw - 0.005f, xr_hi, y1 - fw - 0.005f, z1 - fw, kDarkAnodizedMetal, 0.26f, 212u);
+  const float iz0 = z0 + fw + 0.005f, iz1 = z1 - fw - 0.005f;
+  const float iy0 = y0 + fw + 0.005f, iy1 = y1 - fw - 0.005f;
+  const float iw = iz1 - iz0, ih = iy1 - iy0;
   const int panels = (iw > 0.72f) ? 2 : 1;
-  const float gap = (panels > 1) ? 0.040f : 0.0f;
-  const float pw = (iw - 2.0f * pad_z - gap * static_cast<float>(panels - 1)) / static_cast<float>(panels);
-  const float xr0 = faces_pos_x ? x_face : (x_face - 0.0045f), xr1 = faces_pos_x ? (x_face + 0.0045f) : x_face;
-  const float xb0 = faces_pos_x ? x_face : (x_face - 0.0085f), xb1 = faces_pos_x ? (x_face + 0.0085f) : x_face;
-  const float xs = x_face + dir * 0.0105f;
+  const float cell_w = iw / static_cast<float>(panels);
+  const float x_mat_front = x_face + dir * 0.0085f;
+  const float xr0 = faces_pos_x ? x_face : (x_face - 0.0040f), xr1 = faces_pos_x ? (x_face + 0.0040f) : x_face;
+  const float xb0 = faces_pos_x ? x_face : (x_face - 0.0075f), xb1 = faces_pos_x ? (x_face + 0.0075f) : x_face;
+  const float xs = x_face + dir * 0.0095f;
   for (int p = 0; p < panels; ++p) {
-    const float pz0 = z0 + fw + pad_z + static_cast<float>(p) * (pw + gap), pz1 = pz0 + pw;
-    const float py0 = y0 + fw + pad_y, py1 = y1 - fw - pad_y;
-    const float cz = 0.5f * (pz0 + pz1), cy = 0.5f * (py0 + py1), ph = py1 - py0, rad = std::min(pw, ph) * 0.22f;
+    const float cz0 = iz0 + static_cast<float>(p) * cell_w, cz1 = cz0 + cell_w;
+    const float bz = std::clamp(0.11f * cell_w, 0.026f, 0.052f);
+    const float by = std::clamp(0.105f * ih, 0.032f, 0.060f);
+    microprops::append_beveled_mat_aperture_x(mb, cz0, cz1, iy0, iy1, x_face, x_mat_front, dir,
+                                              bz, by, 0.0085f, kWallPlasterFine, 0.95f, 242u);
+    const float pz0 = cz0 + bz + 0.0085f, pz1 = cz1 - bz - 0.0085f;
+    const float py0 = iy0 + by + 0.0085f, py1 = iy1 - by - 0.0085f;
+    const float pw = pz1 - pz0, ph = py1 - py0;
+    const float cz = 0.5f * (pz0 + pz1), cy = 0.5f * (py0 + py1), rad = std::min(pw, ph) * 0.22f;
     mb.add_box(xr0, py0, pz0, xr1, py1, pz1, kLinenFabric, 0.84f, 242u);
     mb.add_box(xb0, py0 + 0.08f * ph, pz0 + 0.12f * pw, xb1, cy + 0.08f * ph, pz1 - 0.12f * pw, kLinenFabric, accent_u_tag, 236u);
     mb.add_oval_disc_oriented({x_face, cy + 0.14f * ph, cz + 0.10f * pw}, {0.0f, 0.0f, dir}, {dir, 0.0f, 0.0f},
-                              {0.0f, 1.0f, 0.0f}, 0.0f, 0.004f, 0.009f, rad, rad, 18,
+                              {0.0f, 1.0f, 0.0f}, 0.0f, 0.0035f, 0.0080f, rad, rad, 18,
                               (p == 0) ? kTerracottaPot : kPebbledGymVinyl, (p == 0) ? 0.48f : 0.22f);
     const F3 s0{xs, py0 + 0.12f * ph, cz - 0.14f * pw}, s1{xs, cy + 0.02f * ph, cz}, s2{xs, py1 - 0.16f * ph, cz + 0.14f * pw};
-    mb.add_tapered_tube_path({s0, s1, s2}, {0.0036f, 0.0028f, 0.0018f}, 6, kDarkAnodizedMetal, 0.28f, 232u);
+    mb.add_tapered_tube_path({s0, s1, s2}, {0.0034f, 0.0026f, 0.0018f}, 6, kDarkAnodizedMetal, 0.28f, 232u);
     const float lscale = std::min(pw, ph);
     for (int lf = 0; lf < 4; ++lf) {
       const float frac = 0.28f + 0.18f * static_cast<float>(lf), side = (lf % 2 == 0) ? 1.0f : -1.0f;
       const F3 anc{xs, s0[1] + (s2[1] - s0[1]) * frac, s0[2] + (s2[2] - s0[2]) * frac};
       mb.add_sculpted_botanical_leaf(anc, norm3({0.0f, 0.62f, side * 0.78f}), {dir, 0.0f, 0.0f},
-                                     0.20f * lscale, 0.095f * lscale, 0.003f, 0.003f,
+                                     0.20f * lscale, 0.095f * lscale, 0.0025f, 0.0026f,
                                      kBotanicalLeaf, 0.46f + 0.08f * static_cast<float>(lf % 2), 238u);
     }
   }
@@ -347,30 +381,7 @@ inline void append_layered_wall_art_x(ApartmentMeshBuilder& mb, float z0, float 
 
 inline void append_panel_radiator_z(ApartmentMeshBuilder& mb, float x0, float x1,
                                     float y0, float y1, float z_wall, bool faces_pos_z) {
-  using namespace apartment_mat;
-  const float dir = faces_pos_z ? 1.0f : -1.0f;
-  const float za = z_wall + dir * 0.026f, zb = z_wall + dir * 0.098f;
-  const float z_lo = std::min(za, zb), z_hi = std::max(za, zb), zm = 0.5f * (z_lo + z_hi);
-  for (float bx : {x0 + 0.14f, x1 - 0.14f}) {
-    mb.add_box(bx - 0.014f, y0 + 0.08f, std::min(z_wall, za), bx + 0.014f, y1 - 0.08f, std::max(z_wall, za),
-               kDarkAnodizedMetal, 0.28f, 224u);
-  }
-  mb.add_rounded_box(x0, y0, z_lo, x1, y1 - 0.016f, z_hi, 0.010f, 0.004f, 2, kGlazedPorcelain, 0.94f, 240u);
-  mb.add_box(x0 + 0.006f, y1 - 0.016f, z_lo + 0.006f, x1 - 0.006f, y1, z_hi - 0.006f, kGlazedPorcelain, 0.90f, 236u);
-  const float rf0 = faces_pos_z ? z_hi : (z_lo - 0.010f), rf1 = faces_pos_z ? (z_hi + 0.010f) : z_lo;
-  const int ribs = std::max(6, static_cast<int>((x1 - x0 - 0.06f) / 0.065f));
-  const float step = (x1 - x0 - 0.06f) / static_cast<float>(ribs);
-  for (int i = 0; i <= ribs; ++i) {
-    const float rx = x0 + 0.03f + static_cast<float>(i) * step;
-    mb.add_box(rx - 0.014f, y0 + 0.022f, rf0, rx + 0.014f, y1 - 0.026f, rf1, kGlazedPorcelain, 0.96f, 244u);
-  }
-  mb.add_tube_path({{x1, y1 - 0.065f, zm}, {x1 + 0.055f, y1 - 0.065f, zm}}, 0.011f, 8, kBrushedChromeBrass, 0.78f, 242u);
-  mb.add_lathe_oriented({x1 + 0.055f, y1 - 0.065f, zm}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
-                        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.018f, 0.018f}, {0.058f, 0.020f, 0.020f},
-                         {0.064f, 0.015f, 0.015f}, {0.064f, 0.0f, 0.0f}}, 14, kGlazedPorcelain, 0.94f, 244u);
-  for (float px : {x1 - 0.05f, x1 + 0.025f}) {
-    mb.add_vertical_frustum(px, zm, kApartmentFloorSurfaceY, y0 + 0.02f, 0.008f, 0.008f, 8, kBrushedChromeBrass, 0.76f, 236u);
-  }
+  microprops::append_upgraded_panel_radiator_z(mb, x0, x1, y0, y1, z_wall, faces_pos_z);
 }
 
 inline void append_switch_plate_z(ApartmentMeshBuilder& mb, float cx, float cy, float z_wall, bool faces_pos_z) {
@@ -512,26 +523,36 @@ inline void append_kitchen_oven_and_props(ApartmentMeshBuilder& mb) {
   botanical::append_lush_kitchen_herb_pot(mb, 9.56f, cy, 2.46f, 0.96f, kTerracottaPot, true);
 }
 
-// Framed architectural elevation print (oak frame, ivory mat, facade elevation linework & brass datum)
+// Framed architectural elevation print (deep oak frame, beveled museum mat, facade linework & brass datum)
 inline void append_arch_elevation_print_z(ApartmentMeshBuilder& mb, float x0, float x1, float y0, float y1,
                                           float z_wall, bool faces_pos_z, int variant) {
   using namespace apartment_mat;
   const float dir = faces_pos_z ? 1.0f : -1.0f, fw = 0.026f;
-  const float z_lo = std::min(z_wall, z_wall + dir * 0.030f), z_hi = std::max(z_wall, z_wall + dir * 0.030f);
+  const float z_lo = std::min(z_wall, z_wall + dir * 0.036f), z_hi = std::max(z_wall, z_wall + dir * 0.036f);
   mb.add_box(x0, y0, z_lo, x1, y0 + fw, z_hi, kTurnedOakWood, 0.54f, 232u);
   mb.add_box(x0, y1 - fw, z_lo, x1, y1, z_hi, kTurnedOakWood, 0.54f, 232u);
   mb.add_box(x0, y0 + fw, z_lo, x0 + fw, y1 - fw, z_hi, kTurnedOakWood, 0.54f, 232u);
   mb.add_box(x1 - fw, y0 + fw, z_lo, x1, y1 - fw, z_hi, kTurnedOakWood, 0.54f, 232u);
-  const float zc0 = faces_pos_z ? (z_wall + 0.004f) : (z_wall - 0.014f);
-  const float zc1 = faces_pos_z ? (z_wall + 0.014f) : (z_wall - 0.004f);
+  const float zc0 = faces_pos_z ? (z_wall + 0.004f) : (z_wall - 0.012f);
+  const float zc1 = faces_pos_z ? (z_wall + 0.012f) : (z_wall - 0.004f);
   const float zf = faces_pos_z ? zc1 : zc0;
-  mb.add_box(x0 + fw, y0 + fw, zc0, x1 - fw, y1 - fw, zc1, kWallPlasterFine, 0.94f, 242u);
-  const float iw = (x1 - x0) - 2.0f * fw, ih = (y1 - y0) - 2.0f * fw;
-  const float px0 = x0 + fw + 0.10f * iw, px1 = x1 - fw - 0.10f * iw;
-  const float py0 = y0 + fw + 0.12f * ih, py1 = y1 - fw - 0.12f * ih;
+  mb.add_box(x0 + fw, y0 + fw, zc0, x1 - fw, y1 - fw, zc1, kWallPlasterFine, 0.92f, 238u);
+  const float zr0 = std::min(zf, zf + dir * 0.014f), zr1 = std::max(zf, zf + dir * 0.014f);
+  mb.add_box(x0 + fw, y0 + fw, zr0, x1 - fw, y0 + fw + 0.005f, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(x0 + fw, y1 - fw - 0.005f, zr0, x1 - fw, y1 - fw, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(x0 + fw, y0 + fw + 0.005f, zr0, x0 + fw + 0.005f, y1 - fw - 0.005f, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  mb.add_box(x1 - fw - 0.005f, y0 + fw + 0.005f, zr0, x1 - fw, y1 - fw - 0.005f, zr1, kDarkAnodizedMetal, 0.26f, 212u);
+  const float ix0 = x0 + fw + 0.005f, ix1 = x1 - fw - 0.005f;
+  const float iy0 = y0 + fw + 0.005f, iy1 = y1 - fw - 0.005f;
+  const float iw = ix1 - ix0, ih = iy1 - iy0;
+  const float bx = 0.095f * iw, by = 0.115f * ih, bev = 0.0085f;
+  microprops::append_beveled_mat_aperture_z(mb, ix0, ix1, iy0, iy1, zf, zf + dir * bev, dir,
+                                            bx, by, bev, kWallPlasterFine, 0.95f, 242u);
+  const float px0 = ix0 + bx + bev, px1 = ix1 - bx - bev;
+  const float py0 = iy0 + by + bev, py1 = iy1 - by - bev;
   const float pw = px1 - px0, ph = py1 - py0;
-  const float za0 = std::min(zf, zf + dir * 0.0045f), za1 = std::max(zf, zf + dir * 0.0045f);
-  const float zb0 = std::min(zf, zf + dir * 0.0085f), zb1 = std::max(zf, zf + dir * 0.0085f);
+  const float za0 = std::min(zf, zf + dir * 0.0038f), za1 = std::max(zf, zf + dir * 0.0038f);
+  const float zb0 = std::min(zf, zf + dir * 0.0072f), zb1 = std::max(zf, zf + dir * 0.0072f);
   mb.add_box(px0, py0, za0, px1, py1, za1, kLinenFabric, 0.86f, 242u);
   // Subtle blueprint-slate sky / wash band + terracotta architectural roof & facade blocks
   mb.add_box(px0 + 0.06f * pw, py0 + 0.52f * ph, zb0, px1 - 0.06f * pw, py1 - 0.08f * ph, zb1,
@@ -541,8 +562,8 @@ inline void append_arch_elevation_print_z(ApartmentMeshBuilder& mb, float x0, fl
   mb.add_box(px0 + 0.54f * pw, py0 + 0.18f * ph, zb0, px1 - 0.12f * pw, py0 + 0.48f * ph, zb1,
              kTerracottaPot, 0.48f, 236u);
   // Crisp structural drafting datum & vertical grid mullions
-  const float zl0 = std::min(zf + dir * 0.008f, zf + dir * 0.0115f);
-  const float zl1 = std::max(zf + dir * 0.008f, zf + dir * 0.0115f);
+  const float zl0 = std::min(zf + dir * 0.0068f, zf + dir * 0.0102f);
+  const float zl1 = std::max(zf + dir * 0.0068f, zf + dir * 0.0102f);
   mb.add_box(px0 + 0.05f * pw, py0 + 0.17f * ph, zl0, px1 - 0.05f * pw, py0 + 0.19f * ph, zl1,
              kBrushedChromeBrass, 0.24f, 244u);
   for (int m = 0; m < 3; ++m) {
@@ -666,6 +687,8 @@ inline void append_wanddurchbruch_and_twin_shell(ApartmentMeshBuilder& mb) {
   add_twin_window_z(mb, 11.40f, 15.80f, 0.80f, 2.46f, 0.0f, wt, 2, true);
   mb.add_box(15.80f, fy, 0.0f, x_max, cy, wt, kWallPlasterFine, 0.88f, 234u);
   mb.add_tube_path({{11.12f, 2.62f, 0.205f}, {16.08f, 2.62f, 0.205f}}, 0.010f, 10, kDarkAnodizedMetal, 0.26f, 230u);
+  mb.add_ellipsoid({11.106f, 2.62f, 0.205f}, 0.018f, 0.018f, 0.018f, 6, 10, kBrushedChromeBrass, 0.24f, 238u);
+  mb.add_ellipsoid({16.094f, 2.62f, 0.205f}, 0.018f, 0.018f, 0.018f, 6, 10, kBrushedChromeBrass, 0.24f, 238u);
   for (float bx : {11.24f, 13.60f, 15.96f}) mb.add_tube_path({{bx, 2.62f, wt}, {bx, 2.62f, 0.205f}}, 0.007f, 8, kBrushedChromeBrass, 0.24f, 234u);
   mb.add_pleated_curtain(11.14f, 0.205f, 11.62f, 0.205f, fy + 0.012f, 2.60f, 4, 0.026f, 0.011f, kLinenFabric, 0.84f, 238u);
   mb.add_pleated_curtain(15.58f, 0.205f, 16.06f, 0.205f, fy + 0.012f, 2.60f, 4, 0.026f, 0.011f, kLinenFabric, 0.84f, 238u);
@@ -704,6 +727,9 @@ inline void append_wanddurchbruch_and_twin_shell(ApartmentMeshBuilder& mb) {
   add_twin_window_z(mb, 13.60f, 16.00f, 0.84f, 2.44f, 7.50f - wt, 7.50f, 1, false);
   mb.add_box(16.00f, fy, 7.50f - wt, x_max - wt, cy, 7.50f, kWallPlasterFine, 0.88f, 234u);
   mb.add_tube_path({{13.32f, 2.62f, 7.295f}, {16.28f, 2.62f, 7.295f}}, 0.010f, 10, kDarkAnodizedMetal, 0.26f, 230u);
+  mb.add_ellipsoid({13.306f, 2.62f, 7.295f}, 0.018f, 0.018f, 0.018f, 6, 10, kBrushedChromeBrass, 0.24f, 238u);
+  mb.add_ellipsoid({16.294f, 2.62f, 7.295f}, 0.018f, 0.018f, 0.018f, 6, 10, kBrushedChromeBrass, 0.24f, 238u);
+  for (float bx : {13.44f, 14.80f, 16.16f}) mb.add_tube_path({{bx, 2.62f, 7.50f - wt}, {bx, 2.62f, 7.295f}}, 0.007f, 8, kBrushedChromeBrass, 0.24f, 234u);
   mb.add_pleated_curtain(13.34f, 7.295f, 13.76f, 7.295f, fy + 0.012f, 2.60f, 3, 0.024f, 0.010f, kLinenFabric, 0.84f, 238u);
   mb.add_pleated_curtain(15.84f, 7.295f, 16.26f, 7.295f, fy + 0.012f, 2.60f, 3, 0.024f, 0.010f, kLinenFabric, 0.84f, 238u);
 
@@ -803,11 +829,9 @@ inline void append_twin_wing_furniture(ApartmentMeshBuilder& mb) {
   mb.add_rounded_box(12.88f, dy, 0.64f, 13.16f, dy + 0.042f, 0.86f, 0.006f, 0.002f, 2, kPebbledGymVinyl, 0.18f, 236u);
   mb.add_rounded_box(12.90f, dy + 0.042f, 0.66f, 13.14f, dy + 0.076f, 0.84f, 0.005f, 0.002f, 2, kTerracottaPot, 0.50f, 238u);
   mb.add_rounded_box(12.92f, dy + 0.076f, 0.68f, 13.12f, dy + 0.102f, 0.82f, 0.005f, 0.002f, 2, kLinenFabric, 0.42f, 240u);
-  mb.add_box(13.24f, dy, 0.72f, 13.66f, dy + 0.010f, 0.98f, kPebbledGymVinyl, 0.20f, 232u);
-  mb.add_box(13.25f, dy + 0.010f, 0.73f, 13.445f, dy + 0.022f, 0.97f, kWallPlasterFine, 0.94f, 244u);
-  mb.add_box(13.455f, dy + 0.010f, 0.73f, 13.65f, dy + 0.022f, 0.97f, kWallPlasterFine, 0.94f, 244u);
-  mb.add_box(13.28f, dy + 0.022f, 0.77f, 13.42f, dy + 0.0245f, 0.91f, kDarkAnodizedMetal, 0.28f, 230u);
-  mb.add_box(13.48f, dy + 0.022f, 0.78f, 13.61f, dy + 0.0245f, 0.89f, kTerracottaPot, 0.52f, 238u);
+  // Sculpted open hardcover architectural sketchbook with curved gull-wing pages & brass fountain pen
+  microprops::append_open_hardcover_book_with_pen(
+      mb, 13.45f, dy, 0.85f, 0.42f, 0.26f, -0.05f, kPebbledGymVinyl, 0.20f, true, true);
   mb.add_rounded_box(13.76f, dy, 0.84f, 13.98f, dy + 0.008f, 1.12f, 0.008f, 0.002f, 2, kTurnedOakWood, 0.44f, 236u);
   mb.add_box(13.78f, dy + 0.008f, 0.86f, 13.96f, dy + 0.012f, 1.10f, kWallPlasterFine, 0.96f, 244u);
   mb.add_box(13.83f, dy + 0.012f, 0.845f, 13.91f, dy + 0.022f, 0.875f, kBrushedChromeBrass, 0.72f, 244u);
@@ -819,18 +843,8 @@ inline void append_twin_wing_furniture(ApartmentMeshBuilder& mb) {
   mb.add_tube_path({{14.10f, dy + 0.014f, 0.67f}, {14.27f, dy + 0.014f, 0.68f}}, 0.0045f, 8, kBrushedChromeBrass, 0.82f, 246u);
   mb.add_tube_path({{14.10f, dy + 0.014f, 0.72f}, {14.28f, dy + 0.014f, 0.73f}}, 0.0040f, 8, kBrushedChromeBrass, 0.82f, 246u);
   mb.add_vertical_frustum(14.33f, 0.77f, dy + 0.008f, dy + 0.056f, 0.028f, 0.028f, 16, kLinenFabric, 0.90f, 244u);
-  // Warm porcelain coffee mug on turned oak coaster (`14.56, 1.04`) & lush tabletop desk plant (`14.96, 1.03`)
-  mb.add_vertical_frustum(14.56f, 1.04f, dy, dy + 0.007f, 0.052f, 0.050f, 18, kTurnedOakWood, 0.42f, 232u);
-  mb.add_elliptical_lathe_closed(
-      14.56f, 1.04f,
-      {{dy + 0.007f, 0.0f, 0.0f}, {dy + 0.007f, 0.036f, 0.036f}, {dy + 0.052f, 0.041f, 0.041f},
-       {dy + 0.095f, 0.040f, 0.040f}, {dy + 0.095f, 0.034f, 0.034f}, {dy + 0.018f, 0.032f, 0.032f},
-       {dy + 0.018f, 0.0f, 0.0f}},
-      18, kGlazedPorcelain, 0.86f, 244u);
-  mb.add_vertical_frustum(14.56f, 1.04f, dy + 0.072f, dy + 0.078f, 0.033f, 0.033f, 14, kTurnedOakWood, 0.08f, 200u);
-  mb.add_tube_path({{14.596f, dy + 0.076f, 1.055f}, {14.618f, dy + 0.070f, 1.064f},
-                    {14.618f, dy + 0.036f, 1.064f}, {14.596f, dy + 0.030f, 1.055f}},
-                   0.0055f, 8, kGlazedPorcelain, 0.86f, 240u);
+  // Warm porcelain coffee mug with concave coffee meniscus on turned oak coaster (`14.56, 1.04`) & desk plant
+  microprops::append_coffee_mug_with_meniscus(mb, 14.56f, dy, 1.04f, 0.86f, 0.42f, true);
   botanical::append_lush_monstera_ficus_plant(mb, 14.96f, dy, 1.03f, 0.40f, false, kTerracottaPot);
   // BaunaMesh Union transceiver radio console with glowing amber readout, dials & whip antenna
   mb.add_rounded_box(14.54f, dy, 0.54f, 15.02f, dy + 0.145f, 0.80f, 0.012f, 0.005f, 2, kDarkAnodizedMetal, 0.30f, 232u);
@@ -1003,6 +1017,7 @@ inline void append_twin_wing_furniture(ApartmentMeshBuilder& mb) {
       {0.535f, 0.046f, 0.046f}, {0.529f, 0.026f, 0.026f}, {0.529f, 0.0f, 0.0f}}, 16, kGlazedPorcelain, 0.88f, 242u);
   mb.add_elliptical_lathe_closed(11.88f, 0.67f, {{0.530f, 0.0f, 0.0f}, {0.530f, 0.023f, 0.023f}, {0.565f, 0.034f, 0.034f},
       {0.590f, 0.036f, 0.036f}, {0.590f, 0.031f, 0.031f}, {0.540f, 0.021f, 0.021f}, {0.540f, 0.0f, 0.0f}}, 16, kGlazedPorcelain, 0.90f, 244u);
+  microprops::append_teacup_liquid_meniscus(mb, 11.88f, 0.530f, 0.67f);
   mb.add_vertical_frustum(10.52f, 0.62f, fy + 0.010f, fy + 0.045f, 0.145f, 0.132f, 18, kBrushedChromeBrass, 0.24f, 238u);
   mb.add_tube_path({{10.52f, fy + 0.045f, 0.62f}, {10.52f, 1.56f, 0.62f}, {10.60f, 1.72f, 0.70f}, {10.72f, 1.66f, 0.80f}},
                    0.011f, 10, kBrushedChromeBrass, 0.24f, 242u);

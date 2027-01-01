@@ -12,6 +12,7 @@
  */
 #include "scene/apartment_decor_details.h"
 #include "scene/apartment_botanical_props.h"
+#include "scene/apartment_interior_microprops.h"
 #include "scene/apartment_twin_wing.h"
 
 #include <algorithm>
@@ -104,18 +105,7 @@ void add_scandinavian_chair(ApartmentMeshBuilder& mb, float cx, float cz, float 
 
 void add_ceramic_mug(ApartmentMeshBuilder& mb, float cx, float y0, float cz,
                      float u_tag, float handle_yaw_rad) {
-  mb.add_elliptical_lathe_closed(
-      cx, cz,
-      {{y0, 0.0f, 0.0f}, {y0, 0.036f, 0.036f}, {y0 + 0.045f, 0.040f, 0.040f},
-       {y0 + 0.088f, 0.039f, 0.039f}, {y0 + 0.088f, 0.034f, 0.034f},
-       {y0 + 0.010f, 0.032f, 0.032f}, {y0 + 0.010f, 0.0f, 0.0f}},
-      16, apartment_mat::kGlazedPorcelain, u_tag, 242u);
-  const float dx = std::cos(handle_yaw_rad), dz = std::sin(handle_yaw_rad);
-  mb.add_tube_path({{cx + 0.037f * dx, y0 + 0.070f, cz + 0.037f * dz},
-                    {cx + 0.060f * dx, y0 + 0.064f, cz + 0.060f * dz},
-                    {cx + 0.060f * dx, y0 + 0.028f, cz + 0.060f * dz},
-                    {cx + 0.037f * dx, y0 + 0.022f, cz + 0.037f * dz}},
-                   0.0055f, 8, apartment_mat::kGlazedPorcelain, u_tag, 238u);
+  microprops::append_coffee_mug_with_meniscus(mb, cx, y0, cz, u_tag, handle_yaw_rad, false);
 }
 
 void add_ceramic_teacup(ApartmentMeshBuilder& mb, float cx, float y0, float cz, float handle_yaw_rad) {
@@ -129,6 +119,7 @@ void add_ceramic_teacup(ApartmentMeshBuilder& mb, float cx, float y0, float cz, 
   mb.add_tube_path({{cx + 0.035f * dx, yc + 0.050f, cz + 0.035f * dz}, {cx + 0.052f * dx, yc + 0.044f, cz + 0.052f * dz},
       {cx + 0.050f * dx, yc + 0.022f, cz + 0.050f * dz}, {cx + 0.031f * dx, yc + 0.018f, cz + 0.031f * dz}},
       0.0045f, 8, apartment_mat::kGlazedPorcelain, 0.90f, 240u);
+  microprops::append_teacup_liquid_meniscus(mb, cx, yc, cz);
 }
 
 void add_bedside_lamp(ApartmentMeshBuilder& mb, float cx, float y0, float cz, float base_u) {
@@ -785,37 +776,8 @@ void ApartmentMeshBuilder::add_plump_cushion(const F3& center, float hx, float h
 void ApartmentMeshBuilder::add_pleated_curtain(float x0, float z0, float x1, float z1,
                                                float y_bot, float y_top, int pleat_count, float pleat_amp,
                                                float thickness, uint8_t mat_id, float u_tag, uint8_t ao) {
-  const float dx = x1 - x0, dz = z1 - z0;
-  const float span = std::hypot(dx, dz);
-  if (span < 0.05f || y_top <= y_bot + 0.05f || pleat_count < 1) return;
-  const F3 dir{dx / span, 0.0f, dz / span};
-  const F3 nrm_xz{-dir[2], 0.0f, dir[0]};
-  const int nu = pleat_count * 6 + 1;
-  const int nv = 6;
-  const float half_t = std::max(0.004f, 0.5f * thickness);
-
-  std::vector<F3> p_front(static_cast<size_t>(nu * nv));
-  std::vector<F3> p_back(static_cast<size_t>(nu * nv));
-  for (int iv = 0; iv < nv; ++iv) {
-    const float v = static_cast<float>(iv) / static_cast<float>(nv - 1);
-    const float y = y_bot + (y_top - y_bot) * v;
-    const float flare = 1.0f + 0.22f * (1.0f - v);
-    const float amp = pleat_amp * flare;
-    const float omega = kTwoPi * static_cast<float>(pleat_count);
-    for (int iu = 0; iu < nu; ++iu) {
-      const float u = static_cast<float>(iu) / static_cast<float>(nu - 1);
-      const float w = amp * std::sin(omega * u);
-      const float dw_ds = (amp * omega / span) * std::cos(omega * u);
-      const F3 tang = norm3(add3(dir, mul3(nrm_xz, dw_ds)), dir);
-      const F3 surf_n{-tang[2], 0.0f, tang[0]};
-      const F3 base{x0 + dx * u + nrm_xz[0] * w, y, z0 + dz * u + nrm_xz[2] * w};
-      const size_t idx = static_cast<size_t>(iv * nu + iu);
-      p_front[idx] = add3(base, mul3(surf_n, half_t));
-      p_back[idx] = sub3(base, mul3(surf_n, half_t));
-    }
-  }
-
-  emit_two_sided_grid_shell(*this, nu, nv, p_front, p_back, mat_id, u_tag, ao, ao, true);
+  microprops::append_sculpted_pleated_curtain(*this, x0, z0, x1, z1, y_bot, y_top,
+                                              pleat_count, pleat_amp, thickness, mat_id, u_tag, ao);
 }
 
 void ApartmentMeshBuilder::add_sculpted_botanical_leaf(const F3& stem_tip, const F3& leaf_dir, const F3& leaf_up,
@@ -897,26 +859,8 @@ void append_living_studio_furniture_details(ApartmentMeshBuilder& mb) {
   add_reclined_pillow(mb, {0.58f, 0.565f, 1.49f}, 0.185f, 0.044f, 0.165f, 0.52f, 0.26f, 0.024f, 0.018f, 0.016f, kLinenFabric, 0.65f, 238u);
   add_reclined_pillow(mb, {0.57f, 0.565f, 2.79f}, 0.185f, 0.044f, 0.165f, -0.55f, 0.26f, 0.024f, 0.018f, 0.016f, kLinenFabric, 0.24f, 238u);
   add_reclined_pillow(mb, {0.63f, 0.520f, 2.52f}, 0.165f, 0.036f, 0.115f, -0.28f, 0.30f, 0.020f, 0.015f, 0.012f, kLinenFabric, 0.65f, 238u);
-  // Neatly draped folded linen throw blanket wrapping smoothly over the south armrest
-  add_draped_cloth_shell(mb, 8, 16, [](float u, float v) -> std::pair<F3, float> {
-    const float x = 0.48f + 0.42f * u;
-    const float wave = 0.005f * std::sin(u * 3.0f * kPi) * std::sin(v * kPi);
-    float y = 0.618f, z = 3.07f;
-    if (v < 0.25f) {
-      const float s = v / 0.25f;
-      z = 2.978f + 0.014f * s * s;
-      y = 0.455f + 0.162f * s;
-    } else if (v <= 0.56f) {
-      const float s = (v - 0.25f) / 0.31f;
-      z = 2.992f + 0.164f * s;
-      y = 0.617f + 0.014f * std::sin(s * kPi);
-    } else {
-      const float s = (v - 0.56f) / 0.44f;
-      z = 3.156f + 0.020f * std::sin(std::min(1.0f, s * 1.4f) * kHalfPi) + wave;
-      y = 0.617f - 0.330f * s;
-    }
-    return {{x, y + 0.003f * std::sin(u * 2.0f * kPi), z}, 0.010f};
-  }, apartment_mat::kLinenFabric, 0.26f, 238u);
+  // Plush double-folded chunky knitted throw blanket with fringe tassels draped over south armrest
+  microprops::append_knitted_armrest_throw(mb, 0.44f, 0.94f, 0.605f, 2.99f, 3.15f, 0.34f, 0.16f, 0.78f);
 
   // 3. Low oval Scandinavian oak coffee table (x = 1.66..2.06, z = 1.54..2.50, top y = 0.42 m)
   const float tcx = 1.86f, tcz = 2.02f;
@@ -1281,6 +1225,10 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
        {ty + 0.112f, 0.0365f, 0.0365f}, {ty + 0.056f, 0.0335f, 0.0335f}, {ty + 0.008f, 0.0305f, 0.0305f},
        {ty + 0.008f, 0.0f, 0.0f}},
       24, apartment_mat::kClearArchGlass, 0.50f, 248u);
+  // Open hardcover morning sketchbook with curved pages & brass fountain pen on SE dining corner
+  microprops::append_open_hardcover_book_with_pen(
+      mb, 9.36f + dtx, ty, 3.87f, 0.23f, 0.16f, -0.34f,
+      apartment_mat::kPebbledGymVinyl, 0.18f, true, true);
 }
 
 // ============================================================================
@@ -1325,11 +1273,11 @@ void append_bedroom_furniture_details(ApartmentMeshBuilder& mb) {
       20, apartment_mat::kBrushedChromeBrass, 0.24f, 244u);
   mb.add_oval_ring_oriented({0.596f, 0.549f, 4.820f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
       0.0f, -0.0025f, 0.0025f, 0.011f, 0.011f, 0.008f, 0.008f, 14, apartment_mat::kBrushedChromeBrass, 0.24f);
-  // Small linen-bound hardcover book with cream page block on left (South) nightstand (`0` clipping with lamp!)
-  mb.add_rounded_box(0.510f, 0.540f, 6.912f, 0.654f, 0.544f, 7.038f, 0.005f, 0.0015f, 2, apartment_mat::kLinenFabric, 0.45f, 238u);
-  mb.add_rounded_box(0.518f, 0.544f, 6.918f, 0.648f, 0.559f, 7.032f, 0.004f, 0.0015f, 2, apartment_mat::kWallPlasterFine, 0.94f, 242u);
-  mb.add_rounded_box(0.510f, 0.559f, 6.912f, 0.654f, 0.563f, 7.038f, 0.005f, 0.0015f, 2, apartment_mat::kLinenFabric, 0.45f, 240u);
-  mb.add_box(0.510f, 0.542f, 6.914f, 0.518f, 0.561f, 7.036f, apartment_mat::kLinenFabric, 0.45f, 236u);
+  // Open bedside hardcover novel with arched pages & brass pen + morning coffee mug on South nightstand
+  microprops::append_open_hardcover_book_with_pen(
+      mb, 0.585f, 0.540f, 6.985f, 0.176f, 0.132f, 0.18f,
+      apartment_mat::kLinenFabric, 0.45f, true, false);
+  microprops::append_coffee_mug_with_meniscus(mb, 0.605f, 0.540f, 7.220f, 0.86f, -0.65f, true);
 
   // 4. Walk-In Open Oak Wardrobe (x = 4.64..5.32, z = 5.45..7.32) with hanging garments & woven baskets
   mb.add_rounded_box(4.64f, fy, 5.45f, 5.32f, 2.18f, 5.50f, 0.010f, 0.004f, 2, apartment_mat::kTurnedOakWood, 0.58f, 232u);
@@ -1377,10 +1325,12 @@ void append_bedroom_furniture_details(ApartmentMeshBuilder& mb) {
   mb.add_plump_cushion({3.20f, 0.50f, 7.06f}, 0.14f, 0.07f, 0.14f, 0.4f, 0.1f,
                        2.2f, 2.0f, 0.0f, 6, 12, apartment_mat::kLinenFabric, 0.72f, 236u);
 
-  // 6. Framed minimalist Nordic gallery art on South & North bedroom walls + sculpted ceramic shelf plant
+  // 6. Framed minimalist Nordic gallery art on South & North bedroom walls + indoor botanical plants
   append_framed_wall_art_z(mb, 1.65f, 2.75f, 1.32f, 2.02f, 7.358f, false, 0.58f);
   append_framed_wall_art_z(mb, 1.85f, 2.85f, 1.36f, 1.98f, 4.562f, true, 0.46f);
   append_sculpted_potted_plant(mb, 4.94f, 1.86f, 6.84f, 0.34f, false, apartment_mat::kGlazedPorcelain);
+  // Lush potted indoor Monstera/Ficus beside North nightstand & sunlit bed (100% clear of bed, wall & rug edge)
+  append_sculpted_potted_plant(mb, 1.08f, fy + 0.010f, 4.925f, 0.66f, false, apartment_mat::kTerracottaPot);
 }
 
 }  // namespace bs::scene::detail

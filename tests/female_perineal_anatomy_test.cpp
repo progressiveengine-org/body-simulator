@@ -481,19 +481,57 @@ int main() {
         }
         BS_CHECK(min_hg_m * 1000.0f >= 0.45f, "ClitoralHood must maintain >= 0.45 mm positive clearance over ClitoralGlans");
         BS_CHECK(hood_has_skin && hood_has_muc, "ClitoralHood must transition smoothly from anterior commissural skin to LipMucosa");
+        // Verify visible dorsal ClitoralHood crest stays unified LipMucosa (no isolated pale skin sticker!)
+        const auto hs_dorsal = perineal_sculpt::eval_clitoral_hood_sample(
+            0.5f, 0.25f, 0.19f, 0.30f, 0.44f, 0.003f, 0.0052f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f);
+        BS_CHECK(hs_dorsal.muc_w >= 0.95f,
+                 "Visible dorsal ClitoralHood dome must remain unified LipMucosa without an isolated skin patch");
         BS_CHECK(sp_hood->bounds_min[1] > sp_maj->bounds_min[1] + 0.002f,
                  "ClitoralHood must remain nestled inside anterior LabiaMajora crowns (never jutting above majora)");
         const float hood_w_mm = (sp_hood->bounds_max[0] - sp_hood->bounds_min[0]) * 1000.0f;
         BS_CHECK(hood_w_mm > 4.0f && hood_w_mm <= 7.8f,
                  "ClitoralHood must be a slim delicate inverted-U/teardrop fold (<= 7.8 mm wide, not an oversized shield)");
 
-        // Verify softened lower-profile LabiaMajora protrusion, wide feathered lateral apron & softened medial AO
+        // Verify softened lower-profile LabiaMajora protrusion, wide C2 feathered lateral apron & open AO
         uint8_t maj_ao_min = 255u;
         for (uint32_t i = 0u; i < sp_maj->vertex_count; ++i) {
           maj_ao_min = std::min(maj_ao_min, bdef.mesh.vertex_ao[sp_maj->vertex_offset + i]);
         }
-        BS_CHECK(sp_maj->bounds_min[1] >= 0.8110f && sp_maj->bounds_max[0] >= 0.0245f && maj_ao_min >= 170u,
+        BS_CHECK(sp_maj->bounds_min[1] >= 0.8110f && sp_maj->bounds_max[0] >= 0.0280f && maj_ao_min >= 195u,
                  "LabiaMajora must maintain soft lower-profile protrusion, wide feathered apron & open medial AO");
+
+        // Verify luminous non-murky AO (>= 224) across exposed mucosal surfaces (hood, vestibule, fourchette, meatus)
+        uint8_t vest_ao_min = 255u, hood_ao_min = 255u, four_ao_min = 255u, meat_ao_min = 255u;
+        for (uint32_t i = 0u; i < sp_vest->vertex_count; ++i) {
+          vest_ao_min = std::min(vest_ao_min, bdef.mesh.vertex_ao[sp_vest->vertex_offset + i]);
+        }
+        for (uint32_t i = 0u; i < sp_hood->vertex_count; ++i) {
+          hood_ao_min = std::min(hood_ao_min, bdef.mesh.vertex_ao[sp_hood->vertex_offset + i]);
+        }
+        for (uint32_t i = 0u; i < sp_four->vertex_count; ++i) {
+          four_ao_min = std::min(four_ao_min, bdef.mesh.vertex_ao[sp_four->vertex_offset + i]);
+        }
+        for (uint32_t i = 0u; i < sp_meat->vertex_count; ++i) {
+          meat_ao_min = std::min(meat_ao_min, bdef.mesh.vertex_ao[sp_meat->vertex_offset + i]);
+        }
+        BS_CHECK(vest_ao_min >= 224u && hood_ao_min >= 224u && four_ao_min >= 224u && meat_ao_min >= 224u,
+                 "Exposed vestibular and labial mucosa AO must stay >= 224 to prevent murky dark cavity shading");
+
+        // Verify parted macro squat keeps LabiaMinora cleanly framed inside LabiaMajora (zero lateral clipping)
+        FemalePerinealOptions macro_sq = def23;
+        macro_sq.age_years = 22.0f;
+        macro_sq.labial_parting_01 = 0.38f;
+        macro_sq.thigh_abduction_01 = 0.80f;
+        const auto bmac = build_female_external_perineal_anatomy(macro_sq);
+        const auto amac = audit_female_perineal_anatomy(bmac);
+        const PerinealSubRegionSpan *mac_maj_l = nullptr, *mac_min_l = nullptr;
+        for (const auto& sp : bmac.subregions) {
+          if (sp.region == PerinealSubRegion::LabiaMajoraL) mac_maj_l = &sp;
+          if (sp.region == PerinealSubRegion::LabiaMinoraL) mac_min_l = &sp;
+        }
+        BS_CHECK(amac.valid && mac_maj_l && mac_min_l &&
+                     mac_min_l->bounds_max[0] < mac_maj_l->bounds_min[0] + 0.0040f,
+                 "Parted macro squat must remain audit-clean with LabiaMinora framed cleanly inside LabiaMajora");
 
         // Verify continuous `kTileTorso` groin UVs (`u in [0.06..0.16], v in [0.674..0.700]`) across cutaneous skin
         BS_CHECK(bdef.mesh.vertex_uv.size() == bdef.total_vertices * 2u,
