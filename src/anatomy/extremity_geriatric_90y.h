@@ -95,7 +95,7 @@ inline float apply_geriatric_90y_extremities(
     if (is_cuff_v[i] || atlas.digit_id[i] != 0u) continue;
     const uint8_t pid = std::min<uint8_t>(atlas.part_id[i], 3u);
     const bool is_hand = (pid <= 1u), is_left = (pid == 0u || pid == 2u);
-    const float w_cuff = is_hand ? g_smooth01(0.015f * h_scale, 0.046f * h_scale, cuff_dist[i])
+    const float w_cuff = is_hand ? g_smooth01(0.020f * h_scale, 0.052f * h_scale, cuff_dist[i])
                                  : g_smooth01(0.020f * h_scale, 0.056f * h_scale, cuff_dist[i]);
     if (w_cuff < 1e-4f) continue;
 
@@ -105,32 +105,32 @@ inline float apply_geriatric_90y_extremities(
       const float sy = std::max(0.03f, pmax[pid].y - pmin[pid].y), sz = std::max(0.03f, pmax[pid].z - pmin[pid].z);
       const float uy = g_clamp01((pmax[pid].y - pts[i].y) / sy), uz = g_clamp01((pts[i].z - pmin[pid].z) / sz);
       const float dors_w = g_smooth01(0.22f, 0.78f, nrm[i].x * sx), palm_w = g_smooth01(0.24f, 0.78f, -nrm[i].x * sx);
-      const float body_y = g_smooth01(0.14f, 0.34f, uy) * (1.0f - g_smooth01(0.84f, 0.98f, uy));
+      const float body_y = g_smooth01(0.18f, 0.36f, uy) * (1.0f - g_smooth01(0.84f, 0.98f, uy));
 
       if (dors_w > 0.01f && body_y > 0.01f) {
-        // 4 converging dorsal Extensor Digitorum tendon rays + deep intermetacarpal & 1st DI gutters
+        // 4 taut converging dorsal Extensor Digitorum tendon rays + deep intermetacarpal & 1st DI hollows (#00/#21)
         constexpr float kWristUz[4] = {0.36f, 0.45f, 0.54f, 0.63f};
         constexpr float kMcpUz[4] = {0.19f, 0.39f, 0.59f, 0.79f};
         float tend_max = 0.0f;
         for (int k = 0; k < 4; ++k) {
-          tend_max = std::max(tend_max, std::exp(-g_sqr((uz - (kWristUz[k] + (kMcpUz[k] - kWristUz[k]) * uy)) / 0.036f)));
+          tend_max = std::max(tend_max, std::exp(-g_sqr((uz - (kWristUz[k] + (kMcpUz[k] - kWristUz[k]) * uy)) / 0.032f)));
         }
         const float span_t = g_smooth01(0.14f, 0.24f, uz) * (1.0f - g_smooth01(0.76f, 0.86f, uz));
         const float gutter = (1.0f - tend_max) * span_t * (1.0f - g_smooth01(0.74f, 0.90f, uy));
         const float fdi_hollow = std::exp(-g_sqr((uz - 0.82f) / 0.095f)) * std::exp(-g_sqr((uy - 0.56f) / 0.22f));
         const float vph = is_left ? 0.35f : 1.95f;
-        const float vp1 = (uz - (0.31f + 0.13f * std::sin(uy * 8.4f + vph))) / 0.034f;
-        const float vp2 = (uz - (0.64f - 0.11f * std::cos(uy * 7.1f - vph))) / 0.032f;
-        const float va = (uy - (0.54f + 0.09f * std::sin(uz * 9.0f + vph))) / 0.038f;
+        const float vp1 = (uz - (0.31f + 0.13f * std::sin(uy * 8.4f + vph))) / 0.030f;
+        const float vp2 = (uz - (0.64f - 0.11f * std::cos(uy * 7.1f - vph))) / 0.029f;
+        const float va = (uy - (0.54f + 0.09f * std::sin(uz * 9.0f + vph))) / 0.034f;
         const float va_m = g_smooth01(0.18f, 0.32f, uz) * (1.0f - g_smooth01(0.68f, 0.82f, uz));
-        const float vein_r = std::max({std::exp(-vp1 * vp1), std::exp(-vp2 * vp2), 0.90f * std::exp(-va * va) * va_m});
+        const float vein_r = std::max({std::exp(-vp1 * vp1), std::exp(-vp2 * vp2), 0.92f * std::exp(-va * va) * va_m});
         const float mcp_cr = std::exp(-g_sqr((uy - 0.86f) / 0.10f)) * std::pow(g_clamp01(0.5f + 0.5f * std::sin(uy * 78.0f + vph)), 1.4f);
         const float mcp_hd = std::exp(-g_sqr((uy - 0.90f) / 0.075f)) * tend_max;
         // Subtle aged ulnar-styloid bony prominence & thinned dorsal subcutaneous pad (strictly cuff-guarded via w_cuff!)
-        const float ulnar_st = std::exp(-g_sqr((uy - 0.18f) / 0.08f)) * std::exp(-g_sqr((uz - 0.18f) / 0.11f));
-        const float disp = (0.00155f * tend_max - 0.00210f * gutter - 0.00235f * fdi_hollow +
-                            0.00125f * vein_r + 0.00145f * mcp_hd + 0.00110f * ulnar_st +
-                            0.00046f * mcp_cr - 0.00045f) * dors_w * body_y * w_cuff * sen_90 * h_scale;
+        const float ulnar_st = std::exp(-g_sqr((uy - 0.22f) / 0.095f)) * std::exp(-g_sqr((uz - 0.18f) / 0.11f));
+        const float disp = (0.00195f * tend_max - 0.00245f * gutter - 0.00265f * fdi_hollow +
+                            0.00155f * vein_r + 0.00155f * mcp_hd + 0.00095f * ulnar_st +
+                            0.00046f * mcp_cr - 0.00042f) * dors_w * body_y * w_cuff * sen_90 * h_scale;
         const Vec3 q = g_add(pts[i], g_mul(nrm[i], disp));
         if (g_finite(q)) pts[i] = q;
       }

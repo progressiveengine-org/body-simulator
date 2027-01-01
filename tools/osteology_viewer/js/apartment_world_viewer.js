@@ -670,8 +670,371 @@
   }
 
   // ============================================================================
-  // 4. WebGL2 GPU Pipeline & 3D Ray-AABB Picking
+  // 4. WebGL2 GPU Pipeline, Scandinavian Parity Shader & 3D Ray-AABB Picking
   // ============================================================================
+  const APT_PARITY_FS = `#version 300 es
+  precision highp float;
+  in vec3 vWorldPos, vLocalPos, vNorm;
+  in vec4 vCol;
+  in vec2 vMat;
+  uniform mat4 uView;
+  uniform vec3 uCamPos;
+  uniform float uTime, uExposure, uHdrEncode, uBowlRipple, uFlushSwirl;
+  uniform int uDirectOut;
+  layout(location=0) out vec4 fragColor;
+  layout(location=1) out vec4 fragNorm;
+
+  float aptHash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float aptNoise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = aptHash21(i);
+    float b = aptHash21(i + vec2(1.0, 0.0));
+    float c = aptHash21(i + vec2(0.0, 1.0));
+    float d = aptHash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float aptFbm2(vec2 p) {
+    return aptNoise2(p) * 0.65 + aptNoise2(p * 2.13 + vec2(11.7, 5.3)) * 0.35;
+  }
+
+  vec3 aptLinearToSrgb(vec3 lin) {
+    vec3 c = clamp(lin, 0.0, 1.0);
+    vec3 lo = c * 12.92;
+    vec3 hi = 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+  }
+
+  vec3 aptAcesFilmic(vec3 col) {
+    const mat3 acesIn = mat3(
+      0.59719, 0.07600, 0.02840,
+      0.35458, 0.90834, 0.13383,
+      0.04823, 0.01566, 0.83777
+    );
+    const mat3 acesOut = mat3(
+       1.60475, -0.10208, -0.00327,
+      -0.53108,  1.10813, -0.07276,
+      -0.07367, -0.00605,  1.07602
+    );
+    vec3 v = acesIn * (max(col, vec3(0.0)) * 1.06);
+    vec3 a = v * (v + 0.0245786) - 0.000090537;
+    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    vec3 mapped = clamp(acesOut * (a / max(b, vec3(1e-5))), 0.0, 1.0);
+    float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+    return aptLinearToSrgb(clamp(mix(vec3(luma), mapped, 1.04), 0.0, 1.0));
+  }
+
+  vec3 aptPointLight(vec3 p, vec3 n, vec3 lPos, vec3 lCol, float radius) {
+    vec3 d = lPos - p;
+    float dist = length(d);
+    float att = clamp(1.0 - dist / radius, 0.0, 1.0);
+    att = att * att / (1.0 + 0.82 * dist * dist);
+    float ndl = max(dot(n, d / max(dist, 0.001)), 0.0);
+    return lCol * (att * (0.26 + 0.74 * ndl));
+  }
+
+  // Physically-placed cool Scandinavian North/West/Courtyard window portal daylight fill
+  vec3 aptWindowPortalFill(vec3 p, vec3 n, vec3 wCtr, vec3 wNorm, vec3 wCol, float span) {
+    vec3 toWin = wCtr - p;
+    float dist = length(toWin);
+    vec3 wi = toWin / max(dist, 0.001);
+    float facing = max(0.0, dot(n, wi)) * 0.78 + 0.22 * max(0.0, dot(n, wNorm));
+    float sideVis = smoothstep(-0.12, 0.45, dot(-wi, wNorm));
+    float att = 1.0 / (1.0 + (dist * dist) / (span * span));
+    return wCol * (facing * sideVis * att);
+  }
+
+  // Energy-conserving Trowbridge-Reitz GGX microfacet specular + Schlick Fresnel
+  vec3 aptEvalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
+    float ndl = max(0.0, dot(n, l));
+    float ndv = max(0.001, dot(n, v));
+    if (ndl <= 0.0) return vec3(0.0);
+    vec3 h = normalize(l + v);
+    float ndh = max(0.0, dot(n, h));
+    float vdh = max(0.0, dot(v, h));
+    float a = max(0.04, rough * rough);
+    float a2 = a * a;
+    float dDen = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159265 * dDen * dDen + 1e-5);
+    float k = (rough + 1.0);
+    k = (k * k) * 0.125;
+    float gV = ndv / (ndv * (1.0 - k) + k);
+    float gL = ndl / (ndl * (1.0 - k) + k);
+    vec3 F = f0 + (vec3(1.0) - f0) * pow(1.0 - vdh, 5.0);
+    return (D * gV * gL / max(4.0 * ndv * ndl, 1e-4)) * F * ndl;
+  }
+
+  // Architectural baseboard/cornice/corner AO + subtle screen-space normal-curvature contact AO
+  float aptContactAo(vec3 p, vec3 n, bool isOutdoor) {
+    if (isOutdoor) return mix(0.86, 1.0, smoothstep(-0.14, 0.45, p.y));
+    float floorAo = mix(0.76, 1.0, smoothstep(0.0, 0.30, p.y));
+    float ceilAo  = mix(0.86, 1.0, smoothstep(2.80, 2.46, p.y));
+    float dWallX = min(min(abs(p.x + 5.0), abs(p.x - 0.50)), min(abs(p.x - 5.0), abs(p.x - 12.2)));
+    float dWallZ = min(min(abs(p.z + 3.75), abs(p.z - 0.25)), abs(p.z - 3.75));
+    float cornerProx = (1.0 - smoothstep(0.0, 0.38, dWallX)) * (1.0 - smoothstep(0.0, 0.38, dWallZ));
+    float cornerAo = 1.0 - 0.18 * cornerProx;
+    // Screen-space geometric crease attenuation (grounds furniture bases, cabinets, vanities & bezels)
+    float curv = length(fwidth(n)) / max(length(fwidth(p)) * 18.0 + 0.08, 0.08);
+    float ssCrease = 1.0 - 0.14 * smoothstep(0.35, 1.85, curv);
+    return clamp(floorAo * ceilAo * cornerAo * ssCrease, 0.58, 1.0);
+  }
+
+  void main() {
+    vec3 n = normalize(vNorm);
+    vec3 base = vCol.rgb;
+    float alpha = vCol.a;
+    float rough = clamp(vMat.x, 0.05, 0.98);
+    float mk = vMat.y;
+
+    bool inLichthof = (vLocalPos.x > 5.02 && vLocalPos.x < 7.58 && vLocalPos.z < -0.77);
+    bool inBath = (vLocalPos.x >= 0.50 && vLocalPos.x <= 5.02 && vLocalPos.z >= 0.25);
+    bool inKitchen = (vLocalPos.x < 0.50 && vLocalPos.z < -0.60);
+
+    // 1. Floors: Honey-blonde Scandinavian oak parquet & honed limestone tiles (strictly interior!)
+    if (mk < 0.12 && vLocalPos.y < 0.022 && n.y > 0.85 &&
+        vLocalPos.x >= -5.02 && vLocalPos.x <= 12.22 && abs(vLocalPos.z) <= 3.77 && !inLichthof) {
+      if (inBath) {
+        vec2 uv = vLocalPos.xz / 0.60;
+        vec2 g = fract(uv);
+        vec2 tid = floor(uv);
+        vec2 fw = max(vec2(0.014), fwidth(uv) * 1.35);
+        float tileMask = smoothstep(0.0, fw.x, min(g.x, 1.0 - g.x)) * smoothstep(0.0, fw.y, min(g.y, 1.0 - g.y));
+        float tv = aptHash21(tid);
+        float vein = aptFbm2(vLocalPos.xz * 3.4 + vec2(tv * 7.0, tv * 3.0));
+        vec3 stone = mix(vec3(0.79, 0.78, 0.75), vec3(0.87, 0.86, 0.83), vein * 0.7 + tv * 0.3);
+        base = mix(vec3(0.60, 0.60, 0.58), stone, tileMask);
+        bool inShower = (vLocalPos.x >= 3.66 && vLocalPos.z <= 1.66);
+        rough = mix(0.72, inShower ? 0.20 : 0.32, tileMask);
+      } else if (inKitchen) {
+        vec2 uv = vLocalPos.xz / 0.60;
+        vec2 g = fract(uv);
+        vec2 tid = floor(uv);
+        vec2 fw = max(vec2(0.014), fwidth(uv) * 1.35);
+        float tileMask = smoothstep(0.0, fw.x, min(g.x, 1.0 - g.x)) * smoothstep(0.0, fw.y, min(g.y, 1.0 - g.y));
+        float tv = aptHash21(tid + vec2(17.0, 9.0));
+        float mottle = aptFbm2(vLocalPos.xz * 2.8 + tv * 5.0);
+        vec3 stone = mix(vec3(0.81, 0.79, 0.75), vec3(0.89, 0.87, 0.83), mottle * 0.65 + tv * 0.35);
+        base = mix(vec3(0.62, 0.60, 0.56), stone, tileMask);
+        rough = mix(0.74, 0.34, tileMask);
+      } else {
+        float ux = vLocalPos.x / 0.18;
+        float row = floor(ux);
+        float px = fract(ux);
+        float uz = (vLocalPos.z + mod(row, 3.0) * 0.50) / 1.50;
+        float colIdx = floor(uz);
+        float pz = fract(uz);
+        vec2 pid = vec2(row, colIdx);
+        float h1 = aptHash21(pid);
+        float h2 = aptHash21(pid + vec2(37.1, 19.4));
+        float bwX = max(0.018, fwidth(ux) * 1.50);
+        float bwZ = max(0.0045, fwidth(uz) * 1.50);
+        float plankMask = smoothstep(0.0, bwX, min(px, 1.0 - px)) * smoothstep(0.0, bwZ, min(pz, 1.0 - pz));
+        float warp = aptFbm2(vec2(px * 2.6 + h1 * 11.0, pz * 5.2 + h2 * 7.0));
+        float rings = 0.5 + 0.5 * sin((px * 5.4 + warp * 2.3 + h2 * 4.0) * 3.14159);
+        float fibers = aptNoise2(vec2(px * 28.0 + h1 * 5.0, pz * 12.0));
+        float grain = clamp(rings * 0.58 + fibers * 0.42, 0.0, 1.0);
+        vec3 oakLight = vec3(0.84, 0.69, 0.47);
+        vec3 oakMid   = vec3(0.75, 0.58, 0.37);
+        vec3 oakDeep  = vec3(0.62, 0.45, 0.27);
+        vec3 plankBase = mix(oakDeep, oakLight, 0.22 + 0.58 * h1 + 0.20 * h2);
+        vec3 oakCol = mix(plankBase * 0.85, mix(oakMid, oakLight, grain), 0.62);
+        base = mix(vec3(0.30, 0.20, 0.11), oakCol, plankMask);
+        rough = mix(0.72, 0.26 + 0.10 * (1.0 - grain) + 0.04 * h2, plankMask);
+      }
+      // Sunlit Scandinavian floor bounce patches near North, West & Twin-Wing windows
+      float sunKitchen = smoothstep(2.0, 0.0, length((vLocalPos.xz - vec2(-2.60, -2.15)) * vec2(0.72, 0.92)));
+      float sunBedroom = smoothstep(2.1, 0.0, length((vLocalPos.xz - vec2(3.25, -2.15)) * vec2(0.72, 0.92)));
+      float sunLiving  = smoothstep(2.5, 0.0, length((vLocalPos.xz - vec2(-3.10, 1.40)) * vec2(0.82, 0.70)));
+      float sunTwinS   = smoothstep(2.5, 0.0, length((vLocalPos.xz - vec2(9.20, 1.75)) * vec2(0.68, 0.76)));
+      float sunTwinN   = smoothstep(2.1, 0.0, length((vLocalPos.xz - vec2(9.80, -2.15)) * vec2(0.72, 0.90)));
+      base += vec3(0.11, 0.095, 0.068) * (sunKitchen * 0.85 + sunBedroom * 0.85 + sunLiving * 0.82 + sunTwinS * 0.80 + sunTwinN * 0.82);
+    }
+
+    // 2. Furniture oak fine satin grain (mk ~ 0.20)
+    if (mk > 0.14 && mk < 0.28) {
+      vec2 gUv = (abs(n.y) > 0.5) ? vLocalPos.xz : ((abs(n.x) > 0.5) ? vLocalPos.zy : vLocalPos.xy);
+      float gr = aptNoise2(vec2(gUv.x * 24.0, gUv.y * 5.0)) * 0.5 + aptNoise2(vec2(gUv.x * 9.0, gUv.y * 2.2)) * 0.5;
+      base *= (0.91 + 0.16 * gr);
+      rough = clamp(rough + (0.5 - gr) * 0.06, 0.22, 0.68);
+    }
+
+    // 3. Woven linen / upholstery / rug micro-weave (mk ~ 0.35)
+    if (mk > 0.30 && mk < 0.42) {
+      vec2 tUv = (abs(n.y) > 0.5) ? vLocalPos.xz : ((abs(n.x) > 0.5) ? vLocalPos.zy : vLocalPos.xy);
+      float w1 = sin(tUv.x * 160.0) * sin(tUv.y * 160.0);
+      float w2 = aptNoise2(tUv * 26.0);
+      base *= (0.95 + 0.05 * w1 + 0.05 * (w2 - 0.5));
+    }
+
+    // 4. Pebbled crash-mat vinyl micro-grain (mk ~ 0.62)
+    if (mk > 0.56 && mk < 0.68) {
+      float peb = aptNoise2(vLocalPos.xz * 85.0);
+      base *= (0.95 + 0.08 * peb);
+      rough = clamp(rough + (peb - 0.5) * 0.08, 0.32, 0.72);
+    }
+
+    // 5. Glossy staggered subway tile for kitchen backsplash & shower splash walls (mk ~ 0.75)
+    if (mk > 0.69 && mk < 0.84) {
+      float uAxis = (abs(n.x) > 0.5) ? vLocalPos.z : vLocalPos.x;
+      float vy = vLocalPos.y / 0.075;
+      float rIdx = floor(vy);
+      float vx = (uAxis + mod(rIdx, 2.0) * 0.11) / 0.22;
+      vec2 f = vec2(fract(vx), fract(vy));
+      vec2 fw = max(vec2(0.025, 0.055), vec2(fwidth(vx), fwidth(vy)) * 1.4);
+      float mask = smoothstep(0.0, fw.x, min(f.x, 1.0 - f.x)) * smoothstep(0.0, fw.y, min(f.y, 1.0 - f.y));
+      float tv = aptHash21(vec2(floor(vx), rIdx));
+      base = mix(vec3(0.76, 0.77, 0.76), base * (0.97 + 0.05 * tv), mask);
+      rough = mix(0.68, 0.13, mask);
+    }
+
+    // 5B. European silver birch bark (mk ~ 0.45)
+    if (mk > 0.43 && mk < 0.48) {
+      float angB = atan(vLocalPos.z, vLocalPos.x);
+      float barkN = aptNoise2(vec2(angB * 3.5, vLocalPos.y * 18.0));
+      float lenticel = smoothstep(0.66, 0.86, sin(vLocalPos.y * 62.0 + barkN * 6.5) * 0.5 + 0.5)
+                     * smoothstep(0.42, 0.82, aptNoise2(vec2((vLocalPos.x + vLocalPos.z) * 16.0, vLocalPos.y * 28.0)));
+      float baseDark = (1.0 - smoothstep(0.0, 0.55, vLocalPos.y)) * smoothstep(0.32, 0.72, barkN);
+      base = mix(base * (0.94 + 0.10 * barkN), vec3(0.18, 0.16, 0.14), clamp(lenticel * 0.62 + baseDark * 0.65, 0.0, 0.82));
+      rough = clamp(0.76 + lenticel * 0.14, 0.68, 0.94);
+    }
+
+    // 5C. Sunlit Scandinavian birch/linden foliage & courtyard lawn (mk ~ 0.52)
+    if (mk > 0.49 && mk < 0.55) {
+      float dap = aptFbm2(vLocalPos.xz * 2.3 + vec2(vLocalPos.y * 1.7, vLocalPos.x * 1.1));
+      float microL = aptNoise2(vLocalPos.xz * 14.0 + vec2(vLocalPos.y * 11.0, 2.7));
+      base = mix(base * 0.84, base * vec3(1.18, 1.14, 0.88), clamp(dap * 0.72 + microL * 0.28, 0.0, 1.0));
+      rough = clamp(rough + (0.5 - microL) * 0.12, 0.44, 0.86);
+    }
+
+    // 5D. Nordic exterior warm lime-plaster & stone paving (mk ~ 0.86)
+    if (mk > 0.84 && mk < 0.88) {
+      vec2 pUv = (abs(n.y) > 0.5) ? vLocalPos.xz : ((abs(n.x) > 0.5) ? vLocalPos.zy : vLocalPos.xy);
+      float st = aptFbm2(pUv * 4.5);
+      base *= (0.93 + 0.13 * st);
+      rough = clamp(rough + (0.5 - st) * 0.08, 0.54, 0.92);
+    }
+
+    // 6. Animated toilet bowl water ripple & flush vortex (mk ~ 3.0)
+    if (mk > 2.75 && mk < 3.4) {
+      vec2 rel = vLocalPos.xz - vec2(2.48, 0.74);
+      float rad = length(rel);
+      float ang = atan(rel.y, rel.x);
+      float wv = sin(rad * 72.0 - uTime * 9.5) * uBowlRipple * 0.18;
+      float sw = sin(ang * 3.0 + rad * 45.0 - uTime * 15.0) * uFlushSwirl * 0.28;
+      n = normalize(n + vec3(cos(ang) * (wv + sw), 0.0, sin(ang) * (wv + sw)));
+      base += vec3(0.14, 0.18, 0.22) * (0.5 + 0.5 * sw) * uFlushSwirl;
+    }
+
+    // 7. Emissive practical lights (mk ~ 2.0) & Nordic daylight sky vista gradient (mk ~ 2.15)
+    if (mk > 2.10 && mk < 2.25) {
+      float skyT = clamp((vLocalPos.y - 0.65) / 4.20, 0.0, 1.0);
+      float wisp = aptFbm2(vec2((vLocalPos.x + vLocalPos.z) * 0.26, vLocalPos.y * 0.55));
+      vec3 skyCol = mix(vec3(0.95, 0.93, 0.88), vec3(0.56, 0.76, 0.94), smoothstep(0.0, 0.88, skyT));
+      skyCol = mix(skyCol, vec3(0.98, 0.98, 0.96), smoothstep(0.56, 0.82, wisp) * 0.28 * smoothstep(0.18, 0.80, skyT));
+      vec3 emSky = skyCol * 1.18 * uExposure;
+      fragColor = (uDirectOut == 1) ? vec4(aptAcesFilmic(emSky), alpha) : vec4(emSky * uHdrEncode, alpha);
+      fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
+      return;
+    }
+    if (mk > 1.75 && mk < 2.08) {
+      vec3 em = base * 1.40 * uExposure;
+      fragColor = (uDirectOut == 1) ? vec4(aptAcesFilmic(em), alpha) : vec4(em * uHdrEncode, alpha);
+      fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
+      return;
+    }
+
+    vec3 v = normalize(uCamPos - vWorldPos);
+    vec3 lSun = normalize(vec3(-0.38, 0.80, 0.46));
+    vec3 lSky = normalize(vec3(0.48, 0.72, -0.50));
+    bool isOutdoor = (vLocalPos.x < -5.05 || vLocalPos.z < -3.80 || vLocalPos.x > 12.26 ||
+                      (vLocalPos.x > 5.04 && vLocalPos.x < 7.56 && vLocalPos.z < -0.79));
+    float ao = aptContactAo(vLocalPos, n, isOutdoor);
+
+    // Hemispheric warm honey-oak parquet floor bounce vs clean cool Scandinavian skylight zenith
+    vec3 oakBounce = (inBath || inKitchen) ? vec3(0.32, 0.31, 0.29) : vec3(0.44, 0.32, 0.19);
+    float lowFloorProx = 1.0 - smoothstep(0.0, 1.55, vLocalPos.y);
+    float downFacing = clamp(0.5 - 0.5 * n.y, 0.0, 1.0);
+    vec3 hemiIn  = mix(oakBounce, vec3(0.46, 0.50, 0.55), 0.5 + 0.5 * n.y) * ao;
+    hemiIn += oakBounce * (downFacing * 0.22 + lowFloorProx * (1.0 - abs(n.y)) * 0.14) * ao;
+    vec3 hemiOut = mix(vec3(0.34, 0.33, 0.28), vec3(0.56, 0.65, 0.76), 0.5 + 0.5 * n.y) * ao;
+    vec3 hemi = isOutdoor ? hemiOut : hemiIn;
+
+    vec3 keyLit  = vec3(1.02, 0.94, 0.83) * max(dot(n, lSun), 0.0) * (isOutdoor ? 1.08 : 0.72);
+    vec3 fillLit = vec3(0.52, 0.60, 0.72) * max(dot(n, lSky), 0.0) * (isOutdoor ? 0.40 : 0.26);
+
+    // Cool North/West Window & Lichthof Courtyard Daylight Portals + Warm 2700K Interior Practical Lamps
+    vec3 winFill = vec3(0.0);
+    vec3 prac = vec3(0.0);
+    if (!isOutdoor) {
+      vec3 coolDay = vec3(0.54, 0.66, 0.82);
+      vec3 westDay = vec3(0.66, 0.74, 0.84);
+      winFill = aptWindowPortalFill(vLocalPos, n, vec3(-4.92, 1.55,  1.25), vec3( 1.0, -0.18, 0.0), westDay * 0.56, 3.6)
+              + aptWindowPortalFill(vLocalPos, n, vec3(-2.55, 1.60, -3.68), vec3( 0.0, -0.18, 1.0), coolDay * 0.48, 3.2)
+              + aptWindowPortalFill(vLocalPos, n, vec3( 3.25, 1.60, -3.68), vec3( 0.0, -0.18, 1.0), coolDay * 0.50, 3.4)
+              + aptWindowPortalFill(vLocalPos, n, vec3( 6.30, 1.65, -0.95), vec3( 0.12,-0.15, 0.98), coolDay * 0.46, 3.6)
+              + aptWindowPortalFill(vLocalPos, n, vec3( 9.60, 1.55,  3.65), vec3( 0.0, -0.18,-1.0), westDay * 0.44, 3.4);
+      winFill *= ao;
+
+      vec3 warmCol = vec3(1.0, 0.82, 0.56);
+      prac = aptPointLight(vLocalPos, n, vec3(4.62, 0.82, -3.19), warmCol * 0.46, 2.5)
+           + aptPointLight(vLocalPos, n, vec3(4.62, 0.82, -0.91), warmCol * 0.46, 2.5)
+           + aptPointLight(vLocalPos, n, vec3(-4.18, 1.44, -3.38), warmCol * 0.54, 2.2)
+           + aptPointLight(vLocalPos, n, vec3(1.25, 1.38, 0.44), warmCol * 0.48, 2.1)
+           + aptPointLight(vLocalPos, n, vec3(-4.58, 1.56, -0.08), warmCol * 0.40, 2.4)
+           + aptPointLight(vLocalPos, n, vec3(8.55, 1.24, 1.85), warmCol * 0.52, 2.8)
+           + aptPointLight(vLocalPos, n, vec3(11.35, 1.56, 3.12), warmCol * 0.46, 2.6);
+    }
+
+    vec3 leafTrans = (mk > 0.49 && mk < 0.55)
+                   ? (base * vec3(1.15, 1.08, 0.65) * (0.14 + 0.22 * pow(max(dot(-v, lSun), 0.0), 2.2)))
+                   : vec3(0.0);
+
+    vec3 col = base * (hemi + keyLit + fillLit + winFill + prac) + leafTrans;
+
+    float ndv = max(dot(n, v), 0.0);
+    float fres = pow(1.0 - ndv, 4.0);
+    float isMetal  = (mk > 0.88 && mk < 1.25) ? 1.0 : 0.0;
+    float isMirror = (mk > 1.32 && mk < 1.70) ? 1.0 : 0.0;
+    float isGlass  = (mk > 2.35 && mk < 2.72) ? 1.0 : 0.0;
+    vec3 f0 = mix(vec3(0.04), max(base, vec3(0.55)), isMetal);
+    vec3 specDir = aptEvalGGX(n, v, lSun, rough, f0) * vec3(1.04, 0.97, 0.88)
+                 + aptEvalGGX(n, v, lSky, clamp(rough + 0.08, 0.08, 0.96), f0) * vec3(0.56, 0.64, 0.76) * 0.65;
+    float envSw = isMirror > 0.5 ? 0.92 : (isGlass > 0.5 ? 0.82 : (isMetal > 0.5 ? 0.86 : ((mk > 0.44 && mk < 0.84) ? 0.40 : 0.22)));
+    vec3 envTint = mix(vec3(0.86, 0.90, 0.95), oakBounce * 1.9, clamp(0.5 - 0.5 * reflect(-v, n).y, 0.0, 1.0));
+    col += (specDir * (0.75 + 0.65 * isMetal) + envTint * (fres * envSw * 0.30 * (1.0 - 0.55 * rough))) * ao;
+
+    // 8. Silvered mirror reflection (backlit bathroom mirror & full-length gym mirror)
+    if (isMirror > 0.5) {
+      vec3 rv = reflect(-v, n);
+      float ry = clamp(rv.y * 0.5 + 0.5, 0.0, 1.0);
+      vec3 refEnv = mix(vec3(0.68, 0.56, 0.40), vec3(0.86, 0.85, 0.82), smoothstep(0.24, 0.54, ry));
+      refEnv = mix(refEnv, vec3(0.92, 0.95, 0.99), smoothstep(0.62, 0.92, ry));
+      float winGlint = pow(max(dot(rv, normalize(vec3(-0.4, 0.35, -0.85))), 0.0), 14.0);
+      refEnv += vec3(0.26, 0.25, 0.23) * winGlint;
+      col = mix(col * 0.26, refEnv, 0.80 + 0.14 * fres);
+    }
+
+    // 9. Clean semi-transparent frameless shower glass & clear architectural window glazing
+    if (isGlass > 0.5 && mk < 2.56) {
+      vec3 rv = reflect(-v, n);
+      vec3 glassRef = mix(vec3(0.74, 0.83, 0.89), vec3(0.96, 0.98, 1.0), clamp(rv.y * 0.5 + 0.5, 0.0, 1.0));
+      col = mix(col, glassRef, 0.36 + 0.44 * fres);
+      alpha = clamp(vCol.a + 0.28 * fres, 0.07, 0.48);
+    }
+
+    col *= uExposure;
+    fragColor = (uDirectOut == 1) ? vec4(aptAcesFilmic(col), alpha) : vec4(col * uHdrEncode, alpha);
+    vec3 nV = normalize(mat3(uView) * n);
+    fragNorm = (alpha > 0.92) ? vec4(nV * 0.5 + 0.5, 0.72) : vec4(0.5, 0.5, 1.0, 0.0);
+  }`;
+
   const gpu = { gl: null, prog: null, loc: null, staticCutaway: null, staticOp: null, staticTr: null, dynOp: null, dynTr: null, lastViewMat: null, lastProjMat: null, lastFloorY: 0 };
 
   function makeGpuPair(gl, usage) {
@@ -700,9 +1063,15 @@
     const geo = getApartmentGeo();
     if (!geo) return false;
     const vs = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(vs, geo.APT_VS); gl.compileShader(vs);
-    const fs = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(fs, geo.APT_FS); gl.compileShader(fs);
-    const prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn("[bsApartmentWorld]", gl.getProgramInfoLog(prog)); return false; }
+    let fs = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(fs, APT_PARITY_FS); gl.compileShader(fs);
+    let prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      console.warn("[bsApartmentWorld] parity FS fallback:", gl.getProgramInfoLog(prog));
+      gl.deleteProgram(prog); gl.deleteShader(fs);
+      fs = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(fs, geo.APT_FS); gl.compileShader(fs);
+      prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn("[bsApartmentWorld]", gl.getProgramInfoLog(prog)); return false; }
+    }
     gpu.gl = gl; gpu.prog = prog;
     gpu.loc = {};
     for (const u of ["uVP", "uView", "uFloorY", "uCamPos", "uTime", "uExposure", "uHdrEncode", "uDirectOut", "uBowlRipple", "uFlushSwirl"])

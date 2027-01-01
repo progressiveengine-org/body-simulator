@@ -272,34 +272,37 @@ inline void apply_geriatric_90y_face_and_neck_sculpt(
   }
 
   // ============================================================================================
-  // 3. ANTERIOR NECK: NATURAL PLATYSMAL CORDS, SOFT SUBMENTAL LAXITY,
-  //    HOLLOW STERNOCLEIDOMASTOID TRIANGLES & CERVICAL CREASES (STRICTLY BELOW CHIN APEX!)
+  // 3. ANTERIOR NECK: CRISP 2-4 VERTICAL PLATYSMAL CORDS, INTER-CORD HOLLOWS, SOFT SUBMENTAL
+  //    LAXITY & HOLLOW SCM TRIANGLES (STRICTLY BELOW CHIN APEX & 0.000 mm NECK COLLAR DRIFT!)
   // ============================================================================================
-  if (ger_90 > 0.01f && w_head_zone > 1e-4f && p.y < chin_y - 0.010f * hs &&
+  if (ger_90 > 0.01f && w_head_zone > 1e-4f && p.y < chin_y - 0.009f * hs &&
       p.y > neck_y_min + 0.008f * hs && p.z > head_c.z - 0.012f * hs && ax < 0.064f * hs) {
-    const float nk_v = smoothstep01(neck_y_min + 0.008f * hs, neck_y_min + 0.028f * hs, p.y) *
-                       (1.0f - smoothstep01(chin_y - 0.026f * hs, chin_y - 0.010f * hs, p.y)) * w_head_zone;
+    const float nk_v = smoothstep01(neck_y_min + 0.008f * hs, neck_y_min + 0.026f * hs, p.y) *
+                       (1.0f - smoothstep01(chin_y - 0.024f * hs, chin_y - 0.009f * hs, p.y)) * w_head_zone;
     if (nk_v > 1e-4f) {
-      const float nk_z = smoothstep01(head_c.z + 0.004f * hs, head_c.z + 0.030f * hs, p.z);
+      const float nk_z = smoothstep01(head_c.z + 0.004f * hs, head_c.z + 0.028f * hs, p.z);
       const float y_nk = clamp01((p.y - neck_y_min) / std::max(0.035f * hs, (chin_y - 0.012f * hs) - neck_y_min));
-      const float nk_asym = (sx >= 0.0f) ? 1.08f : 0.94f;
-      const float cord1 = g1(ax, (0.0120f + 0.0030f * (1.0f - y_nk)) * hs, 0.0056f);
-      const float cord2 = g1(ax, (0.0285f + 0.0038f * y_nk) * hs, 0.0058f);
-      const float mid_tr = g1(ax, 0.0f, 0.0072f);
-      const float lat_tr = g1(ax, 0.0205f * hs, 0.0052f);
-      const float band_z = (0.0024f * cord1 * nk_asym + 0.0016f * cord2 - 0.0014f * mid_tr - 0.0011f * lat_tr) *
-                           nk_v * nk_z * ger_90 * hs;
+      const float nk_asym = (sx >= 0.0f) ? 1.07f : 0.94f;
+      // 4 slender vertical anterior platysmal cords (inner pair diverging toward clavicles + outer pair)
+      const float cord1 = g1(ax, (0.0124f + 0.0032f * (1.0f - y_nk)) * hs, 0.0044f);
+      const float cord2 = g1(ax, (0.0282f + 0.0036f * y_nk) * hs, 0.0046f);
+      const float mid_tr = g1(ax, 0.0f, 0.0062f);
+      const float lat_tr = g1(ax, 0.0204f * hs, 0.0046f);
+      const float out_tr = g1(ax, 0.0365f * hs, 0.0052f);
+      const float band_z = (0.0044f * cord1 * nk_asym + 0.0031f * cord2 - 0.0030f * mid_tr -
+                            0.0023f * lat_tr - 0.0013f * out_tr) * nk_v * nk_z * ger_90 * hs;
+      const float band_x = sx * (0.0008f * cord1 + 0.0015f * cord2 - 0.0008f * out_tr) * nk_v * nk_z * ger_90 * hs;
       const float sub_w = (1.0f - smoothstep01(0.010f * hs, 0.030f * hs, ax)) *
                           smoothstep01(chin_y - 0.056f * hs, chin_y - 0.016f * hs, p.y) * nk_v * nk_z;
       const float nk_ring = std::sin((p.y - neck_y_min) / (0.0105f * hs) * kPi) *
-                            (1.0f - smoothstep01(0.026f * hs, 0.048f * hs, ax)) * 0.00075f * nk_v * nk_z * ger_90 * hs;
+                            (1.0f - smoothstep01(0.026f * hs, 0.048f * hs, ax)) * 0.00065f * nk_v * nk_z * ger_90 * hs;
       const float scm_hol = g1(ax, 0.0415f * hs, 0.0125f) *
                             smoothstep01(head_c.z - 0.012f * hs, head_c.z + 0.018f * hs, p.z) *
                             (1.0f - smoothstep01(head_c.z + 0.026f * hs, head_c.z + 0.046f * hs, p.z)) *
                             (1.0f - smoothstep01(0.55f, 0.92f, y_nk)) * nk_v;
-      p.z += band_z + nk_ring + (0.0020f * sub_w - 0.0020f * scm_hol) * ger_90 * hs;
+      p.z += band_z + nk_ring + (0.0020f * sub_w - 0.0022f * scm_hol) * ger_90 * hs;
       p.y -= 0.0028f * sub_w * ger_90 * hs;
-      p.x -= sx * 0.0024f * scm_hol * ger_90 * hs;
+      p.x += band_x - sx * 0.0024f * scm_hol * ger_90 * hs;
     }
   }
 

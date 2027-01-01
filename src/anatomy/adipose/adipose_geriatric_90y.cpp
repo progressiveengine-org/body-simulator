@@ -283,12 +283,20 @@ void eval_upper_thorax_and_back_90y(VertexEvalCtx& v, const LiveBodyCenterlines&
       const float jug_notch = std::exp(-sqf((v.yn - v.y_clav_base) / 0.016f)) *
                               std::exp(-sqf(v.axn / 0.022f)) * ant_w;
       const float clav_x = smoothstep01(0.016f, 0.034f, v.axn) * (1.0f - smoothstep01(0.122f, 0.150f, v.axn));
-      const float clav_ridge = std::exp(-sqf((v.yn - y_clav) / 0.010f)) * clav_x * ant_w;
+      const float clav_ridge = std::exp(-sqf((v.yn - y_clav) / 0.0095f)) * clav_x * ant_w;
       const float sc_knob = std::exp(-sqf((v.yn - (v.y_clav_base + 0.002f)) / 0.012f)) *
                             std::exp(-sqf((v.axn - 0.024f) / 0.012f)) * ant_w;
       const float scm_x = 0.017f + 0.024f * clamp01((v.yn - v.y_clav_base) / 0.058f);
       const float scm_cord = std::exp(-sqf((v.axn - scm_x) / 0.011f)) *
                              smoothstep01(v.y_clav_base - 0.004f, v.y_clav_base + 0.012f, v.yn) * ant_w;
+      // Lower anterior neck platysmal band continuation & inter-cord hollows (strictly neck_safe gated!)
+      const float plat_env = smoothstep01(v.y_clav_base - 0.004f, v.y_clav_base + 0.012f, v.yn) *
+                             (1.0f - smoothstep01(0.042f, 0.062f, v.axn)) * ant_w;
+      const float y_pn = clamp01((v.yn - v.y_clav_base) / std::max(0.030f, cl.yn_neck_cuff_min - v.y_clav_base));
+      const float p_cord1 = std::exp(-sqf((v.axn - (0.0148f - 0.0024f * y_pn)) / 0.0046f)) * plat_env;
+      const float p_cord2 = std::exp(-sqf((v.axn - (0.0280f + 0.0032f * y_pn)) / 0.0048f)) * plat_env;
+      const float p_mid_tr = std::exp(-sqf(v.axn / 0.0064f)) * plat_env;
+      const float p_lat_tr = std::exp(-sqf((v.axn - 0.0212f) / 0.0046f)) * plat_env;
       const float inf_fossa = std::exp(-sqf((v.yn - (y_clav - 0.032f)) / 0.025f)) *
                               smoothstep01(0.016f, 0.044f, v.axn) * seam_med * ant_w;
       const float up_flat = smoothstep01(1.278f, 1.320f, v.yn) *
@@ -300,13 +308,15 @@ void eval_upper_thorax_and_back_90y(VertexEvalCtx& v, const LiveBodyCenterlines&
                           smoothstep01(0.024f, 0.052f, v.axn) * seam_med * ant_w;
       const float rib_w = std::cos((v.yn - 1.300f + 0.16f * v.axn) * 215.0f) * 0.0014f * rib_e;
 
-      const float dz_up = (-0.0078f * sup_fossa - 0.0048f * jug_notch +
-                           0.0032f * clav_ridge + 0.0018f * sc_knob + 0.0015f * scm_cord -
+      const float dz_up = (-0.0088f * sup_fossa - 0.0056f * jug_notch +
+                           0.0039f * clav_ridge + 0.0020f * sc_knob + 0.0016f * scm_cord +
+                           0.0032f * p_cord1 + 0.0023f * p_cord2 - 0.0024f * p_mid_tr - 0.0018f * p_lat_tr -
                            0.0088f * inf_fossa - 0.0074f * up_flat - 0.0046f * manub + rib_w) * g -
                           (0.0024f * inf_fossa + 0.0022f * up_flat) * v.mid_w;
       v.dz += dz_up * (1.0f - 0.90f * v.breast_guard);
-      v.dy += (-0.0020f * sup_fossa + 0.0010f * clav_ridge) * g;
-      v.ao_add += (0.14f * sup_fossa + 0.13f * jug_notch + 0.11f * inf_fossa) * g;
+      v.dy += (-0.0022f * sup_fossa + 0.0012f * clav_ridge) * g;
+      v.ao_add += (0.17f * sup_fossa + 0.16f * jug_notch + 0.11f * inf_fossa +
+                   0.12f * p_mid_tr + 0.09f * p_lat_tr) * g;
     }
     if (v.yn > 1.080f && v.yn < 1.320f) {
       const float stern_val = smoothstep01(1.115f, 1.165f, v.yn) *
@@ -356,6 +366,7 @@ void eval_upper_thorax_and_back_90y(VertexEvalCtx& v, const LiveBodyCenterlines&
              0.0030f * scap_sp + 0.0036f * infrascap - wing_f) * g;
     v.dy -= 0.0105f * wing_w * v.sen_w;
     v.ao_add += (0.09f * parasp + 0.08f * infrascap + 0.06f * wing_w) * g;
+    v.fold_w = std::max(v.fold_w, (0.38f * wing_w + 0.28f * scap_med) * g);
   }
 }
 
@@ -379,7 +390,9 @@ void eval_sarcopenic_arms_and_batwing_90y(VertexEvalCtx& v, const LiveBodyCenter
   const float axilla_safe = 1.0f - smoothstep01(1.205f, 1.265f, v.yn) * clamp01(w_med + 0.45f * w_pos);
   const float g = 0.55f * v.ger_w + 0.45f * v.sen_w;
 
-  const float fore_w = smoothstep01(0.905f, 0.960f, v.yn) * (1.0f - smoothstep01(1.045f, 1.088f, v.yn));
+  // Long C2 distal-forearm taper into the wrist cuff prevents any hourglass pinch or flare step above wrist seam!
+  const float fore_w = smoothstep01(cl.yn_wrist_cuff_max + 0.018f, 1.002f, v.yn) *
+                       (1.0f - smoothstep01(1.045f, 1.092f, v.yn));
   const float olec = std::exp(-sqf((v.yn - 1.078f) / 0.019f)) * std::exp(-sqf(u_lat / 0.016f)) * w_pos;
   const float epi = std::exp(-sqf((v.yn - 1.082f) / 0.023f)) * (w_lat * w_lat + w_med * w_med);
   const float antecub = std::exp(-sqf((v.yn - 1.068f) / 0.021f)) * std::exp(-sqf(u_lat / 0.017f)) * w_ant;
@@ -387,12 +400,15 @@ void eval_sarcopenic_arms_and_batwing_90y(VertexEvalCtx& v, const LiveBodyCenter
                         std::exp(-sqf((std::fabs(u_lat) - 0.020f) / 0.012f)) * w_pos;
 
   const float dr_arm = std::max(
-      (-0.0050f * fore_w + 0.0022f * olec + 0.0020f * epi - 0.0030f * antecub - 0.0022f * para_ol) *
+      (-0.0046f * fore_w + 0.0022f * olec + 0.0020f * epi - 0.0030f * antecub - 0.0022f * para_ol) *
           g * v.wrist_safe,
-      -0.30f * r_loc);
+      -0.28f * r_loc);
   v.dx += v.sgn * u_hat * dr_arm;
   v.dz += v_hat * dr_arm;
   v.ao_add += (0.08f * antecub + 0.06f * para_ol) * g * v.wrist_safe;
+  const float dist_wr_pol = smoothstep01(cl.yn_wrist_cuff_max + 0.008f, cl.yn_wrist_cuff_max + 0.032f, v.yn) *
+                            (1.0f - smoothstep01(0.945f, 0.985f, v.yn));
+  v.fold_w = std::max(v.fold_w, 0.55f * dist_wr_pol * g * v.wrist_safe);
 
   // Gentle diffeomorphic rest-pose triceps batwing drape (full live gravity drape layers post-pose
   // in geriatric_ptosis_physics.cpp; wide C2 vertical ramps guarantee 0 inverted triangles!)

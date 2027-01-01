@@ -248,16 +248,29 @@ inline void apply_body_tile_90y(
     add_photoaged(neck_sun * 0.32f, 0.55f);
     apply_pale_alabaster(1.0f - neck_sun * 0.55f);
 
-    // Vertical anterior platysmal neck cords + fine neck micro-creasing
-    const float plat_z = smoothstep01(0.83f, 0.88f, v_n) * (1.0f - smoothstep01(0.97f, 1.00f, v_n)) *
-                         front_w * (1.0f - smoothstep01(0.28f, 0.48f, std::fabs(sth)));
+    // Crisp 2-4 vertical anterior platysmal neck cords (bright ridges) + shadowed inter-cord & supraclavicular hollows
+    const float plat_z = smoothstep01(0.82f, 0.87f, v_n) * (1.0f - smoothstep01(0.97f, 1.00f, v_n)) *
+                         front_w * (1.0f - smoothstep01(0.32f, 0.52f, std::fabs(sth)));
     if (plat_z > 0.01f) {
-      const float cords = clamp01(std::exp(-std::pow((std::fabs(sth) - 0.095f) / 0.036f, 2.0f)) +
-                                  std::exp(-std::pow((std::fabs(sth) - 0.215f) / 0.044f, 2.0f)) * 0.82f) * plat_z;
-      const float neck_cr = (crease_ridge((v_n - 0.84f) * 210.0f + (m_med - 0.5f) * 2.2f, 2.8f) * 0.62f +
-                             crease_ridge(sth * 120.0f + (m_fin - 0.5f) * 1.8f, 3.0f) * 0.45f) * plat_z;
-      h += (cords * 0.16f - neck_cr * 0.24f) * ger_90;
-      occ *= (1.0f - (neck_cr * 0.24f + cords * 0.08f) * ger_90);
+      const float cords = clamp01(std::exp(-std::pow((std::fabs(sth) - 0.092f) / 0.028f, 2.0f)) +
+                                  std::exp(-std::pow((std::fabs(sth) - 0.215f) / 0.032f, 2.0f)) * 0.86f) * plat_z;
+      const float troughs = clamp01(std::exp(-std::pow(std::fabs(sth) / 0.042f, 2.0f)) +
+                                    std::exp(-std::pow((std::fabs(sth) - 0.154f) / 0.030f, 2.0f)) * 0.88f +
+                                    std::exp(-std::pow((std::fabs(sth) - 0.278f) / 0.036f, 2.0f)) * 0.65f) * plat_z;
+      const float neck_cr = (crease_ridge((v_n - 0.84f) * 195.0f + (m_med - 0.5f) * 2.2f, 2.8f) * 0.55f +
+                             crease_ridge(sth * 120.0f + (m_fin - 0.5f) * 1.8f, 3.0f) * 0.35f) * plat_z;
+      h += (cords * 0.22f - troughs * 0.18f - neck_cr * 0.18f) * ger_90;
+      occ *= (1.0f - clamp01((troughs * 0.165f + neck_cr * 0.18f) * ger_90));
+    }
+    // Crisp supraclavicular hollow & sternal jugular notch shading (zero neck-collar step!)
+    const float sup_cl_z = std::exp(-std::pow((v_n - 0.802f) / 0.024f, 2.0f)) *
+                           smoothstep01(0.14f, 0.28f, std::fabs(sth)) * (1.0f - smoothstep01(0.54f, 0.72f, std::fabs(sth))) *
+                           front_w;
+    const float jug_z = std::exp(-std::pow((v_n - 0.785f) / 0.022f, 2.0f)) *
+                        std::exp(-std::pow(sth / 0.095f, 2.0f)) * front_w;
+    if (sup_cl_z > 0.01f || jug_z > 0.01f) {
+      h -= (sup_cl_z * 0.12f + jug_z * 0.14f) * ger_90;
+      occ *= (1.0f - clamp01((sup_cl_z * 0.13f + jug_z * 0.15f) * ger_90));
     }
 
     // Diagonal decolletage & softly warped upper-breast pedicle crepe striae (no harsh vertical seam stripe!)
@@ -363,12 +376,22 @@ inline void apply_body_tile_90y(
                           pop_z * 0.85f + med_th_z * 0.58f + thigh_w * 0.36f), 0.054f, 1.15f);
 
   } else if (tile == 2) {
-    // Arms & Elbows: pale triceps batwing crepe vs weathered sun-exposed veiny lower forearm
+    // Arms & Elbows: pale upper arm smoothly transitioning across mid-humerus short-sleeve line
+    // into weathered sun-exposed photoaged lower forearm, converging seamlessly to shared wrist collar!
+    constexpr float kWristSun = 0.50f;
+    constexpr float kWristPale = 0.24f;
     const float ext_w = smoothstep01(0.08f, 0.72f, cth), flx_w = smoothstep01(0.08f, 0.72f, -cth);
     const float out_w = smoothstep01(-0.15f, 0.68f, sth), in_w = smoothstep01(-0.15f, 0.68f, -sth);
-    const float fore_sun = (1.0f - smoothstep01(0.14f, 0.54f, v_n)) * clamp01(0.35f + 0.55f * clamp01(out_w * 0.72f + ext_w * 0.60f));
-    add_photoaged(fore_sun * 0.42f, 0.65f);
-    apply_pale_alabaster(1.0f - fore_sun * 0.60f);
+    // Gradual mid-humerus short-sleeve ramp (v_n ~ 0.48..0.80, ZERO abrupt tan line!)
+    const float sleeve_sun = 1.0f - smoothstep01(0.46f, 0.80f, v_n);
+    const float fore_dir = clamp01(0.60f + 0.40f * clamp01(out_w * 0.72f + ext_w * 0.62f));
+    const float wr_cuff_m = 1.0f - smoothstep01(0.02f, 0.14f, v_n);
+    const float sun_arm = std::lerp(sleeve_sun * fore_dir * 0.64f, kWristSun, wr_cuff_m);
+    const float pale_arm = std::lerp(clamp01(1.0f - sleeve_sun * (0.62f + 0.22f * fore_dir)), kWristPale, wr_cuff_m);
+    // Feather stochastic lentigines & veins cleanly at immediate wrist seam (v_n < 0.06) for 0.000 dE collar match!
+    const float wr_tex_k = smoothstep01(0.02f, 0.09f, v_n);
+    add_photoaged(sun_arm, 0.86f * wr_tex_k);
+    apply_pale_alabaster(pale_arm);
 
     const float bat_z = smoothstep01(0.50f, 0.58f, v_n) * (1.0f - smoothstep01(0.86f, 0.96f, v_n)) *
                         clamp01(ext_w * 0.85f + in_w * 0.90f);
@@ -377,39 +400,55 @@ inline void apply_body_tile_90y(
     const float olec_f = crease_ridge((v_n - 0.500f) * 205.0f + (m_med - 0.5f) * 2.4f, 2.4f) * olec_z;
     const float ante_z = std::exp(-std::pow((v_n - 0.500f) / 0.050f, 2.0f)) * flx_w;
     const float ante_f = crease_ridge((v_n - 0.500f) * 230.0f, 3.0f) * ante_z;
-    const float fore_cr = (1.0f - smoothstep01(0.44f, 0.58f, v_n)) *
+    const float fore_cr = smoothstep01(0.04f, 0.14f, v_n) * (1.0f - smoothstep01(0.44f, 0.58f, v_n)) *
                           crease_ridge(v_n * 210.0f + sth * 85.0f + (m_med - 0.5f) * 2.6f, 2.7f);
-    h -= (crepe_base * 0.076f + bat_cr * 0.155f + olec_f * 0.172f + ante_f * 0.115f + fore_cr * 0.105f) * ger_90;
-    occ *= (1.0f - clamp01((crepe_base * 0.060f + bat_cr * 0.125f + olec_f * 0.150f +
-                            ante_f * 0.102f + fore_cr * 0.088f) * ger_90));
+    const float cr_arm = crepe_base * (0.076f * wr_tex_k);
+    const float cr_occ = crepe_base * (0.060f * wr_tex_k);
+    h -= (cr_arm + bat_cr * 0.155f + olec_f * 0.172f + ante_f * 0.115f + fore_cr * 0.095f) * ger_90;
+    occ *= (1.0f - clamp01((cr_occ + bat_cr * 0.125f + olec_f * 0.150f +
+                            ante_f * 0.102f + fore_cr * 0.078f) * ger_90));
     add_ger_veins(clamp01((1.0f - smoothstep01(0.42f, 0.58f, v_n)) * (0.68f + 0.32f * clamp01(flx_w + ext_w * 0.7f)) +
-                          ante_z * 0.85f + bat_z * 0.38f), 0.064f, 1.20f);
+                          ante_z * 0.85f + bat_z * 0.38f) * wr_tex_k, 0.064f, 1.20f);
 
   } else if (tile == 3) {
-    // Hands & Knuckles: photoaged weathered dorsal hand, feathered seamlessly into distal forearm at wrist cuff!
+    // Hands & Knuckles: photoaged weathered dorsal hand with delicate bluish-green dorsal veins,
+    // feathered 100% seamlessly into Tile-2 distal forearm wrist collar (|dMel|, |dHb|, |dPheo|, |dOcc| < 0.005)!
+    constexpr float kWristSun = 0.50f;
+    constexpr float kWristPale = 0.24f;
     const float dors_w = smoothstep01(-0.08f, 0.55f, cth), palm_w = smoothstep01(-0.08f, 0.55f, -cth);
-    const float wr_fade = 1.0f - smoothstep01(0.76f, 0.96f, v_n);
+    const float wr_fade = 1.0f - smoothstep01(0.76f, 0.94f, v_n);
+    const float wr_tex_k = 1.0f - smoothstep01(0.88f, 0.97f, v_n);
+    // Neutralize procedural_skin_maps base palm_w Hb/Mel jump right at wrist cuff (v_n -> 1.0) so ZERO seam exists!
+    const float palm_cuff_fix = smoothstep01(0.76f, 0.97f, v_n) * smoothstep01(-0.05f, 0.58f, -cth) * ger_90;
+    hb -= palm_cuff_fix * smoothstep01(0.35f, 0.78f, v_n) * 0.135f * vasc_vis;
+    mel += palm_cuff_fix * (0.038f + 0.11f * 0.12f);
+
     const float dip_w = std::exp(-std::pow((v_n - 0.135f) / 0.036f, 2.0f)) * dors_w;
     const float pip_w = std::exp(-std::pow((v_n - 0.295f) / 0.048f, 2.0f)) * dors_w;
     const float mcp_w = std::exp(-std::pow((v_n - 0.485f) / 0.056f, 2.0f)) * dors_w;
-    const float dors_b = smoothstep01(0.46f, 0.58f, v_n) * (1.0f - smoothstep01(0.86f, 0.97f, v_n)) * dors_w;
-    const float wrist_w = std::exp(-std::pow((v_n - 0.80f) / 0.055f, 2.0f)) * dors_w * wr_fade;
-    add_photoaged(dors_w * 0.44f * wr_fade + 0.34f * (1.0f - wr_fade), 0.68f);
-    apply_pale_alabaster(clamp01(palm_w * 0.55f + 0.72f * (1.0f - wr_fade)));
+    const float dors_b = smoothstep01(0.46f, 0.58f, v_n) * (1.0f - smoothstep01(0.84f, 0.94f, v_n)) * dors_w;
+    const float wrist_w = std::exp(-std::pow((v_n - 0.78f) / 0.048f, 2.0f)) * dors_w * wr_tex_k;
+    const float sun_hand = std::lerp(kWristSun, clamp01(0.24f + dors_w * 0.46f), wr_fade);
+    const float pale_hand = std::lerp(kWristPale, clamp01(palm_w * 0.58f + (1.0f - dors_w) * 0.22f), wr_fade);
+    add_photoaged(sun_hand, 0.94f * wr_tex_k);
+    apply_pale_alabaster(pale_hand);
 
     const float purp_m = smoothstep01(0.80f, 0.93f, fbm3(px * 36.0f + 5.7f, py * 36.0f - 2.3f, pz * 36.0f + 8.1f, tseed + 5107u, 2)) * dors_b * ger_90;
-    mel += purp_m * 0.018f; hb += purp_m * 0.032f * vasc_vis; pheo += purp_m * 0.020f;
+    mel += purp_m * 0.018f; hb += purp_m * 0.030f * vasc_vis; pheo += purp_m * 0.020f;
 
     const float kn_cr = clamp01(crease_ridge((v_n - 0.295f) * 150.0f + (m_fin - 0.5f) * 1.4f, 2.8f) * pip_w +
                                 crease_ridge((v_n - 0.135f) * 165.0f + (m_fin - 0.5f) * 1.2f, 2.8f) * dip_w * 0.92f +
                                 crease_ridge((v_n - 0.485f) * 125.0f + (m_med - 0.5f) * 1.6f, 2.8f) * mcp_w * 0.88f);
-    const float wr_cr = crease_ridge((v_n - 0.80f) * 145.0f + (m_med - 0.5f) * 1.6f, 2.8f) * wrist_w;
+    // Keep wrist-region pleats ultra-subtle & strictly away from seam so ZERO dark wrist ring forms!
+    const float wr_cr = crease_ridge((v_n - 0.78f) * 145.0f + (m_med - 0.5f) * 1.6f, 2.8f) * wrist_w;
     const float dors_cr = (crease_ridge(py * 210.0f + px * 130.0f + (m_med - 0.5f) * 2.2f, 3.0f) * 0.55f +
                            crease_ridge(px * 230.0f - py * 120.0f + (m_fin - 0.5f) * 1.8f, 3.0f) * 0.45f) * dors_b;
-    const float palm_cr = crease_ridge(v_n * 120.0f + sth * 70.0f + (m_mac - 0.5f) * 1.8f, 3.0f) * palm_w;
-    h -= (kn_cr * 0.145f + wr_cr * 0.095f + dors_cr * 0.095f + palm_cr * 0.080f + crepe_base * 0.045f) * ger_90;
-    occ *= (1.0f - clamp01((kn_cr * 0.14f + wr_cr * 0.085f + dors_cr * 0.09f + palm_cr * 0.07f) * ger_90));
-    add_ger_veins(clamp01(dors_b + wrist_w * 0.72f + smoothstep01(0.76f, 0.94f, v_n) * palm_w * 0.55f), 0.082f, 1.28f);
+    const float palm_cr = crease_ridge(v_n * 120.0f + sth * 70.0f + (m_mac - 0.5f) * 1.8f, 3.0f) * palm_w * wr_tex_k;
+    h -= (kn_cr * 0.145f + wr_cr * 0.032f + dors_cr * 0.095f + palm_cr * 0.072f + crepe_base * (0.045f * wr_tex_k)) * ger_90;
+    occ *= (1.0f - clamp01((kn_cr * 0.14f + wr_cr * 0.024f + dors_cr * 0.088f + palm_cr * 0.064f +
+                            crepe_base * (0.036f * wr_tex_k)) * ger_90));
+    // Delicate bluish-green subcutaneous dorsal hand venous arch & tributaries (feathered cleanly before wrist cuff!)
+    add_ger_veins(clamp01(dors_b * 1.15f + wrist_w * 0.45f) * wr_tex_k, 0.092f, 1.38f);
 
   } else {
     // Feet & Ankles: seamless distal-shin color match at ankle cuff (0.0 dE collar step!), dorsal venous arch & papery folds

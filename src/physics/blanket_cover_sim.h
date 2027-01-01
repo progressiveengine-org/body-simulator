@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Physical XPBD Linen Duvet Blanket-Covering Simulation & Supine Bedroom Pose (`bs::physics`, C++23).
- * Real anisotropic XPBD quilted German duvet (~1.60x2.05 m, 17..24 mm down-baffle loft, watertight
- * manifold shell) coupled via 2-bone+DLS arm IK & 5-digit cuff grasp to Hannah's supine bedroom pose.
+ * Real anisotropic XPBD quilted Scandinavian goose-down duvet (~1.60x2.05 m, 18..28 mm 5x6 box-baffle
+ * loft, rounded perimeter piping, 12.5 cm turned-over crisp white linen top cuff, localized 70-90 mm
+ * Gaussian hand-pinch gather creases, watertight manifold shells) coupled via relaxed tucked-elbow
+ * 2-bone+DLS arm IK & 5-digit cuff grasp to Hannah's supine bedroom pose.
  * Strictly English ASCII only. Compiles identically in BS_EDITION_FULL=1 and BS_EDITION_FULL=0.
  */
 #pragma once
@@ -36,26 +38,31 @@ struct BedroomBedSpec {
 };
 
 struct BlanketCoverConfig {
-  int nx = 58, nz = 50;                      // 58x50 mid-surface -> ~12K watertight manifold tris
+  int nx = 61, nz = 51;                      // 60x50 cells = exact 10x10 cells per 6x5 quilted baffle
+  int baffle_count_x = 6, baffle_count_z = 5;// 5x6 Scandinavian Kassettendecke box-stitch grid
   float length_m = 2.05f, width_m = 1.60f;   // Standard German Bettdecke 1:1 metric scale
-  float areal_density_kg_m2 = 0.44f;         // Woven linen cover + summer down fill
-  float quilt_base_thick_m = 0.017f, quilt_puff_amp_m = 0.007f;  // 17..24 mm Kassettendecke loft
+  float areal_density_kg_m2 = 0.46f;         // Woven linen cover + plush goose-down fill
+  float quilt_base_thick_m = 0.0185f, quilt_puff_amp_m = 0.0095f;  // 18.5..28.0 mm plush goose-down loft
+  float cuff_fold_len_m = 0.105f, cuff_fold_thick_m = 0.0066f;     // 10.5 cm flat + 1.5 cm front roll -> ~12.6 cm draped white cuff
+  float pinch_radius_m = 0.082f, pinch_amp_m = 0.0056f;            // 82 mm Gaussian hand-pinch gather folds
   float skin_clearance_m = 0.0055f, mattress_clearance_m = 0.0045f;
   int substeps_per_frame = 10, solver_iters = 6;
   float alpha_warp = 1.5e-5f, alpha_weft = 1.8e-5f, alpha_shear = 8.5e-5f, alpha_bend = 1.4e-3f;
   float damping = 0.075f, friction_mu = 0.26f, max_strain = 0.024f;
-  float cuff_u_tag = 0.32f, body_u_tag = 0.48f;  // Warm oatmeal linen body + tonal flax cuff (zero pink crossover)
+  float cuff_u_tag = 0.90f, body_u_tag = 0.46f, seam_u_tag = 0.28f;  // Crisp white cuff + warm oatmeal body + flax seams
 };
 
 struct SupineBedPoseResult {
   anatomy::ProceduralSkeleton posed_world_skel{};
   std::array<std::array<float, 3>, anatomy::kRigJointCount> joint_euler_deg{};
   std::array<float, 3> root_rot_deg{-89.2f, 0.0f, 0.0f};
-  std::array<float, 3> grip_left_world_m{1.34f, 0.68f, 5.78f}, grip_right_world_m{1.34f, 0.68f, 6.22f};
-  std::array<float, 3> palm_left_world_m{1.34f, 0.68f, 5.78f}, palm_right_world_m{1.34f, 0.68f, 6.22f};
+  std::array<float, 3> grip_left_world_m{1.34f, 0.68f, 5.80f}, grip_right_world_m{1.34f, 0.68f, 6.20f};
+  std::array<float, 3> palm_left_world_m{1.34f, 0.67f, 5.80f}, palm_right_world_m{1.34f, 0.67f, 6.20f};
+  std::array<float, 3> left_elbow_world_m{1.06f, 0.59f, 5.77f}, right_elbow_world_m{1.06f, 0.59f, 6.23f};
   std::array<float, 3> eye_mid_world_m{0.58f, 0.74f, 6.00f}, head_center_world_m{0.56f, 0.66f, 6.00f};
   std::array<float, 3> clavicle_world_m{0.80f, 0.65f, 6.00f}, knee_mid_world_m{1.65f, 0.69f, 6.00f};
   float left_wrist_err_mm = 0.0f, right_wrist_err_mm = 0.0f, left_elbow_y_m = 0.58f, right_elbow_y_m = 0.58f;
+  float left_elbow_lat_m = 0.23f, right_elbow_lat_m = 0.23f;
   float world_tx = 0.0f, world_ty = 0.0f, world_tz = 0.0f;
 };
 
@@ -63,7 +70,11 @@ struct BlanketCoverAudit {
   float cover_u = 0.0f, cuff_center_x_m = 0.0f, cuff_center_y_m = 0.0f, duvet_width_m = 0.0f, duvet_length_m = 0.0f;
   float max_body_tent_relief_m = 0.0f, min_side_edge_y_m = 0.0f, min_skin_clearance_mm = 100.0f;
   float left_grip_err_mm = 0.0f, right_grip_err_mm = 0.0f, max_edge_strain_pct = 0.0f;
-  size_t skin_poke_count = 0u, open_edges = 0u, non_manifold_edges = 0u;
+  float left_hand_cuff_dist_mm = 0.0f, right_hand_cuff_dist_mm = 0.0f;
+  float min_baffle_thick_mm = 0.0f, max_baffle_thick_mm = 0.0f, mean_baffle_thick_mm = 0.0f;
+  float cuff_fold_width_cm = 0.0f;
+  size_t skin_poke_count = 0u, hand_poke_count = 0u, mattress_poke_count = 0u;
+  size_t open_edges = 0u, non_manifold_edges = 0u;
   size_t non_finite_count = 0u, pillow_poke_count = 0u, hair_below_bed_count = 0u;
 };
 
@@ -173,24 +184,48 @@ class LiveBodySurfaceCollider {
              const blanket_detail::V3& grip_l, const blanket_detail::V3& grip_r) {
     using namespace blanket_detail;
     bed_ = bed; tris_.clear(); hash_.clear();
+    hand_l_pts_.clear(); hand_r_pts_.clear();
     gx0_ = bed.mattress_min_x - 0.06f; gx1_ = bed.mattress_max_x + 0.10f;
     gz0_ = bed.mattress_min_z - 0.06f; gz1_ = bed.mattress_max_z + 0.06f;
     nx2_ = static_cast<int>(std::ceil((gx1_ - gx0_) / cell2_)) + 1;
     nz2_ = static_cast<int>(std::ceil((gz1_ - gz0_) / cell2_)) + 1;
     y_top_.assign(static_cast<size_t>(nx2_ * nz2_), -1e9f); y_bot_.assign(static_cast<size_t>(nx2_ * nz2_), 1e9f);
-    auto near_g = [&](const V3& p) noexcept {
-      return dot3(p - grip_l, p - grip_l) < 0.095f * 0.095f || dot3(p - grip_r, p - grip_r) < 0.095f * 0.095f;
+    hand_bot_y_.assign(static_cast<size_t>(nx2_ * nz2_), 1e9f);
+    auto near_gl = [&](const V3& p) noexcept { return dot3(p - grip_l, p - grip_l) < 0.105f * 0.105f; };
+    auto near_gr = [&](const V3& p) noexcept { return dot3(p - grip_r, p - grip_r) < 0.105f * 0.105f; };
+    auto near_g = [&](const V3& p) noexcept { return near_gl(p) || near_gr(p); };
+    auto near_wrist = [&](const V3& p) noexcept {
+      return dot3(p - grip_l, p - grip_l) < 0.084f * 0.084f || dot3(p - grip_r, p - grip_r) < 0.084f * 0.084f;
     };
     for (const auto& part : hannah_world.parts) {
       const bool ok_n = (part.name.rfind("Skin_", 0) == 0 || part.name.rfind("Clothing_", 0) == 0 ||
                          part.name.rfind("Auricle_", 0) == 0 || part.name.rfind("Nasal_", 0) == 0);
       if (!ok_n || part.positions.size() < 9u || part.indices.size() < 3u) continue;
-      const bool is_h = (part.name == "Skin_Hands"); const size_t nv = part.positions.size() / 3u;
+      const bool is_h = (part.name == "Skin_Hands");
+      const bool is_limb = (part.name == "Skin_IntegumentLimbs");
+      const size_t nv = part.positions.size() / 3u;
+      if (is_h) {
+        for (size_t vi = 0u; vi < nv; ++vi) {
+          const V3 hv = get_v3(part.positions, vi);
+          if (!v_fin(hv)) continue;
+          const bool nl = near_gl(hv), nr = near_gr(hv);
+          if (!nl && !nr) continue;
+          if (nl) hand_l_pts_.push_back(hv);
+          if (nr) hand_r_pts_.push_back(hv);
+          const int ix = static_cast<int>(std::lround((hv.x - gx0_) / cell2_));
+          const int iz = static_cast<int>(std::lround((hv.z - gz0_) / cell2_));
+          if (ix >= 0 && ix < nx2_ && iz >= 0 && iz < nz2_) {
+            const size_t id = static_cast<size_t>(iz * nx2_ + ix);
+            hand_bot_y_[id] = std::min(hand_bot_y_[id], hv.y);
+          }
+        }
+      }
       for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
         const uint32_t ia = part.indices[t], ib = part.indices[t + 1u], ic = part.indices[t + 2u];
         if (ia >= nv || ib >= nv || ic >= nv) continue;
         const V3 a = get_v3(part.positions, ia), b = get_v3(part.positions, ib), c = get_v3(part.positions, ic);
-        if (!v_fin(a) || !v_fin(b) || !v_fin(c) || (is_h && near_g((a + b + c) * (1.0f / 3.0f)))) continue;
+        const V3 cen = (a + b + c) * (1.0f / 3.0f);
+        if (!v_fin(a) || !v_fin(b) || !v_fin(c) || (is_h && near_g(cen)) || (is_limb && near_wrist(cen))) continue;
         const V3 cr = cross3(b - a, c - a); if (dot3(cr, cr) < 1e-12f) continue;
         Tri tr{a, b, c, norm3(cr),
                {std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z})},
@@ -211,6 +246,17 @@ class LiveBodySurfaceCollider {
           }
       }
     }
+    hand_bot_dil_ = hand_bot_y_;
+    for (int gz = 2; gz + 2 < nz2_; ++gz)
+      for (int gx = 2; gx + 2 < nx2_; ++gx) {
+        float mn = hand_bot_y_[static_cast<size_t>(gz * nx2_ + gx)];
+        for (int dz = -2; dz <= 2; ++dz)
+          for (int dx = -2; dx <= 2; ++dx) {
+            if (dx * dx + dz * dz > 5) continue;
+            mn = std::min(mn, hand_bot_y_[static_cast<size_t>((gz + dz) * nx2_ + gx + dx)]);
+          }
+        hand_bot_dil_[static_cast<size_t>(gz * nx2_ + gx)] = mn;
+      }
     y_top_dil_ = y_top_;
     for (int gz = 3; gz + 3 < nz2_; ++gz)
       for (int gx = 3; gx + 3 < nx2_; ++gx) {
@@ -247,6 +293,44 @@ class LiveBodySurfaceCollider {
     return y_bot_[static_cast<size_t>(iz * nx2_ + ix)];
   }
 
+  [[nodiscard]] float sample_hand_bot_y(float x, float z) const noexcept {
+    if (nx2_ <= 1 || nz2_ <= 1) return 1e9f;
+    const int ix = static_cast<int>(std::lround((x - gx0_) / cell2_));
+    const int iz = static_cast<int>(std::lround((z - gz0_) / cell2_));
+    if (ix < 0 || ix >= nx2_ || iz < 0 || iz >= nz2_) return 1e9f;
+    return hand_bot_dil_[static_cast<size_t>(iz * nx2_ + ix)];
+  }
+
+  [[nodiscard]] bool is_inside_mattress(const blanket_detail::V3& p) const noexcept {
+    using namespace blanket_detail;
+    constexpr float kB = 0.028f;
+    const V3 q{std::clamp(p.x, bed_.mattress_min_x + kB, bed_.mattress_max_x - kB),
+               std::clamp(p.y, bed_.frame_bot_y + kB, bed_.mattress_top_y - kB),
+               std::clamp(p.z, bed_.mattress_min_z + kB, bed_.mattress_max_z - kB)};
+    return len3(p - q) < (kB - 0.0005f);
+  }
+
+  [[nodiscard]] bool is_inside_pillow(const blanket_detail::V3& p) const noexcept {
+    if (p.x > 0.840f || p.x < 0.25f || p.y < bed_.mattress_top_y - 0.005f || p.y > 0.94f ||
+        p.z < 5.20f || p.z > 6.80f) return false;
+    struct PillEll { float cx, cy, cz, rx, ry, rz; };
+    static constexpr std::array<PillEll, 5> kPills{{
+        {0.42f, 0.682f, 5.60f, 0.175f, 0.205f, 0.350f},
+        {0.42f, 0.682f, 6.40f, 0.175f, 0.205f, 0.350f},
+        {0.60f, 0.700f, 5.66f, 0.155f, 0.195f, 0.230f},
+        {0.60f, 0.700f, 6.34f, 0.155f, 0.195f, 0.230f},
+        {0.74f, 0.638f, 6.00f, 0.088f, 0.112f, 0.280f},
+    }};
+    for (const auto& pe : kPills) {
+      const float dx = (p.x - pe.cx) / pe.rx, dy = (p.y - pe.cy) / pe.ry, dz = (p.z - pe.cz) / pe.rz;
+      if (dx * dx + dy * dy + dz * dz < 0.96f) return true;
+    }
+    return false;
+  }
+
+  [[nodiscard]] const std::vector<blanket_detail::V3>& hand_l_pts() const noexcept { return hand_l_pts_; }
+  [[nodiscard]] const std::vector<blanket_detail::V3>& hand_r_pts() const noexcept { return hand_r_pts_; }
+
   bool find_closest_tri(const blanket_detail::V3& p, float rad,
                         blanket_detail::V3& out_cp, blanket_detail::V3& out_n, float& out_d2) const noexcept {
     using namespace blanket_detail;
@@ -267,25 +351,30 @@ class LiveBodySurfaceCollider {
     return hit;
   }
 
-  bool resolve_point(blanket_detail::V3& p, float skin_clear, float mat_clear) const noexcept {
+  bool resolve_point(blanket_detail::V3& p, float skin_clear, float mat_clear, bool use_dilated = true) const noexcept {
     using namespace blanket_detail;
     bool hit = false;
     if (p.y < bed_.floor_y + mat_clear + 0.012f) { p.y = bed_.floor_y + mat_clear + 0.012f; hit = true; }
     if (p.x < bed_.headboard_front_x + mat_clear + 0.015f) { p.x = bed_.headboard_front_x + mat_clear + 0.015f; hit = true; }
+    if (p.y > bed_.mattress_top_y + 0.008f && p.z > 5.20f && p.z < 6.80f && p.x < 0.844f) { p.x = 0.844f; hit = true; }
     constexpr float kB = 0.028f;
     const V3 q{std::clamp(p.x, bed_.mattress_min_x + kB, bed_.mattress_max_x - kB),
                std::clamp(p.y, bed_.frame_bot_y + kB, bed_.mattress_top_y - kB),
                std::clamp(p.z, bed_.mattress_min_z + kB, bed_.mattress_max_z - kB)};
     const V3 dq = p - q; const float dql = len3(dq), rad = kB + mat_clear;
     if (dql < rad) { p = (dql > 1e-6f) ? (q + dq * (rad / dql)) : V3{p.x, bed_.mattress_top_y + mat_clear, p.z}; hit = true; }
-    const float yt = sample_top_y(p.x, p.z, true);
+    const float yt = sample_top_y(p.x, p.z, use_dilated);
     if (yt > bed_.mattress_top_y + 0.004f && p.y < yt + skin_clear) { p.y = yt + skin_clear; hit = true; }
     V3 cp{}, cn{}; float d2 = 0.0f;
-    if (find_closest_tri(p, skin_clear, cp, cn, d2)) {
+    const float search_r = std::max(skin_clear, 0.014f);
+    if (find_closest_tri(p, search_r, cp, cn, d2)) {
       V3 dir = p - cp; const float dl = len3(dir);
-      dir = (dl > 1e-6f && dot3(dir, cn) > -0.10f * dl) ? (dir * (1.0f / dl)) : cn;
-      if (dir.y < 0.75f) dir = norm3({dir.x * 0.22f, 0.96f, dir.z * 0.22f});
-      p = cp + dir * (skin_clear + 0.0005f); hit = true;
+      const bool inside = (dl < 0.012f && dot3(dir, cn) < -0.15f * dl);
+      if (dl < skin_clear || inside) {
+        dir = (dl > 1e-6f && !inside && dot3(dir, cn) > -0.10f * dl) ? (dir * (1.0f / dl)) : cn;
+        if (dir.y < 0.75f) dir = norm3({dir.x * 0.22f, 0.96f, dir.z * 0.22f});
+        p = cp + dir * (skin_clear + 0.0006f); hit = true;
+      }
     }
     return hit;
   }
@@ -303,7 +392,8 @@ class LiveBodySurfaceCollider {
  private:
   BedroomBedSpec bed_{}; std::vector<Tri> tris_; std::unordered_map<int64_t, std::vector<uint32_t>> hash_;
   float hcell_ = 0.045f, gx0_ = 0.18f, gx1_ = 2.34f, gz0_ = 5.14f, gz1_ = 6.86f, cell2_ = 0.012f;
-  int nx2_ = 0, nz2_ = 0; std::vector<float> y_top_, y_top_dil_, y_bot_;
+  int nx2_ = 0, nz2_ = 0; std::vector<float> y_top_, y_top_dil_, y_bot_, hand_bot_y_, hand_bot_dil_;
+  std::vector<blanket_detail::V3> hand_l_pts_, hand_r_pts_;
 };
 
 // Static duvet swap, soft pillow indentation, and supine hair bed-drape helpers
@@ -396,11 +486,12 @@ inline size_t clamp_supine_hair_onto_pillow_and_bed(
   return clamped;
 }
 
-// Supine bedroom recline pose + analytical 2-bone/DLS arm IK + 5-digit cuff finger grasp
+// Supine bedroom recline pose + relaxed tucked-elbow 2-bone/DLS arm IK + 5-digit cuff grasp
 inline SupineBedPoseResult pose_hannah_supine_in_bed(
     const anatomy::ProceduralSkeleton& rest_skel, const anatomy::SkeletonRig& in_rig,
     const BodyGenome& genome, float cover_u, const BedroomBedSpec& bed = BedroomBedSpec{},
-    bool run_swimsuit_xpbd = false) {
+    bool run_swimsuit_xpbd = false,
+    anatomy::CharacterOutfitPreset outfit = anatomy::CharacterOutfitPreset::HannahWhiteUnderwear) {
   using namespace blanket_detail;
   SupineBedPoseResult out{};
   const auto rig = ensure_valid_rig(in_rig, rest_skel, genome);
@@ -408,9 +499,9 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   const float crunch = 1.0f - smoothstep01(0.0f, 0.78f, u);
   std::array<A3, anatomy::kRigJointCount> e{}; for (auto& v : e) v = {0.0f, 0.0f, 0.0f};
   const A3 root_rot{-89.2f, 0.0f, 0.0f};
-  e[1] = {1.5f + 4.0f * crunch, 0.0f, 0.0f};   e[2] = {3.2f + 6.0f * crunch, 0.0f, 0.0f};
+  e[1] = {1.5f + 3.4f * crunch, 0.0f, 0.0f};   e[2] = {3.0f + 4.4f * crunch, 0.0f, 0.0f};
   e[3] = {8.2f + 2.0f * crunch, 6.0f + 2.5f * s, -2.0f}; e[4] = {6.2f + 1.5f * crunch, 9.0f + 3.0f * s, -2.0f};
-  e[6] = {-4.0f * crunch, 6.5f * crunch, 2.5f}; e[7] = {-4.0f * crunch, -6.5f * crunch, -2.5f};
+  e[6] = {-3.2f * crunch, 5.0f * crunch, 2.0f}; e[7] = {-3.2f * crunch, -5.0f * crunch, -2.0f};
   e[14] = {-11.5f, 4.5f, 4.8f}; e[15] = {-9.2f, -4.8f, -5.0f};
   e[16] = {22.0f, 0.0f, 0.0f};  e[17] = {17.8f, 0.0f, 0.0f}; e[18] = {14.0f, 0.0f, 0.0f}; e[19] = {16.0f, 0.0f, 0.0f};
 
@@ -424,78 +515,114 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   const V3 p_kn_mid = (xform_pt(mats[16], to_v3(rig.joints[16].pivot)) + xform_pt(mats[17], to_v3(rig.joints[17].pivot))) * 0.5f;
   const float l_up = len3(to_v3(rig.joints[10].pivot) - to_v3(rig.joints[8].pivot));
   const float l_lo = len3(to_v3(rig.joints[12].pivot) - to_v3(rig.joints[10].pivot));
-  const float arm_reach = l_up + l_lo, min_reach = std::max(0.16f, std::fabs(l_up - l_lo) + 0.09f);
-  const float z_start = std::min(p_pelv_c.z + 0.66f * (p_kn_mid.z - p_pelv_c.z), std::min(p_sh_l.z, p_sh_r.z) + arm_reach * 0.93f);
-  const float z_grip = z_start + ((p_sh_mid.z + 0.114f) - z_start) * s;
+  const float arm_reach = l_up + l_lo, min_reach = std::max(0.15f, std::fabs(l_up - l_lo) + 0.075f);
+  const float z_start = std::min(p_pelv_c.z + 0.66f * (p_kn_mid.z - p_pelv_c.z), std::min(p_sh_l.z, p_sh_r.z) + arm_reach * 0.92f);
+  const float z_grip = z_start + ((p_sh_mid.z + 0.175f) - z_start) * s;
   float min_sup_y = 1e9f, body_ant_y = -1e9f;
+  const float half_gx = 0.172f;  // Cozy inward grip span (6 cm inside tucked elbows -> soft inward forearm angle, 0% arch buckle!)
   for (const auto& part : rest_skel.parts) {
     const bool is_ft = (part.name == "Skin_Feet");
-    if (!is_ft && part.name != "Skin_IntegumentTorso" && part.name != "Skin_IntegumentLimbs") continue;
+    const bool is_cl = (part.name == "Clothing_BaseLayer" || part.name == "Clothing_LowerLayer");
+    if (!is_ft && !is_cl && part.name != "Skin_IntegumentTorso" && part.name != "Skin_IntegumentLimbs") continue;
     const size_t nv = part.positions.size() / 3u; const bool has_j = (part.vertex_joint_id.size() == nv);
     for (size_t i = 0u; i < nv; i += 2u) {
       const uint8_t jid = has_j ? std::min<uint8_t>(part.vertex_joint_id[i], 19u) : 0u;
       if (jid >= 6u && jid <= 13u) continue;
       const V3 wp = xform_pt(mats[jid], get_v3(part.positions, i));
-      min_sup_y = std::min(min_sup_y, wp.y);
-      if (!is_ft && std::fabs(wp.z - z_grip) < 0.075f && std::fabs(wp.x) < 0.22f) body_ant_y = std::max(body_ant_y, wp.y);
+      if (!is_cl) min_sup_y = std::min(min_sup_y, wp.y);
+      const bool near_hand_x = (std::fabs(std::fabs(wp.x) - half_gx) < 0.095f);
+      const bool near_mid_x = (std::fabs(wp.x) < 0.16f && wp.z >= z_grip - 0.040f && wp.z <= z_grip + 0.060f);
+      if (!is_ft && ((near_hand_x && wp.z >= z_grip - 0.045f && wp.z <= z_grip + 0.110f) || near_mid_x)) {
+        body_ant_y = std::max(body_ant_y, wp.y);
+      }
     }
   }
   const float tx = bed.pelvis_world_x - p_pelv_c.z;
   const float ty = (min_sup_y < 1e6f) ? (bed.mattress_top_y - min_sup_y) : (bed.mattress_top_y + 0.10f);
   const float tz = bed.body_center_z + p_pelv_c.x, y_mat_c = bed.mattress_top_y - ty;
-  body_ant_y = std::max(body_ant_y, y_mat_c + 0.18f);
-  const float y_grip = std::clamp(body_ant_y + 0.015f - 0.005f * s + 0.005f * std::sin(kPi * s), y_mat_c + 0.165f, y_mat_c + 0.275f);
-  const float half_gx = 0.218f;
+  body_ant_y = std::max(body_ant_y, y_mat_c + 0.180f);
+  const float y_grip = std::clamp(body_ant_y + 0.049f - 0.006f * s + 0.002f * std::sin(kPi * s), y_mat_c + 0.216f, y_mat_c + 0.308f);
   std::array<RestHandInfo, 2> rh{inspect_rest_hand(rest_skel, 0), inspect_rest_hand(rest_skel, 1)};
   std::array<V3, 2> grip_c{V3{half_gx, y_grip, z_grip}, V3{-half_gx, y_grip, z_grip}}, tgt_wr_c{}, palm_rest_use{};
 
   for (int side = 0; side < 2; ++side) {
     const float sgn = (side == 0) ? 1.0f : -1.0f;
     const size_t j_par = (side == 0) ? 6u : 7u, j_sh = (side == 0) ? 8u : 9u, j_el = (side == 0) ? 10u : 11u, j_wr = (side == 0) ? 12u : 13u;
-    const V3 palm_n = norm3({-sgn * 0.14f, -0.84f, 0.52f}), des_dist = norm3({-sgn * 0.18f, -0.50f, 0.85f});
-    const Basis3 r_hand = basis_mul_transpose(build_skin_hand_basis(sgn, norm3(cross3(palm_n, des_dist) * sgn), palm_n), skin_hand_rest_basis(sgn));
     const V3 p_sh = to_v3(rig.joints[j_sh].pivot), p_el = to_v3(rig.joints[j_el].pivot), p_wr = to_v3(rig.joints[j_wr].pivot);
     V3 v_wp = rh[static_cast<size_t>(side)].valid ? (rh[static_cast<size_t>(side)].palm_grip - p_wr) : V3{-sgn * 0.015f, -0.062f, 0.0f};
     if (len3(v_wp) > 0.090f) v_wp = {-sgn * 0.015f, -0.062f, 0.0f};
     palm_rest_use[static_cast<size_t>(side)] = p_wr + v_wp;
 
-    V3 tgt_w = grip_c[static_cast<size_t>(side)] - apply_basis(r_hand, v_wp); eval_fk();
+    // Smooth anatomical palm orientation: gently following rising thigh slope (u=0) -> cozily angled inward over chest (u=1)
+    const V3 des_dist = norm3(lerp3({-sgn * 0.14f, 0.12f, 0.98f}, {-sgn * 0.80f, 0.08f, 0.59f}, s));
+    const V3 palm_raw{-sgn * 0.08f, -1.0f, 0.04f * (1.0f - s)};
+    const V3 palm_n = norm3(palm_raw - des_dist * dot3(palm_raw, des_dist));
+    const Basis3 r_hand = basis_mul_transpose(build_skin_hand_basis(sgn, norm3(cross3(palm_n, des_dist) * sgn), palm_n), skin_hand_rest_basis(sgn));
+
+    V3 tgt_w = grip_c[static_cast<size_t>(side)] - apply_basis(r_hand, v_wp);
+    tgt_w.y = std::max(tgt_w.y, body_ant_y + 0.036f);  // Keep wrist cleanly above duvet cuff surface!
+    eval_fk();
     const V3 sh_w = xform_pt(mats[j_par], p_sh); const float dw = len3(tgt_w - sh_w);
     if (dw > arm_reach * 0.94f || dw < min_reach) {
       tgt_w = sh_w + norm3(tgt_w - sh_w) * std::clamp(dw, min_reach, arm_reach * 0.94f);
       grip_c[static_cast<size_t>(side)] = tgt_w + apply_basis(r_hand, v_wp);
     }
     tgt_wr_c[static_cast<size_t>(side)] = tgt_w;
+    // Relaxed cozy pole strictly outside ribcage: tucked beside ribs, resting naturally on mattress, angled caudally (+Z)
+    const V3 pole_c = norm3({sgn * 0.44f, -0.54f, 0.72f});
     const auto ik = solve_two_bone_arm_local(p_sh, p_el, p_wr, inv_rigid_pt(mats[j_par], tgt_w),
-                                             inv_rigid_dir(mats[j_par], norm3({sgn * 0.90f, 0.34f, -0.24f})), 12.0f, 134.0f);
+                                             inv_rigid_dir(mats[j_par], pole_c), 10.0f, 140.0f);
     e[j_sh] = ik.upper_euler_deg; e[j_el] = ik.lower_euler_deg;
 
     auto run_dls = [&](int iters) {
       constexpr float kEps = 0.25f;
+      const float el_fl = y_mat_c + 0.044f;  // Natural elbow radius (~4.4 cm) resting softly on mattress
+      const float el_min_lat = 0.208f;     // Hard ribcage-outside guard (prevents inward elbow flip!)
+      const float des_el_x = sgn * (0.230f + 0.014f * (1.0f - s));
+      const float des_el_y = y_mat_c + 0.056f;
       for (int it = 0; it < iters; ++it) {
         eval_fk();
         const V3 cur_wr = xform_pt(mats[j_wr], p_wr), cur_el = xform_pt(mats[j_el], p_el), err = tgt_w - cur_wr;
         float* dofs[4] = {&e[j_sh][0], &e[j_sh][1], &e[j_sh][2], &e[j_el][0]};
-        std::array<V3, 4> jmat{}; std::array<float, 4> dely{};
+        std::array<V3, 4> jmat{}, del_p{};
         for (int d = 0; d < 4; ++d) {
           const float orig = *dofs[d]; *dofs[d] = orig + kEps; eval_fk();
           jmat[static_cast<size_t>(d)] = (xform_pt(mats[j_wr], p_wr) - cur_wr) * (1.0f / kEps);
-          dely[static_cast<size_t>(d)] = (xform_pt(mats[j_el], p_el).y - cur_el.y) / kEps; *dofs[d] = orig;
+          del_p[static_cast<size_t>(d)] = (xform_pt(mats[j_el], p_el) - cur_el) * (1.0f / kEps);
+          *dofs[d] = orig;
         }
         const auto dq = solve_dls_3x4(jmat, err, 2e-7), ns = nullspace_3x4(jmat);
-        const float dy_ns = dely[0] * ns[0] + dely[1] * ns[1] + dely[2] * ns[2] + dely[3] * ns[3], el_fl = y_mat_c + 0.056f;
-        const float nstep = (cur_el.y < el_fl && std::fabs(dy_ns) > 1e-4f) ? std::clamp(((el_fl - cur_el.y) / dy_ns) * 0.45f, -5.0f, 5.0f) : 0.0f;
+        const V3 dp_ns = del_p[0] * ns[0] + del_p[1] * ns[1] + del_p[2] * ns[2] + del_p[3] * ns[3];
+        float nstep = 0.0f;
+        const float cur_lat = cur_el.x * sgn;
+        if (cur_lat < el_min_lat && std::fabs(dp_ns.x) > 1e-4f) {
+          nstep = std::clamp(((el_min_lat - cur_lat) / (dp_ns.x * sgn)) * 0.65f, -5.0f, 5.0f);
+        } else if (cur_el.y < el_fl && std::fabs(dp_ns.y) > 1e-4f) {
+          const float ns_up = std::clamp(((el_fl - cur_el.y) / dp_ns.y) * 0.55f, -5.0f, 5.0f);
+          nstep = ((cur_el.x + dp_ns.x * ns_up) * sgn >= el_min_lat - 0.004f) ? ns_up : 0.0f;
+        } else {
+          const V3 el_err{(des_el_x - cur_el.x) * 1.65f, (des_el_y - cur_el.y) * 1.05f,
+                          std::max(0.0f, (sh_w.z + 0.08f) - cur_el.z) * 1.15f};
+          const float dn2 = dot3(dp_ns, dp_ns);
+          if (dn2 > 1e-6f) nstep = std::clamp((dot3(el_err, dp_ns) / dn2) * 0.44f, -4.0f, 4.0f);
+          if ((cur_el.x + dp_ns.x * nstep) * sgn < el_min_lat) nstep = 0.0f;
+          if (cur_el.y + dp_ns.y * nstep < el_fl && std::fabs(dp_ns.y) > 1e-4f) {
+            const float ns_up = std::clamp(((el_fl - cur_el.y) / dp_ns.y) * 0.50f, -4.0f, 4.0f);
+            nstep = ((cur_el.x + dp_ns.x * ns_up) * sgn >= el_min_lat - 0.004f) ? ns_up : 0.0f;
+          }
+        }
         for (int d = 0; d < 4; ++d) *dofs[d] += dq[static_cast<size_t>(d)] + ns[static_cast<size_t>(d)] * nstep;
         e[j_sh][0] = std::clamp(e[j_sh][0], -155.0f, 55.0f); e[j_sh][1] = std::clamp(e[j_sh][1], -85.0f, 85.0f);
-        e[j_sh][2] = std::clamp(e[j_sh][2], -150.0f, 150.0f); e[j_el][0] = std::clamp(e[j_el][0], -138.0f, -8.0f);
-        if (len3(err) < 0.00035f && cur_el.y >= el_fl - 0.005f && it >= 8) break;
+        e[j_sh][2] = std::clamp(e[j_sh][2], -150.0f, 150.0f); e[j_el][0] = std::clamp(e[j_el][0], -142.0f, -6.0f);
+        if (len3(err) < 0.00035f && cur_el.y >= el_fl - 0.004f && cur_lat >= el_min_lat &&
+            std::fabs(cur_el.x - des_el_x) < 0.015f && it >= 10) break;
       }
     };
-    run_dls(34); eval_fk();
+    run_dls(38); eval_fk();
     const auto wr0 = basis_to_euler_xyz_deg(inv_rigid_dir(mats[j_el], r_hand.c0), inv_rigid_dir(mats[j_el], r_hand.c1), inv_rigid_dir(mats[j_el], r_hand.c2));
-    e[j_el][1] = std::clamp(wr0[1] * 0.80f, -64.0f, 64.0f); run_dls(10); eval_fk();
+    e[j_el][1] = std::clamp(wr0[1] * 0.88f, -82.0f, 82.0f); run_dls(12); eval_fk();
     const auto wr = basis_to_euler_xyz_deg(inv_rigid_dir(mats[j_el], r_hand.c0), inv_rigid_dir(mats[j_el], r_hand.c1), inv_rigid_dir(mats[j_el], r_hand.c2));
-    e[j_wr] = {std::clamp(wr[0], -44.0f, 44.0f), std::clamp(wr[1], -20.0f, 20.0f), std::clamp(wr[2], -26.0f, 26.0f)};
+    e[j_wr] = {std::clamp(wr[0], -70.0f, 70.0f), std::clamp(wr[1], -32.0f, 32.0f), std::clamp(wr[2], -40.0f, 40.0f)};
   }
 
   eval_fk(); out.posed_world_skel = rest_skel; out.joint_euler_deg = e; out.root_rot_deg = root_rot;
@@ -503,7 +630,8 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   sb.gravity_dir = {0.0f, -0.02f, -1.0f}; sb.head_yaw_deg = e[3][1] + e[4][1]; sb.head_pitch_deg = e[3][0] + e[4][0];
   sb.left_elbow_flex_deg = std::fabs(e[10][0]); sb.right_elbow_flex_deg = std::fabs(e[11][0]);
   sb.left_hip_flex_deg = std::fabs(e[14][0]); sb.right_hip_flex_deg = std::fabs(e[15][0]);
-  sb.left_knee_flex_deg = std::fabs(e[16][0]); sb.right_knee_flex_deg = std::fabs(e[17][0]); sb.enable_garment_contact = false;
+  sb.left_knee_flex_deg = std::fabs(e[16][0]); sb.right_knee_flex_deg = std::fabs(e[17][0]);
+  sb.outfit = outfit; sb.enable_garment_contact = false;
   (void)anatomy::apply_living_soft_tissue_biomechanics(out.posed_world_skel, genome, sb);
   apply_posed_kinematics_to_skeleton(out.posed_world_skel, rig, e, root_rot, /*snap_to_floor=*/false, &genome);
 
@@ -525,11 +653,11 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
         if (rp.x * sgn <= 0.05f || dy < 0.020f) continue;
         V3 pt = get_v3(lsh->positions, i), nm = has_n ? get_v3(lsh->normals, i) : V3{0.0f, 1.0f, 0.0f};
         if (rp.z > hi.thumb_z + 0.001f && dy >= 0.24f * hi.h_len && dy <= 0.70f * hi.h_len) {
-          const float ang = 28.0f * smoothstep01(0.24f * hi.h_len, 0.42f * hi.h_len, dy) * kDeg2Rad;
+          const float ang = 14.0f * smoothstep01(0.24f * hi.h_len, 0.42f * hi.h_len, dy) * kDeg2Rad;
           pt = rotate_pt_axis(pt, p_th, t_ax, ang); if (has_n) nm = rotate_vec_axis(nm, t_ax, ang);
         } else if (dy >= 0.46f * hi.h_len) {
-          const float a1 = 44.0f * smoothstep01(0.46f * hi.h_len, 0.60f * hi.h_len, dy) * kDeg2Rad;
-          const float a2 = 34.0f * smoothstep01(0.68f * hi.h_len, 0.84f * hi.h_len, dy) * kDeg2Rad;
+          const float a1 = 16.0f * smoothstep01(0.46f * hi.h_len, 0.62f * hi.h_len, dy) * kDeg2Rad;
+          const float a2 = 12.0f * smoothstep01(0.68f * hi.h_len, 0.86f * hi.h_len, dy) * kDeg2Rad;
           pt = rotate_pt_axis(rotate_pt_axis(pt, p_mcp, c_ax, a1), p_pip, c_ax, a2);
           if (has_n) nm = rotate_vec_axis(rotate_vec_axis(nm, c_ax, a1), c_ax, a2);
         }
@@ -542,9 +670,10 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   (void)anatomy::apply_soft_tissue_pose_deform(out.posed_world_skel, genome, pd);
   if (run_swimsuit_xpbd) {
     anatomy::ClothXpbdOptions copt{}; copt.enable_xpbd_draping = true; copt.subdivide_cloth_4x = false;
-    copt.post_pose_live_mode = true; copt.substeps = 12; copt.constraint_iters = 2;
+    copt.post_pose_live_mode = true; copt.substeps = 12; copt.constraint_iters = 2; copt.outfit = outfit;
     (void)anatomy::simulate_outfit_cloth_xpbd(out.posed_world_skel, genome, copt);
-    anatomy::ClothTailoringFinishOptions tf{}; (void)anatomy::apply_cloth_tailoring_finish(out.posed_world_skel, tf);
+    anatomy::ClothTailoringFinishOptions tf{}; tf.outfit = outfit;
+    (void)anatomy::apply_cloth_tailoring_finish(out.posed_world_skel, tf);
   }
 
   for (auto& part : out.posed_world_skel.parts) {
@@ -562,12 +691,40 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   }
   out.left_wrist_err_mm = len3(xform_pt(mats[12], to_v3(rig.joints[12].pivot)) - tgt_wr_c[0]) * 1000.0f;
   out.right_wrist_err_mm = len3(xform_pt(mats[13], to_v3(rig.joints[13].pivot)) - tgt_wr_c[1]) * 1000.0f;
-  out.left_elbow_y_m = canon_to_bed_pt(xform_pt(mats[10], to_v3(rig.joints[10].pivot)), tx, ty, tz).y;
-  out.right_elbow_y_m = canon_to_bed_pt(xform_pt(mats[11], to_v3(rig.joints[11].pivot)), tx, ty, tz).y;
-  out.grip_left_world_m = to_a3(canon_to_bed_pt(grip_c[0], tx, ty, tz));
-  out.grip_right_world_m = to_a3(canon_to_bed_pt(grip_c[1], tx, ty, tz));
-  out.palm_left_world_m = to_a3(canon_to_bed_pt(xform_pt(mats[12], palm_rest_use[0]), tx, ty, tz));
-  out.palm_right_world_m = to_a3(canon_to_bed_pt(xform_pt(mats[13], palm_rest_use[1]), tx, ty, tz));
+  const V3 el_l_w = canon_to_bed_pt(xform_pt(mats[10], to_v3(rig.joints[10].pivot)), tx, ty, tz);
+  const V3 el_r_w = canon_to_bed_pt(xform_pt(mats[11], to_v3(rig.joints[11].pivot)), tx, ty, tz);
+  out.left_elbow_world_m = to_a3(el_l_w); out.right_elbow_world_m = to_a3(el_r_w);
+  out.left_elbow_y_m = el_l_w.y; out.right_elbow_y_m = el_r_w.y;
+  out.left_elbow_lat_m = std::fabs(el_l_w.z - bed.body_center_z);
+  out.right_elbow_lat_m = std::fabs(el_r_w.z - bed.body_center_z);
+
+  V3 gl_w = canon_to_bed_pt(xform_pt(mats[12], palm_rest_use[0]), tx, ty, tz);
+  V3 gr_w = canon_to_bed_pt(xform_pt(mats[13], palm_rest_use[1]), tx, ty, tz);
+  V3 pl_pin = gl_w + V3{0.008f, -0.0110f, 0.0f}, pr_pin = gr_w + V3{0.008f, -0.0110f, 0.0f};
+  if (rsh && lsh && rsh->positions.size() == lsh->positions.size()) {
+    const size_t nv = lsh->positions.size() / 3u;
+    for (int side = 0; side < 2; ++side) {
+      const auto& hi = rh[static_cast<size_t>(side)]; if (!hi.valid) continue;
+      const float sgn = (side == 0) ? 1.0f : -1.0f;
+      V3 sum{0.0f, 0.0f, 0.0f}; float min_y = 1e9f; size_t cnt = 0u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const V3 rp = get_v3(rsh->positions, i); const float dy = hi.y_cuff - rp.y;
+        if (rp.x * sgn <= 0.05f || dy < 0.36f * hi.h_len || dy > 0.94f * hi.h_len) continue;
+        const V3 wp = get_v3(lsh->positions, i);
+        min_y = std::min(min_y, wp.y);
+        if (dy >= 0.40f * hi.h_len && dy <= 0.62f * hi.h_len) { sum = sum + wp; ++cnt; }
+      }
+      if (cnt > 0u) {
+        const V3 ctr = sum * (1.0f / static_cast<float>(cnt));
+        const V3 contact{ctr.x, min_y, ctr.z};
+        const V3 pin{ctr.x, std::max(bed.mattress_top_y + 0.048f, min_y - 0.0020f), ctr.z};
+        if (side == 0) { gl_w = contact; pl_pin = pin; }
+        else { gr_w = contact; pr_pin = pin; }
+      }
+    }
+  }
+  out.grip_left_world_m = to_a3(gl_w); out.grip_right_world_m = to_a3(gr_w);
+  out.palm_left_world_m = to_a3(pl_pin); out.palm_right_world_m = to_a3(pr_pin);
   const V3 c1 = to_v3(rig.joints[4].pivot);
   out.head_center_world_m = to_a3(canon_to_bed_pt(xform_pt(mats[4], {c1.x, c1.y + 0.088f, c1.z + 0.015f}), tx, ty, tz));
   out.eye_mid_world_m = to_a3(canon_to_bed_pt(xform_pt(mats[4], {c1.x, c1.y + 0.095f, c1.z + 0.092f}), tx, ty, tz));
@@ -578,39 +735,40 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   return out;
 }
 
-// Real Anisotropic XPBD Quilted Linen Duvet Simulation Engine
+// Real Anisotropic XPBD Quilted Scandinavian Goose-Down Duvet Simulation Engine
 class BlanketCoverXpbdSim {
  public:
   struct DistC { uint32_t i = 0u, j = 0u; float rl = 0.0f, alpha = 1e-5f; bool struc = true; };
+  struct BaffleSample { float thick_m = 0.022f, dome = 0.0f, seam_f = 0.0f, corner_f = 0.0f, crease_m = 0.0f, et = 1.0f; };
 
   void initialize(const BlanketCoverConfig& cfg, const BedroomBedSpec& bed, const SupineBedPoseResult& pose_u0) {
     using namespace blanket_detail;
-    cfg_ = cfg; cfg_.nx = std::clamp(cfg.nx, 16, 96); cfg_.nz = std::clamp(cfg.nz, 16, 96); bed_ = bed;
+    cfg_ = cfg; cfg_.nx = std::clamp(cfg.nx, 16, 96); cfg_.nz = std::clamp(cfg.nz, 16, 96);
+    cfg_.baffle_count_x = std::clamp(cfg.baffle_count_x, 3, 10);
+    cfg_.baffle_count_z = std::clamp(cfg.baffle_count_z, 3, 10);
+    bed_ = bed;
     const int nx = cfg_.nx, nz = cfg_.nz; const size_t n = static_cast<size_t>(nx * nz);
     pos_.resize(n); prev_.resize(n); vel_.assign(n, V3{0.0f, 0.0f, 0.0f});
     thick_.resize(n); lra_l_.resize(n); lra_r_.resize(n);
     const float dx = cfg_.length_m / static_cast<float>(nx - 1), dz = cfg_.width_m / static_cast<float>(nz - 1);
     inv_m_.assign(n, 1.0f / std::max(1e-4f, cfg_.areal_density_kg_m2 * dx * dz));
 
-    // Exact rest cuff cell span = live palm distance + 1.5 cm slack (0% stretch AND 0% arch buckle)
+    // Rest cuff span = live palm width + 1.4 cm slack (0% tensile strain AND 0% arch buckle across full pull!)
     const float palm_w = std::fabs(pose_u0.palm_right_world_m[2] - pose_u0.palm_left_world_m[2]);
     const int span_cells = std::clamp(static_cast<int>(std::ceil((palm_w + 0.014f) / std::max(1e-4f, dz))), 6, nz - 6);
     grip_l_iz_ = std::clamp((nz - 1 - span_cells) / 2, 2, nz / 2 - 2);
     grip_r_iz_ = std::clamp(grip_l_iz_ + span_cells, nz / 2 + 2, nz - 3);
 
     for (int ix = 0; ix < nx; ++ix) {
-      const float fu = static_cast<float>(ix) / static_cast<float>(nx - 1), pu = std::fabs(std::sin(fu * 8.0f * kPi));
+      const float fu = static_cast<float>(ix) / static_cast<float>(nx - 1);
       for (int iz = 0; iz < nz; ++iz) {
         const float fv = static_cast<float>(iz) / static_cast<float>(nz - 1);
-        const float et = smoothstep01(0.0f, 0.045f, std::min({fu, 1.0f - fu, fv, 1.0f - fv}));
-        const float baf = std::pow(pu * std::fabs(std::sin(fv * 6.0f * kPi)), 0.55f);
-        const float cuff_t = (ix <= 5) ? (0.64f + 0.36f * (static_cast<float>(ix) / 5.0f)) : 1.0f;
-        thick_[idx(ix, iz)] = (cfg_.quilt_base_thick_m * (0.72f + 0.28f * et) + cfg_.quilt_puff_amp_m * baf * et) * cuff_t;
+        thick_[idx(ix, iz)] = eval_baffle(fu, fv).thick_m;
         lra_l_[idx(ix, iz)] = std::hypot(static_cast<float>(ix) * dx, static_cast<float>(iz - grip_l_iz_) * dz);
         lra_r_[idx(ix, iz)] = std::hypot(static_cast<float>(ix) * dx, static_cast<float>(iz - grip_r_iz_) * dz);
       }
     }
-    max_half_t_ = 0.5f * (cfg_.quilt_base_thick_m + cfg_.quilt_puff_amp_m + 0.003f);
+    max_bot_t_ = 0.38f * (cfg_.quilt_base_thick_m + cfg_.quilt_puff_amp_m) + 0.0022f;
 
     constraints_.clear(); constraints_.reserve(n * 6u);
     auto add_c = [&](int x0, int z0, int x1, int z1, float a, bool st) {
@@ -629,9 +787,10 @@ class BlanketCoverXpbdSim {
 
     // Exact 1:1 arc-length initial drape over body & foot overhang (0% initial compression, zero spring pop)
     const V3 gl0 = to_v3(pose_u0.palm_left_world_m), gr0 = to_v3(pose_u0.palm_right_world_m);
-    collider_.build(pose_u0.posed_world_skel, bed_, gl0, gr0);
+    const V3 hl0 = to_v3(pose_u0.grip_left_world_m), hr0 = to_v3(pose_u0.grip_right_world_m);
+    collider_.build(pose_u0.posed_world_skel, bed_, hl0, hr0);
     const float x_cuff = 0.5f * (gl0.x + gr0.x), x_foot = bed_.mattress_max_x + 0.024f;
-    const float mid_clr = max_half_t_ + cfg_.skin_clearance_m, mat_clr = max_half_t_ + cfg_.mattress_clearance_m;
+    const float mid_clr = max_bot_t_ + cfg_.skin_clearance_m, mat_clr = max_bot_t_ + cfg_.mattress_clearance_m;
     const float y_floor = bed_.floor_y + mat_clr + 0.015f;
     auto surf_y = [&](float x, float z) noexcept {
       float y = bed_.mattress_top_y + mat_clr;
@@ -660,23 +819,30 @@ class BlanketCoverXpbdSim {
         pos_[idx(ix, iz)] = cur; prev_[idx(ix, iz)] = cur;
       }
     }
-    last_gl_ = gl0; last_gr_ = gr0; initialized_ = true;
-    step_toward_pose(pose_u0, 0.0f, 1.0f / 30.0f, 14);
+    last_gl_ = gl0; last_gr_ = gr0; last_hand_l_ = hl0; last_hand_r_ = hr0; initialized_ = true;
+    step_toward_pose(pose_u0, 0.0f, 1.0f / 24.0f, 24);
   }
 
   void step_toward_pose(const SupineBedPoseResult& pose, float cover_u,
                         float frame_dt_s = 1.0f / 30.0f, int substeps_ov = 0) {
     using namespace blanket_detail;
     if (!initialized_) return;
+    const float prev_u = last_u_;
     last_u_ = sanf(cover_u, 0.0f, 1.0f, last_u_);
+    const float du = std::fabs(last_u_ - prev_u);
     const V3 tgt_l = to_v3(pose.palm_left_world_m), tgt_r = to_v3(pose.palm_right_world_m);
+    const V3 hl = to_v3(pose.grip_left_world_m), hr = to_v3(pose.grip_right_world_m);
     const V3 beg_l = last_gl_, beg_r = last_gr_;
     const float pull_d = std::max(len3(tgt_l - beg_l), len3(tgt_r - beg_r));
-    const int subs = (substeps_ov > 0) ? substeps_ov : std::clamp(std::max(cfg_.substeps_per_frame, static_cast<int>(std::ceil(pull_d / 0.012f))), 6, 36);
-    const float dt = sanf(frame_dt_s, 0.002f, 0.12f, 1.0f / 30.0f) / static_cast<float>(subs), inv_dt2 = 1.0f / (dt * dt);
+    const int chunks = (du > 0.06f) ? std::clamp(static_cast<int>(std::ceil(du / 0.05f)), 2, 8) : 1;
+    const int subs = (substeps_ov > 0) ? substeps_ov
+        : std::clamp(std::max({cfg_.substeps_per_frame * chunks, static_cast<int>(std::ceil(pull_d / 0.005f))}), 6, 64);
+    const float step_span_s = sanf(frame_dt_s, 0.002f, 0.12f, 1.0f / 30.0f) * static_cast<float>(chunks);
+    const float dt = std::clamp(step_span_s / static_cast<float>(subs), 1.0f / 480.0f, 1.0f / 160.0f);
+    const float inv_dt2 = 1.0f / (dt * dt);
 
-    collider_.build(pose.posed_world_skel, bed_, tgt_l, tgt_r);
-    const float mid_clr = max_half_t_ + cfg_.skin_clearance_m, mat_clr = max_half_t_ + cfg_.mattress_clearance_m;
+    collider_.build(pose.posed_world_skel, bed_, hl, hr);
+    const float mid_clr = max_bot_t_ + cfg_.skin_clearance_m, mat_clr = max_bot_t_ + cfg_.mattress_clearance_m;
     const size_t n = pos_.size(), pin_l = idx(0, grip_l_iz_), pin_r = idx(0, grip_r_iz_);
 
     for (int sub = 0; sub < subs; ++sub) {
@@ -730,10 +896,9 @@ class BlanketCoverXpbdSim {
       }
     }
 
-    // Symmetric-XZ / upward-Y yarn-lock strain limiter: full horizontal relaxation (0 V-valley deadlock)
-    // while strictly lifting lower endpoints (never pushes higher ridge vertices down into skin/mattress!)
+    // Symmetric-XZ / upward-Y yarn-lock strain limiter
     const size_t nc = constraints_.size();
-    for (int pass = 0; pass < 64; ++pass) {
+    for (int pass = 0; pass < 128; ++pass) {
       const bool rev = ((pass & 1) != 0); bool any_over = false;
       for (size_t ci = 0u; ci < nc; ++ci) {
         const auto& c = constraints_[rev ? (nc - 1u - ci) : ci];
@@ -763,7 +928,11 @@ class BlanketCoverXpbdSim {
       }
       if (!any_over && pass >= 2) break;
     }
-    last_gl_ = tgt_l; last_gr_ = tgt_r;
+    last_gl_ = tgt_l; last_gr_ = tgt_r; last_hand_l_ = hl; last_hand_r_ = hr;
+  }
+
+  [[nodiscard]] anatomy::ProceduralBoneMesh extract_blanket_mesh(BlanketCoverAudit* out_audit = nullptr) const {
+    return build_duvet_mesh(out_audit);
   }
 
   [[nodiscard]] anatomy::ProceduralBoneMesh build_duvet_mesh(BlanketCoverAudit* out_audit = nullptr) const {
@@ -773,84 +942,311 @@ class BlanketCoverXpbdSim {
     mesh.material = anatomy::BoneMaterialKind::ClothLayer0Cotton; mesh.hounsfield_units = 115.0f;
     if (!initialized_) return mesh;
     const int nx = cfg_.nx, nz = cfg_.nz; const size_t n = static_cast<size_t>(nx * nz);
-    std::vector<V3> nrm(n, V3{0.0f, 1.0f, 0.0f}); std::vector<uint8_t> aov(n, 238u);
+    const float dx = cfg_.length_m / static_cast<float>(nx - 1);
+    std::vector<V3> nrm(n, V3{0.0f, 1.0f, 0.0f}), t_len(n, V3{1.0f, 0.0f, 0.0f}), t_wid(n, V3{0.0f, 0.0f, 1.0f});
+    std::vector<float> curv_ao(n, 236.0f);
     for (int ix = 0; ix < nx; ++ix) {
       const int x0 = std::max(0, ix - 1), x1 = std::min(nx - 1, ix + 1);
       for (int iz = 0; iz < nz; ++iz) {
         const int z0 = std::max(0, iz - 1), z1 = std::min(nz - 1, iz + 1);
-        nrm[idx(ix, iz)] = norm3(cross3(pos_[idx(ix, z1)] - pos_[idx(ix, z0)], pos_[idx(x1, iz)] - pos_[idx(x0, iz)]));
+        const size_t k = idx(ix, iz);
+        const V3 tl = norm3(pos_[idx(x1, iz)] - pos_[idx(x0, iz)]);
+        const V3 tw = norm3(pos_[idx(ix, z1)] - pos_[idx(ix, z0)]);
+        V3 nn = norm3(cross3(tw, tl));
+        if (ix <= 5 && nn.y < 0.45f) nn = norm3({nn.x * 0.55f, std::max(0.65f, nn.y + 0.45f), nn.z * 0.55f});
+        t_len[k] = tl; t_wid[k] = tw; nrm[k] = nn;
         const V3 avg = (pos_[idx(x0, iz)] + pos_[idx(x1, iz)] + pos_[idx(ix, z0)] + pos_[idx(ix, z1)]) * 0.25f;
-        aov[idx(ix, iz)] = static_cast<uint8_t>(std::lround(std::clamp(236.0f + dot3(pos_[idx(ix, iz)] - avg, nrm[idx(ix, iz)]) * 2200.0f, 194.0f, 250.0f)));
+        curv_ao[k] = std::clamp(238.0f + dot3(pos_[k] - avg, nrm[k]) * 2100.0f, 198.0f, 248.0f);
       }
     }
-    std::vector<std::pair<int, int>> perim; perim.reserve(static_cast<size_t>(2 * (nx + nz - 2)));
-    for (int iz = 0; iz < nz - 1; ++iz) perim.push_back({0, iz});
-    for (int ix = 0; ix < nx - 1; ++ix) perim.push_back({ix, nz - 1});
-    for (int iz = nz - 1; iz > 0; --iz) perim.push_back({nx - 1, iz});
-    for (int ix = nx - 1; ix > 0; --ix) perim.push_back({ix, 0});
-    const size_t np = perim.size(), total_v = 2u * n + np;
-    mesh.positions.resize(total_v * 3u); mesh.normals.resize(total_v * 3u);
-    mesh.vertex_material.assign(total_v, bs::scene::apartment_mat::kLinenFabric);
-    mesh.vertex_uv.resize(total_v * 2u); mesh.vertex_ao.assign(total_v, 236u);
-    auto set_v = [&](size_t vi, const V3& p, const V3& wn, float u, float v, uint8_t ao) {
-      put_v3(mesh.positions, vi, p); put_v3(mesh.normals, vi, wn);
-      mesh.vertex_uv[vi * 2u] = u; mesh.vertex_uv[vi * 2u + 1u] = v; mesh.vertex_ao[vi] = ao;
+
+    auto build_perim = [](int gx, int gz) {
+      std::vector<std::pair<int, int>> per; per.reserve(static_cast<size_t>(2 * (gx + gz - 2)));
+      for (int iz = 0; iz < gz - 1; ++iz) per.push_back({0, iz});
+      for (int ix = 0; ix < gx - 1; ++ix) per.push_back({ix, gz - 1});
+      for (int iz = gz - 1; iz > 0; --iz) per.push_back({gx - 1, iz});
+      for (int ix = gx - 1; ix > 0; --ix) per.push_back({ix, 0});
+      return per;
     };
+    auto eval_pinch = [&](const V3& p, const V3& tl, const V3& tw) noexcept -> std::pair<float, float> {
+      const float sig = std::clamp(cfg_.pinch_radius_m, 0.070f, 0.090f), inv_2s2 = 0.5f / (sig * sig);
+      float g_sum = 0.0f, comp = 0.0f;
+      const std::array<V3, 2> hs{last_hand_l_, last_hand_r_};
+      const std::array<float, 2> ph0{0.35f, 1.42f}, ph1{1.18f, 2.65f};
+      for (int s = 0; s < 2; ++s) {
+        const V3 d = p - hs[static_cast<size_t>(s)];
+        const float du = dot3(d, tl), dv = dot3(d, tw), r = std::hypot(du, dv);
+        if (r > sig * 3.1f) continue;
+        comp = std::max(comp, std::exp(-0.5f * (r * r) / (0.036f * 0.036f)));
+        const float env = std::exp(-r * r * inv_2s2) * smoothstep01(0.022f, 0.046f, r);
+        const float dir_w = 0.36f + 0.64f * smoothstep01(-0.015f, 0.055f, du);
+        const float th = std::atan2(dv, du);
+        const float fan = 0.58f * std::sin(5.0f * th + ph0[static_cast<size_t>(s)]) +
+                          0.42f * std::sin(9.0f * th + ph1[static_cast<size_t>(s)] + 13.0f * r);
+        g_sum += cfg_.pinch_amp_m * env * dir_w * fan;
+      }
+      return {g_sum, comp};
+    };
+
+    // Shell A: Plush 5x6 box-stitch quilted goose-down duvet (18..28 mm loft + 3-ring rounded perimeter piping)
+    std::vector<V3> top_a(n), bot_a(n);
+    std::vector<float> u_top_a(n), v_top_a(n), u_bot_a(n);
+    std::vector<uint8_t> ao_top_a(n), ao_bot_a(n);
+    const float cuff_len_m = std::clamp(cfg_.cuff_fold_len_m, 0.10f, 0.14f);
     for (int ix = 0; ix < nx; ++ix) {
-      const float fu = static_cast<float>(ix) / static_cast<float>(nx - 1), u_top = (ix <= 4) ? cfg_.cuff_u_tag : cfg_.body_u_tag;
+      const float fu = static_cast<float>(ix) / static_cast<float>(nx - 1), arc_x = static_cast<float>(ix) * dx;
+      const float cuff_taper = 0.78f + 0.22f * smoothstep01(0.0f, cuff_len_m, arc_x);
       for (int iz = 0; iz < nz; ++iz) {
-        const size_t k = idx(ix, iz); const float ht = 0.5f * thick_[k];
-        V3 pt = pos_[k] + nrm[k] * ht, pb = pos_[k] - nrm[k] * ht;
-        (void)collider_.resolve_point(pt, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
+        const float fv = static_cast<float>(iz) / static_cast<float>(nz - 1);
+        const size_t k = idx(ix, iz);
+        const BaffleSample bf = eval_baffle(fu, fv);
+        const auto [gather_m, comp] = eval_pinch(pos_[k], t_len[k], t_wid[k]);
+        const float comp_use = (arc_x < cuff_len_m + 0.055f) ? comp : 0.0f;
+        const float t_eff = bf.thick_m * cuff_taper * (1.0f - 0.38f * comp_use);
+        const float t_des = std::clamp(t_eff + bf.crease_m * cuff_taper + 0.58f * gather_m, 0.0090f, 0.0295f);
+        const float ht_bot = 0.38f * t_eff;
+        V3 pb = pos_[k] - nrm[k] * ht_bot;
         (void)collider_.resolve_point(pb, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
-        set_v(k, pt, nrm[k], u_top, fu, aov[k]);
-        set_v(n + k, pb, nrm[k] * -1.0f, cfg_.cuff_u_tag, fu, static_cast<uint8_t>(aov[k] > 16u ? aov[k] - 16u : aov[k]));
+        V3 pt = pb + nrm[k] * t_des;
+        (void)collider_.resolve_point(pt, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
+        // Keep top/bottom coupled at exact physical baffle thickness even on vertical skirts/drapery folds
+        const V3 sep_v = pt - pb;
+        const float sep_l = len3(sep_v);
+        if (sep_l > t_des + 0.0015f && sep_l > 1e-6f) {
+          pb = pt - sep_v * (t_des / sep_l);
+          (void)collider_.resolve_point(pb, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
+          if (len3(pt - pb) > t_des + 0.0020f) {
+            pt = pb + norm3(pt - pb) * t_des;
+            (void)collider_.resolve_point(pt, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
+          }
+        }
+        const float hby = (arc_x < cuff_len_m + 0.065f) ? collider_.sample_hand_bot_y(pt.x, pt.z) : 1e9f;
+        if (hby < 1e6f && pt.y > hby - 0.0056f) {
+          pt.y = std::min(pt.y, std::max(pb.y + 0.0050f, hby - 0.0056f));
+          (void)collider_.resolve_point(pt, cfg_.skin_clearance_m, cfg_.mattress_clearance_m, /*use_dilated=*/false);
+        }
+        top_a[k] = pt; bot_a[k] = pb;
+        const float sf_w = clamp01(0.70f * bf.seam_f + 0.30f * bf.corner_f);
+        u_top_a[k] = cfg_.body_u_tag + (cfg_.seam_u_tag - cfg_.body_u_tag) * sf_w;
+        v_top_a[k] = fu;
+        u_bot_a[k] = cfg_.body_u_tag - 0.08f;  // Tonal warm flax underside (strictly < 0.56 -> zero pink)
+        const float g_ao = std::clamp(gather_m * 3200.0f, -20.0f, 10.0f);
+        const float ao_t = curv_ao[k] - 42.0f * bf.seam_f - 18.0f * bf.corner_f + 10.0f * bf.dome + g_ao;
+        ao_top_a[k] = static_cast<uint8_t>(std::lround(std::clamp(ao_t, 162.0f, 248.0f)));
+        ao_bot_a[k] = static_cast<uint8_t>(std::lround(std::clamp(curv_ao[k] - 20.0f, 160.0f, 232.0f)));
       }
     }
-    for (size_t pi = 0u; pi < np; ++pi) {
-      const auto [ix, iz] = perim[pi]; const size_t k = idx(ix, iz);
-      const V3 eo = norm3(pos_[k] - pos_[idx((ix == 0) ? 1 : ((ix == nx - 1) ? nx - 2 : ix), (iz == 0) ? 1 : ((iz == nz - 1) ? nz - 2 : iz))]);
-      V3 pm = pos_[k] + eo * (0.52f * thick_[k]); (void)collider_.resolve_point(pm, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
-      set_v(2u * n + pi, pm, eo, cfg_.cuff_u_tag, 0.5f, 240u);
-    }
-    mesh.indices.reserve(static_cast<size_t>((nx - 1) * (nz - 1) * 12) + np * 12u);
-    for (int ix = 0; ix + 1 < nx; ++ix)
-      for (int iz = 0; iz + 1 < nz; ++iz) {
-        const uint32_t a = static_cast<uint32_t>(idx(ix, iz)), b = static_cast<uint32_t>(idx(ix + 1, iz));
-        const uint32_t c = static_cast<uint32_t>(idx(ix + 1, iz + 1)), d = static_cast<uint32_t>(idx(ix, iz + 1)), o = static_cast<uint32_t>(n);
-        mesh.indices.insert(mesh.indices.end(), {a, d, c, a, c, b, o + a, o + c, o + d, o + a, o + b, o + c});
+
+    // Shell B: Turned-Over Crisp White Scandinavian Linen Top Cuff Fold (12.5 cm reveal, closed watertight shell!)
+    constexpr int kCuffRows = 11;
+    const size_t n_cuff = static_cast<size_t>(kCuffRows * nz);
+    const float fx_max = std::clamp(cuff_len_m / std::max(1e-4f, dx), 1.5f, static_cast<float>(nx - 2));
+    std::vector<V3> top_b(n_cuff), bot_b(n_cuff), nrm_b(n_cuff);
+    std::vector<float> u_top_b(n_cuff, cfg_.cuff_u_tag), v_top_b(n_cuff, 0.0f), u_bot_b(n_cuff, cfg_.cuff_u_tag);
+    std::vector<uint8_t> ao_top_b(n_cuff, 244u), ao_bot_b(n_cuff, 212u);
+    auto b_idx = [&](int cr, int iz) noexcept -> size_t { return static_cast<size_t>(cr * nz + iz); };
+    for (int cr = 0; cr < kCuffRows; ++cr) {
+      const float sc = static_cast<float>(cr) / static_cast<float>(kCuffRows - 1);
+      const float fx = sc * fx_max;
+      const int ix0 = std::clamp(static_cast<int>(std::floor(fx)), 0, nx - 2), ix1 = ix0 + 1;
+      const float ft = std::clamp(fx - static_cast<float>(ix0), 0.0f, 1.0f);
+      const float front_wrap = 0.0168f * (1.0f - sc) * (1.0f - sc);
+      for (int iz = 0; iz < nz; ++iz) {
+        const float fv = static_cast<float>(iz) / static_cast<float>(nz - 1);
+        const size_t k0 = idx(ix0, iz), k1 = idx(ix1, iz), kb = b_idx(cr, iz);
+        const V3 a_top = lerp3(top_a[k0], top_a[k1], ft);
+        const V3 nb = norm3(lerp3(nrm[k0], nrm[k1], ft));
+        const V3 tl = norm3(lerp3(t_len[k0], t_len[k1], ft));
+        const V3 tw = norm3(lerp3(t_wid[k0], t_wid[k1], ft));
+        const float side_out = (iz == 0) ? -0.0022f : ((iz == nz - 1) ? 0.0022f : 0.0f);
+        const V3 base_p = a_top - tl * front_wrap + tw * side_out;
+        const auto [gather_m, comp] = eval_pinch(base_p, tl, tw);
+        const float wave = 0.0015f * std::sin(fv * 7.0f * kPi + 0.4f) * std::sin(sc * kPi);
+        const float c_th = cfg_.cuff_fold_thick_m * (0.86f + 0.14f * std::sin(sc * kPi)) * (1.0f - 0.36f * comp);
+        V3 pb = base_p + nb * 0.0012f;
+        V3 pt = pb + nb * std::max(0.0024f, c_th + 0.52f * gather_m + wave);
+        (void)collider_.resolve_point(pb, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
+        (void)collider_.resolve_point(pt, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
+        // Exact cone-weighted hand-underside plush yield (zero grid dilation -> snug ~2.0 mm palm contact & 0 hand pokes!)
+        float h_cap = 1e9f;
+        auto tighten_hcap = [&](const std::vector<V3>& hpts) {
+          for (const V3& hp : hpts) {
+            const float r2 = (pt.x - hp.x) * (pt.x - hp.x) + (pt.z - hp.z) * (pt.z - hp.z);
+            if (r2 < 0.032f * 0.032f) {
+              const float r = std::sqrt(r2);
+              h_cap = std::min(h_cap, hp.y + 0.30f * std::max(0.0f, r - 0.009f));
+            }
+          }
+        };
+        tighten_hcap(collider_.hand_l_pts());
+        tighten_hcap(collider_.hand_r_pts());
+        if (h_cap < 1e6f) {
+          if (pt.y < h_cap - 0.0024f && pt.y > h_cap - 0.0180f) {
+            const float lift = std::min(0.0075f, (h_cap - 0.0018f) - pt.y);
+            pt.y += lift;
+          }
+          if (pt.y > h_cap - 0.0020f) {
+            const float tgt_top = h_cap - 0.0020f;
+            const float shift = pt.y - tgt_top;
+            pt.y = tgt_top;
+            pb.y = std::min(pb.y, tgt_top - 0.0020f);
+            if (shift > 0.0f) {
+              (void)collider_.resolve_point(pb, cfg_.skin_clearance_m, cfg_.mattress_clearance_m, /*use_dilated=*/false);
+              (void)collider_.resolve_point(pt, cfg_.skin_clearance_m, cfg_.mattress_clearance_m, /*use_dilated=*/false);
+            }
+          }
+        }
+        if (pt.y < pb.y + 0.0016f) pb.y = pt.y - 0.0016f;
+        (void)collider_.resolve_point(pb, cfg_.skin_clearance_m, cfg_.mattress_clearance_m, /*use_dilated=*/(h_cap >= 1e6f));
+        top_b[kb] = pt; bot_b[kb] = pb; nrm_b[kb] = nb; v_top_b[kb] = sc;
+        const float g_ao = std::clamp(gather_m * 4200.0f, -26.0f, 8.0f);
+        const float hem_ao = (cr == kCuffRows - 1) ? -14.0f : ((cr == 0) ? 4.0f : 0.0f);
+        ao_top_b[kb] = static_cast<uint8_t>(std::lround(std::clamp(242.0f + g_ao + hem_ao, 178.0f, 248.0f)));
+        ao_bot_b[kb] = static_cast<uint8_t>(std::lround(std::clamp(206.0f + 0.5f * g_ao, 172.0f, 224.0f)));
       }
-    for (size_t pi = 0u; pi < np; ++pi) {
-      const size_t pn = (pi + 1u) % np;
-      const uint32_t t0 = static_cast<uint32_t>(idx(perim[pi].first, perim[pi].second)), t1 = static_cast<uint32_t>(idx(perim[pn].first, perim[pn].second));
-      const uint32_t b0 = static_cast<uint32_t>(n) + t0, b1 = static_cast<uint32_t>(n) + t1, m0 = static_cast<uint32_t>(2u * n + pi), m1 = static_cast<uint32_t>(2u * n + pn);
-      mesh.indices.insert(mesh.indices.end(), {t0, m0, m1, t0, m1, t1, m0, b0, b1, m0, b1, m1});
     }
-    std::vector<V3> nacc(total_v, V3{0.0f, 0.0f, 0.0f});
+    // Exact 2-pass barycentric triangle yield: eliminates any residual 1..4 vertex hand-through-cuff poke!
+    auto yield_cuff_tris = [&](const std::vector<V3>& hpts) {
+      auto bary_y = [](const V3& p, const V3& a, const V3& b, const V3& c, float& out_y) noexcept -> bool {
+        const float v0x = b.x - a.x, v0z = b.z - a.z, v1x = c.x - a.x, v1z = c.z - a.z;
+        const float det = v0x * v1z - v1x * v0z;
+        if (std::fabs(det) < 1e-10f) return false;
+        const float px = p.x - a.x, pz = p.z - a.z, inv = 1.0f / det;
+        const float bu = (px * v1z - v1x * pz) * inv, bv = (v0x * pz - px * v0z) * inv;
+        if (bu < -0.015f || bv < -0.015f || bu + bv > 1.015f) return false;
+        out_y = a.y + (b.y - a.y) * bu + (c.y - a.y) * bv;
+        return true;
+      };
+      for (int pass = 0; pass < 12; ++pass) {
+        bool any_hit = false;
+        for (const V3& hp : hpts) {
+          for (int cr = 0; cr + 1 < kCuffRows; ++cr)
+            for (int iz = 0; iz + 1 < nz; ++iz) {
+              const size_t ia = b_idx(cr, iz), ib = b_idx(cr + 1, iz), ic = b_idx(cr + 1, iz + 1), id = b_idx(cr, iz + 1);
+              auto chk_tri = [&](size_t i0, size_t i1, size_t i2) {
+                float ty_t = -1e9f;
+                if (!bary_y(hp, top_b[i0], top_b[i1], top_b[i2], ty_t)) return;
+                if (ty_t <= hp.y) return;
+                any_hit = true;
+                const float pen = (ty_t - (hp.y - 0.0008f)) * 1.15f;
+                for (size_t vi : {i0, i1, i2}) {
+                  top_b[vi].y -= pen;
+                  bot_b[vi].y = std::min(bot_b[vi].y, top_b[vi].y - 0.0014f);
+                  (void)collider_.resolve_point(bot_b[vi], 0.0012f, cfg_.mattress_clearance_m, false);
+                  (void)collider_.resolve_point(top_b[vi], 0.0016f, cfg_.mattress_clearance_m, false);
+                }
+              };
+              chk_tri(ia, id, ic);
+              chk_tri(ia, ic, ib);
+            }
+        }
+        if (!any_hit) break;
+      }
+    };
+    yield_cuff_tris(collider_.hand_l_pts());
+    yield_cuff_tris(collider_.hand_r_pts());
+
+    // Emit closed watertight manifold shell with 3-ring rounded rolled-piping perimeter
+    const auto per_a = build_perim(nx, nz), per_b = build_perim(kCuffRows, nz);
+    const size_t total_v = (2u * n + 3u * per_a.size()) + (2u * n_cuff + 3u * per_b.size());
+    mesh.positions.reserve(total_v * 3u); mesh.normals.reserve(total_v * 3u);
+    mesh.vertex_material.reserve(total_v); mesh.vertex_uv.reserve(total_v * 2u); mesh.vertex_ao.reserve(total_v);
+    mesh.indices.reserve(static_cast<size_t>((nx - 1) * (nz - 1) * 12 + (kCuffRows - 1) * (nz - 1) * 12) +
+                         (per_a.size() + per_b.size()) * 24u);
+
+    auto push_v = [&](const V3& p, const V3& wn, float u, float v, uint8_t ao) -> uint32_t {
+      const uint32_t id = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      mesh.positions.insert(mesh.positions.end(), {p.x, p.y, p.z});
+      mesh.normals.insert(mesh.normals.end(), {wn.x, wn.y, wn.z});
+      mesh.vertex_material.push_back(bs::scene::apartment_mat::kLinenFabric);
+      mesh.vertex_uv.insert(mesh.vertex_uv.end(), {u, v});
+      mesh.vertex_ao.push_back(ao);
+      return id;
+    };
+    auto append_shell = [&](int gx, int gz, const std::vector<V3>& tp, const std::vector<V3>& bp,
+                            const std::vector<V3>& ns, const std::vector<float>& ut, const std::vector<float>& vt,
+                            const std::vector<float>& ub, const std::vector<uint8_t>& aot,
+                            const std::vector<uint8_t>& aob, const std::vector<std::pair<int, int>>& per,
+                            float pipe_u, float welt_m) -> size_t {
+      const size_t v0 = mesh.positions.size() / 3u, gn = static_cast<size_t>(gx * gz), np = per.size();
+      auto gi = [&](int r, int c) noexcept -> size_t { return static_cast<size_t>(r * gz + c); };
+      for (size_t k = 0u; k < gn; ++k) (void)push_v(tp[k], ns[k], ut[k], vt[k], aot[k]);
+      for (size_t k = 0u; k < gn; ++k) (void)push_v(bp[k], ns[k] * -1.0f, ub[k], vt[k], aob[k]);
+      std::vector<uint32_t> r1(np), r2(np), r3(np);
+      for (size_t pi = 0u; pi < np; ++pi) {
+        const auto [ix, iz] = per[pi]; const size_t k = gi(ix, iz);
+        const int ix_in = (ix == 0) ? 1 : ((ix == gx - 1) ? gx - 2 : ix);
+        const int iz_in = (iz == 0) ? 1 : ((iz == gz - 1) ? gz - 2 : iz);
+        const V3 mid = (tp[k] + bp[k]) * 0.5f, mid_in = (tp[gi(ix_in, iz_in)] + bp[gi(ix_in, iz_in)]) * 0.5f;
+        const V3 eo = norm3(mid - mid_in), up_n = ns[k];
+        const float ht = std::max(0.0025f, 0.5f * len3(tp[k] - bp[k]));
+        auto mk = [&](float c_out, float c_up, float extra, uint8_t ao_r, float u_r) -> uint32_t {
+          V3 q = mid + eo * (ht * c_out + extra) + up_n * (ht * c_up);
+          const float hby = collider_.sample_hand_bot_y(q.x, q.z);
+          if (hby < 1e6f && q.y > hby - 0.0014f) q.y = std::max(bp[k].y, hby - 0.0014f);
+          (void)collider_.resolve_point(q, cfg_.skin_clearance_m, cfg_.mattress_clearance_m);
+          return push_v(q, norm3(eo * c_out + up_n * c_up), u_r, 0.5f, ao_r);
+        };
+        r1[pi] = mk(0.76f, 0.62f, 0.0f, 232u, ut[k]);
+        r2[pi] = mk(1.00f, 0.00f, welt_m, 218u, pipe_u);  // Sewn perimeter piping cord welt
+        r3[pi] = mk(0.76f, -0.62f, 0.0f, 206u, ub[k]);
+      }
+      const uint32_t base = static_cast<uint32_t>(v0), off = static_cast<uint32_t>(gn);
+      for (int ix = 0; ix + 1 < gx; ++ix)
+        for (int iz = 0; iz + 1 < gz; ++iz) {
+          const uint32_t a = base + static_cast<uint32_t>(gi(ix, iz));
+          const uint32_t b = base + static_cast<uint32_t>(gi(ix + 1, iz));
+          const uint32_t c = base + static_cast<uint32_t>(gi(ix + 1, iz + 1));
+          const uint32_t d = base + static_cast<uint32_t>(gi(ix, iz + 1));
+          mesh.indices.insert(mesh.indices.end(), {a, d, c, a, c, b, off + a, off + c, off + d, off + a, off + b, off + c});
+        }
+      for (size_t pi = 0u; pi < np; ++pi) {
+        const size_t pn = (pi + 1u) % np;
+        const uint32_t t0 = base + static_cast<uint32_t>(gi(per[pi].first, per[pi].second));
+        const uint32_t t1 = base + static_cast<uint32_t>(gi(per[pn].first, per[pn].second));
+        const uint32_t b0 = off + t0, b1 = off + t1;
+        auto band = [&](uint32_t u0, uint32_t u1, uint32_t l0, uint32_t l1) {
+          mesh.indices.insert(mesh.indices.end(), {u0, l0, l1, u0, l1, u1});
+        };
+        band(t0, t1, r1[pi], r1[pn]);
+        band(r1[pi], r1[pn], r2[pi], r2[pn]);
+        band(r2[pi], r2[pn], r3[pi], r3[pn]);
+        band(r3[pi], r3[pn], b0, b1);
+      }
+      return v0;
+    };
+
+    (void)append_shell(nx, nz, top_a, bot_a, nrm, u_top_a, v_top_a, u_bot_a, ao_top_a, ao_bot_a, per_a, cfg_.seam_u_tag, 0.0022f);
+    const size_t v_cuff0 = append_shell(kCuffRows, nz, top_b, bot_b, nrm_b, u_top_b, v_top_b, u_bot_b, ao_top_b, ao_bot_b, per_b, cfg_.cuff_u_tag, 0.0014f);
+
+    const size_t nv_tot = mesh.positions.size() / 3u;
+    std::vector<V3> nacc(nv_tot, V3{0.0f, 0.0f, 0.0f});
     for (size_t t = 0u; t + 2u < mesh.indices.size(); t += 3u) {
       const uint32_t ia = mesh.indices[t], ib = mesh.indices[t + 1u], ic = mesh.indices[t + 2u];
       const V3 a = get_v3(mesh.positions, ia), cr = cross3(get_v3(mesh.positions, ib) - a, get_v3(mesh.positions, ic) - a);
       nacc[ia] = nacc[ia] + cr; nacc[ib] = nacc[ib] + cr; nacc[ic] = nacc[ic] + cr;
     }
-    for (size_t v = 0u; v < total_v; ++v) put_v3(mesh.normals, v, norm3(nacc[v]));
-    if (out_audit != nullptr) *out_audit = audit_duvet_mesh(mesh);
+    for (size_t v = 0u; v < nv_tot; ++v) put_v3(mesh.normals, v, norm3(nacc[v]));
+    if (out_audit != nullptr) *out_audit = audit_duvet_mesh(mesh, v_cuff0, kCuffRows);
     return mesh;
   }
 
-  [[nodiscard]] BlanketCoverAudit audit_duvet_mesh(const anatomy::ProceduralBoneMesh& mesh) const {
+  [[nodiscard]] BlanketCoverAudit audit_duvet_mesh(
+      const anatomy::ProceduralBoneMesh& mesh, size_t v_cuff0 = 0u, int cuff_rows = 11) const {
     using namespace blanket_detail;
     BlanketCoverAudit a{}; a.cover_u = last_u_; a.duvet_width_m = cfg_.width_m; a.duvet_length_m = cfg_.length_m;
     if (!initialized_) return a;
-    const V3& cm = pos_[idx(0, cfg_.nz / 2)]; a.cuff_center_x_m = cm.x; a.cuff_center_y_m = cm.y;
+    const int nx = cfg_.nx, nz = cfg_.nz; const size_t n = static_cast<size_t>(nx * nz);
+    const V3& cm = pos_[idx(0, nz / 2)]; a.cuff_center_x_m = cm.x; a.cuff_center_y_m = cm.y;
     a.left_grip_err_mm = len3(pos_[idx(0, grip_l_iz_)] - last_gl_) * 1000.0f;
     a.right_grip_err_mm = len3(pos_[idx(0, grip_r_iz_)] - last_gr_) * 1000.0f;
     float max_yb = bed_.mattress_top_y, min_ey = 1e9f;
-    for (int ix = 0; ix < cfg_.nx; ++ix)
-      for (int iz = 0; iz < cfg_.nz; ++iz) {
+    for (int ix = 0; ix < nx; ++ix)
+      for (int iz = 0; iz < nz; ++iz) {
         const V3& p = pos_[idx(ix, iz)];
         if (std::fabs(p.z - bed_.body_center_z) < 0.28f && p.x > 0.65f && p.x < 2.15f)
-          max_yb = std::max(max_yb, p.y + 0.5f * thick_[idx(ix, iz)]);
-        if (iz == 0 || iz == cfg_.nz - 1 || ix == cfg_.nx - 1) min_ey = std::min(min_ey, p.y);
+          max_yb = std::max(max_yb, p.y + 0.62f * thick_[idx(ix, iz)]);
+        if (iz == 0 || iz == nz - 1 || ix == nx - 1) min_ey = std::min(min_ey, p.y);
       }
     a.max_body_tent_relief_m = std::max(0.0f, max_yb - bed_.mattress_top_y);
     a.min_side_edge_y_m = (min_ey < 1e6f) ? min_ey : bed_.mattress_top_y;
@@ -858,14 +1254,106 @@ class BlanketCoverXpbdSim {
     for (const auto& c : constraints_)
       if (c.struc && c.rl > 1e-6f) ms = std::max(ms, std::max(0.0f, (len3(pos_[c.j] - pos_[c.i]) - c.rl) / c.rl));
     a.max_edge_strain_pct = ms * 100.0f;
-    const size_t nv = mesh.positions.size() / 3u; float min_c = 1.0f;
+
+    const size_t nv = mesh.positions.size() / 3u;
+    if (nv >= 2u * n) {
+      float mn_t = 1e9f, mx_t = 0.0f, sum_t = 0.0f; size_t cnt_t = 0u;
+      for (int ix = std::max(7, nx / 8); ix + 3 < nx; ++ix)
+        for (int iz = 3; iz + 3 < nz; ++iz) {
+          const size_t k = idx(ix, iz);
+          const float th_mm = len3(get_v3(mesh.positions, k) - get_v3(mesh.positions, n + k)) * 1000.0f;
+          mn_t = std::min(mn_t, th_mm); mx_t = std::max(mx_t, th_mm); sum_t += th_mm; ++cnt_t;
+        }
+      if (cnt_t > 0u) {
+        a.min_baffle_thick_mm = mn_t; a.max_baffle_thick_mm = mx_t;
+        a.mean_baffle_thick_mm = sum_t / static_cast<float>(cnt_t);
+      }
+    }
+    const size_t n_cuff = static_cast<size_t>(cuff_rows * nz);
+    if (v_cuff0 > 0u && v_cuff0 + n_cuff <= nv && cuff_rows >= 2) {
+      float arc_sum = 0.0f; size_t arc_cnt = 0u;
+      for (int iz = nz / 4; iz <= (3 * nz) / 4; ++iz) {
+        float arc = 0.0f;
+        for (int cr = 0; cr + 1 < cuff_rows; ++cr) {
+          const V3 p0 = get_v3(mesh.positions, v_cuff0 + static_cast<size_t>(cr * nz + iz));
+          const V3 p1 = get_v3(mesh.positions, v_cuff0 + static_cast<size_t>((cr + 1) * nz + iz));
+          arc += len3(p1 - p0);
+        }
+        arc_sum += arc; ++arc_cnt;
+      }
+      if (arc_cnt > 0u) a.cuff_fold_width_cm = (arc_sum / static_cast<float>(arc_cnt)) * 100.0f;
+
+      // Exact point-to-triangle hand-to-duvet-cuff surface distance (zero grid-discretization bias!)
+      auto min_hand_cuff_mm = [&](const std::vector<V3>& hpts) -> float {
+        if (hpts.empty()) return 0.0f;
+        float best_d2 = 1e9f;
+        for (int cr = 0; cr + 1 < cuff_rows; ++cr)
+          for (int iz = 0; iz + 1 < nz; ++iz) {
+            const size_t ia = v_cuff0 + static_cast<size_t>(cr * nz + iz);
+            const size_t ib = v_cuff0 + static_cast<size_t>((cr + 1) * nz + iz);
+            const size_t ic = v_cuff0 + static_cast<size_t>((cr + 1) * nz + iz + 1);
+            const size_t id = v_cuff0 + static_cast<size_t>(cr * nz + iz + 1);
+            const V3 pa = get_v3(mesh.positions, ia), pb = get_v3(mesh.positions, ib);
+            const V3 pc = get_v3(mesh.positions, ic), pd = get_v3(mesh.positions, id);
+            const float xlo = std::min({pa.x, pb.x, pc.x, pd.x}) - 0.04f, xhi = std::max({pa.x, pb.x, pc.x, pd.x}) + 0.04f;
+            const float zlo = std::min({pa.z, pb.z, pc.z, pd.z}) - 0.04f, zhi = std::max({pa.z, pb.z, pc.z, pd.z}) + 0.04f;
+            for (const V3& hp : hpts) {
+              if (hp.x < xlo || hp.x > xhi || hp.z < zlo || hp.z > zhi) continue;
+              const V3 q1 = closest_pt_tri(hp, pa, pd, pc), q2 = closest_pt_tri(hp, pa, pc, pb);
+              best_d2 = std::min({best_d2, dot3(hp - q1, hp - q1), dot3(hp - q2, hp - q2)});
+            }
+          }
+        return (best_d2 < 1e8f) ? (std::sqrt(best_d2) * 1000.0f) : 999.0f;
+      };
+      a.left_hand_cuff_dist_mm = min_hand_cuff_mm(collider_.hand_l_pts());
+      a.right_hand_cuff_dist_mm = min_hand_cuff_mm(collider_.hand_r_pts());
+    }
+
+    // Check every exported duvet+cuff vertex against skin, mattress, pillows, and NaN/Inf
+    float min_c = 1.0f;
     for (size_t i = 0u; i < nv; ++i) {
       const V3 p = get_v3(mesh.positions, i);
       if (!v_fin(p)) { ++a.non_finite_count; continue; }
       const float clr = collider_.query_clearance_m(p, 0.045f);
       min_c = std::min(min_c, clr); if (clr < 0.0f) ++a.skin_poke_count;
+      if (collider_.is_inside_mattress(p)) ++a.mattress_poke_count;
+      if (collider_.is_inside_pillow(p)) ++a.pillow_poke_count;
     }
     a.min_skin_clearance_mm = min_c * 1000.0f;
+
+    // Verify ZERO hand-through-duvet poke-through using exact barycentric cuff-top triangle height under each hand vertex
+    auto audit_hand_poke = [&](const std::vector<V3>& hpts) {
+      if (hpts.empty() || v_cuff0 == 0u || cuff_rows < 2) return;
+      auto eval_tri_y = [](const V3& p, const V3& a, const V3& b, const V3& c, float& out_y) noexcept -> bool {
+        const float v0x = b.x - a.x, v0z = b.z - a.z, v1x = c.x - a.x, v1z = c.z - a.z;
+        const float det = v0x * v1z - v1x * v0z;
+        if (std::fabs(det) < 1e-10f) return false;
+        const float px = p.x - a.x, pz = p.z - a.z, inv = 1.0f / det;
+        const float u = (px * v1z - v1x * pz) * inv, v = (v0x * pz - px * v0z) * inv;
+        if (u < -0.01f || v < -0.01f || u + v > 1.01f) return false;
+        out_y = a.y + (b.y - a.y) * u + (c.y - a.y) * v;
+        return true;
+      };
+      for (const V3& hp : hpts) {
+        float top_y = -1e9f;
+        for (int cr = 0; cr + 1 < cuff_rows; ++cr)
+          for (int iz = 0; iz + 1 < nz; ++iz) {
+            const V3 pa = get_v3(mesh.positions, v_cuff0 + static_cast<size_t>(cr * nz + iz));
+            const V3 pb = get_v3(mesh.positions, v_cuff0 + static_cast<size_t>((cr + 1) * nz + iz));
+            const V3 pc = get_v3(mesh.positions, v_cuff0 + static_cast<size_t>((cr + 1) * nz + iz + 1));
+            const V3 pd = get_v3(mesh.positions, v_cuff0 + static_cast<size_t>(cr * nz + iz + 1));
+            if (hp.x < std::min({pa.x, pb.x, pc.x, pd.x}) - 0.002f || hp.x > std::max({pa.x, pb.x, pc.x, pd.x}) + 0.002f ||
+                hp.z < std::min({pa.z, pb.z, pc.z, pd.z}) - 0.002f || hp.z > std::max({pa.z, pb.z, pc.z, pd.z}) + 0.002f) continue;
+            float ty_tri = -1e9f;
+            if (eval_tri_y(hp, pa, pd, pc, ty_tri)) top_y = std::max(top_y, ty_tri);
+            if (eval_tri_y(hp, pa, pc, pb, ty_tri)) top_y = std::max(top_y, ty_tri);
+          }
+        if (top_y > -1e6f && hp.y < top_y - 0.0015f) ++a.hand_poke_count;
+      }
+    };
+    audit_hand_poke(collider_.hand_l_pts());
+    audit_hand_poke(collider_.hand_r_pts());
+
     std::unordered_map<uint64_t, uint32_t> ec; ec.reserve(mesh.indices.size());
     for (size_t t = 0u; t + 2u < mesh.indices.size(); t += 3u) {
       const uint32_t i0 = mesh.indices[t], i1 = mesh.indices[t + 1u], i2 = mesh.indices[t + 2u];
@@ -876,13 +1364,39 @@ class BlanketCoverXpbdSim {
   }
 
  private:
+  [[nodiscard]] BaffleSample eval_baffle(float fu, float fv) const noexcept {
+    using namespace blanket_detail;
+    BaffleSample s{};
+    const float bu = fu * static_cast<float>(cfg_.baffle_count_x);
+    const float bv = fv * static_cast<float>(cfg_.baffle_count_z);
+    const float su = std::fabs(std::sin(bu * kPi)), sv = std::fabs(std::sin(bv * kPi));
+    s.dome = std::pow(su * sv, 0.42f);
+    const float seam_u = std::exp(-std::pow(su / 0.16f, 2.0f));
+    const float seam_v = std::exp(-std::pow(sv / 0.16f, 2.0f));
+    s.seam_f = std::max(seam_u, seam_v);
+    s.corner_f = seam_u * seam_v;
+    s.et = smoothstep01(0.0f, 0.032f, std::min({fu, 1.0f - fu, fv, 1.0f - fv}));
+    const float asym = 1.0f + 0.055f * std::sin(std::floor(bu) * 2.3f + std::floor(bv) * 3.7f);
+    const float puck_x = seam_u * (1.0f - 0.5f * seam_v) *
+                         (0.65f * std::sin(bv * 10.0f * kPi + 0.7f * std::floor(bu + 0.5f)) +
+                          0.35f * std::sin(bv * 18.0f * kPi + 1.9f));
+    const float puck_z = seam_v * (1.0f - 0.5f * seam_u) *
+                         (0.65f * std::sin(bu * 10.0f * kPi + 1.3f * std::floor(bv + 0.5f)) +
+                          0.35f * std::sin(bu * 18.0f * kPi + 2.4f));
+    s.crease_m = 0.00135f * (puck_x + puck_z) * s.et;
+    const float raw = cfg_.quilt_base_thick_m + cfg_.quilt_puff_amp_m * s.dome * asym - 0.0005f * s.corner_f * s.et;
+    s.thick_m = std::clamp(raw, 0.0182f, 0.0278f) * (0.88f + 0.12f * s.et);
+    return s;
+  }
+
   [[nodiscard]] size_t idx(int ix, int iz) const noexcept { return static_cast<size_t>(ix * cfg_.nz + iz); }
   BlanketCoverConfig cfg_{}; BedroomBedSpec bed_{}; LiveBodySurfaceCollider collider_{};
   std::vector<blanket_detail::V3> pos_, prev_, vel_;
   std::vector<float> inv_m_, thick_, lra_l_, lra_r_;
   std::vector<DistC> constraints_;
-  blanket_detail::V3 last_gl_{1.34f, 0.68f, 5.78f}, last_gr_{1.34f, 0.68f, 6.22f};
-  float max_half_t_ = 0.014f, last_u_ = 0.0f;
+  blanket_detail::V3 last_gl_{1.34f, 0.67f, 5.80f}, last_gr_{1.34f, 0.67f, 6.20f};
+  blanket_detail::V3 last_hand_l_{1.34f, 0.68f, 5.80f}, last_hand_r_{1.34f, 0.68f, 6.20f};
+  float max_bot_t_ = 0.0128f, last_u_ = 0.0f;
   int grip_l_iz_ = 18, grip_r_iz_ = 31;
   bool initialized_ = false;
 };

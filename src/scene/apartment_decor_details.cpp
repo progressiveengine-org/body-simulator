@@ -13,6 +13,7 @@
 #include "scene/apartment_decor_details.h"
 #include "scene/apartment_botanical_props.h"
 #include "scene/apartment_interior_microprops.h"
+#include "scene/apartment_kitchen_bath_props.h"
 #include "scene/apartment_twin_wing.h"
 
 #include <algorithm>
@@ -377,42 +378,6 @@ void append_smooth_bedroom_bedding(ApartmentMeshBuilder& mb) {
   }, kWovenRugTowel, 0.78f, 240u);
 }
 
-// Luxury-spa bathroom micro-props injected cleanly into Apt_BathroomShowerVanity.
-void append_bathroom_spa_micro_props(ApartmentMeshBuilder& mb) {
-  using namespace apartment_mat;
-  // 1. Brushed-brass towel ring beside vanity (x=8.87, z=4.57) + draped sage-green terry hand towel (`u=0.28`)
-  mb.add_rounded_panel_z(8.842f, 1.022f, 4.567f, 8.898f, 1.078f, 4.584f, 0.024f, 0.003f, 3, kBrushedChromeBrass, 0.24f, 242u);
-  mb.add_tube_path({{8.870f, 1.050f, 4.580f}, {8.870f, 1.050f, 4.626f}}, 0.007f, 8, kBrushedChromeBrass, 0.24f, 242u);
-  mb.add_oval_ring_oriented({8.870f, 0.965f, 4.626f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f},
-                            0.0f, -0.0055f, 0.0055f, 0.094f, 0.082f, 0.083f, 0.071f, 20, kBrushedChromeBrass, 0.24f);
-  add_draped_cloth_shell(mb, 8, 14, [](float u, float v) -> std::pair<F3, float> {
-    const float pl = 0.0045f * std::sin(u * 3.0f * kPi) * std::sin(v * kPi);
-    const float x = 8.795f + 0.150f * u;
-    if (v < 0.42f) { const float s = v / 0.42f; return {{x, 0.625f + 0.258f * s, 4.611f + 0.004f * s - pl * 0.6f}, 0.008f}; }
-    if (v <= 0.58f) { const float a = ((v - 0.42f) / 0.16f) * kPi; return {{x, 0.883f + 0.015f * std::sin(a), 4.626f - 0.015f * std::cos(a)}, 0.008f}; }
-    const float s = (v - 0.58f) / 0.42f;
-    return {{x, 0.883f - 0.315f * s, 4.641f + 0.007f * s + pl}, 0.008f};
-  }, kWovenRugTowel, 0.28f, 240u);
-  // 2. Dark-bronze gallery rim on glass shower shelf + 2 amber-glass apothecary pump bottles
-  mb.add_box(9.556f, 1.266f, 7.115f, 9.848f, 1.284f, 7.123f, kDarkAnodizedMetal, 0.28f, 234u);
-  mb.add_box(9.553f, 1.266f, 7.123f, 9.561f, 1.284f, 7.344f, kDarkAnodizedMetal, 0.28f, 234u);
-  for (const F3& bt : {F3{9.605f, 0.168f, 7.162f}, F3{9.755f, 0.154f, 7.158f}}) {
-    const float bx = bt[0], bh = bt[1], bz = bt[2], y0 = 1.270f;
-    mb.add_elliptical_lathe_closed(bx, bz, {{y0, 0.0f, 0.0f}, {y0, 0.026f, 0.026f}, {y0 + bh * 0.72f, 0.027f, 0.027f},
-        {y0 + bh * 0.88f, 0.015f, 0.015f}, {y0 + bh, 0.012f, 0.012f}, {y0 + bh, 0.0f, 0.0f}}, 16, kAccentCeramic, 0.12f, 240u);
-    mb.add_vertical_frustum(bx, bz, y0 + bh * 0.22f, y0 + bh * 0.58f, 0.0278f, 0.0278f, 14, kWallPlasterFine, 0.94f, 244u);
-    mb.add_tube_path({{bx, y0 + bh, bz}, {bx, y0 + bh + 0.028f, bz}, {bx - 0.026f, y0 + bh + 0.026f, bz - 0.010f}}, 0.0045f, 8, kDarkAnodizedMetal, 0.28f, 236u);
-  }
-  // 3. Dark-bronze shower mixer perimeter shadow bezel, knurled grip collars & precision paddle tabs
-  mb.add_box(9.826f, 1.033f, 6.713f, 9.851f, 1.040f, 7.007f, kDarkAnodizedMetal, 0.26f, 234u);
-  mb.add_box(9.826f, 1.180f, 6.713f, 9.851f, 1.187f, 7.007f, kDarkAnodizedMetal, 0.26f, 234u);
-  for (float kz : {6.78f, 6.94f}) {
-    mb.add_oval_ring_oriented({9.784f, 1.11f, kz}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
-                              0.0f, -0.013f, 0.013f, 0.0225f, 0.0225f, 0.0188f, 0.0188f, 16, kDarkAnodizedMetal, 0.28f);
-    mb.add_box(9.774f, 1.074f, kz - 0.0045f, 9.792f, 1.091f, kz + 0.0045f, kDarkAnodizedMetal, 0.28f, 236u);
-  }
-}
-
 }  // namespace
 
 // ============================================================================
@@ -425,7 +390,6 @@ void ApartmentMeshBuilder::init(const char* fma, const char* name, MatKind def_m
   mesh.name = name;
   mesh.material = def_mat;
   mesh.hounsfield_units = hu;
-  if (mesh.fma_id == "APT:BATHROOM_FIXTURES") append_bathroom_spa_micro_props(*this);
 }
 
 uint32_t ApartmentMeshBuilder::push_vertex(const F3& pos, const F3& nrm, uint8_t mat_id,
@@ -1079,8 +1043,9 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
     mb.add_rounded_box(9.216f, 0.10f, dz0, 9.234f, cy - 0.072f, dz0 + 0.44f, 0.006f, 0.003f, 2,
                        apartment_mat::kWhiteCabinet, 0.94f, 240u);
   }
-  // Recessed oven interior wire rack + olive-oil bottle, salt/pepper mills, knife block & fresh herbs
-  twin::append_kitchen_oven_and_props(mb);
+  // Recessed oven cavity, draped linen dish towel & countertop culinary props (knife block, crock, cruet, mills)
+  kb_props::append_kitchen_oven_and_dish_towel(mb);
+  kb_props::append_kitchen_countertop_culinary_props(mb);
   // Glossy obsidian 4-zone induction cooktop (`u >= 0.78` -> obsidian cooktop glass; z = 1.78..2.38!)
   mb.add_rounded_box(9.28f, cy, 1.78f, 9.78f, cy + 0.009f, 2.38f, 0.010f, 0.0025f, 2,
                      apartment_mat::kDarkAnodizedMetal, 0.88f, 234u);
@@ -1091,6 +1056,8 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
                                 apartment_mat::kBrushedChromeBrass, 0.55f);
     }
   }
+  // Matte-enamel sage cast-iron Dutch oven + copper/stainless saucepan on induction burners
+  kb_props::append_kitchen_cookware_on_cooktop(mb);
   // Upper handleless white wall cabinets with recessed shadow-reveal seams & under-cabinet 2900K LED bars
   mb.add_box(8.86f, 1.530f, 0.148f, 9.852f, 2.30f, 0.464f, apartment_mat::kWhiteCabinet, 0.92f, 236u);
   mb.add_box(9.516f, 1.530f, 0.464f, 9.852f, 2.30f, 1.72f, apartment_mat::kWhiteCabinet, 0.92f, 236u);
@@ -1116,8 +1083,8 @@ void append_kitchen_and_dining_details(ApartmentMeshBuilder& mb) {
   mb.add_box(9.555f, kApartmentInteriorCeilingY - 0.014f, 1.935f, 9.850f, kApartmentInteriorCeilingY, 2.225f, apartment_mat::kDarkAnodizedMetal, 0.26f, 222u);
   mb.add_box(9.38f, 1.534f, 1.82f, 9.54f, 1.544f, 2.34f, apartment_mat::kDarkAnodizedMetal, 0.28f, 226u);
   mb.add_box(9.40f, 1.528f, 1.85f, 9.52f, 1.534f, 2.31f, apartment_mat::kWarmPracticalLamp, 0.90f, 255u);
-  // Lush ceramic culinary herb pot on the sunlit oak kitchen windowsill (x=8.58, y=1.060, z=0.166)
-  botanical::append_lush_kitchen_herb_pot(mb, 8.58f, 1.060f, 0.166f, 0.48f, apartment_mat::kGlazedPorcelain, false);
+  // Two terracotta windowsill herb pots (basil & rosemary), brushed-brass cabinet pulls & dining botanical art
+  kb_props::append_kitchen_windowsill_herbs_and_polish(mb);
 
   // 4. Countertop lifestyle props: Espresso machine, porcelain mugs, cutting board, fruit bowl & carafe
   // Espresso machine (x = 9.48..9.78, z = 0.88..1.16)

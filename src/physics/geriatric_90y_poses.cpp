@@ -287,10 +287,10 @@ bool fill_geriatric_90y_body_pose(
     out_joint_euler_deg[2]  = { 24.0f,   0.8f,  -1.0f};  // Residual structural kyphosis (~26 deg effective)
     out_joint_euler_deg[3]  = { -7.0f,   0.0f,   0.5f};
     out_joint_euler_deg[4]  = {-13.0f,   0.0f,   0.5f};  // Level forward gaze (~ +3.8 deg)
-    out_joint_euler_deg[6]  = {  4.0f,   5.0f,  26.0f};  // Full scapular upward rotation + mild retraction
-    out_joint_euler_deg[7]  = {  4.0f,  -5.0f, -26.0f};
-    out_joint_euler_deg[8]  = { 10.0f,  30.0f, 129.0f};  // Wide coronal overhead V (~149 deg thorax / ~153 deg world)
-    out_joint_euler_deg[9]  = { 10.0f, -30.0f, -129.0f};
+    out_joint_euler_deg[6]  = {  4.0f,   4.0f,  27.0f};  // Physiological 2:1 scapular upward rotation (~27 deg, clears 26-deg guard)
+    out_joint_euler_deg[7]  = {  4.0f,  -4.0f, -27.0f};
+    out_joint_euler_deg[8]  = {  8.0f,  28.0f, 125.0f};  // Wide coronal overhead V (~149 deg thorax / ~152 deg world, clearing cranium)
+    out_joint_euler_deg[9]  = {  8.0f, -28.0f, -125.0f};
     out_joint_euler_deg[10] = {-26.0f,  10.0f,   0.0f};  // Lightly flexed overhead L elbow
     out_joint_euler_deg[11] = {-28.0f, -10.0f,   0.0f};  // Lightly flexed overhead R elbow
     out_joint_euler_deg[12] = { -6.0f,   0.0f,   6.0f};

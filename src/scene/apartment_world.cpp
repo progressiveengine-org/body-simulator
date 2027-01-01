@@ -13,6 +13,7 @@
  */
 #include "scene/apartment_world.h"
 #include "scene/apartment_decor_details.h"
+#include "scene/apartment_kitchen_bath_props.h"
 #include "scene/apartment_twin_wing.h"
 
 #include <algorithm>
@@ -516,13 +517,10 @@ void append_bathroom_shower_vanity_details(ApartmentMeshBuilder& mb) {
   mb.add_tube_path({{9.818f, 1.05f, 6.76f}, {9.78f, 0.78f, 6.69f}, {9.77f, 0.68f, 6.62f},
                     {9.775f, 0.88f, 6.58f}, {9.775f, 1.48f, 6.58f}},
                    0.007f, 8, apartment_mat::kBrushedChromeBrass, 0.78f, 238u);
-  // Glass corner shower shelf on brushed-chrome wall brackets with 3 sculpted bath bottles
-  mb.add_box(9.56f, 1.26f, 7.12f, 9.848f, 1.270f, 7.344f, apartment_mat::kClearArchGlass, 0.50f, 248u);
-  mb.add_box(9.832f, 1.246f, 7.14f, 9.852f, 1.260f, 7.18f, apartment_mat::kBrushedChromeBrass, 0.68f, 242u);
-  mb.add_box(9.60f, 1.246f, 7.332f, 9.64f, 1.260f, 7.352f, apartment_mat::kBrushedChromeBrass, 0.68f, 242u);
-  mb.add_vertical_frustum(9.64f, 7.24f, 1.270f, 1.44f, 0.028f, 0.025f, 12, apartment_mat::kGlazedPorcelain, 0.80f, 242u);
-  mb.add_vertical_frustum(9.72f, 7.22f, 1.270f, 1.42f, 0.026f, 0.024f, 12, apartment_mat::kBotanicalLeaf, 0.42f, 238u);
-  mb.add_vertical_frustum(9.79f, 7.25f, 1.270f, 1.40f, 0.024f, 0.022f, 12, apartment_mat::kDarkAnodizedMetal, 0.34f, 234u);
+  // Brushed-chrome corner shower caddy, amber/frosted pump bottles, chrome door hinges & water-seal strip
+  kb_props::append_bathroom_shower_caddy_and_seals(mb);
+  // Brushed-brass vanity towel ring with draped cotton hand towel & dark-bronze mixer accents
+  kb_props::append_bathroom_towel_ring_and_mixer_accents(mb);
 
   // 2. Handheld hygienic bidet sprayer (`BidetHandShower`) beside Toilet at y = 0.65 m
   const float bx = 6.22f, by = kBidetMountHeightM;
@@ -575,44 +573,8 @@ void append_bathroom_shower_vanity_details(ApartmentMeshBuilder& mb) {
                            apartment_mat::kBrushedChromeBrass, 0.84f, 248u);
   mb.add_tube_path({{7.88f, vy + 0.055f, 4.64f}, {7.94f, vy + 0.088f, 4.66f}}, 0.0065f, 8,
                    apartment_mat::kBrushedChromeBrass, 0.84f, 244u);
-  // Ceramic soap pump dispenser
-  mb.add_elliptical_lathe_closed(
-      7.38f, 4.78f,
-      {{vy, 0.0f, 0.0f}, {vy, 0.036f, 0.036f}, {vy + 0.095f, 0.038f, 0.038f},
-       {vy + 0.125f, 0.020f, 0.020f}, {vy + 0.125f, 0.0f, 0.0f}},
-      16, apartment_mat::kGlazedPorcelain, 0.76f, 242u);
-  mb.add_tube_path({{7.38f, vy + 0.125f, 4.78f}, {7.38f, vy + 0.155f, 4.78f}, {7.38f, vy + 0.155f, 4.825f}},
-                   0.0055f, 8, apartment_mat::kBrushedChromeBrass, 0.70f, 244u);
-  // Sleek matte-stoneware bud vase with 3 delicate eucalyptus stems on far-left vanity corner (7.34, 5.00)
-  const float vx = 7.34f, vz = 5.00f;
-  mb.add_elliptical_lathe_closed(
-      vx, vz,
-      {{vy, 0.0f, 0.0f}, {vy, 0.025f, 0.025f}, {vy + 0.048f, 0.037f, 0.037f},
-       {vy + 0.105f, 0.021f, 0.021f}, {vy + 0.136f, 0.0115f, 0.0115f}, {vy + 0.146f, 0.0145f, 0.0145f},
-       {vy + 0.146f, 0.0105f, 0.0105f}, {vy + 0.025f, 0.012f, 0.012f}, {vy + 0.025f, 0.0f, 0.0f}},
-      20, apartment_mat::kWallPlasterFine, 0.86f, 224u);
-  const std::array<F3, 3> euc_tips{{{vx - 0.042f, vy + 0.285f, vz - 0.014f},
-                                    {vx + 0.008f, vy + 0.318f, vz + 0.024f},
-                                    {vx + 0.048f, vy + 0.272f, vz - 0.018f}}};
-  for (int st = 0; st < 3; ++st) {
-    const F3 s0{vx, vy + 0.115f, vz};
-    const F3 tip = euc_tips[static_cast<size_t>(st)];
-    const F3 mid{0.5f * (s0[0] + tip[0]), 0.5f * (s0[1] + tip[1]) + 0.018f, 0.5f * (s0[2] + tip[2])};
-    mb.add_tapered_tube_path({s0, mid, tip}, {0.0024f, 0.0020f, 0.0014f}, 6,
-                             apartment_mat::kTurnedOakWood, 0.25f, 228u);
-    const float base_az = static_cast<float>(st) * 2.094f + 0.45f;
-    for (int lf = 0; lf < 4; ++lf) {
-      const float frac = 0.46f + 0.17f * static_cast<float>(lf);
-      const F3 anc{s0[0] + (tip[0] - s0[0]) * frac, s0[1] + (tip[1] - s0[1]) * frac, s0[2] + (tip[2] - s0[2]) * frac};
-      const float az = base_az + static_cast<float>(lf) * 2.35f;
-      const F3 ldir = norm3({std::cos(az) * 0.85f, 0.42f - 0.08f * static_cast<float>(lf), std::sin(az) * 0.85f});
-      mb.add_sculpted_botanical_leaf(anc, ldir, {0.0f, 1.0f, 0.0f},
-                                     0.038f - 0.003f * static_cast<float>(lf),
-                                     0.028f - 0.002f * static_cast<float>(lf),
-                                     0.010f, 0.0026f, apartment_mat::kBotanicalLeaf,
-                                     0.56f + 0.06f * static_cast<float>(lf % 2), 238u);
-    }
-  }
+  // Vanity spa cluster: oiled-oak tray, amber apothecary soap bottle w/ brass pump & eucalyptus bud vase
+  kb_props::append_bathroom_vanity_spa_accents(mb);
 
   // 4. Optically Flat Rounded-Rectangle Silvered Vanity Mirror (`245`, strictly +Z normal, zero Z-fighting!)
   //    with 2900K backlit LED halo & architectural brushed-brass linear vanity wall light bar above
@@ -633,28 +595,8 @@ void append_bathroom_shower_vanity_details(ApartmentMeshBuilder& mb) {
   mb.add_box(7.364f, 2.042f, 4.608f, 7.380f, 2.082f, 4.648f, apartment_mat::kBrushedChromeBrass, 0.24f, 244u);
   mb.add_box(8.420f, 2.042f, 4.608f, 8.436f, 2.082f, 4.648f, apartment_mat::kBrushedChromeBrass, 0.24f, 244u);
 
-  // 5. ToothbrushSet (sculpted ceramic cup + 2 angled toothbrushes + toothpaste tube) at (8.36, 4.82)
-  const float tx = 8.36f, tz = 4.82f;
-  mb.add_elliptical_lathe_closed(
-      tx, tz,
-      {{vy, 0.0f, 0.0f}, {vy, 0.034f, 0.034f}, {vy + 0.098f, 0.038f, 0.038f},
-       {vy + 0.098f, 0.032f, 0.032f}, {vy + 0.010f, 0.029f, 0.029f}, {vy + 0.010f, 0.0f, 0.0f}},
-      18, apartment_mat::kGlazedPorcelain, 0.82f, 244u);
-  mb.add_tube_path({{tx - 0.010f, vy + 0.012f, tz}, {tx + 0.015f, vy + 0.172f, tz + 0.008f}},
-                   0.0045f, 8, apartment_mat::kTurnedOakWood, 0.68f, 244u);
-  mb.add_box(tx + 0.012f, vy + 0.160f, tz + 0.004f, tx + 0.025f, vy + 0.184f, tz + 0.014f,
-             apartment_mat::kGlazedPorcelain, 0.94f, 248u);
-  mb.add_tube_path({{tx + 0.008f, vy + 0.012f, tz - 0.005f}, {tx - 0.018f, vy + 0.166f, tz - 0.014f}},
-                   0.0045f, 8, apartment_mat::kBotanicalLeaf, 0.56f, 244u);
-  mb.add_box(tx - 0.025f, vy + 0.154f, tz - 0.018f, tx - 0.012f, vy + 0.178f, tz - 0.008f,
-             apartment_mat::kGlazedPorcelain, 0.94f, 248u);
-  mb.add_vertical_frustum(tx + 0.095f, tz - 0.015f, vy, vy + 0.018f, 0.013f, 0.013f, 10,
-                          apartment_mat::kGlazedPorcelain, 0.94f, 244u);
-  mb.add_elliptical_lathe_closed(
-      tx + 0.095f, tz - 0.015f,
-      {{vy + 0.018f, 0.0f, 0.0f}, {vy + 0.018f, 0.018f, 0.016f}, {vy + 0.115f, 0.022f, 0.009f},
-       {vy + 0.128f, 0.024f, 0.004f}, {vy + 0.128f, 0.0f, 0.0f}},
-      14, apartment_mat::kPebbledGymVinyl, 0.72f, 244u);
+  // 5. ToothbrushSet (stoneware ceramic tumbler + 2 sculpted toothbrushes + toothpaste tube) at (8.36, 4.82)
+  kb_props::append_bathroom_vanity_toothbrush_set(mb);
 
   // 6. Heated Sanitary Chrome Ladder Towel Rail (`u >= 0.72`) with Draped Folded Fluffy Towels
   for (float rz : {5.96f, 6.54f}) {
@@ -705,8 +647,7 @@ void append_bathroom_shower_vanity_details(ApartmentMeshBuilder& mb) {
     const F3 p_mid{p_bot[0] + (p_top[0] - p_bot[0]) * t_st, 0.165f, p_bot[2] + (p_top[2] - p_bot[2]) * t_st};
     mb.add_tube_path({{sx, 0.165f, sz}, p_mid}, 0.0095f, 8, apartment_mat::kTurnedOakWood, 0.24f, 224u);
   }
-  mb.add_rounded_box(sx - 0.088f, 0.450f, sz - 0.084f, sx + 0.088f, 0.478f, sz + 0.084f, 0.016f, 0.007f, 3,
-                     apartment_mat::kWovenRugTowel, 0.86f, 242u);
+  kb_props::append_bathroom_stool_rolled_towels(mb, sx, 0.450f, sz);
 }
 
 }  // namespace detail

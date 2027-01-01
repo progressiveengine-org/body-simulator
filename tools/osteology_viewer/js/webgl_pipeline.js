@@ -53,7 +53,7 @@ function finishProg(h) {
   if (_contextLost || gl.isContextLost()) {
     _shaderHandles = null;
     _shadersReady = false;
-    throw new Error(`[${h.label || "shader"}] WebGL2 context lost during GPU shader compile (Fast GPU Mode armed — click Retry)`);
+    throw new Error(`[${h.label || "shader"}] WebGL2 context lost during GPU shader compile (Fast GPU Mode armed -- click Retry)`);
   }
   if (!gl.getProgramParameter(h.p, gl.LINK_STATUS)) {
     let detail = gl.getProgramInfoLog(h.p) || "Unknown link error";
@@ -72,14 +72,453 @@ function finishProg(h) {
   return h.p;
 }
 
+// Wave-8 Real-Time Visual Parity Shaders: True ACES Filmic RRT+ODT + IEC sRGB OETF,
+// Dual-Lobe Pre-Integrated Skin Wrap SSS + Micro-Specular Sheen, Rosy Lip/Eyelid Fresnel,
+// and Crisp Kajiya-Kay Anisotropic Dual-Highlight Hair Sheen.
+const POST_ACES_FS = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uColorTex;
+uniform sampler2D uAoTex;
+uniform sampler2D uBloomTex;
+uniform sampler2D uDepthTex;
+uniform vec2 uInvRes;
+uniform float uHdrDecode;
+uniform int uUseSsao;
+uniform float uBloomStrength;
+uniform int uLightPreset;
+out vec4 fragColor;
+
+vec3 multiBounceAO(float vis, vec3 albedo) {
+  vec3 a =  2.0404 * albedo - 0.3324;
+  vec3 b = -4.7951 * albedo + 0.6417;
+  vec3 c =  2.7552 * albedo + 0.6903;
+  return max(vec3(vis), ((vis * a + b) * vis + c) * vis);
+}
+
+vec3 linearToSrgb(vec3 lin) {
+  vec3 c = clamp(lin, 0.0, 1.0);
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+// True Stephen Hill ACES Filmic RRT+ODT curve (sRGB -> AP1 -> RRT/ODT -> sRGB -> IEC sRGB OETF)
+vec3 acesFilmicToneMap(vec3 col) {
+  const mat3 acesIn = mat3(
+    0.59719, 0.07600, 0.02840,
+    0.35458, 0.90834, 0.13383,
+    0.04823, 0.01566, 0.83777
+  );
+  const mat3 acesOut = mat3(
+     1.60475, -0.10208, -0.00327,
+    -0.53108,  1.10813, -0.07276,
+    -0.07367, -0.00605,  1.07602
+  );
+  vec3 x = max(col, vec3(0.0)) * 1.06;
+  vec3 v = acesIn * x;
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  vec3 mapped = clamp(acesOut * (a / max(b, vec3(1e-5))), 0.0, 1.0);
+  // Subtle filmic midtone micro-contrast preserving natural skin hues
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  mapped = clamp(mix(vec3(luma), mapped, 1.04), 0.0, 1.0);
+  return linearToSrgb(mapped);
+}
+
+// Subtle screen-space depth-crease contact AO for eyelid, lip & apartment seam grounding
+float evalContactCrease(vec2 uv, float d0) {
+  float dL = texture(uDepthTex, uv + vec2(-uInvRes.x * 1.5, 0.0)).r;
+  float dR = texture(uDepthTex, uv + vec2( uInvRes.x * 1.5, 0.0)).r;
+  float dD = texture(uDepthTex, uv + vec2(0.0, -uInvRes.y * 1.5)).r;
+  float dU = texture(uDepthTex, uv + vec2(0.0,  uInvRes.y * 1.5)).r;
+  float avgD = 0.25 * (dL + dR + dD + dU);
+  float pocket = clamp((d0 - avgD) * 420.0, 0.0, 1.0);
+  return 1.0 - 0.14 * smoothstep(0.08, 0.75, pocket);
+}
+
+vec3 sampleComposite(vec2 uv) {
+  vec3 hdr = texture(uColorTex, uv).rgb * uHdrDecode;
+  float d = texture(uDepthTex, uv).r;
+  if (d < 0.9999) {
+    float cAo = evalContactCrease(uv, d);
+    if (uUseSsao == 1) {
+      float ao = clamp(texture(uAoTex, uv).r * cAo, 0.14, 1.0);
+      vec3 approxAlb = clamp(hdr / max(0.35, max(hdr.r, max(hdr.g, hdr.b))) * 0.78, vec3(0.18), vec3(0.92));
+      hdr *= multiBounceAO(ao, approxAlb);
+    } else {
+      hdr *= mix(0.88, 1.0, cAo);
+    }
+  }
+  if (uBloomStrength > 0.001) {
+    hdr += texture(uBloomTex, uv).rgb * uHdrDecode * uBloomStrength;
+  }
+  return acesFilmicToneMap(hdr);
+}
+
+void main() {
+  vec3 cM = sampleComposite(vUv);
+  vec3 cNW = sampleComposite(vUv + vec2(-uInvRes.x, -uInvRes.y));
+  vec3 cNE = sampleComposite(vUv + vec2( uInvRes.x, -uInvRes.y));
+  vec3 cSW = sampleComposite(vUv + vec2(-uInvRes.x,  uInvRes.y));
+  vec3 cSE = sampleComposite(vUv + vec2( uInvRes.x,  uInvRes.y));
+  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+  float lM = dot(cM, LUMA), lNW = dot(cNW, LUMA), lNE = dot(cNE, LUMA), lSW = dot(cSW, LUMA), lSE = dot(cSE, LUMA);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  vec3 outCol = cM;
+  if (lMax - lMin > max(0.035, lMax * 0.11)) {
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float dRed = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+    float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + dRed);
+    dir = clamp(dir * rcp, vec2(-4.0), vec2(4.0)) * uInvRes;
+    vec3 rA = 0.5 * (sampleComposite(vUv + dir * (1.0 / 3.0 - 0.5)) + sampleComposite(vUv + dir * (2.0 / 3.0 - 0.5)));
+    vec3 rB = rA * 0.5 + 0.25 * (sampleComposite(vUv + dir * -0.5) + sampleComposite(vUv + dir * 0.5));
+    float lB = dot(rB, LUMA);
+    outCol = (lB < lMin || lB > lMax) ? rA : rB;
+  }
+  vec2 vig = vUv - 0.5;
+  float vigAmt = (uLightPreset == 3 || uLightPreset == 4) ? 0.13 : 0.24;
+  outCol *= clamp(1.0 - dot(vig, vig) * vigAmt, 0.74, 1.0);
+  float n1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  float n2 = fract(sin(dot(gl_FragCoord.xy + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+  outCol += ((n1 + n2) - 1.0) / 255.0;
+  fragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
+}`;
+
+// Fast GPU Parity PBR Fragment Shader (zero loops, ACES Filmic, Dual-Lobe Skin Wrap SSS +
+// Micro-Specular Sheen, Rosy Lip/Eyelid Fresnel & Crisp Kajiya-Kay Dual-Highlight Hair Sheen)
+const FS_LITE_PARITY = `#version 300 es
+precision highp float;
+precision highp int;
+in vec3 vLocalPos, vRestPos, vWorldPos, vNorm, vFiberDir;
+flat in float vMat;
+in float vCartBlend, vAo, vStress, vJointId;
+uniform mat4 uView;
+uniform vec3 uKeyDir, uCamPos, uHeadCenter;
+uniform int uLightPreset, uDirectOut, uMode, uSliceAxis, uShowHeatmap, uHasCraniumSutures;
+uniform float uExposure, uHdrEncode, uSliceVal, uSliceFlip, uAgeMorph;
+uniform vec4 uSkinPigment, uIrisColor, uHairColor;
+layout(location=0) out vec4 fragColor;
+layout(location=1) out vec4 fragNorm;
+
+vec3 linearToSrgbLite(vec3 lin) {
+  vec3 c = clamp(lin, 0.0, 1.0);
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+vec3 acesLite(vec3 col) {
+  const mat3 acesIn = mat3(
+    0.59719, 0.07600, 0.02840,
+    0.35458, 0.90834, 0.13383,
+    0.04823, 0.01566, 0.83777
+  );
+  const mat3 acesOut = mat3(
+     1.60475, -0.10208, -0.00327,
+    -0.53108,  1.10813, -0.07276,
+    -0.07367, -0.00605,  1.07602
+  );
+  vec3 v = acesIn * (max(col, vec3(0.0)) * 1.06);
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return linearToSrgbLite(clamp(acesOut * (a / max(b, vec3(1e-5))), 0.0, 1.0));
+}
+
+void main() {
+  float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
+  if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
+
+  vec3 n = normalize(vNorm);
+  if (!gl_FrontFacing) n = -n;
+  vec3 v = normalize(uCamPos - vWorldPos);
+  int mId = int(floor(vMat + 0.5));
+  float rough = 0.42, sssAmt = 0.28, rosyFresW = 0.0;
+  vec3 baseCol = vec3(0.84, 0.77, 0.64), sssTint = vec3(0.95, 0.52, 0.34);
+
+  if (mId == 0) { baseCol = mix(vec3(0.85, 0.78, 0.65), vec3(0.76, 0.82, 0.88), clamp(vCartBlend, 0.0, 1.0)); rough = mix(0.42, 0.18, clamp(vCartBlend, 0.0, 1.0)); }
+  else if (mId == 1 || mId == 2 || mId == 4 || mId == 18) { baseCol = vec3(0.73, 0.80, 0.85); rough = 0.24; }
+  else if (mId == 3) { baseCol = vec3(0.95, 0.93, 0.87); rough = 0.14; }
+  else if (mId >= 32 && mId <= 35) { baseCol = vec3(0.86, 0.83, 0.76); rough = 0.32; }
+  else if (mId == 36 || mId == 39) { baseCol = vec3(0.56, 0.14, 0.13); rough = 0.42; sssTint = vec3(0.95, 0.20, 0.16); }
+  else if (mId == 37 || mId == 38) { baseCol = vec3(0.88, 0.85, 0.79); rough = 0.28; }
+  else if (mId == 40) { baseCol = vec3(0.90, 0.74, 0.30); rough = 0.30; }
+  else if (mId == 41) {
+    float skinActL = step(0.02, uSkinPigment.x + uSkinPigment.y + uSkinPigment.z);
+    float eumL = mix(0.056, clamp(uSkinPigment.x, 0.014, 0.46), skinActL);
+    float pheL = mix(0.042, clamp(uSkinPigment.y, 0.010, 0.22), skinActL);
+    float hbL  = mix(0.400, clamp(uSkinPigment.z, 0.100, 1.00), skinActL);
+    baseCol = vec3(0.91 * exp(-3.45 * eumL - 0.55 * pheL - 0.10 * hbL),
+                   0.76 * exp(-5.15 * eumL - 1.45 * pheL - 0.34 * hbL),
+                   0.65 * exp(-6.95 * eumL - 2.65 * pheL - 0.42 * hbL));
+    rough = 0.34; sssAmt = 0.52; sssTint = vec3(1.00, 0.38, 0.24);
+    if (uHasCraniumSutures >= 1) {
+      vec3 hf = vRestPos - uHeadCenter;
+      float afx = abs(hf.x - 0.0042);
+      float inFace = smoothstep(-0.145, -0.105, hf.y) * smoothstep(0.020, 0.060, hf.z) * (1.0 - smoothstep(0.088, 0.118, afx));
+      float lidBand = exp(-pow((afx - 0.031) / 0.017, 2.0)) * exp(-pow((hf.y + 0.018) / 0.012, 2.0)) * inFace;
+      float lipBand = exp(-pow(afx / 0.024, 2.0)) * exp(-pow((hf.y + 0.080) / 0.010, 2.0)) * smoothstep(0.066, 0.082, hf.z) * inFace;
+      rosyFresW = clamp(lidBand * 0.72 + lipBand * 0.95, 0.0, 1.0);
+      baseCol = mix(baseCol, baseCol * vec3(1.06, 0.88, 0.87), lidBand * 0.24);
+      baseCol = mix(baseCol, baseCol * vec3(1.12, 0.68, 0.66), lipBand * 0.58);
+      rough = mix(rough, 0.22, lipBand * 0.60 + lidBand * 0.22);
+    }
+  } else if (mId == 42) {
+    float upL = smoothstep(0.10, 0.72, n.y);
+    float edgeW = smoothstep(0.42, 0.88, 1.0 - abs(n.z));
+    vec3 scl = mix(vec3(0.91, 0.89, 0.86), vec3(0.84, 0.68, 0.66), edgeW * 0.34);
+    baseCol = scl * mix(vec3(1.0), vec3(0.56, 0.54, 0.60), upL * 0.82); rough = 0.05;
+  } else if (mId == 43) {
+    vec3 ic = (uIrisColor.x + uIrisColor.y + uIrisColor.z > 0.02) ? uIrisColor.rgb : vec3(0.14, 0.26, 0.38);
+    float blueW = smoothstep(0.05, 0.26, ic.b - ic.r);
+    ic = mix(ic, mix(ic * vec3(0.76, 0.76, 0.74), vec3(0.15, 0.24, 0.33), 0.44), blueW);
+    float rI = clamp(vAo, 0.0, 1.0);
+    float colRing = exp(-pow((rI - 0.43) / 0.11, 2.0));
+    ic = mix(ic, vec3(0.32, 0.24, 0.12), colRing * blueW * 0.34);
+    ic = mix(ic, ic * 0.16, smoothstep(0.74, 0.98, rI) * 0.86);
+    float upI = smoothstep(0.14, 0.76, n.y);
+    baseCol = mix(vec3(0.004, 0.005, 0.009), ic * (1.0 - 0.54 * upI), smoothstep(0.24, 0.32, rI));
+    rough = 0.035;
+  } else if (mId == 44) {
+    baseCol = vec3(0.68, 0.31, 0.31); rough = 0.20; sssAmt = 0.58; sssTint = vec3(1.00, 0.30, 0.26); rosyFresW = 1.0;
+  } else if (mId == 45) { baseCol = vec3(0.89, 0.76, 0.72); rough = 0.18; }
+  else if (mId == 46 || mId == 133 || mId == 134) { baseCol = vec3(0.90, 0.79, 0.34); rough = 0.32; }
+  else if (mId >= 100 && mId <= 106) { baseCol = (mId == 101) ? vec3(0.78, 0.14, 0.13) : ((mId == 102 || mId == 103) ? vec3(0.20, 0.30, 0.56) : ((mId == 104) ? vec3(0.92, 0.88, 0.84) : ((mId == 106) ? vec3(0.96, 0.84, 0.34) : vec3(0.52, 0.13, 0.12)))); rough = 0.28; }
+  else if (mId >= 107 && mId <= 112) { baseCol = (mId == 108 || mId == 110) ? vec3(0.82, 0.86, 0.90) : ((mId == 111) ? vec3(0.46, 0.12, 0.11) : vec3(0.75, 0.43, 0.44)); rough = 0.36; }
+  else if (mId >= 113 && mId <= 120) { baseCol = (mId == 115 || mId == 116) ? vec3(0.24, 0.46, 0.22) : ((mId == 117) ? vec3(0.32, 0.22, 0.56) : ((mId == 118) ? vec3(0.86, 0.68, 0.46) : ((mId == 120) ? vec3(0.34, 0.08, 0.14) : vec3(0.40, 0.11, 0.09)))); rough = 0.26; }
+  else if (mId >= 121 && mId <= 128) { baseCol = (mId == 127) ? vec3(0.89, 0.74, 0.36) : vec3(0.74, 0.44, 0.40); rough = 0.28; }
+  else if (mId >= 129 && mId <= 135) { baseCol = (mId == 133) ? vec3(0.86, 0.66, 0.24) : ((mId == 132) ? vec3(0.86, 0.81, 0.68) : vec3(0.55, 0.21, 0.18)); rough = 0.28; }
+  else if (mId >= 136 && mId <= 145) { baseCol = (mId == 137) ? vec3(0.90, 0.87, 0.82) : ((mId == 140) ? vec3(0.48, 0.76, 0.92) : vec3(0.82, 0.64, 0.59)); rough = 0.26; }
+  else if (mId >= 146 && mId <= 185) { baseCol = (mId >= 170 && mId <= 176) ? vec3(0.42, 0.78, 0.48) : vec3(0.76, 0.44, 0.42); rough = 0.32; }
+  else if (mId == 186 || mId == 187) {
+    float hAct = step(0.01, uHairColor.x + uHairColor.y + uHairColor.z);
+    vec3 hc = (mId == 187) ? vec3(0.66, 0.68, 0.72) : mix(vec3(0.36, 0.29, 0.19), uHairColor.rgb, hAct);
+    float bW = (1.0 - smoothstep(0.08, 0.36, uHairColor.a)) * hAct * (mId == 187 ? 0.0 : 1.0);
+    hc = mix(hc, vec3(hc.r * 0.96, mix(hc.g, hc.r * 0.79, 0.54), mix(hc.b, hc.r * 0.50, 0.64)), bW * 0.72);
+    baseCol = hc * mix(0.50, 1.18, smoothstep(0.16, 0.92, clamp(vAo, 0.12, 1.0))); rough = 0.28;
+  } else if (mId == 199 || mId == 200) { discard; }
+  else if (mId == 198) { baseCol = vec3(0.92, 0.86, 0.84); rough = 0.03; }
+  else if (mId == 197) { baseCol = vec3(0.84, 0.68, 0.64); rough = 0.24; }
+  else if (mId == 206) { baseCol = vec3(0.86, 0.76, 0.64); rough = 0.38; }
+  else if (mId == 190 || mId == 193) { baseCol = (mId == 193) ? vec3(0.80, 0.82, 0.855) : vec3(0.765, 0.79, 0.83); rough = 0.44; }
+  else if (mId >= 188) { baseCol = vec3(0.22, 0.25, 0.30); rough = 0.76; }
+  else { baseCol = vec3(0.68, 0.62, 0.54); rough = 0.38; }
+
+  if (uShowHeatmap == 1) {
+    float st = clamp(vStress, 0.0, 1.0);
+    baseCol = mix(baseCol, mix(vec3(0.15, 0.75, 0.38), mix(vec3(0.98, 0.78, 0.14), vec3(0.95, 0.18, 0.16), smoothstep(0.45, 1.0, st)), smoothstep(0.0, 0.55, st)), 0.68);
+  }
+
+  vec3 lKey = normalize(uKeyDir);
+  vec3 lFill = normalize(vec3(-lKey.z * 0.85, 0.28, lKey.x * 0.85));
+  vec3 lRim = normalize(vec3(-lKey.x * 0.75, 0.55, -lKey.z * 0.75));
+  float rawNdl = dot(n, lKey);
+  float ndlK = max(0.0, rawNdl), ndlF = max(0.0, dot(n, lFill)), ndlR = max(0.0, dot(n, lRim)), ndv = clamp(dot(n, v), 0.001, 1.0);
+  float ao = (mId == 43) ? 1.0 : mix(0.56, 1.0, clamp(vAo, 0.0, 1.0));
+  vec3 hKey = normalize(lKey + v), hFill = normalize(lFill + v), hRim = normalize(lRim + v);
+
+  // Dual-lobe pre-integrated wrap SSS on skin/lips (tight rosy hemoglobin lobe + broad deep scatter lobe)
+  vec3 sssLit = vec3(0.0);
+  if (mId == 41 || mId == 44) {
+    float wTight = max(0.0, (rawNdl + 0.36) / 1.36) - ndlK;
+    float wBroad = max(0.0, (rawNdl + 0.88) / 1.88) - ndlK;
+    float wFill  = max(0.0, (dot(n, lFill) + 0.52) / 1.52) - ndlF;
+    vec3 dermalLobe = vec3(1.00, 0.56, 0.44) * max(0.0, wTight) * 0.56;
+    vec3 deepLobe   = sssTint * max(0.0, wBroad) * 0.46;
+    sssLit = baseCol * (dermalLobe + deepLobe + sssTint * max(0.0, wFill) * 0.24) * sssAmt * ao;
+  } else {
+    float wrapK = clamp((rawNdl + 0.42) / 1.42, 0.0, 1.0);
+    sssLit = sssTint * baseCol * max(0.0, wrapK - ndlK) * sssAmt * ao;
+  }
+
+  // Dual-lobe skin micro-specular + crisp Kajiya-Kay hair dual-highlight sheen + rosy lip/eyelid Fresnel
+  vec3 specLit = vec3(0.0);
+  float fres = pow(1.0 - ndv, 4.0);
+  if (mId == 186 || mId == 187) {
+    vec3 fRaw = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(0.0, -1.0, 0.0);
+    vec3 tProj = fRaw - n * dot(fRaw, n);
+    vec3 tH = (dot(tProj, tProj) > 1e-4) ? normalize(tProj) : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
+    float shiftJit = sin(dot(vRestPos, vec3(240.0, 110.0, 240.0))) * 0.032;
+    vec3 tR   = normalize(tH + n * (0.085 + shiftJit));
+    vec3 tTRT = normalize(tH - n * (0.125 - shiftJit * 0.7));
+    float sinR   = sqrt(max(0.0, 1.0 - dot(tR, hKey) * dot(tR, hKey)));
+    float sinTRT = sqrt(max(0.0, 1.0 - dot(tTRT, hKey) * dot(tTRT, hKey)));
+    float sinRf  = sqrt(max(0.0, 1.0 - dot(tR, hFill) * dot(tR, hFill)));
+    float sinTT  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
+    float lobeR   = pow(sinR, 68.0) * 0.30;
+    float lobeTRT = pow(sinTRT, 24.0) * 0.34;
+    float lobeRf  = pow(sinRf, 42.0) * 0.14;
+    float lobeTT  = pow(sinTT, 18.0) * pow(1.0 - ndv, 1.9) * 0.28;
+    vec3 trtCol = (mId == 187) ? vec3(0.84, 0.85, 0.88) : min(vec3(0.98), baseCol * vec3(1.90, 1.76, 1.50));
+    specLit = (vec3(0.96, 0.97, 1.00) * lobeR + trtCol * lobeTRT) * (0.35 + 0.65 * ndlK) * ao
+            + vec3(0.90, 0.94, 0.99) * lobeRf * ao + trtCol * lobeTT * ao;
+  } else {
+    float ndh = max(0.0, dot(n, hKey));
+    float spec1 = pow(ndh, mix(108.0, 12.0, rough)) * mix(0.46, 0.08, rough) * ndlK;
+    float specMicro = (mId == 41 || mId == 44) ? (pow(ndh, 24.0) * 0.095 * ndlK + pow(1.0 - ndv, 3.6) * 0.085) : 0.0;
+    vec3 fresTint = mix(vec3(1.0, 0.96, 0.92), vec3(1.00, 0.56, 0.54), rosyFresW * 0.65);
+    specLit = vec3(1.0, 0.97, 0.94) * (spec1 + specMicro) * ao + fresTint * (fres * (0.20 + 0.14 * rosyFresW)) * ao;
+  }
+
+  vec3 hemi = (mId == 41) ? mix(vec3(0.19, 0.14, 0.10), vec3(0.35, 0.36, 0.38), n.y * 0.5 + 0.5)
+                          : mix(vec3(0.11, 0.12, 0.14), vec3(0.30, 0.34, 0.40), n.y * 0.5 + 0.5);
+  vec3 col = baseCol * (vec3(1.16, 1.11, 1.04) * ndlK + vec3(0.46, 0.52, 0.60) * ndlF + vec3(0.52, 0.58, 0.68) * ndlR * 0.52 + hemi) * ao
+           + sssLit + specLit;
+  col *= uExposure;
+  fragColor = (uDirectOut == 1) ? vec4(acesLite(col), 1.0) : vec4(clamp(col * uHdrEncode, 0.0, 65000.0), 1.0);
+  vec3 nView = normalize(mat3(uView) * n);
+  if (nView.z < 0.14) nView = normalize(vec3(nView.xy, 0.14));
+  fragNorm = vec4(nView * 0.5 + 0.5, 1.0);
+}`;
+
+const ACES_TONEMAP_BODY = `
+  const mat3 acesIn = mat3(
+    0.59719, 0.07600, 0.02840,
+    0.35458, 0.90834, 0.13383,
+    0.04823, 0.01566, 0.83777
+  );
+  const mat3 acesOut = mat3(
+     1.60475, -0.10208, -0.00327,
+    -0.53108,  1.10813, -0.07276,
+    -0.07367, -0.00605,  1.07602
+  );
+  vec3 x = max(col, vec3(0.0)) * 1.06;
+  vec3 v = acesIn * x;
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  vec3 mapped = clamp(acesOut * (a / max(b, vec3(1e-5))), 0.0, 1.0);
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  vec3 lin = clamp(mix(vec3(luma), mapped, 1.04), 0.0, 1.0);
+  vec3 lo = lin * 12.92;
+  vec3 hi = 1.055 * pow(max(lin, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), lin));
+`;
+
+function upgradeDirectToneMapShader(src) {
+  if (typeof src !== "string") return src;
+  return src.replace(
+    /vec3\s+agxQuick\s*\(\s*vec3\s+c\s*\)\s*\{[\s\S]*?\}/,
+    "vec3 agxQuick(vec3 col) {" + ACES_TONEMAP_BODY + "}"
+  );
+}
+
+function upgradeStudioPbrShader(src) {
+  if (typeof src !== "string") return src;
+  let out = src;
+  // 1. Upgrade direct-output agxToneMap to True ACES Filmic RRT+ODT + IEC 61966-2-1 sRGB OETF
+  out = out.replace(
+    /vec3\s+agxToneMap\s*\(\s*vec3\s+col\s*\)\s*\{[\s\S]*?return clamp\(mix\(vec3\(luma\), v, 1\.12\), 0\.0, 1\.0\);\s*\}/,
+    "vec3 agxToneMap(vec3 col) {" + ACES_TONEMAP_BODY + "}"
+  );
+
+  // 2. Dual-lobe pre-integrated wrap SSS + epidermal micro-specular sheen on HumanSkin (41)
+  //    and warm rosy vascular Fresnel tint on Lips (44) & thin periocular eyelid skin!
+  const skinSssAnchor = "  if (mId == 41) {";
+  const skinSssEndAnchor = "  vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);";
+  const idxS0 = out.indexOf(skinSssAnchor);
+  const idxS1 = out.indexOf(skinSssEndAnchor);
+  if (idxS0 >= 0 && idxS1 > idxS0) {
+    const dualSssBlock = [
+      "  if (mId == 41 || mId == 44) {",
+      "    float ndlRaw = dot(nGeoSafe, lKey), ndlMic = dot(n, lKey);",
+      "    // Dual-lobe Penner-Jimenez pre-integrated RGB wrap SSS (tight dermal oxyhemoglobin + broad deep scatter)",
+      "    vec3 wrapTight = vec3(",
+      "      max(0.0, (ndlRaw + 0.48 * sss) / (1.0 + 0.48 * sss)),",
+      "      max(0.0, (mix(ndlRaw, ndlMic, 0.42) + 0.24 * sss) / (1.0 + 0.24 * sss)),",
+      "      max(0.0, (ndlMic + 0.06 * sss) / (1.0 + 0.06 * sss)));",
+      "    vec3 wrapBroad = vec3(",
+      "      max(0.0, (ndlRaw + 0.94 * sss) / (1.0 + 0.94 * sss)),",
+      "      max(0.0, (mix(ndlRaw, ndlMic, 0.48) + 0.42 * sss) / (1.0 + 0.42 * sss)),",
+      "      max(0.0, (ndlMic + 0.12 * sss) / (1.0 + 0.12 * sss)));",
+      "    float termPeak = exp(-pow((ndlRaw - 0.04) / 0.36, 2.0)) * sss * (0.42 + 0.58 * shadow);",
+      "    float penumBlood = 4.0 * shadow * (1.0 - shadow) * smoothstep(-0.10, 0.55, ndlRaw) * sss;",
+      "    vec3 bandTight = max(vec3(0.0), wrapTight - vec3(ndlKey)) * (0.40 + 0.60 * shadow);",
+      "    vec3 bandBroad = max(vec3(0.0), wrapBroad - vec3(ndlKey)) * (0.34 + 0.66 * shadow);",
+      "    float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.58 * sss) / (1.0 + 0.58 * sss)) - ndlFill;",
+      "    float rimWrap  = max(0.0, (dot(nGeoSafe, lRim)  + 0.54 * sss) / (1.0 + 0.54 * sss)) - ndlRim;",
+      "    vec3 dermalTint = mix(vec3(1.00, 0.62, 0.52), sssTint, 0.45);",
+      "    sssContrib = (bandTight * dermalTint * 0.62 + bandBroad * mix(vec3(1.0), sssTint, 0.58) * 0.54",
+      "                + sssTint * (termPeak * 0.30 + penumBlood * 0.22 + backScatter * 0.70)) * keyIrr",
+      "               + sssTint * max(0.0, fillWrap) * 0.40 * fillIrr",
+      "               + sssTint * max(0.0, rimWrap) * 0.26 * rimIrr;",
+      "  }\n\n",
+    ].join("\n");
+    out = out.slice(0, idxS0) + dualSssBlock + out.slice(idxS1);
+  }
+
+  const sheenAnchor = "  vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);";
+  if (out.includes(sheenAnchor)) {
+    const rosySheenInject = [
+      "  // Wave-8 Grazing micro-specular epidermal sheen & warm rosy vascular Fresnel on lips & thin eyelids",
+      "  if (mId == 41 || mId == 44) {",
+      "    float rosyMask = (mId == 44) ? 1.0 : 0.0;",
+      "    if (mId == 41 && uHasCraniumSutures >= 1) {",
+      "      vec3 hfR = lp - uHeadCenter;",
+      "      float afxR = abs(hfR.x - 0.0042);",
+      "      float faceR = smoothstep(-0.145, -0.105, hfR.y) * smoothstep(0.020, 0.062, hfR.z) * (1.0 - smoothstep(0.088, 0.118, afxR));",
+      "      float lidR = exp(-pow((afxR - 0.031) / 0.017, 2.0)) * exp(-pow((hfR.y + 0.018) / 0.012, 2.0)) * faceR;",
+      "      float lipR = exp(-pow(afxR / 0.024, 2.0)) * exp(-pow((hfR.y + 0.080) / 0.010, 2.0)) * smoothstep(0.066, 0.082, hfR.z) * faceR;",
+      "      rosyMask = clamp(lidR * 0.78 + lipR * 0.96, 0.0, 1.0);",
+      "    }",
+      "    float microF = pow(1.0 - ndv, 3.8) * (0.42 + 0.58 * bakedAo) * skinSpecOcc;",
+      "    vec3 microIrr = keyIrr * (0.28 + 0.72 * shadow) * 0.14 + fillIrr * (0.12 * fillVis) + rimIrr * 0.22;",
+      "    sheenRim += vec3(0.98, 0.93, 0.89) * (microF * 0.26) * microIrr;",
+      "    if (rosyMask > 0.01) {",
+      "      float rosyF = pow(1.0 - ndv, 3.0) * rosyMask * (0.45 + 0.55 * bakedAo);",
+      "      sheenRim += vec3(1.00, 0.46, 0.44) * (rosyF * 0.34) * (keyIrr * (0.34 + 0.66 * shadow) * 0.36 + fillIrr * (0.26 * fillVis) + rimIrr * 0.44);",
+      "    }",
+      "  }\n\n",
+    ].join("\n");
+    out = out.replace(sheenAnchor, rosySheenInject + sheenAnchor);
+  }
+
+  // 3. Upgrade Hair Kajiya-Kay Anisotropic Dual-Highlight Sheen (shifted primary R + warm TRT + jittered strand breakup)
+  const hairAnchor = "  if (mId >= 186 && mId <= 187) {";
+  const hairEndAnchor = "  vec3 hdrCol = (kDiff * (directDiff + envDiff)";
+  const idxH0 = out.indexOf(hairAnchor);
+  const idxH1 = out.indexOf(hairEndAnchor);
+  if (idxH0 >= 0 && idxH1 > idxH0) {
+    const kkHairBlock = [
+      "  if (mId >= 186 && mId <= 187) {",
+      "    specKey *= 0.08; specFill *= 0.06; specRim *= 0.06; envSpec *= 0.16;",
+      "    bool isGrayH = (mId >= 187);",
+      "    vec3 tH = normalize(anisoT), hKey = normalize(lKey + v), hFill = normalize(lFill + v), hRim = normalize(lRim + v);",
+      "    float strandShift = (nMid - 0.5) * 0.070 + (nFine - 0.5) * 0.032;",
+      "    vec3 tR   = normalize(tH + n * (0.085 + strandShift));",
+      "    vec3 tTRT = normalize(tH - n * (0.125 - strandShift * 0.65));",
+      "    float sinR   = sqrt(max(0.0, 1.0 - dot(tR, hKey) * dot(tR, hKey)));",
+      "    float sinTRT = sqrt(max(0.0, 1.0 - dot(tTRT, hKey) * dot(tTRT, hKey)));",
+      "    float sinRf  = sqrt(max(0.0, 1.0 - dot(tR, hFill) * dot(tR, hFill)));",
+      "    float sinTT  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));",
+      "    float lobeR   = min(0.28, pow(sinR, 68.0) * 0.28);",
+      "    float lobeTRT = pow(sinTRT, 24.0) * (isGrayH ? 0.18 : 0.38);",
+      "    float lobeRf  = min(0.14, pow(sinRf, 42.0) * 0.16);",
+      "    float lobeTT  = pow(sinTT, 18.0) * pow(1.0 - ndv, 1.80) * 0.34;",
+      "    vec3 trtCol   = isGrayH ? vec3(0.84, 0.83, 0.80) : min(vec3(0.98), baseCol * vec3(1.98, 1.84, 1.56));",
+      "    hairSpecExtra = (vec3(0.97, 0.98, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * (0.30 + 0.70 * shadow) * (0.38 + 0.62 * bakedAo)",
+      "                  + vec3(0.92, 0.95, 1.00) * lobeRf * fillIrr * (0.68 * fillVis)",
+      "                  + sssTint * lobeTT * rimIrr * (0.44 + 0.56 * bakedAo);",
+      "  }\n\n",
+    ].join("\n");
+    out = out.slice(0, idxH0) + kkHairBlock + out.slice(idxH1);
+  }
+  return out;
+}
+
 function kickoffShadersAsync() {
   // Staggered launch: compile ONLY core PBR + backdrop + post first so low-power/integrated GPUs
   // never stall their driver compiler queue with 11 simultaneous programs!
   if (_shaderHandles) return;
   _shaderHandles = {
-    prog: startProg(VS, state.fastGpuMode ? FS_LITE : FS, state.fastGpuMode ? "PBR_LITE" : "PBR"),
-    bgProg: startProg(QUAD_VS, BG_FS, "BG"),
-    postProg: startProg(QUAD_VS, POST_FS, "POST"),
+    prog: startProg(
+      VS,
+      state.fastGpuMode ? FS_LITE_PARITY : upgradeStudioPbrShader(FS),
+      state.fastGpuMode ? "PBR_LITE_PARITY" : "PBR_PARITY"
+    ),
+    bgProg: startProg(QUAD_VS, upgradeDirectToneMapShader(BG_FS), "BG_ACES"),
+    postProg: startProg(QUAD_VS, POST_ACES_FS, "POST_ACES"),
   };
 }
 
@@ -141,7 +580,7 @@ async function waitForShadersReady() {
       const kComp = parallelCompileExt.COMPLETION_STATUS_KHR;
       while (true) {
         if (_contextLost || gl.isContextLost()) {
-          throw new Error(`[${waveLabel}] WebGL2 context lost during GPU shader compile (Fast GPU Mode armed — click Retry)`);
+          throw new Error(`[${waveLabel}] WebGL2 context lost during GPU shader compile (Fast GPU Mode armed -- click Retry)`);
         }
         let ready = 0;
         for (const h of list) {
@@ -176,7 +615,7 @@ async function waitForShadersReady() {
   const wave2 = {
     xrayProg: startProg(VS, XRAY_FS, "XRAY"),
     shadowProg: startProg(SHADOW_VS, SHADOW_FS, "SHADOW"),
-    floorProg: startProg(FLOOR_VS, FLOOR_FS, "FLOOR"),
+    floorProg: startProg(FLOOR_VS, upgradeDirectToneMapShader(FLOOR_FS), "FLOOR_ACES"),
     ssaoProg: startProg(QUAD_VS, SSAO_FS, "SSAO"),
     ssaoBlurProg: startProg(QUAD_VS, SSAO_BLUR_FS, "SSAO_BLUR"),
     bloomExtProg: startProg(QUAD_VS, BLOOM_EXTRACT_FS, "BLOOM_EXT"),

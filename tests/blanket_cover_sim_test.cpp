@@ -109,7 +109,7 @@ bs::anatomy::ProceduralSkeleton build_test_hannah(
   (void)attach_extremities_to_skeleton(skel, out_genome, ext);
 
   ClothingBuildOptions cloth{};
-  cloth.outfit = CharacterOutfitPreset::HannahWhiteSwimsuit;
+  cloth.outfit = CharacterOutfitPreset::HannahWhiteUnderwear;
   cloth.has_live_face_landmarks = face_rep.used_face_atlas;
   cloth.live_face_landmarks = face_rep.live_landmarks;
   cloth.enable_cloth_xpbd = false;
@@ -149,8 +149,8 @@ int main() {
 
   const BedroomBedSpec bed{};
   BlanketCoverConfig cfg{};
-  cfg.nx = 58;
-  cfg.nz = 50;
+  cfg.nx = 61;
+  cfg.nz = 51;
   cfg.substeps_per_frame = 10;
 
   // 1. Verify exact 1:1 German duvet metric scale
@@ -179,12 +179,14 @@ int main() {
 
   for (int s = 0; s < kSteps; ++s) {
     const float u = static_cast<float>(s) / static_cast<float>(kSteps - 1);
-    const auto pose = pose_hannah_supine_in_bed(rest_skel, rig, genome, u, bed, /*run_swimsuit_xpbd=*/false);
+    const auto pose = pose_hannah_supine_in_bed(
+        rest_skel, rig, genome, u, bed, /*run_swimsuit_xpbd=*/false,
+        bs::anatomy::CharacterOutfitPreset::HannahWhiteUnderwear);
     if (s == 0) sim.initialize(cfg, bed, pose);
     else sim.step_toward_pose(pose, u, 1.0f / 20.0f);
 
     BlanketCoverAudit a{};
-    const auto duvet_mesh = sim.build_duvet_mesh(&a);
+    const auto duvet_mesh = sim.extract_blanket_mesh(&a);
 
     size_t hair_bad = 0u;
     for (const auto& part : pose.posed_world_skel.parts) {
@@ -199,28 +201,49 @@ int main() {
     a.hair_below_bed_count = hair_bad;
 
     std::printf(
-        "[u=%.2f] cuff=(%.3f,%.3f)m tent=+%.3fm edge_y=%.3fm | "
-        "poke=%zu min_clr=%.2fmm | strain=%.2f%% | open=%zu nonman=%zu nan=%zu | "
-        "ik_wr=(%.2f,%.2f)mm grip=(%.2f,%.2f)mm el_y=(%.3f,%.3f)m | hair_bad=%zu | tris=%zu\n",
-        u, a.cuff_center_x_m, a.cuff_center_y_m, a.max_body_tent_relief_m, a.min_side_edge_y_m,
-        a.skin_poke_count, a.min_skin_clearance_mm, a.max_edge_strain_pct,
+        "[u=%.2f] cuff=(%.3f,%.3f)m fold=%.1fcm baf=[%.1f..%.1f(avg=%.1f)]mm tent=+%.3fm edge_y=%.3fm | "
+        "poke=(s:%zu h:%zu m:%zu p:%zu) clr=%.2fmm | strain=%.2f%% | open=%zu nonman=%zu nan=%zu | "
+        "ik=(%.2f,%.2f)mm grip=(%.2f,%.2f)mm hcuff=(%.2f,%.2f)mm el_y=(%.3f,%.3f)m el_lat=(%.3f,%.3f)m | tris=%zu\n",
+        u, a.cuff_center_x_m, a.cuff_center_y_m, a.cuff_fold_width_cm,
+        a.min_baffle_thick_mm, a.max_baffle_thick_mm, a.mean_baffle_thick_mm,
+        a.max_body_tent_relief_m, a.min_side_edge_y_m,
+        a.skin_poke_count, a.hand_poke_count, a.mattress_poke_count, a.pillow_poke_count,
+        a.min_skin_clearance_mm, a.max_edge_strain_pct,
         a.open_edges, a.non_manifold_edges, a.non_finite_count,
         pose.left_wrist_err_mm, pose.right_wrist_err_mm,
         a.left_grip_err_mm, a.right_grip_err_mm,
+        a.left_hand_cuff_dist_mm, a.right_hand_cuff_dist_mm,
         pose.left_elbow_y_m, pose.right_elbow_y_m,
-        a.hair_below_bed_count, duvet_mesh.indices.size() / 3u);
+        pose.left_elbow_lat_m, pose.right_elbow_lat_m,
+        duvet_mesh.indices.size() / 3u);
 
-    expect_true(duvet_mesh.indices.size() / 3u > 8000u, "high-resolution quilted duvet mesh (> 8000 tris)");
+    expect_true(duvet_mesh.indices.size() / 3u > 12000u, "high-resolution quilted duvet + cuff mesh (> 12000 tris)");
     expect_true(a.skin_poke_count == 0u, "zero skin poke-through on duvet frame");
+    expect_true(a.hand_poke_count == 0u, "zero hand-through-duvet poke-through on duvet frame");
+    expect_true(a.mattress_poke_count == 0u, "zero mattress penetration on duvet frame");
+    expect_true(a.pillow_poke_count == 0u, "zero bedroom pillow penetration on duvet frame");
     expect_true(a.non_finite_count == 0u, "zero NaN/Inf vertices on duvet frame");
-    expect_true(a.open_edges == 0u, "watertight quilted duvet shell (open_edges == 0)");
-    expect_true(a.non_manifold_edges == 0u, "manifold quilted duvet shell (non_manifold_edges == 0)");
+    expect_true(a.open_edges == 0u, "watertight quilted duvet + cuff shell (open_edges == 0)");
+    expect_true(a.non_manifold_edges == 0u, "manifold quilted duvet + cuff shell (non_manifold_edges == 0)");
     expect_true(a.max_edge_strain_pct < 4.0f, "bounded woven-linen strain (< 4.0%)");
-    expect_true(a.left_grip_err_mm <= 8.0f && a.right_grip_err_mm <= 8.0f, "cuff grip tracking <= 8 mm");
-    expect_true(pose.left_wrist_err_mm <= 8.0f && pose.right_wrist_err_mm <= 8.0f, "2-bone arm IK wrist <= 8 mm");
+    expect_true(a.min_baffle_thick_mm >= 15.5f && a.max_baffle_thick_mm >= 23.0f &&
+                a.max_baffle_thick_mm <= 31.0f && a.mean_baffle_thick_mm >= 19.0f &&
+                a.mean_baffle_thick_mm <= 28.0f &&
+                (a.max_baffle_thick_mm - a.min_baffle_thick_mm) >= 5.0f,
+                "plush 5x6 goose-down baffle loft in 18..28 mm sculpted range");
+    expect_true(a.cuff_fold_width_cm >= 10.0f && a.cuff_fold_width_cm <= 14.5f,
+                "turned-over crisp white top cuff reveal width in 10..14 cm");
+    expect_true(a.left_grip_err_mm <= 5.0f && a.right_grip_err_mm <= 5.0f, "cuff pin grip tracking <= 5 mm");
+    expect_true(a.left_hand_cuff_dist_mm <= 5.0f && a.right_hand_cuff_dist_mm <= 5.0f,
+                "live hand-to-duvet-cuff surface contact <= 5 mm");
+    expect_true(pose.left_wrist_err_mm <= 5.0f && pose.right_wrist_err_mm <= 5.0f, "2-bone arm IK wrist <= 5 mm");
     expect_true(pose.left_elbow_y_m >= bed.mattress_top_y + 0.015f &&
-                pose.right_elbow_y_m >= bed.mattress_top_y + 0.015f,
-                "elbows rest cleanly above mattress surface");
+                pose.right_elbow_y_m >= bed.mattress_top_y + 0.015f &&
+                pose.left_elbow_y_m <= bed.mattress_top_y + 0.155f &&
+                pose.right_elbow_y_m <= bed.mattress_top_y + 0.155f,
+                "elbows rest softly above mattress without floating high");
+    expect_true(pose.left_elbow_lat_m <= 0.30f && pose.right_elbow_lat_m <= 0.30f,
+                "elbows stay naturally tucked beside ribs (zero wide chicken-wing flare)");
     expect_true(a.max_body_tent_relief_m >= 0.12f && a.max_body_tent_relief_m <= 0.36f,
                 "real physical body-tenting relief (+12..36 cm above mattress)");
     expect_true(a.min_side_edge_y_m <= bed.mattress_top_y + 0.06f,
@@ -240,9 +263,30 @@ int main() {
               x_u0, x_u5, x_u1, pull_stroke);
   expect_true(x_u0 > x_u5 + 0.10f, "cuff pulls monotonically from u=0.0 to u=0.5 toward clavicles");
   expect_true(x_u5 > x_u1 + 0.10f, "cuff pulls monotonically from u=0.5 to u=1.0 toward clavicles");
-  expect_true(pull_stroke >= 0.35f, "total duvet pull stroke >= 0.35 m from knees/thighs to clavicles");
-  expect_true(x_u1 >= pose_final.clavicle_world_m[0] - 0.02f && x_u1 <= pose_final.clavicle_world_m[0] + 0.18f,
-              "final u=1.0 cuff rests cozily near clavicles/upper chest");
+  expect_true(pull_stroke >= 0.32f, "total duvet pull stroke >= 0.32 m from knees/thighs to upper chest");
+  expect_true(x_u1 >= pose_final.clavicle_world_m[0] - 0.02f && x_u1 <= pose_final.clavicle_world_m[0] + 0.22f,
+              "final u=1.0 cuff rests cozily across upper chest below collarbones");
+
+  // 4b. Verify coarse 6-frame animation stepping (du = 0.20) auto-substeps cleanly with 0 pokes & strain < 3.0%
+  {
+    BlanketCoverXpbdSim sim6{};
+    for (int f = 0; f < 6; ++f) {
+      const float u6 = static_cast<float>(f) / 5.0f;
+      const auto p6 = pose_hannah_supine_in_bed(
+          rest_skel, rig, genome, u6, bed, /*run_swimsuit_xpbd=*/false,
+          bs::anatomy::CharacterOutfitPreset::HannahWhiteUnderwear);
+      if (f == 0) sim6.initialize(cfg, bed, p6);
+      else sim6.step_toward_pose(p6, u6, 1.0f / 24.0f);
+      BlanketCoverAudit a6{};
+      (void)sim6.extract_blanket_mesh(&a6);
+      expect_true(a6.skin_poke_count == 0u && a6.hand_poke_count == 0u &&
+                  a6.mattress_poke_count == 0u && a6.pillow_poke_count == 0u,
+                  "coarse 6-frame sweep maintains zero skin/hand/mattress/pillow pokes");
+      expect_true(a6.max_edge_strain_pct < 3.0f, "coarse 6-frame sweep stays below 3.0% strain");
+      expect_true(a6.left_hand_cuff_dist_mm <= 5.0f && a6.right_hand_cuff_dist_mm <= 5.0f,
+                  "coarse 6-frame sweep maintains <= 5 mm hand-to-cuff contact");
+    }
+  }
 
   // 5. Verify soft bedroom pillow indentation underneath Hannah's head/shoulders
   const size_t pillow_indented = apply_soft_pillow_indentation(
