@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Body Simulator - Interactive CT Osteology, Kinematics &amp; Camera Sandbox</title>
+  <link rel="stylesheet" href="css/studio.css?v=v266" />
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>
+      Body Simulator
+      <span class="pill" id="hdr-version" title="WebGL2 Body Simulator build" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v266 · 2027-01-02</span>
+      <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
+    </h1>
+    <div class="toolbar-top">
+      <div class="seg ws-mode-bar" id="bs-workspace-mode-bar" role="tablist" aria-label="Workspace Mode">
+        <button data-wsmode="atlas" class="active" role="tab" aria-selected="true" title="Clinical Anatomy Atlas (206 bones, 481 muscles, organs, pathology, fractures, X-Ray)">Anatomy Atlas</button>
+        <button data-wsmode="studio" role="tab" aria-selected="false" title="Real-Time 60 FPS WASD Controller, 66 Actions &amp; Garment Physics (Hotkey: P)">Physics &amp; Action Studio</button>
+        <button data-wsmode="apartment" role="tab" aria-selected="false" title="1:1 4-Room Interactive 3D Apartment (15 fixtures, physiology, Autonomous AI [F9])">Living Apartment</button>
+      </div>
+      <div class="seg ws-quick-pill" id="bs-quick-layer-pill" aria-label="Quick Anatomy Layers and Inspector">
+        <button data-qlayer="skin" id="ql-skin" title="Toggle Skin, Hair &amp; Clothing Exterior">Skin</button>
+        <button data-qlayer="muscles" id="ql-muscles" class="active" title="Toggle Skeletal Muscles">Muscles</button>
+        <button data-qlayer="skeleton" id="ql-skeleton" title="Skeleton-Only Isolate (Toggle Soft Tissue)">Skeleton</button>
+        <button data-qlayer="xray" id="ql-xray" title="Toggle Live DICOM X-Ray Mode">X-Ray</button>
+        <span class="ql-sep"></span>
+        <button data-qlayer="wheel" id="ql-wheel" title="Open Context-Aware Radial Action Wheel (Alt+Right-Click)">Wheel</button>
+        <button data-qlayer="inspector" id="ql-inspector" title="Show or Collapse Left &amp; Right Medical Inspector Sidebars">Inspector</button>
+      </div>
+      <div class="seg" id="sex-toggle">
+        <button data-sex="female">Female</button>
+        <button data-sex="male">Male</button>
+        <button data-sex="compare">F vs M</button>
+        <button data-sex="quartet" class="active" title="Side-by-side: Full Female &amp; Male + Muscle-Free Skeleton &amp; Internal Organs Female &amp; Male">4x F/M+Org</button>
+      </div>
+      <div class="seg" id="mode-toggle">
+        <button data-mode="0" class="active">Bone</button>
+        <button data-mode="1">X-Ray</button>
+        <button data-mode="2">Slice</button>
+      </div>
+      <div class="seg" id="lig-toggle" title="Toggle Phase 3-6B Anatomy Layers (Ligaments, Muscles, Fascia, Adipose, Skin, Nerves, Organs, Lymph &amp; Vessels)">
+        <button id="btn-ligaments" class="active">Ligaments</button>
+        <button id="btn-muscles" class="active">Muscles</button>
+        <button id="btn-fascia">Fascia</button>
+        <button id="btn-adipose">Adipose</button>
+        <button id="btn-skin">Skin</button>
+        <button id="btn-hair">Hair</button>
+        <button id="btn-clothing">Clothing</button>
+        <button id="btn-nerves" class="active">Nerves</button>
+        <button id="btn-organs" class="active">Heart</button>
+        <button id="btn-lungs" class="active">Lungs</button>
+        <button id="btn-liver" class="active">Liver</button>
+        <button id="btn-gi" class="active">GI Tract</button>
+        <button id="btn-renal" class="active">Renal</button>
+        <button id="btn-cns" class="active">CNS</button>
+        <button id="btn-endocrine" class="active">Endocrine</button>
+        <button id="btn-lymph" class="active">Lymph</button>
+        <button id="btn-vessels" class="active">Vessels</button>
+      </div>
+      <div class="seg" id="cam-mode-toggle">
+        <button data-cmode="orbit" class="active">Orbit</button>
+        <button data-cmode="fly">Free-Fly</button>
+        <button data-cmode="track">Track Joint</button>
+      </div>
+      <div class="seg" id="proj-toggle">
+        <button data-proj="persp" class="active">Persp</button>
+        <button data-proj="ortho">Ortho</button>
+      </div>
+      <div class="seg" id="gpu-toggle" title="Toggle Ultra-Fast WebGL2 Shader Mode for Integrated / Laptop GPUs">
+        <button id="btn-fast-gpu">Fast GPU</button>
+      </div>
+      <div class="seg" id="rt-action-toggle" title="Toggle Real-Time 60 FPS WASD Controller, 65 Human Actions &amp; Garment Physics (Hotkey: P)">
+        <button id="btn-wasd-mode">WASD Play [P]</button>
+        <button id="btn-actions-hud" title="Show or Hide 65 Human Actions Launcher Panel">Actions (65)</button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div class="search-box">
+      <input id="search-input" type="text" placeholder="Search bone, Latin, FMA..." />
+      <div class="filters" id="region-filters"></div>
+    </div>
+    <div class="bone-list" id="bone-list"></div>
+  </aside>
+
+  <main class="viewport-wrap">
+    <canvas id="glcanvas"></canvas>
+    <canvas id="overlay-2d"></canvas>
+    <div id="loading-overlay" role="status" aria-live="polite">
+      <div class="load-card">
+        <div class="load-hdr">
+          <div class="load-spin" id="load-spin"></div>
+          <div class="load-hdr-txt">
+            <div class="load-title-row">
+              <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
+              <span class="load-ver-pill" id="load-ver-pill">v266 · 2027-01-02</span>
+            </div>
+            <div class="load-sub" id="load-sub">Initializing clinical CT osteology, muscles &amp; internal organs...</div>
+          </div>
+          <div class="load-pct" id="load-pct">0%</div>
+        </div>
+        <div class="load-bar-track"><div class="load-bar-fill" id="load-bar-fill"></div></div>
+        <div class="load-stats">
+          <span id="load-bytes">Preparing request...</span>
+          <span id="load-speed-eta">Elapsed 00:00</span>
+        </div>
+        <div class="load-activity">
+          <span class="load-dot" id="load-dot"></span>
+          <span id="load-activity-txt">Connecting to server...</span>
+        </div>
+        <div class="load-steps" id="load-steps">
+          <div class="load-step active" id="lstep-0"><span class="load-step-l"><span class="load-step-ic">&bull;</span>1. Clinical Atlas &amp; 52-View Index</span><span class="load-step-meta" id="lstep-0-m">Pending</span></div>
+          <div class="load-step" id="lstep-1"><span class="load-step-l"><span class="load-step-ic">&bull;</span>2. Download 3D Mesh Bundle</span><span class="load-step-meta" id="lstep-1-m">Waiting</span></div>
+          <div class="load-step" id="lstep-2"><span class="load-step-l"><span class="load-step-ic">&bull;</span>3. Stream Gzip Decompression</span><span class="load-step-meta" id="lstep-2-m">Waiting</span></div>
+          <div class="load-step" id="lstep-3"><span class="load-step-l"><span class="load-step-ic">&bull;</span>4. Decode 20-Joint Rig &amp; Upload WebGL2 GPU</span><span class="load-step-meta" id="lstep-3-m">Waiting</span></div>
+        </div>
+        <div class="load-err-box" id="load-err-box"></div>
+        <div class="load-actions" id="load-actions">
+          <button class="load-btn sec" id="load-cancel-btn" style="display:none">Back to Full Body</button>
+          <button class="load-btn" id="load-retry-btn">Retry Download</button>
+        </div>
+        <div class="load-foot">
+          <span id="load-ver-foot">Body Simulator v266 · 2027-01-02</span>
+          <span id="load-build-foot">WebGL2 Studio</span>
+        </div>
+      </div>
+    </div>
+    <div class="hud-top-bar">
+      <div class="hud-top-left" id="hud-info">Loading rigged clinical CT skeleton...</div>
+      <div class="status-banner" id="hud-fps">60 FPS WebGL2</div>
+    </div>
+    <div id="rt-action-hud"></div>
+    <div id="hidden-pill">
+      <span id="hidden-pill-txt">0 hidden</span>
+      <button id="btn-show-all-pill">Show All</button>
+    </div>
+    <div id="containment-pill" title="Click to inspect Skin-Bone containment diagnostics in Phys &amp; Stats">
+      <span id="containment-pill-txt">Skin Containment: OK</span>
+      <button id="btn-containment-inspect">Inspect</button>
+    </div>
+    <div class="compare-labels" id="compare-labels">
+      <span class="compare-tag fem">Female CT Mean (28y)</span>
+      <span class="compare-tag mal">Male CT Mean (28y)</span>
+    </div>
+    <div class="scale-bar-wrap" id="scale-bar">
+      <div id="scale-bar-lbl">100 mm</div>
+      <div class="scale-line" id="scale-bar-line" style="width:80px"></div>
+    </div>
+    <div class="hud-bottom">
+      <div class="hud-row">
+        <div class="cam-btns">
+          <button data-cam="full" title="Complete 189-part rigged CT skeleton">Full Rigged Body</button>
+          <button data-cam="iso">3/4</button>
+          <button data-cam="front">AP</button>
+          <button data-cam="back">PA</button>
+          <button data-cam="left">Lat L</button>
+          <button data-cam="right">Lat R</button>
+          <button data-cam="top">Sup</button>
+          <button id="btn-ruler" title="Click 2 points on 3D mesh to measure exact mm">Ruler (mm)</button>
+        </div>
+        <div class="slider-grp">
+          <label>Slice</label>
+          <select id="slice-axis">
+            <option value="1" selected>Y (Axial)</option>
+            <option value="0">X (Sagittal)</option>
+            <option value="2">Z (Coronal)</option>
+          </select>
+          <input id="slice-slider" type="range" min="-1.05" max="1.05" step="0.01" value="1.05" />
+          <strong id="slice-val">Off</strong>
+          <button class="mini-btn" id="slice-flip" title="Flip slice side">&plusmn;</button>
+          <button class="mini-btn" id="slice-reset">Off</button>
+        </div>
+      </div>
+      <div class="hud-row">
+        <div class="slider-grp">
+          <label for="sex-slider">Dimorphism (F&harr;M):</label>
+          <input id="sex-slider" type="range" min="-0.25" max="1.25" step="0.01" value="0.0" />
+          <strong id="sex-val">0% F</strong>
+        </div>
+        <div class="slider-grp">
+          <label for="age-slider">Age:</label>
+          <input id="age-slider" type="range" min="18" max="95" step="1" value="23" />
+          <strong id="age-val">23 y</strong>
+        </div>
+        <div class="slider-grp">
+          <label for="rough-slider">Relief:</label>
+          <input id="rough-slider" type="range" min="0" max="1.6" step="0.05" value="1.0" />
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="right-pane">
+    <div class="tabs" id="right-tabs">
+      <button data-tab="pose" class="active">Poses</button>
+      <button data-tab="loads">Loads</button>
+      <button data-tab="patho">Pathology</button>
+      <button data-tab="conditions">Conditions</button>
+      <button data-tab="genotype">Genotype</button>
+      <button data-tab="appearance">Appearance</button>
+      <button data-tab="fracture">Fractures</button>
+      <button data-tab="surgery">Surgery</button>
+      <button data-tab="enthesis">Entheses</button>
+      <button data-tab="stats">Phys &amp; Stats</button>
+      <button data-tab="cam">Cam</button>
+      <button data-tab="atlas">Atlas</button>
+    </div>
+    <div class="tab-body" id="tab-pose"></div>
+    <div class="tab-body" id="tab-loads" style="display:none"></div>
+    <div class="tab-body" id="tab-patho" style="display:none"></div>
+    <div class="tab-body" id="tab-conditions" style="display:none"></div>
+    <div class="tab-body" id="tab-genotype" style="display:none"></div>
+    <div class="tab-body" id="tab-appearance" style="display:none"></div>
+    <div class="tab-body" id="tab-fracture" style="display:none"></div>
+    <div class="tab-body" id="tab-surgery" style="display:none"></div>
+    <div class="tab-body" id="tab-enthesis" style="display:none"></div>
+    <div class="tab-body" id="tab-stats" style="display:none"></div>
+    <div class="tab-body" id="tab-cam" style="display:none"></div>
+    <div class="tab-body" id="tab-atlas" style="display:none"></div>
+  </aside>
+</div>
+<div id="ctx-menu" role="menu"></div>
+
+<script src="js/state.js?v=v266"></script>
+<script src="shaders/geometry_xray.js?v=v266"></script>
+<script src="shaders/pbr_studio.js?v=v266"></script>
+<script src="shaders/postfx.js?v=v266"></script>
+<script src="js/webgl_pipeline.js?v=v266"></script>
+<script src="js/rig_and_drivesim.js?v=v266"></script>
+<script src="js/ui_core_and_atlas.js?v=v266"></script>
+<script src="js/pathology_and_loads.js?v=v266"></script>
+<script src="js/physiology_diseases_gwas.js?v=v266"></script>
+<script src="js/fracture_engine.js?v=v266"></script>
+<script src="js/surgery_and_entheses.js?v=v266"></script>
+<script src="js/renderer_and_loader.js?v=v266"></script>
+<script src="js/workspace_and_loader.js?v=v266"></script>
+<script src="js/appearance_customizer.js?v=v266"></script>
+<script src="js/realtime_action_catalog.js?v=v266"></script>
+<script src="js/hand_finger_controller.js?v=v266"></script>
+<script src="js/realtime_action_controller.js?v=v266"></script>
+<script src="js/apartment_world_geometry.js?v=v266"></script>
+<script src="js/apartment_world_viewer.js?v=v266"></script>
+<script src="js/body_anatomy_overlay.js?v=v266"></script>
+</body>
+</html>
