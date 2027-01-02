@@ -198,8 +198,8 @@ in float vCartBlend, vAo, vStress, vJointId;
 uniform mat4 uView;
 uniform vec3 uKeyDir, uCamPos, uHeadCenter;
 uniform int uLightPreset, uDirectOut, uMode, uSliceAxis, uShowHeatmap, uHasCraniumSutures;
-uniform float uExposure, uHdrEncode, uSliceVal, uSliceFlip, uAgeMorph;
-uniform vec4 uSkinPigment, uIrisColor, uHairColor;
+uniform float uExposure, uHdrEncode, uSliceVal, uSliceFlip, uAgeMorph, uRelief;
+uniform vec4 uSkinPigment, uSkinSurface, uSkinFlags, uIrisColor, uHairColor, uHairParams;
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
 
@@ -250,10 +250,39 @@ void main() {
     float eumL = mix(0.056, clamp(uSkinPigment.x, 0.014, 0.46), skinActL);
     float pheL = mix(0.042, clamp(uSkinPigment.y, 0.010, 0.22), skinActL);
     float hbL  = mix(0.400, clamp(uSkinPigment.z, 0.100, 1.00), skinActL);
-    baseCol = vec3(0.91 * exp(-3.45 * eumL - 0.55 * pheL - 0.10 * hbL),
-                   0.76 * exp(-5.15 * eumL - 1.45 * pheL - 0.34 * hbL),
-                   0.65 * exp(-6.95 * eumL - 2.65 * pheL - 0.42 * hbL));
-    rough = 0.34; sssAmt = 0.52; sssTint = vec3(1.00, 0.38, 0.24);
+    float cyL  = mix(0.0, clamp(uSkinSurface.z, 0.0, 1.0), skinActL);
+    float flL  = mix(0.0, clamp(uSkinFlags.z, 0.0, 1.0), skinActL);
+    float ageL = mix(clamp(uAgeMorph, 0.0, 1.0) * 0.72, clamp(uSkinSurface.w, 0.0, 1.0), skinActL);
+    vec3 w11LP = vRestPos;
+    float w11Px = length(fwidth(w11LP));
+    float w11FadeP = 1.0 - smoothstep(0.00038, 0.0024, w11Px);
+    float w11FadeL = 1.0 - smoothstep(0.00085, 0.0048, w11Px);
+    float w11LangAng = 0.52 * sin(w11LP.y * 6.2 + w11LP.x * 3.1) + 0.34 * cos(w11LP.z * 5.4 - w11LP.y * 3.8);
+    vec3 w11LFlow = vec3(cos(w11LangAng), sin(w11LangAng) * 0.62 + 0.22, sin(w11LangAng * 1.31 + 0.85));
+    vec3 w11LT = normalize(w11LFlow - n * dot(w11LFlow, n) + vec3(1e-4, 0.0, 0.0));
+    vec3 w11LB = normalize(cross(n, w11LT));
+    float w11S1 = sin(w11LP.x * 1080.0 + sin(w11LP.y * 920.0));
+    float w11S2 = sin(w11LP.y * 1080.0 + cos(w11LP.z * 940.0));
+    vec3 w11GPore = vec3(
+      cos(w11LP.x * 1080.0 + sin(w11LP.y * 920.0)) * w11S2,
+      w11S1 * cos(w11LP.y * 1080.0 + cos(w11LP.z * 940.0)) * 0.92,
+      -w11S1 * sin(w11LP.z * 940.0) * 0.78);
+    w11GPore -= n * dot(w11GPore, n);
+    float w11LPh = dot(w11LP, w11LB) * 520.0 + sin(dot(w11LP, w11LT) * 165.0) * 2.4;
+    vec3 w11GNorm = w11LB * (cos(w11LPh) * 0.095 * w11FadeL)
+                  + w11LT * (sin(w11LP.y * 38.0 + w11LP.x * 27.0) * 0.032 * w11FadeP);
+    n = normalize(n - (w11GNorm * 0.65 + w11GPore * 0.16) * uRelief);
+    float w11MVel = (sin(w11LP.z * 39.0 + w11LP.x * 71.0 + 2.3) * 0.5 + cos(w11LP.y * 96.0 + w11LP.x * 53.0) * 0.5) * 0.5;
+    float w11MVar = (sin(w11LP.x * 48.0 + w11LP.y * 29.0 + w11LP.z * 37.0) * 0.5 + sin(w11LP.y * 84.0 - w11LP.z * 61.0 + 1.7) * 0.5) * 0.5;
+    float hbMott = clamp(hbL * (0.90 + 0.24 * w11MVel + 0.18 * w11MVar + 0.24 * flL), 0.08, 1.30);
+    float melMott = clamp(eumL * (1.0 + 0.07 * w11MVar), 0.010, 0.48);
+    baseCol = vec3(0.91 * exp(-3.45 * melMott - 0.55 * pheL - 0.10 * hbMott),
+                   0.76 * exp(-5.15 * melMott - 1.45 * pheL - 0.34 * hbMott),
+                   0.65 * exp(-6.95 * melMott - 2.65 * pheL - 0.42 * hbMott));
+    baseCol = mix(baseCol, baseCol * vec3(0.74, 0.80, 1.03) + vec3(0.0, 0.006, 0.026), cyL * 0.55);
+    baseCol = mix(baseCol, baseCol * vec3(1.04, 0.93, 0.91), smoothstep(0.45, 0.85, w11MVar * 0.5 + 0.5) * 0.24 * clamp(1.0 - eumL * 2.4, 0.15, 1.0));
+    rough = mix(0.36, 0.28, w11FadeP * 0.45) + 0.07 * ageL; sssAmt = mix(0.58, 0.44, clamp(eumL * 2.1, 0.0, 1.0));
+    sssTint = mix(vec3(1.00, 0.38, 0.24), vec3(0.76, 0.28, 0.14), clamp(eumL * 2.2, 0.0, 1.0));
     if (uHasCraniumSutures >= 1) {
       vec3 hf = vRestPos - uHeadCenter;
       float afx = abs(hf.x - 0.0042);
@@ -297,11 +326,44 @@ void main() {
     vec3 hc = (mId == 187) ? vec3(0.66, 0.68, 0.72) : mix(vec3(0.36, 0.29, 0.19), uHairColor.rgb, hAct);
     float bW = (1.0 - smoothstep(0.08, 0.36, uHairColor.a)) * hAct * (mId == 187 ? 0.0 : 1.0);
     hc = mix(hc, vec3(hc.r * 0.96, mix(hc.g, hc.r * 0.79, 0.54), mix(hc.b, hc.r * 0.50, 0.64)), bW * 0.72);
-    baseCol = hc * mix(0.50, 1.18, smoothstep(0.16, 0.92, clamp(vAo, 0.12, 1.0))); rough = 0.28;
+    float hSilk = 0.5 + 0.5 * sin(dot(vRestPos, vec3(680.0, 240.0, 680.0)) + sin(vRestPos.z * 520.0) * 1.4);
+    baseCol = hc * mix(0.50, 1.18, smoothstep(0.16, 0.92, clamp(vAo, 0.12, 1.0))) * mix(0.94, 1.06, hSilk); rough = mix(0.28, 0.22, hSilk);
   } else if (mId == 199 || mId == 200) { discard; }
   else if (mId == 198) { baseCol = vec3(0.92, 0.86, 0.84); rough = 0.03; }
-  else if (mId == 197) { baseCol = vec3(0.84, 0.68, 0.64); rough = 0.24; }
-  else if (mId == 206) { baseCol = vec3(0.86, 0.76, 0.64); rough = 0.38; }
+  else if (mId == 197) {
+    float gerN = smoothstep(0.45, 1.0, clamp(uAgeMorph, 0.0, 1.0));
+    float isToe = 1.0 - smoothstep(0.28, 0.42, vRestPos.y);
+    bool w11IsThumb = (vRestPos.y > 0.718 && vRestPos.y < 0.82);
+    float w11NailV = (isToe > 0.5)
+      ? clamp((n.z - 0.12) / 0.50, 0.0, 1.0)
+      : (w11IsThumb ? clamp((-n.y + 0.18) / 0.68, 0.0, 1.0)
+                    : clamp((-n.y - 0.44) / 0.50, 0.0, 1.0));
+    float w11LatCurve = (isToe > 0.5) ? clamp(abs(n.x) / 0.78, 0.0, 1.0)
+      : clamp(mix(abs(n.z) / 0.85, abs(n.x) / 0.85, w11IsThumb ? 1.0 : 0.0), 0.0, 1.0);
+    float w11LatSulcus = smoothstep(0.55, 0.92, w11LatCurve) * smoothstep(0.12, 0.42, w11NailV);
+    float w11CutFold = clamp((0.97 - vAo) / 0.145, 0.0, 1.0) * (1.0 - smoothstep(0.10, 0.38, w11NailV));
+    float w11CuticleAO = clamp(w11CutFold * 0.92 + w11LatSulcus * 0.58 + clamp((0.97 - vAo) / 0.115, 0.0, 1.0) * (1.0 - w11LatSulcus) * 0.34, 0.0, 1.0);
+    float w11RidgeFreq = mix(2800.0, mix(1850.0, 1150.0, isToe), gerN);
+    float w11Ridge = 0.5 + 0.5 * sin((vRestPos.y + vRestPos.x) * w11RidgeFreq + nMid * 2.2);
+    float w11LunArc = 0.24 + 0.14 * (1.0 - pow(1.0 - clamp(1.0 - w11LatCurve, 0.0, 1.0), 1.65));
+    float w11Lunula = (1.0 - smoothstep(w11LunArc - 0.045, w11LunArc + 0.045, w11NailV)) * smoothstep(0.02, 0.10, w11NailV) * (1.0 - smoothstep(0.68, 0.95, w11LatCurve)) * (1.0 - 0.72 * gerN);
+    float w11TipCurve = 0.76 - 0.05 * w11LatCurve;
+    float w11FreeEdge = smoothstep(w11TipCurve - 0.04, w11TipCurve + 0.06, w11NailV);
+    float w11NailBed = exp(-pow((w11NailV - 0.46) / 0.28, 2.0)) * (0.72 + 0.28 * (1.0 - w11LatCurve));
+    vec3 w11BedY = mix(vec3(0.73, 0.48, 0.45), vec3(0.84, 0.63, 0.59), w11Ridge * 0.34 + nMid * 0.30 + w11NailBed * 0.22);
+    vec3 w11BedOldF = mix(vec3(0.61, 0.56, 0.49), vec3(0.74, 0.69, 0.61), w11Ridge * 0.58 + nMid * 0.26);
+    vec3 w11BedOldT = mix(vec3(0.48, 0.39, 0.25), vec3(0.65, 0.55, 0.37), w11Ridge * 0.45 + nMid * 0.30);
+    baseCol = mix(w11BedY, mix(w11BedOldF, w11BedOldT, isToe), gerN * (0.86 + 0.12 * isToe));
+    baseCol = mix(baseCol, vec3(0.92, 0.87, 0.81), w11Lunula * 0.64);
+    baseCol = mix(baseCol, mix(vec3(0.93, 0.89, 0.82), vec3(0.76, 0.71, 0.61), gerN), w11FreeEdge * 0.76);
+    baseCol = mix(baseCol, baseCol * vec3(0.86, 0.66, 0.62), w11CuticleAO * 0.56);
+    baseCol *= (1.0 - w11CuticleAO * 0.22);
+    n = normalize(n + vec3(cos((vRestPos.y + vRestPos.x) * w11RidgeFreq) * (0.015 + 0.048 * gerN) * uRelief, 0.0, 0.0));
+    rough = mix(0.20, mix(0.56, 0.64, isToe), gerN * 0.85) + w11FreeEdge * 0.14 + w11CuticleAO * 0.16;
+    sssAmt = mix(0.54, mix(0.20, 0.10, isToe), gerN);
+    sssTint = mix(vec3(0.96, 0.50, 0.44), mix(vec3(0.78, 0.68, 0.54), vec3(0.68, 0.54, 0.30), isToe), gerN);
+    rosyFresW = (1.0 - gerN) * (0.35 + 0.45 * w11NailBed);
+  } else if (mId == 206) { baseCol = vec3(0.86, 0.76, 0.64); rough = 0.38; }
   else if (mId == 190 || mId == 193) { baseCol = (mId == 193) ? vec3(0.80, 0.82, 0.855) : vec3(0.765, 0.79, 0.83); rough = 0.44; }
   else if (mId >= 188) { baseCol = vec3(0.22, 0.25, 0.30); rough = 0.76; }
   else { baseCol = vec3(0.68, 0.62, 0.54); rough = 0.38; }
@@ -327,7 +389,10 @@ void main() {
     float wFill  = max(0.0, (dot(n, lFill) + 0.52) / 1.52) - ndlF;
     vec3 dermalLobe = vec3(1.00, 0.56, 0.44) * max(0.0, wTight) * 0.56;
     vec3 deepLobe   = sssTint * max(0.0, wBroad) * 0.46;
-    sssLit = baseCol * (dermalLobe + deepLobe + sssTint * max(0.0, wFill) * 0.24) * sssAmt * ao;
+    float w11Graz = pow(1.0 - ndv, 2.6) * smoothstep(0.05, 0.85, 1.0 - ndv) * (0.45 + 0.55 * ao);
+    vec3 w11GrazCol = mix(vec3(1.00, 0.44, 0.32), sssTint, 0.42);
+    sssLit = baseCol * (dermalLobe + deepLobe + sssTint * max(0.0, wFill) * 0.24) * sssAmt * ao
+           + w11GrazCol * (w11Graz * 0.22 * sssAmt * (0.35 + 0.65 * ndlK + 0.45 * ndlF + 0.50 * ndlR));
   } else {
     float wrapK = clamp((rawNdl + 0.42) / 1.42, 0.0, 1.0);
     sssLit = sssTint * baseCol * max(0.0, wrapK - ndlK) * sssAmt * ao;
@@ -341,23 +406,25 @@ void main() {
     vec3 tProj = fRaw - n * dot(fRaw, n);
     vec3 tH = (dot(tProj, tProj) > 1e-4) ? normalize(tProj) : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
     float shiftJit = sin(dot(vRestPos, vec3(240.0, 110.0, 240.0))) * 0.032;
-    vec3 tR   = normalize(tH + n * (0.085 + shiftJit));
+    float silkJit  = sin(dot(vRestPos, vec3(520.0, 210.0, 480.0))) * 0.016;
+    vec3 tR   = normalize(tH + n * (0.085 + shiftJit + silkJit));
     vec3 tTRT = normalize(tH - n * (0.125 - shiftJit * 0.7));
     float sinR   = sqrt(max(0.0, 1.0 - dot(tR, hKey) * dot(tR, hKey)));
     float sinTRT = sqrt(max(0.0, 1.0 - dot(tTRT, hKey) * dot(tTRT, hKey)));
     float sinRf  = sqrt(max(0.0, 1.0 - dot(tR, hFill) * dot(tR, hFill)));
     float sinTT  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
-    float lobeR   = pow(sinR, 68.0) * 0.30;
-    float lobeTRT = pow(sinTRT, 24.0) * 0.34;
-    float lobeRf  = pow(sinRf, 42.0) * 0.14;
+    float lobeR   = min(0.32, pow(sinR, 68.0) * 0.30 + pow(sinR, 28.0) * 0.035);
+    float lobeTRT = min(0.42, pow(sinTRT, 24.0) * 0.34 + pow(sinR, 16.0) * 0.045);
+    float lobeRf  = min(0.16, pow(sinRf, 42.0) * 0.14);
     float lobeTT  = pow(sinTT, 18.0) * pow(1.0 - ndv, 1.9) * 0.28;
-    vec3 trtCol = (mId == 187) ? vec3(0.84, 0.85, 0.88) : min(vec3(0.98), baseCol * vec3(1.90, 1.76, 1.50));
+    vec3 trtCol = (mId == 187) ? vec3(0.84, 0.85, 0.88) : min(vec3(0.98), baseCol * vec3(1.98, 1.84, 1.56));
     specLit = (vec3(0.96, 0.97, 1.00) * lobeR + trtCol * lobeTRT) * (0.35 + 0.65 * ndlK) * ao
-            + vec3(0.90, 0.94, 0.99) * lobeRf * ao + trtCol * lobeTT * ao;
+            + vec3(0.90, 0.94, 0.99) * lobeRf * ao + trtCol * lobeTT * ao
+            + trtCol * (pow(sinTRT, 12.0) * pow(1.0 - ndv, 1.7) * 0.055 * (0.55 + 0.45 * ndlK) * ao);
   } else {
     float ndh = max(0.0, dot(n, hKey));
     float spec1 = pow(ndh, mix(108.0, 12.0, rough)) * mix(0.46, 0.08, rough) * ndlK;
-    float specMicro = (mId == 41 || mId == 44) ? (pow(ndh, 24.0) * 0.095 * ndlK + pow(1.0 - ndv, 3.6) * 0.085) : 0.0;
+    float specMicro = (mId == 41 || mId == 44) ? (pow(ndh, 24.0) * 0.095 * ndlK + pow(1.0 - ndv, 3.6) * 0.095) : ((mId == 197) ? (pow(ndh, 46.0) * 0.18 * ndlK) : 0.0);
     vec3 fresTint = mix(vec3(1.0, 0.96, 0.92), vec3(1.00, 0.56, 0.54), rosyFresW * 0.65);
     specLit = vec3(1.0, 0.97, 0.94) * (spec1 + specMicro) * ao + fresTint * (fres * (0.20 + 0.14 * rosyFresW)) * ao;
   }
@@ -413,6 +480,78 @@ function upgradeStudioPbrShader(src) {
     "vec3 agxToneMap(vec3 col) {" + ACES_TONEMAP_BODY + "}"
   );
 
+  // 2b. Multi-scale body skin Langer-line normal micro-relief + pore micro-bump + vascular chromophore mottling
+  const skinBaseAnchor = "    baseCol = skinCol * mix(0.93, 1.02, cavOcc);";
+  const skinH0Anchor = "    float h0 = cristaDome * 0.24 - sulcus * 0.36 - porePit * 0.40 + crepe * (0.14 * ageEl) + g8FoldW * 0.34;";
+  if (out.includes(skinBaseAnchor) && out.includes(skinH0Anchor)) {
+    const langerSkinBlock = [
+      "    float w11PxS = length(fwidth(lp));",
+      "    float w11FdP = 1.0 - smoothstep(0.00042, 0.0026, w11PxS);",
+      "    float w11FdL = 1.0 - smoothstep(0.00090, 0.0052, w11PxS);",
+      "    float w11LAn = 0.56 * sin(lp.y * 6.4 + lp.x * 3.2) + 0.32 * cos(lp.z * 5.6 - lp.y * 4.1);",
+      "    vec3 w11LFl = vec3(cos(w11LAn), sin(w11LAn) * 0.58 + 0.24, sin(w11LAn * 1.27 + 0.7));",
+      "    vec3 w11LT = normalize(w11LFl - n * dot(w11LFl, n) + vec3(1e-4, 0.0, 0.0));",
+      "    vec3 w11LB = normalize(cross(n, w11LT));",
+      "    float w11Ph = dot(lp, w11LB) * 480.0 + sin(dot(lp, w11LT) * 172.0 + nMacro * 3.1) * 2.3;",
+      "    float w11PoreA = sin(lp.x * 1180.0 + cos(lp.y * 980.0)) * sin(lp.y * 1180.0 + sin(lp.z * 1020.0));",
+      "    float w11VelM = (sin(lp.z * 41.0 + lp.x * 73.0 + 2.1) * 0.5 + cos(lp.y * 89.0 + lp.x * 57.0) * 0.5) * 0.5;",
+      "    float w11VarM = (sin(lp.x * 52.0 + lp.y * 31.0 + lp.z * 43.0) * 0.5 + sin(lp.y * 91.0 - lp.z * 64.0 + 1.3) * 0.5) * 0.5;",
+      "    float w11SulciM = (1.0 - abs(sin(w11Ph * 0.5))) * w11FdL;",
+      "    skinCol *= vec3(1.028, 0.976, 0.970) * (1.0 + 0.055 * w11VelM + 0.022 * w11VarM) + vec3(0.014, 0.004, 0.001) * w11SulciM;",
+      "    baseCol = skinCol * mix(0.92, 1.02, cavOcc);",
+    ].join("\n");
+    const langerH0 = [
+      "    float h0 = cristaDome * 0.24 - sulcus * 0.36 - porePit * 0.40 + crepe * (0.14 * ageEl) + g8FoldW * 0.34",
+      "             + cos(w11Ph) * 0.085 * w11FdL + w11PoreA * 0.040 * w11FdP;",
+    ].join("\n");
+    out = out.replace(skinBaseAnchor, langerSkinBlock);
+    out = out.replace(skinH0Anchor, langerH0);
+  }
+
+  // 2c. Natural organic skin-to-nail shading on NailKeratinPlate (197) matching GPU pathtracer
+  const nailStartAnchor = "    } else if (mId == 197) {";
+  const nailEndAnchor = "    } else if (mId == 190 || mId == 193) {";
+  const idxN0 = out.indexOf(nailStartAnchor);
+  const idxN1 = out.indexOf(nailEndAnchor);
+  if (idxN0 >= 0 && idxN1 > idxN0) {
+    const nailOrgBlock = [
+      "    } else if (mId == 197) {",
+      "      float gerN = smoothstep(0.45, 1.0, ageOss), isToe = 1.0 - smoothstep(0.28, 0.42, lp.y);",
+      "      bool w11IsThumb = (lp.y > 0.718 && lp.y < 0.82);",
+      "      float w11NailV = (isToe > 0.5)",
+      "        ? clamp((nGeo.z - 0.12) / 0.50, 0.0, 1.0)",
+      "        : (w11IsThumb ? clamp((-nGeo.y + 0.18) / 0.68, 0.0, 1.0)",
+      "                      : clamp((-nGeo.y - 0.44) / 0.50, 0.0, 1.0));",
+      "      float w11LatCurve = (isToe > 0.5) ? clamp(abs(nGeo.x) / 0.78, 0.0, 1.0)",
+      "        : clamp(mix(abs(nGeo.z) / 0.85, abs(nGeo.x) / 0.85, w11IsThumb ? 1.0 : 0.0), 0.0, 1.0);",
+      "      float w11LatSulcus = smoothstep(0.55, 0.92, w11LatCurve) * smoothstep(0.12, 0.42, w11NailV);",
+      "      float w11CutFold = clamp((0.97 - vAo) / 0.145, 0.0, 1.0) * (1.0 - smoothstep(0.10, 0.38, w11NailV));",
+      "      float w11CutAO = clamp(w11CutFold * 0.92 + w11LatSulcus * 0.58 + clamp((0.97 - vAo) / 0.115, 0.0, 1.0) * (1.0 - w11LatSulcus) * 0.34, 0.0, 1.0);",
+      "      float w11RidgeFreq = mix(2800.0, mix(1850.0, 1150.0, isToe), gerN);",
+      "      float w11Ridge = 0.5 + 0.5 * sin((lp.y + lp.x) * w11RidgeFreq + nFine * 2.2);",
+      "      float w11LunArc = 0.24 + 0.14 * (1.0 - pow(1.0 - clamp(1.0 - w11LatCurve, 0.0, 1.0), 1.65));",
+      "      float w11Lunula = (1.0 - smoothstep(w11LunArc - 0.045, w11LunArc + 0.045, w11NailV)) * smoothstep(0.02, 0.10, w11NailV) * (1.0 - smoothstep(0.68, 0.95, w11LatCurve)) * (1.0 - 0.72 * gerN);",
+      "      float w11TipCurve = 0.76 - 0.05 * w11LatCurve;",
+      "      float w11FreeEdge = smoothstep(w11TipCurve - 0.04, w11TipCurve + 0.06, w11NailV);",
+      "      float w11NailBed = exp(-pow((w11NailV - 0.46) / 0.28, 2.0)) * (0.72 + 0.28 * (1.0 - w11LatCurve));",
+      "      vec3 w11BedY = mix(vec3(0.73, 0.48, 0.45), vec3(0.84, 0.63, 0.59), w11Ridge * 0.34 + nMid * 0.30 + w11NailBed * 0.22);",
+      "      vec3 w11BedOldF = mix(vec3(0.61, 0.56, 0.49), vec3(0.74, 0.69, 0.61), w11Ridge * 0.58 + nMid * 0.26);",
+      "      vec3 w11BedOldT = mix(vec3(0.48, 0.39, 0.25), vec3(0.65, 0.55, 0.37), w11Ridge * 0.45 + nMid * 0.30);",
+      "      baseCol = mix(w11BedY, mix(w11BedOldF, w11BedOldT, isToe), gerN * (0.86 + 0.12 * isToe));",
+      "      baseCol = mix(baseCol, vec3(0.92, 0.87, 0.81), w11Lunula * 0.64);",
+      "      baseCol = mix(baseCol, mix(vec3(0.93, 0.89, 0.82), vec3(0.76, 0.71, 0.61), gerN), w11FreeEdge * 0.76);",
+      "      baseCol = mix(baseCol, baseCol * vec3(0.86, 0.66, 0.62), w11CutAO * 0.56);",
+      "      baseCol *= (1.0 - w11CutAO * 0.22);",
+      "      n = normalize(n + vec3(cos((lp.y + lp.x) * w11RidgeFreq) * (0.014 + 0.048 * gerN) * uRelief, 0.0, 0.0));",
+      "      rough = mix(0.20, mix(0.56, 0.64, isToe), gerN * 0.85) + w11FreeEdge * 0.14 + w11CutAO * 0.16;",
+      "      sss = mix(0.54, mix(0.20, 0.10, isToe), gerN);",
+      "      coat = mix(0.66, mix(0.15, 0.10, isToe), gerN); coatRough = mix(0.065, mix(0.26, 0.34, isToe), gerN); f0Scalar = 0.044;",
+      "      sssTint = mix(vec3(0.95, 0.50, 0.44), mix(vec3(0.78, 0.68, 0.54), vec3(0.68, 0.54, 0.30), isToe), gerN);",
+      "\n",
+    ].join("\n");
+    out = out.slice(0, idxN0) + nailOrgBlock + out.slice(idxN1);
+  }
+
   // 2. Dual-lobe pre-integrated wrap SSS + epidermal micro-specular sheen on HumanSkin (41)
   //    and warm rosy vascular Fresnel tint on Lips (44) & thin periocular eyelid skin!
   const skinSssAnchor = "  if (mId == 41) {";
@@ -465,6 +604,11 @@ function upgradeStudioPbrShader(src) {
       "    float microF = pow(1.0 - ndv, 3.8) * (0.42 + 0.58 * bakedAo) * skinSpecOcc;",
       "    vec3 microIrr = keyIrr * (0.28 + 0.72 * shadow) * 0.14 + fillIrr * (0.12 * fillVis) + rimIrr * 0.22;",
       "    sheenRim += vec3(0.98, 0.93, 0.89) * (microF * 0.26) * microIrr;",
+      "    if (mId == 41) {",
+      "      float w11SubGraz = pow(1.0 - ndv, 2.75) * smoothstep(0.04, 0.86, 1.0 - ndv) * (0.46 + 0.54 * bakedAo) * skinSpecOcc;",
+      "      vec3 w11SubTint = mix(vec3(1.00, 0.44, 0.34), sssTint, 0.45) * (0.88 + 0.24 * nMacro);",
+      "      sheenRim += w11SubTint * (w11SubGraz * 0.20) * (keyIrr * (0.26 + 0.74 * shadow) * 0.52 + fillIrr * (0.32 * fillVis) + rimIrr * 0.62);",
+      "    }",
       "    if (rosyMask > 0.01) {",
       "      float rosyF = pow(1.0 - ndv, 3.0) * rosyMask * (0.45 + 0.55 * bakedAo);",
       "      sheenRim += vec3(1.00, 0.46, 0.44) * (rosyF * 0.34) * (keyIrr * (0.34 + 0.66 * shadow) * 0.36 + fillIrr * (0.26 * fillVis) + rimIrr * 0.44);",
@@ -492,8 +636,9 @@ function upgradeStudioPbrShader(src) {
       "    float sinTRT = sqrt(max(0.0, 1.0 - dot(tTRT, hKey) * dot(tTRT, hKey)));",
       "    float sinRf  = sqrt(max(0.0, 1.0 - dot(tR, hFill) * dot(tR, hFill)));",
       "    float sinTT  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));",
-      "    float lobeR   = min(0.28, pow(sinR, 68.0) * 0.28);",
-      "    float lobeTRT = pow(sinTRT, 24.0) * (isGrayH ? 0.18 : 0.38);",
+      "    float silkW  = pow(sinTRT, 16.0) * pow(1.0 - ndv, 1.6);",
+      "    float lobeR   = min(0.28, pow(sinR, 68.0) * 0.28 + pow(sinR, 26.0) * 0.03);",
+      "    float lobeTRT = pow(sinTRT, 24.0) * (isGrayH ? 0.18 : 0.38) + silkW * (isGrayH ? 0.03 : 0.06);",
       "    float lobeRf  = min(0.14, pow(sinRf, 42.0) * 0.16);",
       "    float lobeTT  = pow(sinTT, 18.0) * pow(1.0 - ndv, 1.80) * 0.34;",
       "    vec3 trtCol   = isGrayH ? vec3(0.84, 0.83, 0.80) : min(vec3(0.98), baseCol * vec3(1.98, 1.84, 1.56));",

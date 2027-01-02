@@ -674,7 +674,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.sss_mfp_m = lerp3(base_mfp, lid_mfp, clamp01(std::max(eyelid_s, nostril_cav)));
     sp.roughness = rough;
     hannah_skin_detail::apply_cpu_nac_shading(hit.u_uv, hit.v_uv, hit.pos.x, hit.pos.y, hit.pos.z, hit.n_shade.x, hit.n_shade.y, hit.n_shade.z,
-        mel, is_male, opt.age_years, ger_el, sp.albedo.x, sp.albedo.y, sp.albedo.z, sp.roughness, sp.spec_weight, sp.clearcoat_weight, sp.bump_n.x, sp.bump_n.y, sp.bump_n.z, sp.sss_mfp_m.x, sp.sss_mfp_m.y, sp.sss_mfp_m.z);
+        mel, is_male, opt.age_years, ger_el, sp.albedo.x, sp.albedo.y, sp.albedo.z, sp.roughness, sp.spec_weight, sp.clearcoat_weight, sp.bump_n.x, sp.bump_n.y, sp.bump_n.z, sp.sss_mfp_m.x, sp.sss_mfp_m.y, sp.sss_mfp_m.z, h_cpu.fair_north_w);
+    hannah_body_skin_micro::apply_body_pt_micro(hit.pos.x, hit.pos.y, hit.pos.z, hit.u_uv, hit.v_uv, hit.n_shade.x, hit.n_shade.y, hit.n_shade.z,
+        h_cpu.fair_north_w, is_body_tile, sp.albedo.x, sp.albedo.y, sp.albedo.z, sp.bump_n.x, sp.bump_n.y, sp.bump_n.z, sp.roughness, sp.spec_weight, sp.clearcoat_weight, sp.clearcoat_rough);
     sp.ior = 1.40f;
     // Regional dermal vellus peach-fuzz microfiber grazing sheen (backlit cheeks, jawline & ears; suppressed on wet lips/nose)
     float vellus_zone = 1.0f;

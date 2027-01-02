@@ -194,6 +194,7 @@ struct ClothHingeConstraint {
 
 struct LayerSimParams {
   bool is_lower = false, is_outer = false;
+  bool is_young_swim = false;
   float min_substrate_clearance_m = 0.0028f;
   std::array<float, 4> layer_lofts{0.0f, 0.0f, 0.0f, 0.0f};
   FabricPhysicsProfile prof{};
@@ -400,7 +401,10 @@ void apply_curvature_guided_fairing(
       const float curve_amp = laplacian_mag[i] / std::max(1e-5f, h_scale);
       const float normal_coherence =
           (laplacian_mag[i] > 1e-7f) ? (std::fabs(dot3(laplacian_vec[i], n0)) / laplacian_mag[i]) : 0.0f;
-      const float fold_wave = smoothstep01(0.0022f, 0.0110f, curve_amp) * smoothstep01(0.18f, 0.65f, normal_coherence);
+      const float fold_wave_lo = lp.is_young_swim ? 0.00008f : 0.0022f;
+      const float fold_wave_hi = lp.is_young_swim ? 0.0018f : 0.0110f;
+      const float fold_wave = smoothstep01(fold_wave_lo, fold_wave_hi, curve_amp) *
+                              smoothstep01(0.18f, 0.65f, normal_coherence);
       const float aniso = clamp01(0.45f + 0.35f * (1.0f - lp.prof.compliance_bend * 40.0f));
       fold_protect[i] = clamp01(0.82f * aniso * std::max(fold_wave, strain_sig) + 0.55f * strain_sig);
 
@@ -415,7 +419,7 @@ void apply_curvature_guided_fairing(
   rep.fairing_vertices_preserved += fairing_preserved.load(std::memory_order_relaxed);
 
   // Apply gentle anisotropic fairing only where fold_protect is low (kills numerical zigzags, keeps real folds!)
-  const float base_lambda = 0.10f;
+  const float base_lambda = lp.is_young_swim ? 0.045f : 0.10f;
   bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
       if (!vert_is_shell[i] || inv_m[i] <= 0.0f || v_deg[i] < 2u || adj[i].empty()) continue;
@@ -1187,8 +1191,14 @@ void simulate_single_garment_layer(
     }
     for (size_t i = 0u; i < nv; ++i) {
       if (part.vert_is_shell[i] && crease_occ[i] > 0.01f) {
-        const float ao1 = (static_cast<float>(mesh.vertex_ao[i]) / 255.0f) * (1.0f - 0.42f * crease_occ[i]);
-        mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 76L, 250L));
+        if (lp.is_young_swim) {
+          // Preserve silky white/navy one-piece swimsuit micro-crease cavity AO in [0.91..0.97] (never < 0.88!)
+          const float ao1 = (static_cast<float>(mesh.vertex_ao[i]) / 255.0f) * (1.0f - 0.10f * crease_occ[i]);
+          mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 232L, 248L));
+        } else {
+          const float ao1 = (static_cast<float>(mesh.vertex_ao[i]) / 255.0f) * (1.0f - 0.42f * crease_occ[i]);
+          mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 76L, 250L));
+        }
       }
     }
   }
@@ -1268,6 +1278,8 @@ ClothXpbdReport simulate_outfit_cloth_xpbd(
     if (!m) return;
     LayerSimParams lp{};
     lp.is_lower = is_lower; lp.is_outer = is_outer;
+    lp.is_young_swim = ((opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+                         opt.outfit == CharacterOutfitPreset::HannahNavySwimsuit) && genome.age_years < 40.0);
     lp.min_substrate_clearance_m = clearance_m * h_scale;
     lp.prof = evaluate_fabric_physics_profile(m->material, opt.outfit, is_lower, is_outer);
     lp.layer_lofts = {0.0f, 0.0f, 0.0f, 0.0f};

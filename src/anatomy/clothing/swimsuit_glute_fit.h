@@ -7,6 +7,7 @@
 #pragma once
 
 #include "anatomy/clothing/clothing_common.h"
+#include "anatomy/clothing/swimsuit_fabric_folds.h"
 
 namespace bs::anatomy::clothing_detail {
 
@@ -1100,6 +1101,7 @@ inline void emit_hannah_elastic_binding(
 
   std::vector<std::array<V3, kCuff>> cuff_p(nv);
   std::vector<float> target_h0_v(nv, h_tuck);
+  const bool youthful_lip = is_youthful_swimsuit_profile(sub, z_mid, h_scale);
   auto rebuild_cuff_v = [&](size_t i) {
     const V3 n_sp = sk_n[i], b_out = sk_ind[i] * -1.0f;
     const float dh = dh_v[i], tw = 1.0f - clamp01(danger[i]);
@@ -1138,9 +1140,11 @@ inline void emit_hannah_elastic_binding(
                        smoothstep01(-0.020f, -0.065f, zh_t) * smoothstep01(0.028f, 0.062f, axh_t);
     target_h0_v[i] = h_tuck + (0.00085f * gs_w + 0.00012f * smoothstep01(1.30f, 1.38f, yh_t)) * h_scale +
                      std::max(0.0f, std::min(oy[0], oy[1]));
+    const float lip_crest = swim_binding_cuff_lip_lift(dh, danger[i], h_scale, youthful_lip);
     for (int s = 0; s < kRoll - 1; ++s) {
+      const float lip_s = (s == 4) ? lip_crest : ((s == 3) ? (lip_crest * 0.45f) : 0.0f);
       cuff_p[i][static_cast<size_t>(s)] =
-          b_pos[i] + b_out * (ox[s] * sc_out[i]) + n_sp * (oy[s] - dh);
+          b_pos[i] + b_out * (ox[s] * sc_out[i]) + n_sp * (oy[s] - dh + lip_s);
     }
     const float in_w = (yh_t > 1.30f ? 0.0018f : 0.0024f) * h_scale * sc_in[i];
     cuff_p[i][kRoll - 1] = b_pos[i] + n_sp * (0.00010f * h_scale);

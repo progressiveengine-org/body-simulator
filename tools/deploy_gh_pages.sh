@@ -26,13 +26,28 @@ trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$STAGE/data"
 SHORT_SHA="$(git rev-parse --short HEAD)"
-sed "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" "$HTML_FILE" > "$STAGE/index.html"
+BUILD_DATE="$(git show -s --format=%cs HEAD)"
+APP_VER="$(sed -n 's/^const APP_VERSION = "\([^"]*\)".*/\1/p' tools/osteology_viewer/js/workspace_and_loader.js | head -n 1)"
+APP_VER="${APP_VER:-v265}"
+sed -e "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" "$HTML_FILE" > "$STAGE/index.html"
 cp -r "tools/osteology_viewer/css" "$STAGE/css"
 cp -r "tools/osteology_viewer/shaders" "$STAGE/shaders"
 cp -r "tools/osteology_viewer/js" "$STAGE/js"
-if [[ -f "$STAGE/js/renderer_and_loader.js" ]]; then
-  sed -i "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" "$STAGE/js/renderer_and_loader.js"
+if [[ -f "$STAGE/js/workspace_and_loader.js" ]]; then
+  sed -i -e "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" \
+         -e "s/__BS_BUILD_DATE__/${BUILD_DATE}/g" \
+         "$STAGE/js/workspace_and_loader.js"
 fi
+if [[ -f "$STAGE/js/renderer_and_loader.js" ]]; then
+  sed -i -e "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" \
+         -e "s/__BS_BUILD_DATE__/${BUILD_DATE}/g" \
+         "$STAGE/js/renderer_and_loader.js"
+fi
+sed -i -e "s/>v[0-9][0-9][0-9][^<]*</>${APP_VER} · ${BUILD_DATE}</g" \
+       -e "s/Body Simulator v[0-9][0-9][0-9][^<]*/Body Simulator ${APP_VER} · ${BUILD_DATE}/g" \
+       -e "s/studio\.css?v=[^\"']*/studio.css?v=${APP_VER}/g" \
+       -e "s/\.js?v=[^\"']*/.js?v=${APP_VER}/g" \
+       "$STAGE/index.html"
 cp "$ATLAS_FILE" "$STAGE/osteology_206_reference_atlas.json"
 cp "$IDX_FILE" "$STAGE/data/osteology_meshes_index.json"
 if [[ -f "$ENT_FILE" ]]; then
@@ -58,7 +73,7 @@ git -C "$STAGE" config user.name "$(git config user.name || echo 'Body Simulator
 git -C "$STAGE" config user.email "$(git config user.email || echo 'noreply@progressiveengine.org')"
 git -C "$STAGE" add -A
 SHORT_SHA="$(git rev-parse --short HEAD)"
-git -C "$STAGE" commit -m "Deploy Phase 2 CT osteology viewer (${SHORT_SHA})" >/dev/null
+git -C "$STAGE" commit -m "Deploy Phase 2 CT osteology viewer (${APP_VER}, ${BUILD_DATE}, ${SHORT_SHA})" >/dev/null
 git -C "$STAGE" remote add origin "$REMOTE_URL"
 git -C "$STAGE" -c http.postBuffer=524288000 -c http.version=HTTP/1.1 push --force origin gh-pages
 

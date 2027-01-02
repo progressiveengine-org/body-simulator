@@ -417,7 +417,7 @@ document.querySelectorAll(".cam-btns button[data-cam]").forEach(btn => {
   });
 });
 
-const APP_VERSION = "v191";
+const APP_VERSION = "v265";
 const btnFastGpu = document.getElementById("btn-fast-gpu");
 if (btnFastGpu) {
   setElClass(btnFastGpu, "active", state.fastGpuMode);
@@ -435,17 +435,23 @@ if (btnFastGpu) {
   });
 }
 const APP_BUILD_SHA = "__BS_BUILD_SHA__";
-const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
+const APP_BUILD_DATE = "__BS_BUILD_DATE__";
+const HAS_BUILD_SHA = Boolean(APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_"));
+const HAS_BUILD_DATE = Boolean(APP_BUILD_DATE && !APP_BUILD_DATE.startsWith("__BS_"));
+const APP_BUILD_DATE_STR = HAS_BUILD_DATE ? APP_BUILD_DATE : "2027-01-02";
+const APP_BUILD_META = HAS_BUILD_SHA ? `${APP_BUILD_DATE_STR} · ${APP_BUILD_SHA}` : APP_BUILD_DATE_STR;
+const APP_BUILD_TAG = HAS_BUILD_SHA ? `${APP_VERSION} (${APP_BUILD_META})` : `${APP_VERSION} · ${APP_BUILD_META}`;
+const APP_HDR_LABEL = `${APP_VERSION} · ${APP_BUILD_META}`;
 const LOADER_VQ = `?v=${APP_VERSION}`;
 {
   const hv = document.getElementById("hdr-version");
   const lv = document.getElementById("load-ver-pill");
   const lf = document.getElementById("load-ver-foot");
   const bf = document.getElementById("load-build-foot");
-  if (hv) hv.textContent = APP_VERSION;
+  if (hv) { hv.textContent = APP_HDR_LABEL; hv.title = `Body Simulator ${APP_BUILD_TAG}`; }
   if (lv) lv.textContent = APP_BUILD_TAG;
   if (lf) lf.textContent = `Body Simulator ${APP_BUILD_TAG}`;
-  if (bf) bf.textContent = "WebGL2 Studio | AGPL-3.0";
+  if (bf) bf.textContent = `Build ${APP_BUILD_DATE_STR} | WebGL2 Studio | AGPL-3.0`;
 }
 let loaderTimerId = null;
 let loaderStartedAt = 0;

@@ -153,14 +153,14 @@ inline HannahWaveLockParams make_hannah_wave_lock_params(
       0.78f, 0.72f, 0.86f, 0.56f, 0.88f, 0.60f, 0.82f, 0.66f, 0.52f, 0.74f, 0.64f, 0.76f,
   };
   static constexpr float kMacroWaveFreq[kMacroWaveLocks] = {
-      1.78f, 1.92f, 2.04f, 1.88f, 2.00f, 2.12f, 1.94f, 2.06f, 1.84f, 1.96f, 2.02f, 1.86f,
+      1.24f, 1.34f, 1.44f, 1.32f, 1.42f, 1.48f, 1.36f, 1.30f, 1.16f, 1.26f, 1.40f, 1.22f,
   };
   // Coherent phase progression prevents neighboring central macro-locks from parting anti-phase!
   static constexpr float kMacroWavePhase[kMacroWaveLocks] = {
-      0.40f, 0.95f, 1.45f, 1.95f, 2.40f, 2.90f, 3.35f, 3.85f, 1.70f, 2.20f, 1.20f, 0.70f,
+      0.40f, 0.90f, 1.40f, 1.85f, 2.30f, 2.75f, 3.20f, 3.65f, 1.60f, 2.10f, 1.15f, 0.68f,
   };
   static constexpr float kMacroTipCurlX[kMacroWaveLocks] = {
-      -0.010f, -0.008f, -0.003f, -0.003f, 0.003f, 0.004f, 0.009f, 0.010f, 0.007f, 0.002f, -0.004f, -0.009f,
+      -0.0135f, -0.0105f, -0.0055f, -0.0040f, 0.0038f, 0.0052f, 0.0115f, 0.0140f, 0.0095f, 0.0038f, -0.0048f, -0.0115f,
   };
 
   if (wp.is_core) {
@@ -208,27 +208,27 @@ inline HannahWaveLockParams make_hannah_wave_lock_params(
   wp.helix_drift = wp.is_core ? (0.18f * rand_signed(pseed + 19u))
                               : (0.34f * rand_signed(mseed + 19u) + 0.14f * rand_signed(pseed + 19u));
 
-  // Layered feathery lock lengths: lush central core & wavy central locks reach ~31-33.5 cm,
-  // lateral locks layer gracefully at 27.5-31 cm with soft overlapping tips.
+  // Layered feathery lock lengths: lush central core & wavy central locks reach ~29.5-32.5 cm,
+  // lateral locks layer gracefully at 27.5-31.5 cm with soft overlapping feathered tips.
   const float base_len = wp.is_core
-                             ? (0.302f + 0.032f * rand01(pseed + 3u))
+                             ? (0.294f + 0.024f * rand01(pseed + 3u))
                              : (kMacroLen[wp.macro_id] + (static_cast<float>(rib_in_macro) - 1.0f) * 0.010f +
                                 0.012f * rand_signed(pseed + 3u));
-  const float sub_len = base_len * (0.945f + 0.065f * rand01(sub_seed + 3u) -
-                                    0.036f * std::min(1.0f, wp.rib_u_tan * wp.rib_u_tan));
-  wp.t_len = sub_len * (wp.is_fly ? (0.78f + 0.22f * rand01(seed + 3u))
-                                  : (0.955f + 0.055f * rand01(seed + 3u))) * h_scale;
+  const float sub_len = base_len * (0.950f + 0.060f * rand01(sub_seed + 3u) -
+                                    0.032f * std::min(1.0f, wp.rib_u_tan * wp.rib_u_tan));
+  wp.t_len = sub_len * (wp.is_fly ? (0.80f + 0.20f * rand01(seed + 3u))
+                                  : (0.96f + 0.05f * rand01(seed + 3u))) * h_scale;
   wp.arch_scale = wp.is_core ? 0.041f : (0.045f + 0.008f * std::max(0.0f, std::sin(wp.p_ang)));
 
   // Coherent S-wave oscillation shared across each macro-lock & central core (keeps full cohesive silhouette).
-  wp.macro_wave_freq = wp.is_core ? (1.82f + 0.22f * rand01(pseed + 6u))
-                                  : (kMacroWaveFreq[wp.macro_id] + 0.08f * rand_signed(pseed + 6u));
-  wp.macro_wave_ph = wp.is_core ? (1.55f + rand_signed(pseed + 5u) * 0.65f)
-                                : (kMacroWavePhase[wp.macro_id] + 0.20f * rand_signed(pseed + 5u));
-  wp.macro_wave_amp_x = (wp.is_core ? (0.0072f + 0.0032f * rand01(pseed + 7u))
-                                    : (0.0096f + 0.0048f * rand01(mseed + 7u) + 0.0016f * rand01(pseed + 7u))) * h_scale;
-  wp.macro_wave_amp_z = (wp.is_core ? (0.0062f + 0.0026f * rand01(pseed + 8u))
-                                    : (0.0080f + 0.0042f * rand01(mseed + 8u))) * h_scale;
+  wp.macro_wave_freq = wp.is_core ? (1.28f + 0.16f * rand01(pseed + 6u))
+                                  : (kMacroWaveFreq[wp.macro_id] + 0.06f * rand_signed(pseed + 6u));
+  wp.macro_wave_ph = wp.is_core ? (1.45f + rand_signed(pseed + 5u) * 0.55f)
+                                : (kMacroWavePhase[wp.macro_id] + 0.18f * rand_signed(pseed + 5u));
+  wp.macro_wave_amp_x = (wp.is_core ? (0.0078f + 0.0034f * rand01(pseed + 7u))
+                                    : (0.0102f + 0.0048f * rand01(mseed + 7u) + 0.0016f * rand01(pseed + 7u))) * h_scale;
+  wp.macro_wave_amp_z = (wp.is_core ? (0.0038f + 0.0018f * rand01(pseed + 8u))
+                                    : (0.0052f + 0.0028f * rand01(mseed + 8u))) * h_scale;
   wp.macro_lat_bias = (wp.is_core ? (0.0042f * rand_signed(pseed + 21u))
                                   : (kMacroLatBias[wp.macro_id] + 0.0036f * rand_signed(pseed + 21u))) * h_scale;
   // Gentle upper-neck forward drape on outer bilateral locks (fades above scapular blades so zero torso
@@ -245,8 +245,8 @@ inline HannahWaveLockParams make_hannah_wave_lock_params(
                                : ((wp.macro_id == 2u || wp.macro_id == 10u || wp.macro_id == 5u) ? 0.006f
                                                                                                  : 0.002f * rand01(mseed + 23u)))));
   wp.macro_fwd_z = fwd_grad * h_scale;
-  wp.tip_curl_x = (wp.is_core ? 0.0f : (kMacroTipCurlX[wp.macro_id] + 0.0025f * rand_signed(pseed + 25u))) * h_scale;
-  wp.tip_curl_z = (wp.is_core ? 0.004f : (0.005f + 0.004f * rand01(mseed + 27u))) * h_scale;
+  wp.tip_curl_x = (wp.is_core ? 0.0f : (kMacroTipCurlX[wp.macro_id] + 0.0028f * rand_signed(pseed + 25u))) * h_scale;
+  wp.tip_curl_z = (wp.is_core ? 0.0022f : (0.0018f + 0.0028f * rand01(mseed + 27u))) * h_scale;
 
   wp.sub_wx_off = std::cos(sub_ang) * sub_off_r * 0.92f;
   wp.sub_wz_off = std::sin(sub_ang) * sub_off_r * 0.78f;
@@ -306,12 +306,12 @@ inline V3 eval_hannah_wave_ponytail_point(
                           (1.0f - 0.18f * smoothstep01(0.66f, 1.0f, u));
   const float tip_env = smoothstep01(0.62f, 1.0f, u);
 
-  // Keep bundle cohesive & lush through mid-tail, converging smoothly across the lower third (`u > 0.62`)
-  // into a soft unified salon wave tip while holding 100% full bilateral peek across the neck (`u = 0.38..0.64`)!
+  // Keep bundle cohesive & lush through mid-tail, converging softly across the lower third (`u > 0.68`)
+  // into a soft feathered multi-lock brush (never a pinched spear) while holding full bilateral neck peek!
   const float inv_tight = 1.0f - 0.36f * inv_grav_w;
   const float lower_taper = smoothstep01(0.62f, 1.0f, u);
-  const float sx_u = (1.0f + 0.78f * mid_belly - 0.50f * lower_taper) * inv_tight;
-  const float sz_u = (0.96f + 0.38f * mid_belly - 0.30f * tip_env) * inv_tight;
+  const float sx_u = (1.0f + 0.86f * mid_belly - 0.28f * lower_taper) * inv_tight;
+  const float sz_u = (0.92f + 0.34f * mid_belly - 0.20f * tip_env) * inv_tight;
 
   const float h_ang = wp.helix_drift * smoothstep01(0.10f, 0.94f, u);
   const float ch = std::cos(h_ang);
@@ -319,39 +319,44 @@ inline V3 eval_hannah_wave_ponytail_point(
   const float rot_x = wp.cx0 * ch - wp.cy0 * sh;
   const float rot_y = wp.cx0 * sh + wp.cy0 * ch;
 
-  // Individual ribbon lock cross-section blooms plushly mid-tail and stays cohesive through lower waves
-  // so neighboring locks overlap smoothly into a soft feathered salon tip instead of narrow separated forks!
-  const float rib_taper = (0.40f + 0.74f * std::sin(std::min(1.0f, u * 1.14f) * 0.5f * kPi)) *
-                          (1.0f - 0.50f * smoothstep01(0.72f, 1.0f, u));
+  // Individual ribbon lock cross-section blooms plushly mid-tail and stays soft & feathered near tips
+  // so neighboring locks overlap into a layered salon brush instead of a narrow pinched spear!
+  const float rib_taper = (0.44f + 0.76f * std::sin(std::min(1.0f, u * 1.14f) * 0.5f * kPi)) *
+                          (1.0f - 0.38f * smoothstep01(0.72f, 1.0f, u));
   const float tw_a = wp.p_ang + h_ang + wp.rib_twist * u;
   const float rib_dx = (-std::sin(tw_a) * (wp.rib_u_tan * wp.rib_half_w) +
                         std::cos(tw_a) * (wp.rib_u_rad * wp.rib_half_t)) * rib_taper * inv_tight;
   const float rib_dn = (std::cos(tw_a) * (wp.rib_u_tan * wp.rib_half_w) +
-                        std::sin(tw_a) * (wp.rib_u_rad * wp.rib_half_t)) * rib_taper * 0.76f * inv_tight;
+                        std::sin(tw_a) * (wp.rib_u_rad * wp.rib_half_t)) * rib_taper * 0.72f * inv_tight;
 
-  // Coherent layered S-waves starting gracefully below the upper arch (`u = 0.14..1.0`), softly unified near tips.
-  const float wave_env = smoothstep01(0.12f, 0.44f, u) * (1.0f - 0.32f * smoothstep01(0.68f, 1.0f, u));
-  const float global_wx = std::sin(u * 1.55f * kPi + 0.30f) * 0.0054f * wave_env * hs * inv_tight;
-  const float global_wz = std::cos(u * 1.55f * kPi + 0.30f) * 0.0042f * wave_env * hs * inv_tight;
+  // Coherent layered S-waves starting gracefully below the upper arch (`u = 0.14..1.0`): wider organic
+  // lateral flow for back-view waviness and gentler Z undulation so side profile flows instead of zigzagging.
+  const float wave_env = smoothstep01(0.12f, 0.44f, u) * (1.0f - 0.30f * smoothstep01(0.68f, 1.0f, u));
+  const float global_wx = std::sin(u * 1.45f * kPi + 0.30f) * 0.0062f * wave_env * hs * inv_tight;
+  const float global_wz = std::cos(u * 1.15f * kPi + 0.30f) * 0.0026f * wave_env * hs * inv_tight;
   const float lock_wx = std::sin(u * wp.macro_wave_freq * kPi + wp.macro_wave_ph + wp.sub_ph_j * wave_env) *
                         wp.macro_wave_amp_x * wave_env * inv_tight;
-  const float lock_wz = std::cos(u * (wp.macro_wave_freq * 0.92f) * kPi + wp.macro_wave_ph + wp.sub_ph_j * wave_env) *
+  const float lock_wz = std::cos(u * (wp.macro_wave_freq * 0.90f) * kPi + wp.macro_wave_ph + wp.sub_ph_j * wave_env) *
                         wp.macro_wave_amp_z * wave_env * inv_tight;
   // Secondary higher-harmonic gentle bounce wave for organic salon curl movement in mid-lower tail.
-  const float bounce_x = std::sin(u * (wp.macro_wave_freq * 1.85f) * kPi + wp.macro_wave_ph * 1.3f) *
-                         (wp.is_core ? 0.0010f : 0.0024f) * smoothstep01(0.32f, 0.78f, u) *
+  const float bounce_x = std::sin(u * (wp.macro_wave_freq * 1.45f) * kPi + wp.macro_wave_ph * 1.3f) *
+                         (wp.is_core ? 0.0008f : 0.0018f) * smoothstep01(0.32f, 0.78f, u) *
                          (1.0f - 0.40f * smoothstep01(0.70f, 1.0f, u)) * hs * inv_tight;
   const float micro_w = std::sin(u * 2.4f * kPi + wp.macro_wave_ph + wp.fib_ph_j) *
                         (wp.is_fly ? 0.0018f : 0.00045f) * wave_env * hs;
 
   // Macro-lock spread: smooth ramp below occiput (no ear ballooning), full 100% bilateral peek across
-  // upper + mid neck (`u in [0.40..0.66]`, `y = 1.38..1.48`), then ~38..48% inward salon convergence on
-  // the lower third (`u in [0.64..1.00]`) so back tips read as ONE lush tapered wave (zero forked prongs!).
+  // upper + mid neck (`u in [0.40..0.66]`), then gentle soft feathered convergence on lower third
+  // with wispy micro-splay so tips read as lush layered waves (zero rigid spear-tip!).
   const float up_w = 1.0f - inv_grav_w;
-  const float tip_conv = smoothstep01(0.64f, 1.00f, u);
-  const float conv_k = wp.is_peek_lock ? 0.48f : 0.34f;
+  const float tip_conv = smoothstep01(0.68f, 1.00f, u);
+  const float conv_k = wp.is_peek_lock ? 0.34f : 0.22f;
   const float spread_env = smoothstep01(0.18f, 0.46f, u) * (1.0f - conv_k * tip_conv);
-  const float lat_spread = wp.macro_lat_bias * spread_env * up_w + wp.tip_curl_x * tip_conv * up_w;
+  const float tip_splay = smoothstep01(0.74f, 1.00f, u) * up_w;
+  const float end_flutter = std::sin(wp.macro_wave_ph * 1.7f + static_cast<float>(wp.macro_id) * 0.9f) *
+                            0.0048f * hs * tip_splay;
+  const float lat_spread = wp.macro_lat_bias * (spread_env + 0.26f * tip_splay) * up_w +
+                           wp.tip_curl_x * tip_conv * up_w + end_flutter;
   const float fwd_drape = wp.macro_fwd_z * smoothstep01(0.14f, 0.46f, u) *
                               (1.0f - 0.68f * smoothstep01(0.56f, 0.96f, u)) * up_w +
                           wp.tip_curl_z * tip_env * tip_env * up_w;

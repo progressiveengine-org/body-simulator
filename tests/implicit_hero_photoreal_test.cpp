@@ -80,8 +80,13 @@ HeroHannahAssets build_real_hannah_white_swimsuit(int skin_map_res, int eye_map_
 
   // Register atlas search path if launched outside repo root
   const std::string repo_ssm = "vault_staging/openskeleton/bs_osteology_ssm.bin";
-  const std::string abs_ssm = "/home/user/.gemini/antigravity/scratch/body-simulator/vault_staging/openskeleton/bs_osteology_ssm.bin";
-  std::string ssm_path = std::filesystem::exists(repo_ssm) ? repo_ssm : abs_ssm;
+  const std::string parent_ssm = "../vault_staging/openskeleton/bs_osteology_ssm.bin";
+  const std::string parent2_ssm = "../../vault_staging/openskeleton/bs_osteology_ssm.bin";
+  std::string ssm_path = repo_ssm;
+  if (!std::filesystem::exists(ssm_path)) {
+    if (std::filesystem::exists(parent_ssm)) ssm_path = parent_ssm;
+    else if (std::filesystem::exists(parent2_ssm)) ssm_path = parent2_ssm;
+  }
   bs::anatomy::FaceAtlas::register_search_dir_from_file(ssm_path);
 
   bs::anatomy::OsteologySsmModel ssm{};
@@ -527,7 +532,7 @@ int main() {
   const std::string out_dir =
       (env_out != nullptr && env_out[0] != '\0')
           ? std::string(env_out)
-          : std::string("/home/user/.gemini/antigravity/brain/78e8d063-fe78-4979-97cc-2bf74e2c0603/renders/showcase_v258");
+          : std::string("bs_implicit_hero_renders");
   std::filesystem::create_directories(out_dir);
 
   // 0. Audit pure zero-triangle analytical separated garment shell, offsets (+1.2..+4.0 mm) & real contact shadows!

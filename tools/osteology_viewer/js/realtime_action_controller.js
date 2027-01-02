@@ -17,6 +17,115 @@
     makeEmptyPose, clearPose, dampSpringStep, evalActionPose,
   } = CAT;
   const FLOOR_RADIUS_LIMIT_M = 3.2;
+  const LIVING_IDLE_BREATH_HZ = 0.25;
+  const LIVING_IDLE_BREATH_W = 2.0 * Math.PI * LIVING_IDLE_BREATH_HZ;
+  const LIVING_IDLE_WEIGHT_W = 1.45;
+
+  // Deterministic, bounded organic Living Idle / Natural Poise pose generator:
+  // ~0.25 Hz thoracic/abdominal breathing, contrapposto weight-shift sway, natural relaxed
+  // elbow bend (~8-14 deg), soft inward wrist relaxation, and subtle micro-head drift.
+  function evalLivingIdlePoise(tSec, brSec, out) {
+    const t = finiteOr(tSec, 0.0);
+    const bt = finiteOr(brSec, t) * LIVING_IDLE_BREATH_W;
+    const br = Math.sin(bt);
+    const brEase = br * Math.abs(br);
+    const sw1 = Math.sin(t * LIVING_IDLE_WEIGHT_W);
+    const sw2 = Math.sin(t * 0.72 + 1.15);
+    const shift = clamp(sw1 * 0.72 + sw2 * 0.28, -1.0, 1.0);
+    const posShift = Math.max(0.0, shift), negShift = Math.max(0.0, -shift);
+    const yawDrift = Math.sin(t * 0.39 + 0.55) * 3.6 + Math.sin(t * 0.19 + 2.1) * 1.4;
+    const pitchDrift = Math.sin(t * 0.31 + 1.35) * 1.7 + br * 0.55;
+    const rollDrift = -shift * 1.1;
+
+    out.rootRot[0] = -0.7 + br * 0.35;
+    out.rootRot[1] = clamp(shift * 1.45, -2.2, 2.2);
+    out.rootRot[2] = clamp(-shift * 1.75, -2.0, 2.0);
+    out.rootOffset[0] = clamp(shift * 0.013, -0.016, 0.016);
+    out.rootOffset[1] = 0.0;
+    out.rootOffset[2] = 0.0;
+    out.airY = 0.0;
+    out.spinYawRate = 0.0;
+
+    // Spine & abdominal breathing + contrapposto S-curve balance
+    out.j[1][0] = 1.1 + br * 0.42;
+    out.j[1][1] = -shift * 0.95;
+    out.j[1][2] = -shift * 1.15;
+    out.j[2][0] = -1.1 - brEase * 1.35;
+    out.j[2][1] = shift * 1.15;
+    out.j[2][2] = shift * 1.45;
+    out.j[3][0] = pitchDrift * 0.52;
+    out.j[3][1] = yawDrift * 0.54;
+    out.j[3][2] = rollDrift * 0.55 + shift * 0.4;
+    out.j[4][0] = pitchDrift * 0.42;
+    out.j[4][1] = yawDrift * 0.46;
+    out.j[4][2] = rollDrift * 0.40;
+    out.j[5][0] = clamp(0.4 + Math.max(0, pitchDrift) * 0.25, 0.0, 1.2);
+
+    // Clavicles & shoulders: gentle thoracic inhalation rise + contrapposto leveling
+    out.j[6][0] = -brEase * 0.55;
+    out.j[6][1] = 0.0;
+    out.j[6][2] = 1.35 + brEase * 1.65 + posShift * 0.55;
+    out.j[7][0] = -brEase * 0.55;
+    out.j[7][1] = 0.0;
+    out.j[7][2] = -1.35 - brEase * 1.65 - negShift * 0.55;
+
+    // Relaxed asymmetric arms: natural elbow bend (~8-14 deg) & soft inward wrists
+    out.j[8][0] = -3.6 + brEase * 0.85 + shift * 0.55;
+    out.j[8][1] = -8.5 - shift * 1.35;
+    out.j[8][2] = 4.0 + shift * 1.65 + negShift * 1.2;
+    out.j[9][0] = -3.1 + brEase * 0.85 - shift * 0.55;
+    out.j[9][1] = 8.5 - shift * 1.35;
+    out.j[9][2] = -4.0 + shift * 1.65 - posShift * 1.2;
+
+    const elL = clamp(-10.8 - brEase * 1.15 - shift * 1.85, -14.2, -8.0);
+    const elR = clamp(-11.6 - brEase * 1.15 + shift * 1.85, -14.2, -8.0);
+    out.j[10][0] = elL; out.j[10][1] = 4.5 + shift * 0.8; out.j[10][2] = 0.0;
+    out.j[11][0] = elR; out.j[11][1] = -4.5 + shift * 0.8; out.j[11][2] = 0.0;
+
+    out.j[12][0] = -4.2 - br * 0.45 + shift * 0.5;
+    out.j[12][1] = 5.5 + shift * 1.0;
+    out.j[12][2] = -3.6 - shift * 1.1;
+    out.j[13][0] = -4.2 - br * 0.45 - shift * 0.5;
+    out.j[13][1] = -5.5 + shift * 1.0;
+    out.j[13][2] = 3.6 - shift * 1.1;
+
+    // Contrapposto stance: loaded leg straightens, unloaded knee gently softens
+    out.j[14][0] = -1.8 + posShift * 2.6;
+    out.j[14][1] = 4.8;
+    out.j[14][2] = 2.8 + shift * 1.15;
+    out.j[15][0] = -1.8 + negShift * 2.6;
+    out.j[15][1] = -4.8;
+    out.j[15][2] = -2.8 + shift * 1.15;
+    out.j[16][0] = 3.2 + negShift * 3.4;
+    out.j[17][0] = 3.2 + posShift * 3.4;
+    out.j[18][0] = -1.2 - negShift * 1.4;
+    out.j[19][0] = -1.2 - posShift * 1.4;
+    return { br, brEase, shift, yawDrift, pitchDrift, headYawRate: Math.cos(t * 0.39 + 0.55) * 1.4 + Math.cos(t * 0.19 + 2.1) * 0.27, headPitchRate: Math.cos(t * 0.31 + 1.35) * 0.53 + Math.cos(bt) * LIVING_IDLE_BREATH_W * 0.55 };
+  }
+
+  // Slow heavy ponytail damped-pendulum inertia state (strictly bounded, deterministic)
+  const hairSway = { x: 0, z: 0, vx: 0, vz: 0, angX: 0, angZ: 0, lastHeadYaw: 0, lastHeadPitch: 0, lastVelX: 0, lastVelZ: 0, hasInit: false };
+  function stepHairSway(dt, headYawDeg, headPitchDeg, bodyVx, bodyVz, idleT, idleAmp) {
+    const d = clamp(finiteOr(dt, 1 / 60), 0.0005, 0.05);
+    const hy = finiteOr(headYawDeg, 0), hp = finiteOr(headPitchDeg, 0);
+    const bvx = finiteOr(bodyVx, 0), bvz = finiteOr(bodyVz, 0);
+    if (!hairSway.hasInit) { hairSway.lastHeadYaw = hy; hairSway.lastHeadPitch = hp; hairSway.lastVelX = bvx; hairSway.lastVelZ = bvz; hairSway.hasInit = true; }
+    const dYaw = clamp((hy - hairSway.lastHeadYaw) / d, -180, 180);
+    const dPitch = clamp((hp - hairSway.lastHeadPitch) / d, -180, 180);
+    hairSway.lastHeadYaw = hy; hairSway.lastHeadPitch = hp; hairSway.lastVelX = bvx; hairSway.lastVelZ = bvz;
+    const k = 8.2, c = 3.6, amp = clamp(finiteOr(idleAmp, 0), 0.0, 1.0), it = finiteOr(idleT, 0);
+    const idleFx = (Math.sin(it * LIVING_IDLE_WEIGHT_W + 0.4) * 0.22 + Math.sin(it * LIVING_IDLE_BREATH_W) * 0.10) * amp;
+    const idleFz = (Math.cos(it * 0.72 + 0.9) * 0.18 + Math.sin(it * 1.3) * 0.08) * amp;
+    const driveX = clamp(-dYaw * 0.004 - bvx * 0.08 + idleFx, -0.34, 0.34);
+    const driveZ = clamp(-dPitch * 0.004 - bvz * 0.07 + idleFz, -0.34, 0.34);
+    hairSway.vx += (driveX - k * hairSway.x - c * hairSway.vx) * d;
+    hairSway.vz += (driveZ - k * hairSway.z - c * hairSway.vz) * d;
+    hairSway.x = clamp(finiteOr(hairSway.x + hairSway.vx * d, 0), -0.055, 0.055);
+    hairSway.z = clamp(finiteOr(hairSway.z + hairSway.vz * d, 0), -0.055, 0.055);
+    hairSway.angX = hairSway.z * (180.0 / Math.PI);
+    hairSway.angZ = hairSway.x * (180.0 / Math.PI);
+    return hairSway;
+  }
 
   function isHandLayerActive() {
     return Boolean(typeof window !== "undefined" && window.bsHandFingerController &&
@@ -44,11 +153,14 @@
     const curEuler = Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]);
     const velEuler = Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]);
     const curRootRot = [0, 0, 0], velRootRot = [0, 0, 0], curRootOff = [0, 0, 0], velRootOff = [0, 0, 0];
-    const basePose = makeEmptyPose(), upperPose = makeEmptyPose(), targetPose = makeEmptyPose();
+    const basePose = makeEmptyPose(), upperPose = makeEmptyPose(), targetPose = makeEmptyPose(), idlePose = makeEmptyPose();
+    const lastAtlasIdle = Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]);
+    const lastAtlasRoot = [0, 0, 0];
 
     const rt = {
       active: false, hudOpen: false, cheatsheetOpen: false, paused: false,
       speedMult: 1.0, followCam: true, breathingEnabled: true,
+      livingIdleEnabled: true, livingIdleAtlasArmed: true, livingIdleWeight: 1.0, livingIdleTime: 0,
       worldX: 0, worldY: 0, worldZ: 0, worldYawDeg: 0,
       velFwd: 0, velStrafe: 0, speedMps: 0, yawRateDeg: 0, navTarget: null,
       crouchToggled: false, crouchHeld: false, inAir: false, isHighLeap: false, jumpVelY: 0, jumpAirY: 0, landPulse: 0,
@@ -112,6 +224,60 @@
         rt.manualBaseId = rt.crouchToggled ? "crouch_sneak" : (rt.manualBaseId === "crouch_sneak" ? "idle_breathe" : rt.manualBaseId);
       },
       clearUpper() { rt.upperActionId = null; },
+      toggleLivingIdle(force) {
+        rt.livingIdleEnabled = (typeof force === "boolean") ? force : !rt.livingIdleEnabled;
+        if (rt.livingIdleEnabled) { rt.livingIdleAtlasArmed = true; rt.livingIdleWeight = Math.max(rt.livingIdleWeight, 0.35); }
+        updatePillDom(true);
+        return rt.livingIdleEnabled;
+      },
+      getHairSway() {
+        return { x: hairSway.x, z: hairSway.z, angleXDeg: hairSway.angX, angleZDeg: hairSway.angZ, velX: hairSway.vx, velZ: hairSway.vz };
+      },
+      stepAtlasLivingIdle(rawDt, extState) {
+        const s = extState || (typeof state !== "undefined" ? state : null);
+        if (!s || !s.jointEuler || !s.rootRot) return;
+        const dt = clamp(finiteOr(rawDt, 1 / 60), 0.0005, 0.05);
+        const isStanding = (!s.poseName || s.poseName === "standing");
+        const isPlaying = (s.playing !== false);
+        const doBreath = rt.breathingEnabled && (typeof s.breathing === "boolean" ? s.breathing : true);
+        let maxZero = 0, maxDiff = 0;
+        for (let i = 0; i < NUM_JOINTS; ++i) for (let k = 0; k < 3; ++k) {
+          const cur = finiteOr(s.jointEuler[i] ? s.jointEuler[i][k] : 0, 0);
+          maxZero = Math.max(maxZero, Math.abs(cur));
+          maxDiff = Math.max(maxDiff, Math.abs(cur - lastAtlasIdle[i][k]));
+        }
+        for (let k = 0; k < 3; ++k) maxZero = Math.max(maxZero, Math.abs(finiteOr(s.rootRot[k], 0)));
+        if (!isStanding) rt.livingIdleAtlasArmed = false;
+        else if (maxZero < 0.08) rt.livingIdleAtlasArmed = true;
+        else if (rt.livingIdleAtlasArmed && maxDiff > 0.65) rt.livingIdleAtlasArmed = false;
+        const canIdle = rt.livingIdleEnabled && isStanding && isPlaying && !s.dragging && doBreath && rt.livingIdleAtlasArmed;
+        let headYaw = finiteOr((s.jointEuler[3] ? s.jointEuler[3][1] : 0) + (s.jointEuler[4] ? s.jointEuler[4][1] : 0), 0);
+        let headPitch = finiteOr((s.jointEuler[3] ? s.jointEuler[3][0] : 0) + (s.jointEuler[4] ? s.jointEuler[4][0] : 0), 0);
+        let hRateYaw = 0, hRatePitch = 0;
+        if (!rt.livingIdleEnabled) {
+          rt.livingIdleWeight = 0;
+          if (rt.livingIdleAtlasArmed && maxZero > 1e-4) {
+            const fade = 1 - Math.exp(-dt * 7.5);
+            for (let k = 0; k < 3; ++k) { const nv = lerp(finiteOr(s.rootRot[k], 0), 0, fade); s.rootRot[k] = Math.abs(nv) < 0.005 ? 0 : nv; lastAtlasRoot[k] = s.rootRot[k]; }
+            for (let i = 0; i < NUM_JOINTS; ++i) for (let k = 0; k < 3; ++k) { const nv = lerp(finiteOr(s.jointEuler[i][k], 0), 0, fade); s.jointEuler[i][k] = Math.abs(nv) < 0.005 ? 0 : nv; lastAtlasIdle[i][k] = s.jointEuler[i][k]; }
+            headYaw = 0; headPitch = 0;
+          }
+        } else {
+          rt.livingIdleWeight = lerp(rt.livingIdleWeight, canIdle ? 1.0 : 0.0, 1 - Math.exp(-dt * 6.0));
+          if (rt.livingIdleWeight < 0.0005) rt.livingIdleWeight = 0;
+          if (canIdle && isPlaying) rt.livingIdleTime += dt * clamp(finiteOr(s.animSpeed, 1.0), 0.1, 2.2);
+          const w = rt.livingIdleWeight;
+          if (rt.livingIdleAtlasArmed && w > 0.0005) {
+            const res = evalLivingIdlePoise(rt.livingIdleTime, rt.livingIdleTime, idlePose);
+            for (let k = 0; k < 3; ++k) s.rootRot[k] = lastAtlasRoot[k] = finiteOr(idlePose.rootRot[k] * w, 0);
+            for (let i = 0; i < NUM_JOINTS; ++i) for (let k = 0; k < 3; ++k) { const v = finiteOr(idlePose.j[i][k] * w, 0); s.jointEuler[i][k] = lastAtlasIdle[i][k] = v; }
+            headYaw = (idlePose.j[3][1] + idlePose.j[4][1]) * w;
+            headPitch = (idlePose.j[3][0] + idlePose.j[4][0]) * w;
+            hRateYaw = res.headYawRate * w; hRatePitch = res.headPitchRate * w;
+          }
+        }
+        if (isPlaying) stepHairSway(dt, headYaw, headPitch, 0, 0, rt.livingIdleTime, rt.livingIdleWeight + Math.min(1, Math.abs(hRateYaw) + Math.abs(hRatePitch)) * 0.4);
+      },
       returnToIdle() {
         const aptW = getAptWorld();
         if (aptW && aptW.isEnabled() && typeof aptW.standUp === "function") aptW.standUp();
@@ -377,6 +543,8 @@
         } else {
           rt._hasLastApt = false;
         }
+        // Prevent keyboard/manual action from fighting living idle: keys/actions take priority seamlessly
+        if (manualKeys || rt.speedMps > 0.08) rt.livingIdleAtlasArmed = true;
         const swD = 1 - Math.exp(-dt * 7.5);
         g.swayX = lerp(g.swayX, clamp(-rt.velStrafe * 0.16 - rt.yawRateDeg * 0.0012, -0.35, 0.35), swD);
         g.swayZ = lerp(g.swayZ, clamp(-rt.velFwd * 0.14, -0.45, 0.45), swD);
@@ -410,12 +578,19 @@
         clearPose(basePose);
         const baseAct = ACTION_MAP.get(activeBase) || ACTION_MAP.get("idle_breathe");
         const isLoco = (activeBase === "walk" || activeBase === "run_sprint" || activeBase === "sidestep_strafe" || activeBase === "catwalk_tiptoe");
+        const idlePoiseEligible = (activeBase === "idle_breathe" && rt.livingIdleEnabled && !busyG && !aptPoseActive && rt.upperWeight <= 0.004 && rt.speedMps <= 0.08 && !manualKeys);
+        rt.livingIdleWeight = lerp(rt.livingIdleWeight, idlePoiseEligible ? 1.0 : 0.0, 1 - Math.exp(-dt * 6.5));
+        if (rt.livingIdleWeight < 0.002) rt.livingIdleWeight = 0;
         const evalCtx = {
           speedMps: rt.speedMps, moveDir: rt.velFwd < -0.05 ? -1 : 1, strafeDir: rt.velStrafe < -0.05 ? -1 : 1,
           locoAmp: rt.speedMps > 0.08 ? clamp(rt.speedMps / (activeBase === "run_sprint" ? 3.5 : 1.25), 0.25, 1.1) : 1,
           isLiveJump: (rt.inAir || rt.landPulse > 0.01), jumpAirY: rt.jumpAirY, landPulse: rt.landPulse, garmentProg: g.progress,
         };
-        if (baseAct) baseAct.evalPose(isLoco ? rt.locoPhaseTime : rt.actionTime, evalCtx, basePose);
+        if (idlePoiseEligible && rt.livingIdleWeight > 0.5) {
+          evalLivingIdlePoise(rt.actionTime, rt.actionTime, basePose);
+        } else {
+          if (baseAct) baseAct.evalPose(isLoco ? rt.locoPhaseTime : rt.actionTime, evalCtx, basePose);
+        }
         if (aptPoseActive && !busyG) {
           if (Array.isArray(aptPoseOv.rootRot) && aptPoseOv.rootRot.length >= 3) {
             basePose.rootRot[0] = finiteOr(aptPoseOv.rootRot[0], 0);
@@ -486,8 +661,9 @@
 
         const doBreath = rt.breathingEnabled && (extState ? extState.breathing !== false : (typeof state === "undefined" || state.breathing));
         if (doBreath && !rt.paused) {
-          const br = Math.sin(rt.actionTime * 1.65);
-          targetPose.j[2][0] += br * 0.95; targetPose.j[6][2] += br * 0.75; targetPose.j[7][2] -= br * 0.75;
+          const brAmt = 1.0 - 0.85 * rt.livingIdleWeight * (activeBase === "idle_breathe" ? 1 : 0);
+          const br = Math.sin(rt.actionTime * LIVING_IDLE_BREATH_W);
+          targetPose.j[2][0] += br * 0.95 * brAmt; targetPose.j[6][2] += br * 0.75 * brAmt; targetPose.j[7][2] -= br * 0.75 * brAmt;
         }
 
         // 6. Critically-damped spring smooth blend -> viewer global state
@@ -510,6 +686,11 @@
         if (s && s.jointEuler && s.rootRot) {
           for (let i = 0; i < NUM_JOINTS; ++i) { s.jointEuler[i][0] = curEuler[i][0]; s.jointEuler[i][1] = curEuler[i][1]; s.jointEuler[i][2] = curEuler[i][2]; }
           s.rootRot[0] = curRootRot[0]; s.rootRot[1] = curRootRot[1]; s.rootRot[2] = curRootRot[2]; s.rootY = 0;
+        }
+        if (!rt.paused) {
+          const hdYaw = curEuler[3][1] + curEuler[4][1], hdPitch = curEuler[3][0] + curEuler[4][0];
+          const bodyVx = rt.velStrafe + rt.yawRateDeg * 0.01;
+          stepHairSway(dt, hdYaw, hdPitch, bodyVx, rt.velFwd, rt.actionTime, rt.livingIdleWeight);
         }
       },
       applyFollowCamera(dt, scaleS, extState) {
@@ -785,6 +966,11 @@
     if (st.upperName) hudEls.upper.textContent = st.upperName;
     hudEls.camBtn.textContent = st.followCam ? "Follow [Tab]" : "Orbit [Tab]";
     hudEls.camBtn.classList.toggle("on", st.followCam);
+    const poiseBtn = document.getElementById("rt-poise-btn");
+    if (poiseBtn) {
+      poiseBtn.classList.toggle("on", Boolean(runtime.livingIdleEnabled));
+      poiseBtn.textContent = runtime.livingIdleEnabled ? "Poise ON [`]" : "Poise OFF [`]";
+    }
     if (hudEls.playBtn) { hudEls.playBtn.textContent = st.paused ? "Play" : "Pause"; hudEls.playBtn.classList.toggle("on", !st.paused); }
     const spV = document.getElementById("rt-speed-val"), spS = document.getElementById("rt-speed-sl");
     if (spV) spV.textContent = runtime.speedMult.toFixed(2) + "x";
@@ -819,7 +1005,7 @@
       sec("World-Space Garment (Alt+1..9)", [["Undress -> Floor","Alt+1 / O"],["Pick Up -> Hand","Alt+2 / U / E"],["Put Garment On","Alt+3"],["Drop -> Floor","Alt+4"],["Inspect Held","Alt+5"],["Straps / Drink","Alt+6 / 7"],["Eat / Brush Hair","Alt+8 / 9 (B)"]]) +
       sec("Physiology & Reflex (Ctrl+1..9)", [["Deep Breath / Yawn","Ctrl+1 / 2"],["Cough / Sneeze","Ctrl+3 (X) / 4 (Z)"],["Shiver / Laugh","Ctrl+5 (V) / 6"],["Saliva Swallow","Ctrl+7"],["Urination Squat","Ctrl+8"],["Wound / Tamponade","Ctrl+9"]]) +
       sec("Hands & 10-Finger Biomech [G]", [["Toggle Hand Layer","G"],["Select Finger (Mirror/Lin)","1..0"],["Multi-Select / Hand","Ctrl+1..0 / Shift+L,R"],["Uniform Power Curl","Mouse Wheel"],["Hook / Power / Intrinsic","LMB Drag Up/Down"],["Spread / Thumb CMC Opp","LMB Drag Left/Right"],["Wrist Flex / Pron / Dev","RMB Drag (+Shift)"],["3D Reach L/R + Swivel","Q/E + Mouse / Whl / Alt+Whl"],["Pin / Unpin Hand","F / Middle-Click"],["Presets (Rel/Fist/Pin/Pt/Flat)","Z / X / C / V / B"]]) +
-      sec("Gestures & Camera Tools", [["Wave / Clap / Shrug","H / J / K"],["Cross Arms / Point","L / F"],["Nod Yes / Shake No","Y / N"],["Camera Presets","F1..F6 / Tab"],["Speed - / +","- / ="],["Cycle Pose / Keys","[ ] / /"]]) +
+      sec("Gestures & Camera Tools", [["Wave / Clap / Shrug","H / J / K"],["Cross Arms / Point","L / F"],["Nod Yes / Shake No","Y / N"],["Living Idle Poise","` (Toggle)"],["Anatomy Layer Inspector","F8 / F7"],["Camera Presets","F1..F6 / Tab"],["Speed - / +","- / ="],["Cycle Pose / Keys","[ ] / /"]]) +
       "</div>";
   }
 
@@ -989,7 +1175,7 @@
     const anchor = document.getElementById("rt-action-hud");
     if (!anchor) return;
     anchor.innerHTML =
-      '<div class="rt-pill" id="rt-pill"><span class="rt-dot" id="rt-dot"></span><span class="rt-stat"><strong>WASD</strong></span><span class="rt-sep"></span><span class="rt-stat"><strong id="rt-spd">0.0 m/s</strong></span><span class="rt-sep"></span><span class="rt-stat">Base: <strong id="rt-base">Idle Breathe</strong></span><span class="rt-stat upper" id="rt-upper-wrap" style="display:none"> | Up: <strong id="rt-upper"></strong> <button class="rt-pbtn" id="rt-clear-up">x</button></span><span class="rt-sep"></span><span class="rt-stat garm">Suit: <strong id="rt-garm">WORN</strong></span><span class="rt-sep"></span><button class="rt-pbtn" id="rt-hands-btn" title="Toggle 10-Finger Biomechanical Hand Control Layer (Hotkey: G)">Hands [G]</button><button class="rt-pbtn on" id="rt-cam-btn">Follow [Tab]</button><button class="rt-pbtn" id="rt-reset-pos-pill">Origin</button><button class="rt-pbtn" id="rt-cheat-btn">Keys [/]</button><button class="rt-pbtn" id="rt-open-drawer">Actions</button><button class="rt-pbtn exit" id="rt-exit-wasd">Off [P]</button></div>' +
+      '<div class="rt-pill" id="rt-pill"><span class="rt-dot" id="rt-dot"></span><span class="rt-stat"><strong>WASD</strong></span><span class="rt-sep"></span><span class="rt-stat"><strong id="rt-spd">0.0 m/s</strong></span><span class="rt-sep"></span><span class="rt-stat">Base: <strong id="rt-base">Idle Breathe</strong></span><span class="rt-stat upper" id="rt-upper-wrap" style="display:none"> | Up: <strong id="rt-upper"></strong> <button class="rt-pbtn" id="rt-clear-up">x</button></span><span class="rt-sep"></span><span class="rt-stat garm">Suit: <strong id="rt-garm">WORN</strong></span><span class="rt-sep"></span><button class="rt-pbtn" id="rt-hands-btn" title="Toggle 10-Finger Biomechanical Hand Control Layer (Hotkey: G)">Hands [G]</button><button class="rt-pbtn on" id="rt-poise-btn" title="Toggle Living Idle / Natural Poise Animation (Hotkey: `)">Poise [`]</button><button class="rt-pbtn on" id="rt-cam-btn">Follow [Tab]</button><button class="rt-pbtn" id="rt-reset-pos-pill">Origin</button><button class="rt-pbtn" id="rt-cheat-btn">Keys [/]</button><button class="rt-pbtn" id="rt-open-drawer">Actions</button><button class="rt-pbtn exit" id="rt-exit-wasd">Off [P]</button></div>' +
       '<div class="rt-drawer" id="rt-drawer"><div class="rt-dhdr"><div class="rt-dtitle">Human Actions <span>' + BS_HUMAN_ACTIONS.length + '</span></div><div style="display:flex;gap:4px"><button class="rt-pbtn on" id="rt-play-btn">Pause</button><button class="rt-pbtn" id="rt-close-drawer">Close</button></div></div><div class="rt-dctrls"><span>Speed</span><input type="range" id="rt-speed-sl" min="0.25" max="2.0" step="0.05" value="1.0" /><strong id="rt-speed-val" style="min-width:34px;color:#e6edf7">1.00x</strong><button class="rt-pbtn" id="rt-garm-vis" style="margin-left:auto">Suit: On</button></div><div class="rt-dsearch"><input id="rt-search" type="text" placeholder="Search ' + BS_HUMAN_ACTIONS.length + ' actions or hotkey..." /></div><div class="rt-cats" id="rt-cats">' +
       BS_ACTION_CATEGORIES.map(c => '<button class="rt-cat' + (c.id === "all" ? " active" : "") + '" data-cat="' + c.id + '">' + c.label + "</button>").join("") +
       '</div><div class="rt-grid" id="rt-grid"></div><div class="rt-foot"><div><strong>WASD</strong> Move | <strong>Shift</strong> Run | <strong>Alt+RClick</strong> Wheel | <strong>O</strong> Undress | <strong>U</strong> PickUp | <strong>/</strong> Keys</div><div class="rt-foot-row"><button class="rt-pbtn" id="rt-btn-idle">Idle</button><button class="rt-pbtn" id="rt-btn-reset">Origin</button><button class="rt-pbtn" id="rt-btn-cam">Cam [Tab]</button><button class="rt-pbtn" id="rt-btn-cheat">Keys [/]</button></div></div></div>' +
@@ -1030,6 +1216,7 @@
     on("rt-btn-idle", () => { if (!runtime.active) toggleWasdMode(true); runtime.returnToIdle(); updatePillDom(true); refreshGridHighlights(); });
     on("rt-reset-pos-pill", doReset); on("rt-btn-reset", doReset); on("rt-cam-btn", doCam); on("rt-btn-cam", doCam);
     on("rt-hands-btn", () => { if (window.bsHandFingerController && typeof window.bsHandFingerController.toggleActive === "function") window.bsHandFingerController.toggleActive(); });
+    on("rt-poise-btn", () => { runtime.toggleLivingIdle(); });
     on("rt-play-btn", () => { runtime.paused = !runtime.paused; updatePillDom(true); });
     on("rt-garm-vis", e => {
       runtime.garment.enabled = !runtime.garment.enabled;
@@ -1077,6 +1264,11 @@
         } else {
           toggleWasdMode();
         }
+        return;
+      }
+      if (e.code === "Backquote" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat) {
+        e.preventDefault();
+        runtime.toggleLivingIdle();
         return;
       }
       if (!runtime.active) return;
@@ -1215,7 +1407,10 @@
 
   let lastBaseUI = "", lastGarmUI = "";
   function browserTick(dt) {
-    if (!runtime.active) return;
+    if (!runtime.active) {
+      runtime.stepAtlasLivingIdle(dt);
+      return;
+    }
     runtime.step(dt); updatePillDom(false);
     if (runtime.baseActionId !== lastBaseUI || runtime.garment.state !== lastGarmUI) {
       lastBaseUI = runtime.baseActionId; lastGarmUI = runtime.garment.state; refreshGridHighlights();
@@ -1234,6 +1429,9 @@
     window.bsRealtimeActionApplyCamera = (dt, scaleS) => runtime.applyFollowCamera(dt, scaleS);
     window.bsRealtimeDrawGarment = drawRealtimeGarment;
     window.bsRealtimeDrawOverlay2D = drawOverlay2D;
+    window.bsRealtimeActionLivingIdleEnabled = () => runtime.livingIdleEnabled;
+    window.bsRealtimeToggleLivingIdle = (force) => runtime.toggleLivingIdle(force);
+    window.bsRealtimeActionHairSway = () => runtime.getHairSway();
     window.bsRealtimeToggleWasd = toggleWasdMode;
     window.bsRealtimeActionSetEnabled = setRealtimeActionEnabled;
     window.bsRealtimeToggleActionsHud = toggleActionsDrawer;
@@ -1255,6 +1453,7 @@
       BS_HUMAN_ACTIONS, BS_ACTION_CATEGORIES, ACTION_MAP,
       PLAIN_DIGIT_MAP, SHIFT_DIGIT_MAP, ALT_DIGIT_MAP, CTRL_DIGIT_MAP, LETTER_ACTION_MAP,
       createRealtimeActionRuntime, evalActionPose, dampSpringStep, drawRealtimeGarment, runtime,
+      evalLivingIdlePoise, stepHairSway, hairSway,
       setRealtimeActionEnabled, getRadialContext, getRadialSlices, openRadialWheel, closeRadialWheel, executeRadialSlice,
     };
   }

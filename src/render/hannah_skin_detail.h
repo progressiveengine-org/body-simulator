@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "render/hannah_body_skin_micro.h"
 
 namespace bs::render::hannah_skin_detail {
 
@@ -105,74 +106,16 @@ struct BodyToneTargets {
 };
 
 inline BodyToneTargets eval_hannah_body_baseline(
-    int tile,
-    float v_n,
-    float mel_shield,
-    float han_ath) noexcept {
-  const float neck_top = (tile == 0) ? (smoothstep01(0.76f, 0.94f, v_n) * han_ath) : 0.0f;
-  // Fair porcelain-wheat European tone: calibrated low melanin + gentle wheat pheomelanin
-  // and restrained base hemoglobin so arms/legs/torso lose salmon-terracotta cast on both CPU & GPU!
-  const float mel_b = 0.503f + 0.013f * mel_shield + 0.018f * han_ath - 0.022f * neck_top;
-  const float pheo_b = 0.502f + 0.042f * mel_shield + 0.026f * han_ath - 0.012f * neck_top;
-  const float hb_b = 0.398f - 0.342f * han_ath - 0.008f * neck_top;
-  return {mel_b, pheo_b, hb_b};
+    int tile, float v_n, float mel_shield, float han_ath) noexcept {
+  const auto b = hannah_body_skin_micro::eval_body_baseline_micro(tile, v_n, mel_shield, han_ath);
+  return {b.mel_base, b.pheo_base, b.hb_base};
 }
 
-/// Evaluates subtle translucent bluish-green venous sheen & anatomical extremity warmth
-/// on young Hannah's body tiles (inner forearms/wrists, dorsal hands, dorsal feet, knees/elbows).
 inline void apply_hannah_body_living_detail(
-    int tile,
-    float v_n,
-    float cth,
-    float sth,
-    float m_mac,
-    float m_med,
-    float mel_shield,
-    float vasc_vis,
-    float han_ath,
-    float& mel,
-    float& hb,
-    float& pheo) noexcept {
-  if (han_ath <= 1e-4f) return;
-
-  // Gentle cool-neutral mottling so limbs & torso read as living translucent skin, not uniform plastic
-  const float cool_mottle = (m_mac - 0.5f) * 0.042f + (m_med - 0.5f) * 0.028f;
-  pheo += cool_mottle * mel_shield * han_ath;
-
-  if (tile == 0) {
-    // Upper chest/clavicle soft ivory highlight + subtle shoulder sun warmth
-    const float front_w = smoothstep01(-0.08f, 0.55f, cth);
-    const float clav_hi = smoothstep01(0.66f, 0.80f, v_n) * (1.0f - smoothstep01(0.88f, 0.96f, v_n)) * front_w;
-    mel -= clav_hi * 0.014f * han_ath;
-    hb += clav_hi * 0.022f * vasc_vis * han_ath;
-  } else if (tile == 1) {
-    // Legs: very gentle distal athletic warmth & natural subtle rosy knee/patella tint
-    const float ant_w = smoothstep01(0.15f, 0.78f, cth);
-    const float pat_w = std::exp(-std::pow((v_n - 0.50f) / 0.075f, 2.0f)) * ant_w;
-    const float dist_leg = smoothstep01(0.56f, 0.16f, v_n) * han_ath;
-    mel += 0.010f * dist_leg;
-    pheo += 0.008f * dist_leg;
-    hb += pat_w * 0.042f * vasc_vis * han_ath;
-  } else if (tile == 2) {
-    // Arms: delicate inner-forearm & wrist cool venous tint + subtle elbow warmth
-    const float flx_w = smoothstep01(0.10f, 0.78f, -cth);
-    const float in_w = smoothstep01(-0.10f, 0.72f, -sth);
-    const float ext_w = smoothstep01(0.10f, 0.78f, cth);
-    const float olec_w = std::exp(-std::pow((v_n - 0.50f) / 0.068f, 2.0f)) * ext_w;
-    const float wrist_vein = (1.0f - smoothstep01(0.06f, 0.34f, v_n)) * clamp01(flx_w * 0.85f + in_w * 0.55f);
-    hb += olec_w * 0.036f * vasc_vis * han_ath;
-    pheo -= wrist_vein * 0.095f * mel_shield * han_ath;
-  } else if (tile == 3) {
-    // Dorsal hand & wrist subtle bluish-green venous translucency + healthy rosy knuckles/fingertips
-    const float dors_w = smoothstep01(-0.05f, 0.58f, cth);
-    const float palm_w = smoothstep01(-0.05f, 0.58f, -cth);
-    const float dors_v = smoothstep01(0.46f, 0.62f, v_n) * (1.0f - smoothstep01(0.88f, 0.98f, v_n)) * dors_w;
-    const float wrist_v = smoothstep01(0.78f, 0.96f, v_n) * palm_w;
-    pheo -= clamp01(dors_v * 0.78f + wrist_v * 0.72f) * 0.105f * mel_shield * han_ath;
-  } else if (tile == 4) {
-    mel += 0.010f * han_ath;
-    pheo += 0.008f * han_ath;
-  }
+    int tile, float v_n, float cth, float sth, float m_mac, float m_med,
+    float mel_shield, float vasc_vis, float han_ath, float& mel, float& hb, float& pheo) noexcept {
+  hannah_body_skin_micro::apply_body_living_chromophores_micro(
+      tile, v_n, cth, sth, m_mac, m_med, mel_shield, vasc_vis, han_ath, mel, hb, pheo);
 }
 
 /// Evaluates multi-scale crisp golden-brown organic sun-kissed freckles & subtle beauty spots
@@ -570,62 +513,19 @@ inline std::array<float, 3> eval_hannah_ash_brow_rgb(float hit_ao, float cool_as
 // Strictly guarded under BS_EDITION_FULL == 1 (clean no-op under BS_EDITION_FULL == 0!).
 // =============================================================================================
 
-constexpr float kNacPi = 3.14159265358979323846f;
-constexpr float kNacUvCenterU = 0.110f;
-constexpr float kNacUvCenterV = 0.110f;
-constexpr float kNacUvHalf = 0.092f;
-constexpr float kNacPatchRadiusMm = 32.0f;
-constexpr float kNacAreolaRadiusMm = 18.0f;
-constexpr float kNacNippleRadiusMm = 5.15f;
-
-inline bool is_nac_uv(float u, float v) noexcept {
-  return (u >= 0.006f && u <= 0.214f && v >= 0.006f && v <= 0.214f);
-}
-
-struct NacTubercle {
-  float ang_rad;
-  float r_mm;
-  float rad_mm;
-  float h_mm;
-};
-
-// 12 anatomically distributed delicate Montgomery's areolar tubercles (0.46..0.62 mm micro-mounds).
-constexpr std::array<NacTubercle, 12u> kNacMontgomeryTubercles = {{
-    {0.24f, 12.2f, 2.10f, 0.54f}, {0.78f, 14.5f, 1.95f, 0.48f}, {1.31f, 11.4f, 2.20f, 0.60f},
-    {1.84f, 15.1f, 2.00f, 0.50f}, {2.38f, 12.8f, 2.30f, 0.62f}, {2.94f, 14.2f, 1.90f, 0.46f},
-    {3.46f, 11.8f, 2.15f, 0.56f}, {3.98f, 15.4f, 2.05f, 0.52f}, {4.52f, 13.1f, 2.25f, 0.58f},
-    {5.06f, 11.2f, 2.00f, 0.48f}, {5.58f, 14.6f, 2.15f, 0.54f}, {6.02f, 12.6f, 1.95f, 0.47f},
-}};
-
-inline float nac_hash31(int ix, int iy, int iz) noexcept {
-  const uint32_t h = hash_u32(static_cast<uint32_t>(ix) * 374761393u ^
-                              static_cast<uint32_t>(iy) * 668265263u ^
-                              static_cast<uint32_t>(iz) * 2147483647u ^ 0x51A79AC3u);
-  return static_cast<float>(h & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
-}
-
-inline float nac_vnoise3(float x, float y, float z) noexcept {
-  const int ix = static_cast<int>(std::floor(x));
-  const int iy = static_cast<int>(std::floor(y));
-  const int iz = static_cast<int>(std::floor(z));
-  const float fx = x - static_cast<float>(ix);
-  const float fy = y - static_cast<float>(iy);
-  const float fz = z - static_cast<float>(iz);
-  const float ux = fx * fx * (3.0f - 2.0f * fx);
-  const float uy = fy * fy * (3.0f - 2.0f * fy);
-  const float uz = fz * fz * (3.0f - 2.0f * fz);
-  const float n00 = mixf(nac_hash31(ix, iy, iz), nac_hash31(ix + 1, iy, iz), ux);
-  const float n10 = mixf(nac_hash31(ix, iy + 1, iz), nac_hash31(ix + 1, iy + 1, iz), ux);
-  const float n01 = mixf(nac_hash31(ix, iy, iz + 1), nac_hash31(ix + 1, iy, iz + 1), ux);
-  const float n11 = mixf(nac_hash31(ix, iy + 1, iz + 1), nac_hash31(ix + 1, iy + 1, iz + 1), ux);
-  return mixf(mixf(n00, n10, uy), mixf(n01, n11, uy), uz);
-}
-
-inline float nac_fbm3(float x, float y, float z) noexcept {
-  return 0.56f * nac_vnoise3(x, y, z) +
-         0.28f * nac_vnoise3(x * 2.03f + 3.1f, y * 2.03f + 5.7f, z * 2.03f + 1.9f) +
-         0.16f * nac_vnoise3(x * 4.11f + 7.3f, y * 4.11f + 2.4f, z * 4.11f + 6.1f);
-}
+inline constexpr float kNacPi = hannah_body_skin_micro::kNacPi;
+inline constexpr float kNacUvCenterU = hannah_body_skin_micro::kNacUvCenterU;
+inline constexpr float kNacUvCenterV = hannah_body_skin_micro::kNacUvCenterV;
+inline constexpr float kNacUvHalf = hannah_body_skin_micro::kNacUvHalf;
+inline constexpr float kNacPatchRadiusMm = hannah_body_skin_micro::kNacPatchRadiusMm;
+inline constexpr float kNacAreolaRadiusMm = hannah_body_skin_micro::kNacAreolaRadiusMm;
+inline constexpr float kNacNippleRadiusMm = hannah_body_skin_micro::kNacNippleRadiusMm;
+using hannah_body_skin_micro::is_nac_uv;
+using hannah_body_skin_micro::NacTubercle;
+using hannah_body_skin_micro::kNacMontgomeryTubercles;
+inline float nac_hash31(int ix, int iy, int iz) noexcept { return hannah_body_skin_micro::detail::hash31(ix, iy, iz, 0x51A79AC3u); }
+inline float nac_vnoise3(float x, float y, float z) noexcept { return hannah_body_skin_micro::detail::nac_vnoise3(x, y, z); }
+inline float nac_fbm3(float x, float y, float z) noexcept { return hannah_body_skin_micro::detail::nac_fbm3(x, y, z); }
 
 struct NacGeomEval {
   float height_mm = 0.0f;
@@ -650,10 +550,7 @@ inline NacGeomEval eval_nac_geometry_mm(float x_mm, float y_mm, float age_years)
   const float age_g = smoothstep01(55.0f, 92.0f, std::clamp(age_years, 18.0f, 95.0f));
 
   // Organic slightly irregular periareolar contour (mean diameter 36.0 mm, range 34.8..37.2 mm)
-  const float r_edge = kNacAreolaRadiusMm *
-                       (1.0f + 0.028f * std::sin(ang * 3.0f + 0.7f) +
-                        0.018f * std::cos(ang * 5.0f - 1.3f) +
-                        0.010f * std::sin(ang * 9.0f + 2.0f));
+  const float r_edge = hannah_body_skin_micro::nac_areola_radius_mm_for_age(ang, age_years);
   const float u_a = r / std::max(1.0f, r_edge);
   ev.areola_dome_mm = (1.0f - smoothstep01(0.15f, 1.15f, u_a)) * (1.05f - 0.12f * age_g);
 
@@ -690,187 +587,22 @@ inline NacGeomEval eval_nac_geometry_mm(float x_mm, float y_mm, float age_years)
   return ev;
 }
 
-/// Applies subtle 283x283px NAC micro-relief & cavity baseline inside the dedicated atlas NAC tile
-/// (`u in [0.006..0.214], v in [0.006..0.214]`) so texture normals & AO match surrounding breast skin
-/// with 0.000 dE at the outer boundary and supply crisp pebbled rugae/Montgomery micro-normals!
 inline void apply_nac_atlas_texel(
-    float u,
-    float v,
-    bool is_male,
-    float age_years,
-    float& h,
-    float& occ,
-    float& sebum) noexcept {
-#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
-  if (is_male || !is_nac_uv(u, v)) return;
-  const float x_mm = ((u - kNacUvCenterU) / kNacUvHalf) * kNacPatchRadiusMm;
-  const float y_mm = ((v - kNacUvCenterV) / kNacUvHalf) * kNacPatchRadiusMm;
-  const float r = std::hypot(x_mm, y_mm);
-  if (r > 24.5f) return;
-  const float ang = (r > 1e-4f) ? std::atan2(y_mm, x_mm) : 0.0f;
-  const float age_g = smoothstep01(55.0f, 92.0f, std::clamp(age_years, 18.0f, 95.0f));
-  const float r_edge = kNacAreolaRadiusMm *
-                       (1.0f + 0.032f * std::sin(ang * 3.0f + 0.7f) +
-                        0.022f * std::cos(ang * 5.0f - 1.3f) +
-                        0.014f * std::sin(ang * 9.0f + 2.0f));
-  const float ar_w = 1.0f - smoothstep01(r_edge - 3.0f, r_edge + 2.5f, r);
-  const float np_w = 1.0f - smoothstep01(3.9f, 5.8f, r);
-  const float rug = std::sin(r * 4.8f + std::sin(ang * 7.0f) * 0.9f) * 0.55f +
-                    std::sin(ang * 24.0f + r * 2.1f) * 0.45f;
-  float mont_g = 0.0f;
-  for (const auto& tb : kNacMontgomeryTubercles) {
-    const float dx = x_mm - tb.r_mm * std::cos(tb.ang_rad);
-    const float dy = y_mm - tb.r_mm * std::sin(tb.ang_rad);
-    const float d2 = (dx * dx + dy * dy) / (tb.rad_mm * tb.rad_mm);
-    if (d2 < 5.0f) mont_g = std::max(mont_g, std::exp(-d2 * 1.45f));
-  }
-  const float sulc = std::exp(-std::pow((r - 5.45f) / 0.85f, 2.0f));
-  h += (rug * 0.11f * ar_w * (1.0f - 0.5f * np_w) + mont_g * 0.22f * (1.0f - 0.16f * age_g) - sulc * 0.16f);
-  occ *= (1.0f - 0.055f * ar_w * clamp01(-rug) - 0.10f * sulc);
-  sebum = clamp01(sebum - 0.045f * ar_w + 0.065f * mont_g);
-#else
-  (void)u;
-  (void)v;
-  (void)is_male;
-  (void)age_years;
-  (void)h;
-  (void)occ;
-  (void)sebum;
-#endif
+    float u, float v, bool is_male, float age_years, float& h, float& occ, float& sebum) noexcept {
+  hannah_body_skin_micro::apply_nac_atlas_texel_micro(u, v, is_male, age_years, h, occ, sebum);
 }
 
 /// Resolution-independent CPU NAC chromophore, feathered border, vascular papilla blush,
 /// Montgomery tubercle relief & pebbled areolar PBR shading (matched 1:1 with GPU GLSL!).
 inline void apply_cpu_nac_shading(
-    float u_uv,
-    float v_uv,
-    float px,
-    float py,
-    float pz,
-    float nx_s,
-    float ny_s,
-    float nz_s,
-    float mel,
-    float is_male,
-    float age_years,
-    float ger_el,
-    float& alb_r,
-    float& alb_g,
-    float& alb_b,
-    float& rough,
-    float& spec_w,
-    float& cc_w,
-    float& bn_x,
-    float& bn_y,
-    float& bn_z,
-    float& mfp_r,
-    float& mfp_g,
-    float& mfp_b) noexcept {
-#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
-  if (!is_nac_uv(u_uv, v_uv)) return;
-  // Exact outer-rim baseline parity with kTileTorso z_up on CPU so r=32 mm UV island border has 0.000 dE seam!
-  if (ger_el <= 0.005f) {
-    const float fair_v = std::clamp(1.05f - mel * 2.2f, 0.22f, 1.0f) * 0.64f;
-    alb_r = clampf(alb_r * mixf(1.0f, 1.008f, fair_v), 0.004f, 0.95f);
-    alb_g = clampf(alb_g * mixf(1.0f, 0.990f, fair_v), 0.004f, 0.95f);
-    alb_b = clampf(alb_b * mixf(1.0f, 0.956f, fair_v), 0.004f, 0.95f);
-  }
-  if (is_male > 0.5f) return;
-
-  const float x_mm = ((u_uv - kNacUvCenterU) / kNacUvHalf) * kNacPatchRadiusMm;
-  const float y_mm = ((v_uv - kNacUvCenterV) / kNacUvHalf) * kNacPatchRadiusMm;
-  const float r_mm = std::hypot(x_mm, y_mm);
-  if (r_mm > 29.0f) return;
-  const float ang = (r_mm > 1e-4f) ? std::atan2(y_mm, x_mm) : 0.0f;
-
-  const float n_edge = nac_fbm3(px * 120.0f + 1.3f, py * 120.0f + 2.7f, pz * 120.0f - 0.9f);
-  const float n_stip = nac_vnoise3(px * 420.0f - 2.1f, py * 420.0f + 4.3f, pz * 420.0f + 1.7f);
-  const float n_fine = nac_vnoise3(px * 960.0f + 5.2f, py * 960.0f - 1.4f, pz * 960.0f + 3.8f);
-
-  const float r_edge = kNacAreolaRadiusMm *
-                       (1.0f + 0.028f * std::sin(ang * 3.0f + 0.7f) +
-                        0.018f * std::cos(ang * 5.0f - 1.3f) +
-                        0.010f * std::sin(ang * 9.0f + 2.0f)) +
-                       (n_edge - 0.5f) * 1.4f;
-  const float ar_core = 1.0f - smoothstep01(r_edge - 5.2f, r_edge + 3.8f, r_mm);
-  const float halo_b = (1.0f - smoothstep01(r_edge - 2.6f, r_edge + 4.8f, r_mm)) *
-                       smoothstep01(r_edge - 5.8f, r_edge - 1.0f, r_mm);
-  const float stip = smoothstep01(0.34f, 0.78f, n_edge * 0.55f + n_stip * 0.45f) * halo_b * 0.22f;
-  const float ar_m = clamp01(ar_core + stip) * (1.0f - smoothstep01(23.5f, 28.5f, r_mm));
-
-  const float r_n = 5.10f * (1.0f + 0.022f * std::sin(ang * 3.0f - 0.5f) + 0.015f * std::cos(ang * 5.0f + 1.2f));
-  const float np_m = 1.0f - smoothstep01(r_n * 0.72f, r_n * 1.32f, r_mm);
-  const float sulc_m = std::exp(-std::pow((r_mm - r_n * 1.18f) / 1.10f, 2.0f));
-  const float lob_cr = std::pow(0.5f + 0.5f * std::cos(ang * 5.0f + 0.6f + (r_mm / r_n) * 1.4f), 1.8f) *
-                       smoothstep01(0.5f, 1.8f, r_mm) * (1.0f - smoothstep01(2.8f, 4.1f, r_mm));
-
-  float mont_w = 0.0f, dmx = 0.0f, dmy = 0.0f;
-  for (const auto& tb : kNacMontgomeryTubercles) {
-    const float dx = x_mm - tb.r_mm * std::cos(tb.ang_rad), dy = y_mm - tb.r_mm * std::sin(tb.ang_rad);
-    const float inv_r2 = 1.0f / (tb.rad_mm * tb.rad_mm);
-    const float d2 = (dx * dx + dy * dy) * inv_r2;
-    if (d2 < 5.5f) {
-      const float g = std::exp(-d2 * 1.25f);
-      mont_w = std::max(mont_w, g);
-      dmx += dx * inv_r2 * g * 2.5f;
-      dmy += dy * inv_r2 * g * 2.5f;
-    }
-  }
-
-  const float nac_w = clamp01(std::max(ar_m, np_m));
-  if (nac_w <= 1e-4f) return;
-
-  // Fitzpatrick I-VI melanin-adaptive + age 18-95y muted warm dusty-rose to pale aged taupe pigmentation
-  const float mel_t = smoothstep01(0.055f, 0.28f, mel);
-  const float age_m = smoothstep01(32.0f, 82.0f, std::clamp(age_years, 18.0f, 95.0f));
-  const float age_90 = smoothstep01(55.0f, 92.0f, std::clamp(age_years, 18.0f, 95.0f));
-  const float ar_r = mixf(0.77f, 0.50f, mel_t) * mixf(1.0f, 0.95f, age_m * 0.55f);
-  const float ar_g = mixf(0.50f, 0.36f, mel_t) * mixf(1.0f, 0.98f, age_m * 0.55f);
-  const float ar_b = mixf(0.52f, 0.33f, mel_t);
-  const float np_r = mixf(0.66f, 0.41f, mel_t) * mixf(1.0f, 0.95f, age_m * 0.55f);
-  const float np_g = mixf(0.38f, 0.28f, mel_t) * mixf(1.0f, 0.98f, age_m * 0.55f);
-  const float np_b = mixf(0.40f, 0.26f, mel_t);
-
-  float mr = mixf(ar_r, np_r, np_m), mg = mixf(ar_g, np_g, np_m), mb = mixf(ar_b, np_b, np_m);
-  mr = mixf(mr, 0.86f, 0.30f * age_90); mg = mixf(mg, 0.72f, 0.40f * age_90); mb = mixf(mb, 0.69f, 0.36f * age_90);
-  const float nac_w_eff = nac_w * (1.0f - 0.24f * age_90);
-  // Subtle warm skin-blush micro-mounds on Montgomery tubercles (10-15% tonal lift, zero white dots!)
-  mr = mixf(mr, mixf(1.0f, ar_r, 0.72f), mont_w * 0.24f);
-  mg = mixf(mg, mixf(1.0f, ar_g, 0.72f), mont_w * 0.24f);
-  mb = mixf(mb, mixf(1.0f, ar_b, 0.72f), mont_w * 0.24f);
-  const float org_m = (1.0f + (n_edge - 0.5f) * 0.07f + (n_fine - 0.5f) * 0.04f) *
-                      (1.0f - 0.045f * sulc_m - 0.055f * lob_cr);
-  mr *= org_m; mg *= org_m; mb *= org_m;
-
-  alb_r = clampf(alb_r * mixf(1.0f, mr, nac_w_eff), 0.004f, 0.95f);
-  alb_g = clampf(alb_g * mixf(1.0f, mg, nac_w_eff), 0.004f, 0.95f);
-  alb_b = clampf(alb_b * mixf(1.0f, mb, nac_w_eff), 0.004f, 0.95f);
-
-  // Delicate pebbled areolar rugae roughness & warm living subareolar SSS MFP
-  rough = clampf(rough + 0.062f * ar_m + 0.028f * np_m - 0.022f * mont_w, 0.24f, 0.78f);
-  spec_w = clampf(spec_w * (1.0f - 0.12f * ar_m + 0.06f * mont_w), 0.10f, 0.85f);
-  cc_w = clampf(cc_w * (1.0f - 0.22f * ar_m), 0.0f, 0.85f);
-  mfp_r *= mixf(1.0f, 0.94f, nac_w);
-  mfp_g *= mixf(1.0f, 0.80f, nac_w);
-  mfp_b *= mixf(1.0f, 0.80f, nac_w);
-
-  // Analytical tangent-frame micro-bump for delicate Montgomery micro-mounds & pebbled rugae
-  float tx = 0.0f, ty = 0.0f, tz = 0.0f;
-  const float tl = std::hypot(nz_s, nx_s);
-  if (tl > 1e-3f) { tx = nz_s / tl; tz = -nx_s / tl; } else { tx = 1.0f; }
-  const float bx = ny_s * tz - nz_s * ty, by = nz_s * tx - nx_s * tz, bz = nx_s * ty - ny_s * tx;
-  const float rug_g = std::cos(r_mm * 4.8f + (n_edge - 0.5f) * 4.0f) * ar_m * (1.0f - 0.65f * np_m) * 0.048f;
-  const float gx = dmx * 0.08f + std::cos(ang) * rug_g + (n_fine - 0.5f) * 0.036f * ar_m;
-  const float gy = dmy * 0.08f + std::sin(ang) * rug_g + (n_stip - 0.5f) * 0.036f * ar_m;
-  const float ox = bn_x + tx * gx + bx * gy, oy = bn_y + ty * gx + by * gy, oz = bn_z + tz * gx + bz * gy;
-  const float ol = std::sqrt(std::max(1e-12f, ox * ox + oy * oy + oz * oz));
-  bn_x = ox / ol; bn_y = oy / ol; bn_z = oz / ol;
-#else
-  (void)u_uv; (void)v_uv; (void)px; (void)py; (void)pz; (void)nx_s; (void)ny_s; (void)nz_s;
-  (void)mel; (void)is_male; (void)age_years; (void)ger_el;
-  (void)alb_r; (void)alb_g; (void)alb_b; (void)rough; (void)spec_w; (void)cc_w;
-  (void)bn_x; (void)bn_y; (void)bn_z; (void)mfp_r; (void)mfp_g; (void)mfp_b;
-#endif
+    float u_uv, float v_uv, float px, float py, float pz, float nx_s, float ny_s, float nz_s,
+    float mel, float is_male, float age_years, float ger_el,
+    float& alb_r, float& alb_g, float& alb_b, float& rough, float& spec_w, float& cc_w,
+    float& bn_x, float& bn_y, float& bn_z, float& mfp_r, float& mfp_g, float& mfp_b,
+    float young_fair_w = -1.0f) noexcept {
+  hannah_body_skin_micro::apply_nac_cpu_shading_micro(
+      u_uv, v_uv, px, py, pz, nx_s, ny_s, nz_s, mel, is_male, age_years, ger_el, young_fair_w,
+      alb_r, alb_g, alb_b, rough, spec_w, cc_w, bn_x, bn_y, bn_z, mfp_r, mfp_g, mfp_b);
 }
 
 /// Local watertight red-green subdivision + anatomical adult female NAC sculpting & dedicated

@@ -55,14 +55,25 @@ inline void eval_hannah_ponytail_frame_grav(const V3& tie_pt,
   const float inv_w = smoothstep01(-0.84f, -0.30f, grav_local_dir.y);
   auto eval_c = [&](float s) noexcept -> V3 {
     const float sc = std::max(0.0f, s);
-    const float z_reach = -0.096f * (1.0f - std::exp(-2.45f * sc));
-    const float z_drape = 0.024f * smoothstep01(0.45f, 1.0f, sc) * sc;
-    const float y_lift = (arch_scale * 3.10f) * sc * std::exp(-2.55f * sc);
-    const float y_grav = -t_len * (1.30f * sc * sc / (sc + 0.32f));
+    // Gentle upper-crown arch right at the hair tie (+10..15 mm net lift), then natural
+    // C2-delayed downward gravitational cascade hugging the occiput, nape and upper back
+    // (no stiff backward flagpole!).
+    const float t_l = sc / 0.27f;
+    const float lift_shape =
+        (t_l > 0.0f) ? (std::pow(t_l, 0.42f) * std::exp(0.42f * (1.0f - t_l))) : 0.0f;
+    const float y_lift = (arch_scale * 0.371f) * lift_shape;
+    const float grav_ratio = sc / (sc + 1.0f);
+    const float grav_ramp = (sc * grav_ratio * grav_ratio) * std::sqrt(std::sqrt(grav_ratio));
+    const float y_grav = -t_len * 4.136f * grav_ramp;
+    // Compact gentle backward launch behind occiput followed by quadratic spine flow and
+    // a soft nape-hug plateau that tracks the natural occiput/nape/scapular contour.
+    const float z_launch = -0.040f * (1.0f - std::exp(-3.40f * sc));
+    const float z_flow = -0.049f * (sc * sc);
+    const float z_hug = 0.020f * smoothstep01(0.31f, 0.41f, sc);
     const float x_drape = 0.0040f * smoothstep01(0.14f, 0.70f, sc) *
                           (1.0f - 0.12f * smoothstep01(0.78f, 1.0f, sc));
-    const V3 p_up = tie_pt - tie_dir_h * (0.0024f * hs) +
-                    V3{x_drape * hs, y_lift * hs + y_grav, (z_reach + z_drape) * hs};
+    const V3 p_up = tie_pt - tie_dir_h * (0.0012f * hs) +
+                    V3{x_drape * hs, y_lift * hs + y_grav, (z_launch + z_flow + z_hug) * hs};
     if (inv_w <= 1e-4f) return p_up;
     // Cohesive single-bundle inverted drape: lift smoothly out of the tie and fall cleanly
     // off to Hannah's left (+X) side as ONE unified ponytail (zero twin-curtain split over eyes).

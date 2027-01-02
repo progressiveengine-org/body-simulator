@@ -594,7 +594,7 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
     return (b_adj[n][0] == prev) ? int32_t(b_adj[n][1]) : ((b_adj[n][1] == prev) ? int32_t(b_adj[n][0]) : -1);
   };
   for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary) project_bnd_mls(cv[i].pos, cv[i], bnd_anchor[i], 0.0095f, false);
-  for (int it = 0; it < 64; ++it) {
+  for (int it = 0; it < 72; ++it) {
     std::vector<V3> nxt(nv);
     for (size_t i = 0u; i < nv; ++i) {
       nxt[i] = cv[i].pos; if (!cv[i].is_boundary || b_adj[i].size() != 2u) continue;

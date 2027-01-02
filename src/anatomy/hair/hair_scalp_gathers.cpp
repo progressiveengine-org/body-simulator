@@ -172,9 +172,10 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
               q = q + (qp - q) * col_w;
             }
             if (u > 0.12f) {
-              q = push_outside_neck_and_thorax(*this, q, (0.0048f + 0.0008f * inv_grav_w) * h_scale);
+              q = push_outside_neck_and_thorax(*this, q, (0.0052f + 0.0008f * inv_grav_w) * h_scale);
               std::array<float, 3> qa{q.x, q.y, q.z};
-              body_mesh_col.resolve_point(qa, nullptr, nullptr, 0.0f, 0.0032f * h_scale, 0.0032f * h_scale, 0.0f, 2);
+              const float b_clr = ((u > 0.42f) ? 0.0068f : 0.0046f) * h_scale;
+              body_mesh_col.resolve_point(qa, nullptr, nullptr, 0.0f, b_clr, b_clr, 0.0f, 2);
               q = {qa[0], qa[1], qa[2]};
             }
           }

@@ -46,12 +46,7 @@ std::string resolve_render_dir() {
       return std::string(env);
     }
   }
-  const std::string primary = "/home/user/.gemini/antigravity/brain/78e8d063-fe78-4979-97cc-2bf74e2c0603/renders";
   std::error_code ec;
-  if (std::filesystem::exists("/home/user/.gemini/antigravity/brain/78e8d063-fe78-4979-97cc-2bf74e2c0603", ec)) {
-    std::filesystem::create_directories(primary, ec);
-    return primary;
-  }
   const std::string fallback = "/tmp/bs_implicit_sdf_renders";
   std::filesystem::create_directories(fallback, ec);
   return fallback;

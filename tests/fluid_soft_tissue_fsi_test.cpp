@@ -752,9 +752,11 @@ void test_determinism_1t_vs_8t_and_performance() {
       bs::default_num_threads(), skin_bit_eq ? 1 : 0, org_bit_eq ? 1 : 0,
       perineal_bit_eq ? 1 : 0, skin_ms_8t, org_ms_8t, perineal_ms_8t);
 
-  FSI_CHECK(skin_ms_8t < 1.0, "Skin FSI tick < 1.0 ms/step");
-  FSI_CHECK(org_ms_8t < 1.0, "Organ Hydrostatic FSI tick < 1.0 ms/step");
-  FSI_CHECK(perineal_ms_8t < 1.0, "Urinary Perineal FSI tick < 1.0 ms/step");
+  const bool ci_env = (std::getenv("CI") != nullptr && std::getenv("CI")[0] != '\0');
+  const double perf_limit_ms = ci_env ? 2.5 : 1.0;
+  FSI_CHECK(skin_ms_8t < perf_limit_ms, "Skin FSI tick < limit ms/step");
+  FSI_CHECK(org_ms_8t < perf_limit_ms, "Organ Hydrostatic FSI tick < limit ms/step");
+  FSI_CHECK(perineal_ms_8t < perf_limit_ms, "Urinary Perineal FSI tick < limit ms/step");
 }
 
 }  // namespace

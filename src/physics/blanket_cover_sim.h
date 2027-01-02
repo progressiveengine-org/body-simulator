@@ -541,7 +541,7 @@ inline SupineBedPoseResult pose_hannah_supine_in_bed(
   const float ty = (min_sup_y < 1e6f) ? (bed.mattress_top_y - min_sup_y) : (bed.mattress_top_y + 0.10f);
   const float tz = bed.body_center_z + p_pelv_c.x, y_mat_c = bed.mattress_top_y - ty;
   body_ant_y = std::max(body_ant_y, y_mat_c + 0.180f);
-  const float y_grip = std::clamp(body_ant_y + 0.049f - 0.006f * s + 0.002f * std::sin(kPi * s), y_mat_c + 0.216f, y_mat_c + 0.308f);
+  const float y_grip = std::clamp(body_ant_y + 0.044f - 0.006f * s + 0.002f * std::sin(kPi * s), y_mat_c + 0.216f, y_mat_c + 0.302f);
   std::array<RestHandInfo, 2> rh{inspect_rest_hand(rest_skel, 0), inspect_rest_hand(rest_skel, 1)};
   std::array<V3, 2> grip_c{V3{half_gx, y_grip, z_grip}, V3{-half_gx, y_grip, z_grip}}, tgt_wr_c{}, palm_rest_use{};
 

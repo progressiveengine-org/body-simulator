@@ -18,6 +18,7 @@
  */
 #include "anatomy/clothing/clothing_common.h"
 #include "anatomy/clothing/swimsuit_glute_fit.h"
+#include "anatomy/clothing/swimsuit_fabric_folds.h"
 
 namespace bs::anatomy::clothing_detail {
 
@@ -1075,6 +1076,7 @@ void emit_onepiece_swimsuit_impl(
 
   if (is_hannah_cut) {
     apply_hannah_swimsuit_glute_fit_and_folds(m, z_mid, h_scale, sp.min_clr);
+    apply_swimsuit_fabric_folds_generic(m, sub, z_mid, h_scale, sp.min_clr);
   } else {
     for (size_t i = 0u; i < nv; ++i) {
       const float yh = m.verts[i].base_p.y / h_scale, axh = std::fabs(m.verts[i].base_p.x) / h_scale;

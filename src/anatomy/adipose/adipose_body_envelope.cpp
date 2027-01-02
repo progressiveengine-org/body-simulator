@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "anatomy/adipose/adipose_common.h"
+#include "anatomy/adipose/hannah_torso_sculpt.h"
 
 #include "anatomy/clean_slate_3d_body_frame.h"
 #include "anatomy/envelope_atlas.h"
@@ -602,13 +603,15 @@ void refine_hannah_lower_body_and_glute_sat(
     const std::vector<float>& cuff_w,
     const std::vector<std::vector<uint32_t>>& adj,
     float st_scale,
-    std::vector<float>& extra_shadow) {
+    std::vector<float>& extra_shadow,
+    float youth_w) {
   (void)adj;
   const size_t nv = pts_sat.size();
   if (nv == 0u || nrm_sat.size() != nv || pr_clean.size() != nv || is_cuff.size() != nv ||
       cuff_w.size() != nv || extra_shadow.size() != nv) {
     return;
   }
+  apply_hannah_torso_lumbar_glute_sculpt(pts_sat, nrm_sat, pr_clean, is_cuff, st_scale, youth_w, extra_shadow);
 
   auto sqf = [](float v) noexcept -> float { return v * v; };
   const float inv_sc = 1.0f / std::max(0.5f, st_scale);

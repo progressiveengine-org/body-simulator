@@ -16,6 +16,7 @@
 
 #include "anatomy/adipose/adipose_common.h"
 #include "anatomy/adipose/adipose_geriatric_90y.h"
+#include "anatomy/adipose/hannah_torso_sculpt.h"
 
 #include "anatomy/clean_slate_3d_body.h"
 #include "anatomy/envelope_3d_field.h"
@@ -48,7 +49,8 @@ void refine_hannah_lower_body_and_glute_sat(
     const std::vector<float>& cuff_w,
     const std::vector<std::vector<uint32_t>>& adj,
     float st_scale,
-    std::vector<float>& extra_shadow);
+    std::vector<float>& extra_shadow,
+    float youth_w);
 
 // Youthful Hannah thoracic chest wall, posterior mid-back/scapula & C2 axillary contour (0 mm on males & 90y).
 void refine_hannah_thoracic_chest_wall_sat(
@@ -251,16 +253,18 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             }
             n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
             if (genome.preset_id == "hannah_moeller") {
+              const float youth_h_w = (!is_male && age_y < 55.0f) ? (1.0f - smoothstep01(26.0f, 52.0f, age_y)) : 0.0f;
               refine_hannah_upper_body_sat(
                   pts_sat, n_anthro, pr_clean, is_cuff, cuff_w, adj, st_scale, imf_shadow);
               n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
               refine_hannah_lower_body_and_glute_sat(
-                  pts_sat, n_anthro, pr_clean, is_cuff, cuff_w, adj, st_scale, imf_shadow);
+                  pts_sat, n_anthro, pr_clean, is_cuff, cuff_w, adj, st_scale, imf_shadow, youth_h_w);
               n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
-              const float youth_h_w = (!is_male && age_y < 55.0f) ? (1.0f - smoothstep01(26.0f, 52.0f, age_y)) : 0.0f;
               if (youth_h_w > 1e-4f) {
                 refine_hannah_thoracic_chest_wall_sat(
                     pts_sat, n_anthro, pr_clean, is_cuff, adj, st_scale, youth_h_w);
+                n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
+                apply_hannah_torso_chest_back_sculpt(pts_sat, n_anthro, pr_clean, is_cuff, st_scale, youth_h_w, imf_shadow);
                 n_anthro = compute_mesh_normals(pts_sat, atlas->indices);
               }
             }
