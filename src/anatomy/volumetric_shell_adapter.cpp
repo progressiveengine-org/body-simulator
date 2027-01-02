@@ -7,12 +7,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <string_view>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "anatomy/containment_audit.h"
@@ -229,7 +229,24 @@ inline StampScratch& tls_shell_stamp() {
   return s;
 }
 
+inline uint64_t hash_cell_key(int64_t k) noexcept {
+  uint64_t x = static_cast<uint64_t>(k);
+  x ^= x >> 30;
+  x *= 0xbf58476d1ce4e5b9ULL;
+  x ^= x >> 27;
+  x *= 0x94d049bb133111ebULL;
+  return x ^ (x >> 31);
+}
+
 struct ShellGrid {
+  static constexpr int64_t kEmptyCellKey = INT64_MIN;
+
+  struct CellSlot {
+    int64_t key = kEmptyCellKey;
+    uint32_t offset = 0u;
+    uint32_t count = 0u;
+  };
+
   bool present = false;
   float cell_size = 0.018f;
   V3 bmin{1e9f, 1e9f, 1e9f};
@@ -239,74 +256,161 @@ struct ShellGrid {
   int min_cz = 0;
   int max_cz = 0;
   std::vector<ShellTri> tris;
-  std::unordered_map<int64_t, std::vector<uint32_t>> cells;
+  std::vector<CellSlot> cell_table;
+  uint64_t table_mask = 0u;
+  std::vector<uint32_t> cell_tris;
+
+  const CellSlot* find_cell(int64_t key) const noexcept {
+    if (cell_table.empty()) return nullptr;
+    uint64_t slot = hash_cell_key(key) & table_mask;
+    for (;;) {
+      const auto& entry = cell_table[static_cast<size_t>(slot)];
+      if (entry.key == key) return &entry;
+      if (entry.key == kEmptyCellKey) return nullptr;
+      slot = (slot + 1u) & table_mask;
+    }
+  }
 
   void build(const ProceduralSkeleton& skel, int target_group, float h_m) {
     cell_size = h_m;
     tris.clear();
-    cells.clear();
+    cell_table.clear();
+    table_mask = 0u;
+    cell_tris.clear();
     bmin = {1e9f, 1e9f, 1e9f};
     bmax = {-1e9f, -1e9f, -1e9f};
     present = false;
 
+    struct PartSpan {
+      const ProceduralBoneMesh* pt = nullptr;
+      size_t tri_begin = 0u;
+      size_t tri_count = 0u;
+    };
+    std::vector<PartSpan> spans;
+    size_t total_raw_tris = 0u;
     for (const auto& pt : skel.parts) {
       if (skin_group_for_part(pt.name) != target_group) continue;
       if (pt.positions.empty() || pt.indices.size() < 3u) continue;
       present = true;
+      const size_t nt = pt.indices.size() / 3u;
+      spans.push_back({&pt, total_raw_tris, nt});
+      total_raw_tris += nt;
+    }
+    if (!present || total_raw_tris == 0u) {
+      min_cx = max_cx = min_cz = max_cz = 0;
+      return;
+    }
+
+    struct RawTriPrep {
+      ShellTri tri{};
+      V3 tmin{};
+      V3 tmax{};
+      int ix0 = 0, ix1 = -1, iy0 = 0, iy1 = -1, iz0 = 0, iz1 = -1;
+      uint8_t valid = 0u;
+    };
+    std::vector<RawTriPrep> prep(total_raw_tris);
+    const float inv_h = 1.0f / cell_size;
+
+    // Parallel per-triangle geometry, normal & spatial-cell-box extraction (deterministic 1T == 8T).
+    for (const auto& sp : spans) {
+      const auto& pt = *sp.pt;
       const size_t nv = pt.positions.size() / 3u;
       const bool has_n = (pt.normals.size() == pt.positions.size());
-      const float inv_h = 1.0f / cell_size;
+      bs::parallel_for_range(
+          0u, sp.tri_count,
+          [&](size_t b, size_t e) {
+            for (size_t t = b; t < e; ++t) {
+              const uint32_t i0 = pt.indices[t * 3u];
+              const uint32_t i1 = pt.indices[t * 3u + 1u];
+              const uint32_t i2 = pt.indices[t * 3u + 2u];
+              if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
 
-      for (size_t t = 0u; t + 2u < pt.indices.size(); t += 3u) {
-        const uint32_t i0 = pt.indices[t];
-        const uint32_t i1 = pt.indices[t + 1u];
-        const uint32_t i2 = pt.indices[t + 2u];
-        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+              const V3 a{pt.positions[i0 * 3u], pt.positions[i0 * 3u + 1u], pt.positions[i0 * 3u + 2u]};
+              const V3 bpt{pt.positions[i1 * 3u], pt.positions[i1 * 3u + 1u], pt.positions[i1 * 3u + 2u]};
+              const V3 c{pt.positions[i2 * 3u], pt.positions[i2 * 3u + 1u], pt.positions[i2 * 3u + 2u]};
+              if (!std::isfinite(a.x) || !std::isfinite(bpt.x) || !std::isfinite(c.x)) continue;
 
-        const V3 a{pt.positions[i0 * 3u], pt.positions[i0 * 3u + 1u], pt.positions[i0 * 3u + 2u]};
-        const V3 b{pt.positions[i1 * 3u], pt.positions[i1 * 3u + 1u], pt.positions[i1 * 3u + 2u]};
-        const V3 c{pt.positions[i2 * 3u], pt.positions[i2 * 3u + 1u], pt.positions[i2 * 3u + 2u]};
-        if (!std::isfinite(a.x) || !std::isfinite(b.x) || !std::isfinite(c.x)) continue;
+              const V3 cr = cross3(bpt - a, c - a);
+              const float area2 = len3(cr);
+              if (area2 < 1e-10f) continue;
+              const V3 fn = cr * (1.0f / area2);
 
-        const V3 cr = cross3(b - a, c - a);
-        const float area2 = len3(cr);
-        if (area2 < 1e-10f) continue;
-        const V3 fn = cr * (1.0f / area2);
+              V3 na = has_n ? norm3({pt.normals[i0 * 3u], pt.normals[i0 * 3u + 1u], pt.normals[i0 * 3u + 2u]}) : fn;
+              V3 nb = has_n ? norm3({pt.normals[i1 * 3u], pt.normals[i1 * 3u + 1u], pt.normals[i1 * 3u + 2u]}) : fn;
+              V3 nc = has_n ? norm3({pt.normals[i2 * 3u], pt.normals[i2 * 3u + 1u], pt.normals[i2 * 3u + 2u]}) : fn;
+              if (dot3(na, fn) < 0.0f) na = fn;
+              if (dot3(nb, fn) < 0.0f) nb = fn;
+              if (dot3(nc, fn) < 0.0f) nc = fn;
 
-        V3 na = has_n ? norm3({pt.normals[i0 * 3u], pt.normals[i0 * 3u + 1u], pt.normals[i0 * 3u + 2u]}) : fn;
-        V3 nb = has_n ? norm3({pt.normals[i1 * 3u], pt.normals[i1 * 3u + 1u], pt.normals[i1 * 3u + 2u]}) : fn;
-        V3 nc = has_n ? norm3({pt.normals[i2 * 3u], pt.normals[i2 * 3u + 1u], pt.normals[i2 * 3u + 2u]}) : fn;
-        if (dot3(na, fn) < 0.0f) na = fn;
-        if (dot3(nb, fn) < 0.0f) nb = fn;
-        if (dot3(nc, fn) < 0.0f) nc = fn;
-
-        const uint32_t tid = static_cast<uint32_t>(tris.size());
-        tris.push_back({a, b, c, na, nb, nc, fn});
-
-        const V3 tmin{std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z})};
-        const V3 tmax{std::max({a.x, b.x, c.x}), std::max({a.y, b.y, c.y}), std::max({a.z, b.z, c.z})};
-        bmin = {std::min(bmin.x, tmin.x), std::min(bmin.y, tmin.y), std::min(bmin.z, tmin.z)};
-        bmax = {std::max(bmax.x, tmax.x), std::max(bmax.y, tmax.y), std::max(bmax.z, tmax.z)};
-
-        const int ix0 = static_cast<int>(std::floor(tmin.x * inv_h));
-        const int ix1 = static_cast<int>(std::floor(tmax.x * inv_h));
-        const int iy0 = static_cast<int>(std::floor(tmin.y * inv_h));
-        const int iy1 = static_cast<int>(std::floor(tmax.y * inv_h));
-        const int iz0 = static_cast<int>(std::floor(tmin.z * inv_h));
-        const int iz1 = static_cast<int>(std::floor(tmax.z * inv_h));
-        for (int ix = ix0; ix <= ix1; ++ix) {
-          for (int iy = iy0; iy <= iy1; ++iy) {
-            for (int iz = iz0; iz <= iz1; ++iz) {
-              cells[cell_key(ix, iy, iz)].push_back(tid);
+              RawTriPrep rec{};
+              rec.tri = {a, bpt, c, na, nb, nc, fn};
+              rec.tmin = {std::min({a.x, bpt.x, c.x}), std::min({a.y, bpt.y, c.y}), std::min({a.z, bpt.z, c.z})};
+              rec.tmax = {std::max({a.x, bpt.x, c.x}), std::max({a.y, bpt.y, c.y}), std::max({a.z, bpt.z, c.z})};
+              rec.ix0 = static_cast<int>(std::floor(rec.tmin.x * inv_h));
+              rec.ix1 = static_cast<int>(std::floor(rec.tmax.x * inv_h));
+              rec.iy0 = static_cast<int>(std::floor(rec.tmin.y * inv_h));
+              rec.iy1 = static_cast<int>(std::floor(rec.tmax.y * inv_h));
+              rec.iz0 = static_cast<int>(std::floor(rec.tmin.z * inv_h));
+              rec.iz1 = static_cast<int>(std::floor(rec.tmax.z * inv_h));
+              rec.valid = 1u;
+              prep[sp.tri_begin + t] = rec;
             }
+          },
+          512u);
+    }
+
+    // Deterministic compaction & flat CSR spatial-hash table build (ascending tid order guaranteed).
+    tris.reserve(total_raw_tris);
+    std::vector<std::pair<int64_t, uint32_t>> entries;
+    entries.reserve(total_raw_tris * 4u);
+    for (const auto& rec : prep) {
+      if (!rec.valid) continue;
+      const uint32_t tid = static_cast<uint32_t>(tris.size());
+      tris.push_back(rec.tri);
+      bmin = {std::min(bmin.x, rec.tmin.x), std::min(bmin.y, rec.tmin.y), std::min(bmin.z, rec.tmin.z)};
+      bmax = {std::max(bmax.x, rec.tmax.x), std::max(bmax.y, rec.tmax.y), std::max(bmax.z, rec.tmax.z)};
+      for (int ix = rec.ix0; ix <= rec.ix1; ++ix) {
+        for (int iy = rec.iy0; iy <= rec.iy1; ++iy) {
+          for (int iz = rec.iz0; iz <= rec.iz1; ++iz) {
+            entries.emplace_back(cell_key(ix, iy, iz), tid);
           }
         }
       }
     }
-    min_cx = present ? static_cast<int>(std::floor(bmin.x / cell_size)) - 1 : 0;
-    max_cx = present ? static_cast<int>(std::floor(bmax.x / cell_size)) + 1 : 0;
-    min_cz = present ? static_cast<int>(std::floor(bmin.z / cell_size)) - 1 : 0;
-    max_cz = present ? static_cast<int>(std::floor(bmax.z / cell_size)) + 1 : 0;
+
+    if (!entries.empty()) {
+      std::sort(entries.begin(), entries.end());
+      size_t unique_cells = 1u;
+      for (size_t i = 1u; i < entries.size(); ++i) {
+        if (entries[i].first != entries[i - 1u].first) ++unique_cells;
+      }
+      size_t cap = 64u;
+      while (cap < unique_cells * 2u + 16u) cap <<= 1u;
+      cell_table.assign(cap, CellSlot{});
+      table_mask = static_cast<uint64_t>(cap - 1u);
+      cell_tris.resize(entries.size());
+
+      size_t i = 0u;
+      while (i < entries.size()) {
+        const int64_t key = entries[i].first;
+        const uint32_t off = static_cast<uint32_t>(i);
+        while (i < entries.size() && entries[i].first == key) {
+          cell_tris[i] = entries[i].second;
+          ++i;
+        }
+        const uint32_t cnt = static_cast<uint32_t>(i) - off;
+        uint64_t slot = hash_cell_key(key) & table_mask;
+        while (cell_table[static_cast<size_t>(slot)].key != kEmptyCellKey) {
+          slot = (slot + 1u) & table_mask;
+        }
+        cell_table[static_cast<size_t>(slot)] = {key, off, cnt};
+      }
+    }
+
+    min_cx = !tris.empty() ? static_cast<int>(std::floor(bmin.x / cell_size)) - 1 : 0;
+    max_cx = !tris.empty() ? static_cast<int>(std::floor(bmax.x / cell_size)) + 1 : 0;
+    min_cz = !tris.empty() ? static_cast<int>(std::floor(bmin.z / cell_size)) - 1 : 0;
+    max_cz = !tris.empty() ? static_cast<int>(std::floor(bmax.z / cell_size)) + 1 : 0;
   }
 
   struct Hit {
@@ -341,9 +445,11 @@ struct ShellGrid {
     for (int c = c_begin; (c_step > 0) ? (c <= c_end) : (c >= c_end); c += c_step) {
       const int ix = along_x ? c : cx0;
       const int iz = along_x ? cz0 : c;
-      const auto it = cells.find(cell_key(ix, cy, iz));
-      if (it == cells.end()) continue;
-      for (uint32_t tid : it->second) {
+      const CellSlot* slot = find_cell(cell_key(ix, cy, iz));
+      if (!slot) continue;
+      const uint32_t end_off = slot->offset + slot->count;
+      for (uint32_t ci = slot->offset; ci < end_off; ++ci) {
+        const uint32_t tid = cell_tris[ci];
         if (stamp[tid] == tag) continue;
         stamp[tid] = tag;
         const auto& tr = tris[tid];
@@ -412,9 +518,11 @@ struct ShellGrid {
           for (int dy = -ring; dy <= ring; ++dy) {
             for (int dz = -ring; dz <= ring; ++dz) {
               if (ring > 1 && std::abs(dx) < ring && std::abs(dy) < ring && std::abs(dz) < ring) continue;
-              const auto it = cells.find(cell_key(cx + dx, cy + dy, cz + dz));
-              if (it == cells.end()) continue;
-              for (uint32_t tid : it->second) {
+              const CellSlot* slot = find_cell(cell_key(cx + dx, cy + dy, cz + dz));
+              if (!slot) continue;
+              const uint32_t end_off = slot->offset + slot->count;
+              for (uint32_t ci = slot->offset; ci < end_off; ++ci) {
+                const uint32_t tid = cell_tris[ci];
                 if (stamp[tid] == tag) continue;
                 stamp[tid] = tag;
                 const auto& tr = tris[tid];
@@ -471,13 +579,36 @@ struct CavityCenterline {
   void build(const ProceduralSkeleton& skel) {
     y_min = 1e9f;
     y_max = -1e9f;
+    std::vector<const ProceduralBoneMesh*> skin_parts;
     for (const auto& pt : skel.parts) {
-      if (skin_group_for_part(pt.name) < 0) continue;
-      for (size_t i = 1u; i < pt.positions.size(); i += 3u) {
-        const float y = pt.positions[i];
-        if (!std::isfinite(y)) continue;
-        y_min = std::min(y_min, y);
-        y_max = std::max(y_max, y);
+      if (skin_group_for_part(pt.name) < 0 || pt.positions.empty()) continue;
+      skin_parts.push_back(&pt);
+    }
+    constexpr size_t kBlock = 2048u;
+    for (const auto* pt : skin_parts) {
+      const size_t nv = pt->positions.size() / 3u;
+      const size_t nb = (nv + kBlock - 1u) / kBlock;
+      std::vector<float> blk_min(nb, 1e9f);
+      std::vector<float> blk_max(nb, -1e9f);
+      bs::parallel_for(
+          0u, nb,
+          [&](size_t blk) {
+            const size_t b = blk * kBlock;
+            const size_t e = std::min(nv, b + kBlock);
+            float lmin = 1e9f, lmax = -1e9f;
+            for (size_t i = b; i < e; ++i) {
+              const float y = pt->positions[i * 3u + 1u];
+              if (!std::isfinite(y)) continue;
+              if (y < lmin) lmin = y;
+              if (y > lmax) lmax = y;
+            }
+            blk_min[blk] = lmin;
+            blk_max[blk] = lmax;
+          },
+          1u);
+      for (size_t blk = 0u; blk < nb; ++blk) {
+        y_min = std::min(y_min, blk_min[blk]);
+        y_max = std::max(y_max, blk_max[blk]);
       }
     }
     if (y_max <= y_min + 1e-3f) {
@@ -487,21 +618,43 @@ struct CavityCenterline {
     }
     std::array<double, kSlices> sx{}, sy{}, sz{};
     std::array<size_t, kSlices> cnt{};
-    for (const auto& pt : skel.parts) {
-      if (skin_group_for_part(pt.name) < 0) continue;
-      const size_t nv = pt.positions.size() / 3u;
-      for (size_t i = 0u; i < nv; ++i) {
-        const float px = pt.positions[i * 3u];
-        const float py = pt.positions[i * 3u + 1u];
-        const float pz = pt.positions[i * 3u + 2u];
-        if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) continue;
-        const size_t b = static_cast<size_t>(std::clamp(
-            static_cast<int>(((py - y_min) / (y_max - y_min)) * static_cast<float>(kSlices)),
-            0, static_cast<int>(kSlices) - 1));
-        sx[b] += static_cast<double>(px);
-        sy[b] += static_cast<double>(py);
-        sz[b] += static_cast<double>(pz);
-        ++cnt[b];
+    const float inv_span = static_cast<float>(kSlices) / (y_max - y_min);
+    struct SliceBlock {
+      std::array<double, kSlices> sx{}, sy{}, sz{};
+      std::array<size_t, kSlices> cnt{};
+    };
+    for (const auto* pt : skin_parts) {
+      const size_t nv = pt->positions.size() / 3u;
+      const size_t nb = (nv + kBlock - 1u) / kBlock;
+      std::vector<SliceBlock> blocks(nb);
+      bs::parallel_for(
+          0u, nb,
+          [&](size_t blk) {
+            const size_t b = blk * kBlock;
+            const size_t e = std::min(nv, b + kBlock);
+            auto& acc = blocks[blk];
+            for (size_t i = b; i < e; ++i) {
+              const float px = pt->positions[i * 3u];
+              const float py = pt->positions[i * 3u + 1u];
+              const float pz = pt->positions[i * 3u + 2u];
+              if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) continue;
+              const size_t sl = static_cast<size_t>(std::clamp(
+                  static_cast<int>((py - y_min) * inv_span), 0, static_cast<int>(kSlices) - 1));
+              acc.sx[sl] += static_cast<double>(px);
+              acc.sy[sl] += static_cast<double>(py);
+              acc.sz[sl] += static_cast<double>(pz);
+              ++acc.cnt[sl];
+            }
+          },
+          1u);
+      // Fixed-block sequential reduction guarantees 100% bit-exact 1T == 8T centerline!
+      for (const auto& acc : blocks) {
+        for (size_t sl = 0u; sl < kSlices; ++sl) {
+          sx[sl] += acc.sx[sl];
+          sy[sl] += acc.sy[sl];
+          sz[sl] += acc.sz[sl];
+          cnt[sl] += acc.cnt[sl];
+        }
       }
     }
     for (size_t b = 0u; b < kSlices; ++b) {
@@ -538,16 +691,12 @@ struct ShellUnionIndex {
     global_bmin = {1e9f, 1e9f, 1e9f};
     global_bmax = {-1e9f, -1e9f, -1e9f};
     const float cell_h[4] = {0.018f, 0.014f, 0.012f, 0.012f};
-    bs::parallel_for(
-        0u, 5u,
-        [&](size_t task) {
-          if (task < 4u) {
-            groups[task].build(skel, static_cast<int>(task), cell_h[task]);
-          } else {
-            centerline.build(skel);
-          }
-        },
-        1u);
+    // Build each skin group sequentially at the outer level so inner per-triangle bs::parallel_for_range
+    // saturates all worker threads across large torso/limb & head shells with zero idle tail imbalance!
+    for (int g = 0; g < 4; ++g) {
+      groups[static_cast<size_t>(g)].build(skel, g, cell_h[g]);
+    }
+    centerline.build(skel);
     for (int g = 0; g < 4; ++g) {
       const auto& gr = groups[static_cast<size_t>(g)];
       if (gr.present) {
@@ -625,35 +774,87 @@ struct ShellUnionIndex {
 
 void recompute_smooth_normals(ProceduralBoneMesh& part) {
   const size_t nv = part.positions.size() / 3u;
-  if (nv < 3u || part.indices.size() < 3u) return;
+  const size_t nt = part.indices.size() / 3u;
+  if (nv < 3u || nt == 0u) return;
   part.normals.assign(nv * 3u, 0.0f);
-  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
-    const uint32_t ia = part.indices[t];
-    const uint32_t ib = part.indices[t + 1u];
-    const uint32_t ic = part.indices[t + 2u];
-    if (ia >= nv || ib >= nv || ic >= nv) continue;
-    const V3 a{part.positions[ia * 3u], part.positions[ia * 3u + 1u], part.positions[ia * 3u + 2u]};
-    const V3 b{part.positions[ib * 3u], part.positions[ib * 3u + 1u], part.positions[ib * 3u + 2u]};
-    const V3 c{part.positions[ic * 3u], part.positions[ic * 3u + 1u], part.positions[ic * 3u + 2u]};
-    const V3 fn = cross3(b - a, c - a);
-    for (uint32_t idx : {ia, ib, ic}) {
-      part.normals[idx * 3u] += fn.x;
-      part.normals[idx * 3u + 1u] += fn.y;
-      part.normals[idx * 3u + 2u] += fn.z;
+
+  if (nt < 1024u) {
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t ia = part.indices[t * 3u];
+      const uint32_t ib = part.indices[t * 3u + 1u];
+      const uint32_t ic = part.indices[t * 3u + 2u];
+      if (ia >= nv || ib >= nv || ic >= nv) continue;
+      const V3 a{part.positions[ia * 3u], part.positions[ia * 3u + 1u], part.positions[ia * 3u + 2u]};
+      const V3 b{part.positions[ib * 3u], part.positions[ib * 3u + 1u], part.positions[ib * 3u + 2u]};
+      const V3 c{part.positions[ic * 3u], part.positions[ic * 3u + 1u], part.positions[ic * 3u + 2u]};
+      const V3 fn = cross3(b - a, c - a);
+      for (uint32_t idx : {ia, ib, ic}) {
+        part.normals[idx * 3u] += fn.x;
+        part.normals[idx * 3u + 1u] += fn.y;
+        part.normals[idx * 3u + 2u] += fn.z;
+      }
     }
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 u = norm3({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
+      part.normals[i * 3u] = u.x;
+      part.normals[i * 3u + 1u] = u.y;
+      part.normals[i * 3u + 2u] = u.z;
+    }
+    return;
   }
+
+  // Parallel face-normal evaluation + deterministic ascending-triangle vertex gather (bit-exact 1T == 8T).
+  std::vector<V3> tri_fn(nt);
+  bs::parallel_for_range(
+      0u, nt,
+      [&](size_t b, size_t e) {
+        for (size_t t = b; t < e; ++t) {
+          const uint32_t ia = part.indices[t * 3u];
+          const uint32_t ib = part.indices[t * 3u + 1u];
+          const uint32_t ic = part.indices[t * 3u + 2u];
+          if (ia >= nv || ib >= nv || ic >= nv) continue;
+          const V3 a{part.positions[ia * 3u], part.positions[ia * 3u + 1u], part.positions[ia * 3u + 2u]};
+          const V3 bpt{part.positions[ib * 3u], part.positions[ib * 3u + 1u], part.positions[ib * 3u + 2u]};
+          const V3 c{part.positions[ic * 3u], part.positions[ic * 3u + 1u], part.positions[ic * 3u + 2u]};
+          tri_fn[t] = cross3(bpt - a, c - a);
+        }
+      },
+      512u);
+
+  std::vector<uint32_t> v_off(nv + 1u, 0u);
+  for (size_t t = 0u; t < nt; ++t) {
+    const uint32_t ia = part.indices[t * 3u], ib = part.indices[t * 3u + 1u], ic = part.indices[t * 3u + 2u];
+    if (ia >= nv || ib >= nv || ic >= nv) continue;
+    ++v_off[ia + 1u];
+    ++v_off[ib + 1u];
+    ++v_off[ic + 1u];
+  }
+  for (size_t i = 0u; i < nv; ++i) v_off[i + 1u] += v_off[i];
+  std::vector<uint32_t> v_tris(v_off[nv]);
+  std::vector<uint32_t> cur(v_off.begin(), v_off.begin() + static_cast<std::ptrdiff_t>(nv));
+  for (size_t t = 0u; t < nt; ++t) {
+    const uint32_t ia = part.indices[t * 3u], ib = part.indices[t * 3u + 1u], ic = part.indices[t * 3u + 2u];
+    if (ia >= nv || ib >= nv || ic >= nv) continue;
+    const uint32_t tid = static_cast<uint32_t>(t);
+    v_tris[cur[ia]++] = tid;
+    v_tris[cur[ib]++] = tid;
+    v_tris[cur[ic]++] = tid;
+  }
+
   bs::parallel_for_range(
       0u, nv,
       [&](size_t b, size_t e) {
         for (size_t i = b; i < e; ++i) {
-          const V3 n{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]};
-          const V3 u = norm3(n);
+          V3 acc{0.0f, 0.0f, 0.0f};
+          const uint32_t t0 = v_off[i], t1 = v_off[i + 1u];
+          for (uint32_t k = t0; k < t1; ++k) acc = acc + tri_fn[v_tris[k]];
+          const V3 u = norm3(acc);
           part.normals[i * 3u] = u.x;
           part.normals[i * 3u + 1u] = u.y;
           part.normals[i * 3u + 2u] = u.z;
         }
       },
-      2048u);
+      1024u);
 }
 
 bool select_tier_clearance(
@@ -748,177 +949,146 @@ void build_part_adjacency(const ProceduralBoneMesh& part, FlatAdjacency& adj) {
 /// then applies physiologically bounded isotropic compression (`scale >= min_organ_scale`) if bilateral
 /// cavity walls pinch the organ, keeping authentic organ volume and morphology before local fairing!
 float pack_visceral_organ_into_cavity(
-    ProceduralBoneMesh& part,
-    const ShellUnionIndex& shell,
-    float target_clr_m,
-    float min_organ_scale,
-    float max_shift_m) {
+    ProceduralBoneMesh& part, const ShellUnionIndex& shell,
+    float target_clr_m, float min_organ_scale, float max_shift_m) {
   const size_t nv = part.positions.size() / 3u;
   if (nv == 0u) return 0.0f;
 
-  V3 centroid{0.0f, 0.0f, 0.0f};
+  // Deterministic fixed-block parallel centroid reduction (bit-exact 1T == 8T).
+  constexpr size_t kCenBlock = 1024u;
+  const size_t n_cblk = (nv + kCenBlock - 1u) / kCenBlock;
+  struct CenBlk { double x = 0.0, y = 0.0, z = 0.0; size_t cnt = 0u; };
+  std::vector<CenBlk> cblks(n_cblk);
+  bs::parallel_for(0u, n_cblk, [&](size_t blk) {
+    const size_t b = blk * kCenBlock, e = std::min(nv, b + kCenBlock);
+    CenBlk acc{};
+    for (size_t i = b; i < e; ++i) {
+      const float x = part.positions[i * 3u], y = part.positions[i * 3u + 1u], z = part.positions[i * 3u + 2u];
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+      acc.x += x; acc.y += y; acc.z += z; ++acc.cnt;
+    }
+    cblks[blk] = acc;
+  }, 1u);
+  double cx = 0.0, cy = 0.0, cz = 0.0;
   size_t finite_cnt = 0u;
-  for (size_t i = 0u; i < nv; ++i) {
-    const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-    centroid = centroid + p;
-    ++finite_cnt;
-  }
+  for (const auto& cb : cblks) { cx += cb.x; cy += cb.y; cz += cb.z; finite_cnt += cb.cnt; }
   if (finite_cnt == 0u) return 0.0f;
-  centroid = centroid * (1.0f / static_cast<float>(finite_cnt));
+  const double inv_cnt = 1.0 / static_cast<double>(finite_cnt);
+  V3 centroid{static_cast<float>(cx * inv_cnt), static_cast<float>(cy * inv_cnt), static_cast<float>(cz * inv_cnt)};
 
   // Pass 1: Sample organ vertices in parallel and reduce deterministically in original index order
   const size_t stride = (nv > 1500u) ? 2u : 1u;
   const size_t n_samples = (nv + stride - 1u) / stride;
-  struct OrganSample {
-    V3 push_vec{};
-    float viol = 0.0f;
-    float rad = 0.0f;
-    uint8_t is_viol = 0u;
-  };
+  struct OrganSample { V3 push_vec{}; float viol = 0.0f, rad = 0.0f; uint8_t is_viol = 0u; };
   std::vector<OrganSample> samples(n_samples);
-  bs::parallel_for_range(
-      0u, n_samples,
-      [&](size_t sb, size_t se) {
-        for (size_t s = sb; s < se; ++s) {
-          const size_t i = s * stride;
-          const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-          if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-          OrganSample rec{};
-          rec.rad = len3(p - centroid);
-          const auto hit = shell.query_union(p);
-          if (hit.found) {
-            const float viol = hit.signed_dist_m + target_clr_m;
-            if (viol > 0.0f) {
-              rec.push_vec = hit.skin_normal * (-viol);
-              rec.viol = viol;
-              rec.is_viol = 1u;
-            }
-          }
-          samples[s] = rec;
-        }
-      },
-      64u);
+  bs::parallel_for_range(0u, n_samples, [&](size_t sb, size_t se) {
+    for (size_t s = sb; s < se; ++s) {
+      const size_t i = s * stride;
+      const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+      OrganSample rec{};
+      rec.rad = len3(p - centroid);
+      const auto hit = shell.query_union(p);
+      if (hit.found) {
+        const float viol = hit.signed_dist_m + target_clr_m;
+        if (viol > 0.0f) { rec.push_vec = hit.skin_normal * (-viol); rec.viol = viol; rec.is_viol = 1u; }
+      }
+      samples[s] = rec;
+    }
+  }, 64u);
 
   V3 push_sum{0.0f, 0.0f, 0.0f};
-  float max_viol = 0.0f;
+  float max_viol = 0.0f, max_rad = 1e-4f;
   size_t viol_cnt = 0u;
-  float max_rad = 1e-4f;
   for (const auto& rec : samples) {
     if (rec.rad > max_rad) max_rad = rec.rad;
-    if (rec.is_viol) {
-      push_sum = push_sum + rec.push_vec;
-      if (rec.viol > max_viol) max_viol = rec.viol;
-      ++viol_cnt;
-    }
+    if (rec.is_viol) { push_sum = push_sum + rec.push_vec; max_viol = std::max(max_viol, rec.viol); ++viol_cnt; }
   }
   if (viol_cnt == 0u) return 0.0f;
 
   float peak_applied = 0.0f;
+  constexpr size_t kSmpBlock = 256u;
+  const size_t n_sblk = (n_samples + kSmpBlock - 1u) / kSmpBlock;
 
-  // Step 1A: Coherent rigid shift inward away from contacting wall!
-  // Compute directional headroom ONLY against surfaces opposing `push_dir` (`dot(skin_normal, push_dir) > 0.15`)
-  // so vertices moving parallel to or AWAY from a nearby wall never falsely clamp rigid cavity centering!
+  // Step 1A: Coherent rigid shift inward away from contacting wall (lock-free fixed-block reduction)!
   const V3 mean_push = push_sum * (1.0f / static_cast<float>(viol_cnt));
   const float push_len = len3(mean_push);
   if (push_len > 1e-4f) {
     const V3 push_dir = mean_push * (1.0f / push_len);
+    std::vector<float> lead_blks(n_sblk, 999.0f);
+    bs::parallel_for(0u, n_sblk, [&](size_t blk) {
+      const size_t sb = blk * kSmpBlock, se = std::min(n_samples, sb + kSmpBlock);
+      float loc_min = 999.0f;
+      for (size_t s = sb; s < se; ++s) {
+        const size_t i = s * stride;
+        const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+        if (dot3(p - centroid, push_dir) <= 0.10f * max_rad) continue;
+        const auto hit = shell.query_union(p);
+        if (!hit.found) continue;
+        const float margin = -(hit.signed_dist_m + target_clr_m);
+        if (hit.has_surface) {
+          const float opp_cos = dot3(hit.skin_normal, push_dir);
+          if (opp_cos <= 0.15f) continue;
+          loc_min = std::min(loc_min, margin / opp_cos);
+        } else {
+          loc_min = std::min(loc_min, margin);
+        }
+      }
+      lead_blks[blk] = loc_min;
+    }, 1u);
     float min_lead_dist = 999.0f;
-    std::mutex lead_mtx;
-    bs::parallel_for_range(
-        0u, n_samples,
-        [&](size_t sb, size_t se) {
-          float loc_min = 999.0f;
-          for (size_t s = sb; s < se; ++s) {
-            const size_t i = s * stride;
-            const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-            if (dot3(p - centroid, push_dir) <= 0.10f * max_rad) continue;
-            const auto hit = shell.query_union(p);
-            if (!hit.found) continue;
-            if (hit.has_surface) {
-              const float opp_cos = dot3(hit.skin_normal, push_dir);
-              if (opp_cos <= 0.15f) continue;  // Moving away from or tangent to this wall
-              const float margin = -(hit.signed_dist_m + target_clr_m);
-              loc_min = std::min(loc_min, margin / opp_cos);
-            } else {
-              const float margin = -(hit.signed_dist_m + target_clr_m);
-              loc_min = std::min(loc_min, margin);
-            }
-          }
-          if (loc_min < 999.0f) {
-            std::lock_guard<std::mutex> lk(lead_mtx);
-            min_lead_dist = std::min(min_lead_dist, loc_min);
-          }
-        },
-        64u);
+    for (float v : lead_blks) min_lead_dist = std::min(min_lead_dist, v);
     const float headroom = (min_lead_dist > 900.0f) ? (max_viol * 1.05f) : std::max(0.0f, min_lead_dist * 0.90f);
     const float shift_mag = std::min({max_viol * 1.02f, headroom, max_shift_m * 0.90f});
     if (shift_mag > 1e-4f) {
       const V3 shift = push_dir * shift_mag;
-      bs::parallel_for_range(
-          0u, nv,
-          [&](size_t b, size_t e) {
-            for (size_t i = b; i < e; ++i) {
-              part.positions[i * 3u] += shift.x;
-              part.positions[i * 3u + 1u] += shift.y;
-              part.positions[i * 3u + 2u] += shift.z;
-            }
-          },
-          2048u);
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          part.positions[i * 3u] += shift.x; part.positions[i * 3u + 1u] += shift.y; part.positions[i * 3u + 2u] += shift.z;
+        }
+      }, 2048u);
       centroid = centroid + shift;
       peak_applied = std::max(peak_applied, shift_mag);
     }
   }
 
   // Step 1B: Re-check if bilateral cavity walls still pinch; apply physiologically bounded scale around centroid
+  std::vector<float> pv_blks(n_sblk, 0.0f);
+  bs::parallel_for(0u, n_sblk, [&](size_t blk) {
+    const size_t sb = blk * kSmpBlock, se = std::min(n_samples, sb + kSmpBlock);
+    float loc_max = 0.0f;
+    for (size_t s = sb; s < se; ++s) {
+      const size_t i = s * stride;
+      const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+      const auto hit = shell.query_union(p);
+      if (hit.found) loc_max = std::max(loc_max, hit.signed_dist_m + target_clr_m);
+    }
+    pv_blks[blk] = loc_max;
+  }, 1u);
   float post_viol = 0.0f;
-  std::mutex pv_mtx;
-  bs::parallel_for_range(
-      0u, n_samples,
-      [&](size_t sb, size_t se) {
-        float loc_max = 0.0f;
-        for (size_t s = sb; s < se; ++s) {
-          const size_t i = s * stride;
-          const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-          if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-          const auto hit = shell.query_union(p);
-          if (hit.found) {
-            loc_max = std::max(loc_max, hit.signed_dist_m + target_clr_m);
-          }
-        }
-        if (loc_max > 0.0f) {
-          std::lock_guard<std::mutex> lk(pv_mtx);
-          post_viol = std::max(post_viol, loc_max);
-        }
-      },
-      64u);
+  for (float v : pv_blks) post_viol = std::max(post_viol, v);
   if (post_viol > 0.0005f && max_rad > 0.005f) {
     const float req_scale = std::clamp(1.0f - (post_viol / max_rad), std::clamp(min_organ_scale, 0.65f, 1.0f), 1.0f);
     if (req_scale < 0.999f) {
-      std::mutex pk_mtx;
-      bs::parallel_for_range(
-          0u, nv,
-          [&](size_t b, size_t e) {
-            float loc_pk = 0.0f;
-            for (size_t i = b; i < e; ++i) {
-              const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-              const V3 np = centroid + (p - centroid) * req_scale;
-              const float d = len3(np - p);
-              if (d > loc_pk) loc_pk = d;
-              part.positions[i * 3u] = np.x;
-              part.positions[i * 3u + 1u] = np.y;
-              part.positions[i * 3u + 2u] = np.z;
-            }
-            if (loc_pk > 0.0f) {
-              std::lock_guard<std::mutex> lk(pk_mtx);
-              if (loc_pk > peak_applied) peak_applied = loc_pk;
-            }
-          },
-          2048u);
+      constexpr size_t kScaleBlk = 2048u;
+      const size_t n_pk = (nv + kScaleBlk - 1u) / kScaleBlk;
+      std::vector<float> pk_blks(n_pk, 0.0f);
+      bs::parallel_for(0u, n_pk, [&](size_t blk) {
+        const size_t b = blk * kScaleBlk, e = std::min(nv, b + kScaleBlk);
+        float loc_pk = 0.0f;
+        for (size_t i = b; i < e; ++i) {
+          const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+          const V3 np = centroid + (p - centroid) * req_scale;
+          loc_pk = std::max(loc_pk, len3(np - p));
+          part.positions[i * 3u] = np.x; part.positions[i * 3u + 1u] = np.y; part.positions[i * 3u + 2u] = np.z;
+        }
+        pk_blks[blk] = loc_pk;
+      }, 1u);
+      for (float v : pk_blks) peak_applied = std::max(peak_applied, v);
     }
   }
-
   return peak_applied;
 }
 
@@ -1006,12 +1176,11 @@ PartAdaptStats adapt_one_part(
     build_part_adjacency(part, adj);
   }
 
-  std::vector<V3> delta;
+  std::vector<V3> delta, nxt;
   std::vector<uint8_t> has_viol;
-  std::vector<V3> nxt;
-  if (!adj.empty() && smooth_passes > 0) {
-    nxt.resize(nv);
-  }
+  std::vector<uint8_t> active_query(nv, 1u);
+  std::vector<uint8_t> ever_moved(nv, kind == AnatomicalLayerKind::Organ ? 1u : 0u);
+  if (!adj.empty() && smooth_passes > 0) nxt.resize(nv);
 
   bool broke_clean = false;
   for (int iter = 0; iter < outer_iters; ++iter) {
@@ -1024,127 +1193,100 @@ PartAdaptStats adapt_one_part(
       delta.assign(nv, {0.0f, 0.0f, 0.0f});
       has_viol.assign(nv, 0u);
       std::atomic<bool> iter_any{false};
-      bs::parallel_for_range(
-          0u, nv,
-          [&](size_t b, size_t e) {
-            bool loc_any = false;
-            for (size_t i = b; i < e; ++i) {
-              const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-              if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
-              const auto h = shell.query_union(p);
-              if (!h.found) continue;
-              const float viol = h.signed_dist_m + target_clr_m;
-              if (viol > 0.0f) {
-                // Slight +6% safety headroom ensures harmonic smoothing never lets the crest drift back outside
-                const float push_m = std::min(viol * 1.06f, max_shift_m);
-                delta[i] = h.skin_normal * (-push_m);
-                has_viol[i] = 1u;
-                loc_any = true;
-              }
-            }
-            if (loc_any) iter_any.store(true, std::memory_order_relaxed);
-          },
-          64u);
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        bool loc_any = false;
+        for (size_t i = b; i < e; ++i) {
+          if (!active_query[i]) continue;  // Exact skip: vertex unchanged since passing viol <= 0
+          const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+          if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+          const auto h = shell.query_union(p);
+          if (!h.found) continue;
+          const float viol = h.signed_dist_m + target_clr_m;
+          if (viol > 0.0f) {
+            const float push_m = std::min(viol * 1.06f, max_shift_m);
+            delta[i] = h.skin_normal * (-push_m);
+            has_viol[i] = 1u;
+            loc_any = true;
+          }
+        }
+        if (loc_any) iter_any.store(true, std::memory_order_relaxed);
+      }, 64u);
       any_viol = iter_any.load(std::memory_order_relaxed);
     }
-    if (!any_viol) {
-      broke_clean = true;
-      break;
-    }
+    if (!any_viol) { broke_clean = true; break; }
 
     // Inward-dominant harmonic fairing spreads transition smoothly over neighbors without losing clearance!
     if (!adj.empty() && smooth_passes > 0) {
       for (int sp = 0; sp < smooth_passes; ++sp) {
-        bs::parallel_for_range(
-            0u, nv,
-            [&](size_t b, size_t e) {
-              for (size_t i = b; i < e; ++i) {
-                const uint32_t nb0 = adj.offsets[i];
-                const uint32_t nb1 = adj.offsets[i + 1u];
-                if (nb0 == nb1) {
-                  nxt[i] = delta[i];
-                  continue;
-                }
-                V3 avg = delta[i];
-                for (uint32_t k = nb0; k < nb1; ++k) avg = avg + delta[adj.neighbors[k]];
-                avg = avg * (1.0f / static_cast<float>((nb1 - nb0) + 1u));
-                if (has_viol[i]) {
-                  // Keep full required inward magnitude on violating vertices while aligning direction smoothly
-                  nxt[i] = (len2_3(avg) > len2_3(delta[i])) ? avg : (delta[i] * 0.88f + avg * 0.12f);
-                } else {
-                  nxt[i] = delta[i] * 0.35f + avg * 0.65f;
-                }
-              }
-            },
-            512u);
+        bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+          for (size_t i = b; i < e; ++i) {
+            const uint32_t nb0 = adj.offsets[i], nb1 = adj.offsets[i + 1u];
+            if (nb0 == nb1) { nxt[i] = delta[i]; continue; }
+            V3 avg = delta[i];
+            for (uint32_t k = nb0; k < nb1; ++k) avg = avg + delta[adj.neighbors[k]];
+            avg = avg * (1.0f / static_cast<float>((nb1 - nb0) + 1u));
+            if (has_viol[i]) {
+              nxt[i] = (len2_3(avg) > len2_3(delta[i])) ? avg : (delta[i] * 0.88f + avg * 0.12f);
+            } else {
+              nxt[i] = delta[i] * 0.35f + avg * 0.65f;
+            }
+          }
+        }, 512u);
         delta.swap(nxt);
       }
     }
 
-    bs::parallel_for_range(
-        0u, nv,
-        [&](size_t b, size_t e) {
-          for (size_t i = b; i < e; ++i) {
-            const V3 cur{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-            V3 cand = cur + delta[i];
-            // Enforce cumulative per-vertex retraction cap relative to original rest pose
-            const V3 total_d = cand - orig_pos[i];
-            const float td_len = len3(total_d);
-            if (td_len > max_shift_m && td_len > 1e-8f) {
-              cand = orig_pos[i] + total_d * (max_shift_m / td_len);
-            }
-            if (std::isfinite(cand.x) && std::isfinite(cand.y) && std::isfinite(cand.z)) {
-              part.positions[i * 3u] = cand.x;
-              part.positions[i * 3u + 1u] = cand.y;
-              part.positions[i * 3u + 2u] = cand.z;
-            }
-          }
-        },
-        1024u);
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        if (len2_3(delta[i]) == 0.0f) { active_query[i] = 0u; continue; }
+        const V3 cur{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+        V3 cand = cur + delta[i];
+        const V3 total_d = cand - orig_pos[i];
+        const float td_len = len3(total_d);
+        if (td_len > max_shift_m && td_len > 1e-8f) cand = orig_pos[i] + total_d * (max_shift_m / td_len);
+        if (std::isfinite(cand.x) && std::isfinite(cand.y) && std::isfinite(cand.z)) {
+          part.positions[i * 3u] = cand.x; part.positions[i * 3u + 1u] = cand.y; part.positions[i * 3u + 2u] = cand.z;
+          const bool moved = (cand.x != cur.x || cand.y != cur.y || cand.z != cur.z);
+          active_query[i] = moved ? 1u : 0u;
+          if (moved) ever_moved[i] = 1u;
+        } else {
+          active_query[i] = 0u;
+        }
+      }
+    }, 1024u);
   }
 
-  if (opt.recompute_normals && part.indices.size() >= 3u) {
-    recompute_smooth_normals(part);
-  }
+  if (opt.recompute_normals && part.indices.size() >= 3u) recompute_smooth_normals(part);
 
-  // Measure post-adaptation shift & residual pokes for this part
+  // Measure post-adaptation shift & residual pokes via lock-free fixed-block reduction (bit-exact 1T == 8T).
   const bool skip_post_query = (broke_clean && target_clr_m >= 0.0f);
-  std::mutex post_mtx;
-  bs::parallel_for_range(
-      0u, nv,
-      [&](size_t b, size_t e) {
-        size_t loc_nf = 0u;
-        size_t loc_moved = 0u;
-        size_t loc_pokes = 0u;
-        float loc_max_mm = 0.0f;
-        for (size_t i = b; i < e; ++i) {
-          const V3 np{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-          if (!std::isfinite(np.x) || !std::isfinite(np.y) || !std::isfinite(np.z)) {
-            ++loc_nf;
-            continue;
-          }
-          const float d_mm = len3(np - orig_pos[i]) * 1000.0f;
-          if (d_mm > 0.02f) {
-            ++loc_moved;
-            if (d_mm > loc_max_mm) loc_max_mm = d_mm;
-          }
-          if (!skip_post_query) {
-            const auto h = shell.query_union(np);
-            if (h.found && h.signed_dist_m > 0.00005f) {
-              ++loc_pokes;
-            }
-          }
-        }
-        if (loc_nf > 0u || loc_moved > 0u || loc_pokes > 0u) {
-          std::lock_guard<std::mutex> lk(post_mtx);
-          st.non_finite_verts += loc_nf;
-          st.verts_moved += loc_moved;
-          st.pokes_after += loc_pokes;
-          if (loc_max_mm > st.max_shift_mm) st.max_shift_mm = loc_max_mm;
-        }
-      },
-      skip_post_query ? 1024u : 64u);
-
+  const bool can_skip_untouched = (target_clr_m >= 0.0f && max_shift_m > 0.0f);
+  constexpr size_t kPostBlk = 512u;
+  const size_t n_pblk = (nv + kPostBlk - 1u) / kPostBlk;
+  struct PostBlk { size_t nf = 0u, moved = 0u, pokes = 0u; float max_mm = 0.0f; };
+  std::vector<PostBlk> pblks(n_pblk);
+  bs::parallel_for(0u, n_pblk, [&](size_t blk) {
+    const size_t b = blk * kPostBlk, e = std::min(nv, b + kPostBlk);
+    PostBlk acc{};
+    for (size_t i = b; i < e; ++i) {
+      const V3 np{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+      if (!std::isfinite(np.x) || !std::isfinite(np.y) || !std::isfinite(np.z)) { ++acc.nf; continue; }
+      if (can_skip_untouched && !ever_moved[i]) continue;  // Exact skip: untouched non-violating vertex
+      const float d_mm = len3(np - orig_pos[i]) * 1000.0f;
+      if (d_mm > 0.02f) { ++acc.moved; acc.max_mm = std::max(acc.max_mm, d_mm); }
+      if (!skip_post_query) {
+        const auto h = shell.query_union(np);
+        if (h.found && h.signed_dist_m > 0.00005f) ++acc.pokes;
+      }
+    }
+    pblks[blk] = acc;
+  }, 1u);
+  for (const auto& pb : pblks) {
+    st.non_finite_verts += pb.nf;
+    st.verts_moved += pb.moved;
+    st.pokes_after += pb.pokes;
+    st.max_shift_mm = std::max(st.max_shift_mm, pb.max_mm);
+  }
   return st;
 }
 

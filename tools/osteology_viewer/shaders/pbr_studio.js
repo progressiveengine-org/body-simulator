@@ -289,6 +289,32 @@ void main() {
   float nFine  = noise3(lp * 560.0 + vec3(3.7, 9.2, 6.4));
 
   int mId = int(floor(vMat + 0.5));
+  int outfitMode = int(floor(uDiseaseFace.w + 0.5));
+  if ((mId == 190 || mId == 193) && outfitMode >= 1) {
+    if (outfitMode >= 4) discard;
+    float hsC = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? (uHeadCenter.y / 1.585) : 1.0;
+    float yhC = lp.y / hsC, axhC = abs(lp.x) / hsC, zhC = lp.z / hsC;
+    float wfC = smoothstep(-0.026, 0.026, zhC), uwC = smoothstep(0.025, 0.155, axhC), uw2C = uwC * uwC;
+    float yPantC = mix(0.961 + 0.004 * uw2C, 0.954 + 0.011 * (0.45 * uwC + 0.55 * uw2C), wfC);
+    float wbC = smoothstep(0.025, -0.055, zhC);
+    float yBraBotC = 1.152 + 0.004 * wbC - 0.002 * smoothstep(0.075, 0.130, axhC) * (1.0 - wbC);
+    if (outfitMode == 2 && yhC > yPantC) discard;
+    if (outfitMode == 1 && yhC > yPantC && yhC < yBraBotC) discard;
+    if (outfitMode == 3 && yhC > 0.996 && yhC < 1.018) discard;
+  }
+  if ((mId == 186 || mId == 187) && uHairParams.w > 50.0) {
+    float lenPack = clamp(floor((uHairParams.w - 100.0) / 1000.0) / 100.0, 0.0, 1.0);
+    if (lenPack < 0.94 && uHasCraniumSutures >= 1) {
+      vec3 hfH = lp - uHeadCenter;
+      bool isFaceHair = (hfH.z > 0.048 && hfH.y > -0.058 && abs(hfH.x) < 0.068);
+      if (!isFaceHair) {
+        float hsH = max(0.85, uHeadCenter.y / 1.585);
+        float cutY = uHeadCenter.y + (0.045 - mix(0.11, 0.72, lenPack)) * hsH;
+        float strandTip = (nMid - 0.5) * 0.036 + (nFine - 0.5) * 0.014;
+        if (lp.y < cutY + strandTip) discard;
+      }
+    }
+  }
   vec3 baseCol = vec3(0.76, 0.68, 0.54), sssTint = vec3(0.96, 0.48, 0.22);
   float rough = 0.44, sss = 0.34, coat = 0.18, coatRough = 0.22, f0Scalar = 0.042, metallic = 0.0, sheen = 0.0;
   float anisoActive = 0.0, anisoRoughT = 0.32, anisoRoughB = 0.60;
@@ -402,6 +428,11 @@ void main() {
       float perim = 1.0 - smoothstep(0.03, 0.16, backV);
       baseCol = mix(mix(vec3(0.42, 0.088, 0.085), vec3(0.58, 0.16, 0.15), nMid), vec3(0.88, 0.83, 0.80), perim * 0.72);
       rough = mix(0.34, 0.24, perim); coat = 0.36; sss = 0.56;
+    } else if (mId == 190 || mId == 193) {
+      float hsB = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? (uHeadCenter.y / 1.585) : 1.0;
+      bool isDenimBack = (outfitMode == 3 && (lp.y / hsB) <= 0.996);
+      baseCol = isDenimBack ? vec3(0.14, 0.17, 0.23) : vec3(0.74, 0.75, 0.77);
+      rough = isDenimBack ? 0.84 : 0.72; coat = 0.0; sss = 0.08;
     } else if (mId >= 40) { baseCol = (mId == 47) ? vec3(0.14, 0.16, 0.21) : vec3(0.76, 0.54, 0.38); rough = 0.56; coat = 0.14; sss = 0.42; }
     else if (mId == 16) { baseCol = vec3(0.035, 0.012, 0.006); rough = 0.88; coat = 0.05; }
     else if (mId == 15) { baseCol = vec3(0.52, 0.055, 0.085); rough = 0.24; coat = 0.65; sss = 0.58; }
@@ -630,78 +661,144 @@ void main() {
       coat = mix(0.58, mix(0.15, 0.10, isToe), gerN); coatRough = mix(0.08, mix(0.26, 0.34, isToe), gerN); f0Scalar = 0.044;
       sssTint = mix(vec3(0.95, 0.52, 0.44), mix(vec3(0.78, 0.68, 0.54), vec3(0.68, 0.54, 0.30), isToe), gerN);
     } else if (mId == 190 || mId == 193) {
-      // Crisp Matte-Satin 4-Way Stretch Athletic White Elastane Swimwear Tricot (HannahWhiteSwimsuit)
-      // Calibrated optical white albedo + directional soft-crease contrast + coverstitch binding (never flat blown-out white!)
+      // Photorealistic Real-Time Cloth PBR: Thin Lycra Satin Tricot (Swimsuit), Soft Cotton Jersey
+      // (White Underwear / Panties / Crop Tank), and Diagonal-Twill Indigo Denim (Sonnenfest)
       bool isSwimTrim = (mId == 193);
+      float hsG = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? (uHeadCenter.y / 1.585) : 1.0;
+      float yhG = lp.y / hsG, axhG = abs(lp.x) / hsG, zhG = lp.z / hsG;
       float pxSw = length(fwidth(lp));
-      float tricFade = 1.0 - smoothstep(0.0006, 0.0028, pxSw);
-      float warpK = sin(lp.x * 2650.0 + lp.z * 2100.0), courseK = sin(lp.y * 3200.0);
-      float tricot = 0.5 + 0.28 * warpK + 0.22 * courseK;
-      float softCrease = (nMacro - 0.5) * 0.68 + (nMid - 0.5) * 0.32;
-      float covBand = isSwimTrim ? (1.0 - smoothstep(0.74, 0.88, bakedAo)) : 0.0;
-      float covStitch = covBand * smoothstep(0.25, 0.78, sin((lp.x + lp.y + lp.z) * 1400.0));
-      vec3 swCol = isSwimTrim ? vec3(0.79, 0.81, 0.845) : vec3(0.755, 0.78, 0.822);
-      baseCol = swCol * (0.955 + 0.055 * tricot + 0.055 * softCrease - 0.055 * covStitch);
+      float tricFade = 1.0 - smoothstep(0.00042, 0.0021, pxSw);
+      float macroSwFade = 1.0 - smoothstep(0.0012, 0.0052, pxSw);
+      float grazSw = smoothstep(0.08, 0.34, abs(dot(nGeo, v)));
       vec3 refSw = (abs(n.y) < 0.92) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
       vec3 tSw = normalize(cross(refSw, n)), bSw = normalize(cross(n, tSw));
-      anisoActive = 1.0; anisoT = bSw; anisoB = tSw;
-      anisoRoughT = isSwimTrim ? 0.44 : 0.36; anisoRoughB = isSwimTrim ? 0.58 : 0.50;
-      float bU = (warpK * 0.018 * tricFade + softCrease * 0.044 + covStitch * 0.052) * uRelief;
-      float bV = (courseK * 0.014 * tricFade + (nMid - 0.5) * 0.028) * uRelief;
-      n = normalize(n + tSw * bU + bSw * bV);
-      rough = isSwimTrim ? 0.50 : 0.42; f0Scalar = 0.038; sss = 0.08; sssTint = vec3(0.86, 0.90, 0.96);
-      coat = 0.06; coatRough = 0.32; sheen = isSwimTrim ? 0.24 : 0.30; sheenTint = vec3(0.92, 0.95, 1.00);
+      float softCrease = (nMacro - 0.5) * 0.65 + (nMid - 0.5) * 0.35;
+      if (outfitMode == 3 && yhG <= 0.996) {
+        // Sonnenfest Dark-Indigo 3x1 Diagonal Denim Twill + Copper Contrast Topstitching
+        float twillA = sin((lp.x + lp.y * 0.85) * 2150.0 + lp.z * 1450.0 + nMid * 1.4);
+        float weftSlub = sin((lp.x - lp.y * 0.25) * 920.0 + nMacro * 3.8);
+        float twill = (0.5 + 0.36 * twillA + 0.14 * weftSlub) * tricFade + 0.5 * (1.0 - tricFade);
+        float crestFade = smoothstep(0.32, 0.88, bakedAo) * (0.55 + 0.45 * nMacro);
+        vec3 indigoDeep = vec3(0.068, 0.105, 0.185), indigoWorn = vec3(0.145, 0.205, 0.315);
+        baseCol = mix(indigoDeep, indigoWorn, crestFade * 0.62 + twill * 0.26) * (0.92 + 0.14 * nMacro);
+        float topBand = smoothstep(0.962, 0.974, yhG) * (1.0 - smoothstep(0.986, 0.996, yhG));
+        float stitchDash = smoothstep(0.28, 0.72, sin((lp.x + lp.z) * 780.0)) * tricFade;
+        float stitchLine = (exp(-pow((yhG - 0.984) / 0.0022, 2.0)) + exp(-pow((yhG - 0.968) / 0.0022, 2.0))) * stitchDash;
+        baseCol = mix(baseCol, vec3(0.68, 0.44, 0.18), clamp(stitchLine * 0.82, 0.0, 0.85));
+        baseCol *= (1.0 - topBand * 0.06);
+        n = normalize(n + (tSw * (twillA * 0.032 * tricFade + softCrease * 0.036) + bSw * (weftSlub * 0.018 * tricFade)) * (uRelief * grazSw));
+        rough = clamp(0.76 + (1.0 - twill) * 0.10 + (1.0 - tricFade) * 0.05, 0.68, 0.92);
+        anisoActive = 0.0; f0Scalar = 0.030; coat = 0.0; coatRough = 0.45; sss = 0.02;
+        sheen = 0.36; sheenTint = vec3(0.56, 0.66, 0.82); sssTint = vec3(0.28, 0.38, 0.56);
+      } else if (outfitMode == 1 || outfitMode == 2 || (outfitMode == 3 && yhG >= 1.018)) {
+        // Soft Combed Cotton-Elastane Jersey (White Underwear / Panties / Sonnenfest Ribbed Crop Tank)
+        bool isCropTank = (outfitMode == 3);
+        float ribFreq = isCropTank ? 1680.0 : 2250.0;
+        float waleK = sin((lp.x + lp.z * 0.65) * ribFreq + nMid * 1.15);
+        float courseK = sin(lp.y * 3100.0 + nFine * 0.9);
+        float jersey = (0.5 + 0.30 * waleK + 0.20 * courseK) * tricFade + 0.5 * (1.0 - tricFade);
+        float wfG = smoothstep(-0.026, 0.026, zhG), uwG = smoothstep(0.025, 0.155, axhG), uw2G = uwG * uwG;
+        float yPantG = mix(0.961 + 0.004 * uw2G, 0.954 + 0.011 * (0.45 * uwG + 0.55 * uw2G), wfG);
+        float wbG = smoothstep(0.025, -0.055, zhG);
+        float yBraBotG = 1.152 + 0.004 * wbG - 0.002 * smoothstep(0.075, 0.130, axhG) * (1.0 - wbG);
+        float bandPant = (1.0 - smoothstep(0.012, 0.018, max(0.0, yPantG - yhG))) * step(yhG, yPantG + 0.002);
+        float bandBra  = (outfitMode == 1) ? ((1.0 - smoothstep(0.013, 0.020, max(0.0, yhG - yBraBotG))) * step(yBraBotG - 0.002, yhG)) : 0.0;
+        float bandHem  = isCropTank ? (1.0 - smoothstep(0.010, 0.016, max(0.0, yhG - 1.018))) : 0.0;
+        float elasticBand = clamp(max(bandPant, max(bandBra, bandHem)), 0.0, 1.0);
+        float bandRib = sin(lp.y * 2400.0) * elasticBand * tricFade;
+        vec3 cottonCol = isCropTank ? vec3(0.835, 0.828, 0.808) : vec3(0.818, 0.815, 0.804);
+        baseCol = cottonCol * (0.955 + 0.045 * jersey + 0.042 * softCrease - 0.032 * elasticBand + 0.024 * bandRib);
+        float bU = (waleK * (isCropTank ? 0.032 : 0.018) * tricFade + softCrease * 0.036 * macroSwFade) * uRelief * grazSw;
+        float bV = (courseK * 0.012 * tricFade + bandRib * 0.028 + (nMid - 0.5) * 0.020 * macroSwFade) * uRelief * grazSw;
+        n = normalize(n + tSw * bU + bSw * bV);
+        anisoActive = 0.0;
+        rough = clamp((isCropTank ? 0.78 : 0.74) - 0.04 * elasticBand + (1.0 - jersey) * 0.06, 0.64, 0.88);
+        f0Scalar = 0.028; coat = 0.0; coatRough = 0.42;
+        sss = 0.14; sssTint = vec3(0.96, 0.86, 0.82);
+        sheen = isCropTank ? 0.48 : 0.44; sheenTint = vec3(0.98, 0.97, 0.95);
+      } else {
+        // Thin 4-Way Stretch Athletic White Lycra / Elastane Swimwear Tricot (Satin Micro-Weave, Zero Plasticine)
+        float warpK = sin(lp.x * 2900.0 + lp.z * 2350.0), courseK = sin(lp.y * 3450.0);
+        float tricot = (0.5 + 0.28 * warpK + 0.22 * courseK) * tricFade + 0.5 * (1.0 - tricFade);
+        float covBand = isSwimTrim ? (1.0 - smoothstep(0.72, 0.88, bakedAo)) : 0.0;
+        float covStitch = covBand * smoothstep(0.26, 0.78, sin((lp.x + lp.y + lp.z) * 1450.0)) * tricFade;
+        vec3 swCol = isSwimTrim ? vec3(0.785, 0.808, 0.842) : vec3(0.762, 0.786, 0.824);
+        baseCol = swCol * (0.958 + 0.048 * tricot + 0.048 * softCrease * macroSwFade - 0.048 * covStitch);
+        anisoActive = 1.0; anisoT = bSw; anisoB = tSw;
+        float distR = (1.0 - tricFade) * 0.06;
+        anisoRoughT = clamp((isSwimTrim ? 0.42 : 0.34) + distR, 0.30, 0.62);
+        anisoRoughB = clamp((isSwimTrim ? 0.62 : 0.54) + distR, 0.46, 0.74);
+        float bU = (warpK * 0.015 * tricFade + softCrease * 0.038 * macroSwFade + covStitch * 0.044) * uRelief * grazSw;
+        float bV = (courseK * 0.012 * tricFade + (nMid - 0.5) * 0.022 * macroSwFade) * uRelief * grazSw;
+        n = normalize(n + tSw * bU + bSw * bV);
+        rough = clamp((isSwimTrim ? 0.52 : 0.45) + distR, 0.38, 0.66);
+        f0Scalar = 0.036; sss = 0.10; sssTint = vec3(0.92, 0.91, 0.94);
+        coat = 0.0; coatRough = 0.36;
+        sheen = isSwimTrim ? 0.30 : 0.36; sheenTint = vec3(0.95, 0.97, 1.00);
+      }
     } else if (mId >= 188) {
-      // Textile parity: denim twill (192), chunky knit ribbing (191), woven cotton/heavy (188-189), leather (194), hardware (195), lens (196)
-      float weave = 0.5 + 0.25 * (sin(lp.x * 1650.0) * cos(lp.y * 1650.0) + sin(lp.z * 1650.0));
-      float denimTwill = 0.5 + 0.5 * sin((lp.x + lp.y) * 1850.0 + lp.z * 1100.0);
-      float knitRib = 0.5 + 0.5 * sin(lp.x * 680.0 + lp.z * 480.0);
-      float texMod = (mId == 192) ? (0.86 + 0.24 * denimTwill) : ((mId == 191) ? (0.84 + 0.28 * knitRib) : (0.90 + 0.16 * weave));
+      // Textile parity: denim twill (192), chunky knit ribbing (191), soft cotton jersey/heavy (188-189), leather (194), hardware (195), lens (196)
+      float pxTx = length(fwidth(lp)), txFade = 1.0 - smoothstep(0.00045, 0.0024, pxTx);
+      float weave = (0.5 + 0.25 * (sin(lp.x * 1650.0) * cos(lp.y * 1650.0) + sin(lp.z * 1650.0))) * txFade + 0.5 * (1.0 - txFade);
+      float denimTwill = (0.5 + 0.5 * sin((lp.x + lp.y) * 1850.0 + lp.z * 1100.0)) * txFade + 0.5 * (1.0 - txFade);
+      float knitRib = (0.5 + 0.5 * sin(lp.x * 680.0 + lp.z * 480.0)) * txFade + 0.5 * (1.0 - txFade);
+      float texMod = (mId == 192) ? (0.86 + 0.24 * denimTwill) : ((mId == 191) ? (0.84 + 0.28 * knitRib) : (0.91 + 0.14 * weave));
       vec3 cBase = (mId == 196) ? vec3(0.06, 0.11, 0.14) : (mId == 195) ? vec3(0.68, 0.70, 0.74)
                  : (mId == 194) ? vec3(0.085, 0.052, 0.034) : (mId == 192) ? vec3(0.11, 0.15, 0.22)
                  : (mId == 191) ? vec3(0.32, 0.30, 0.28) : vec3(0.16, 0.18, 0.22);
-      baseCol = cBase * texMod * (0.92 + 0.16 * nMacro);
+      baseCol = cBase * texMod * (0.92 + 0.15 * nMacro);
       if (mId < 194) {
-        float wSlope = (mId == 192) ? (denimTwill - 0.5) * 0.09 : ((mId == 191) ? (knitRib - 0.5) * 0.12 : (weave - 0.5) * 0.04);
-        n = normalize(n + vec3(wSlope, wSlope * 0.5, 0.0) * uRelief);
+        float wSlope = (mId == 192) ? (denimTwill - 0.5) * 0.075 : ((mId == 191) ? (knitRib - 0.5) * 0.095 : (weave - 0.5) * 0.034);
+        n = normalize(n + vec3(wSlope, wSlope * 0.45, 0.0) * (uRelief * txFade));
       }
       metallic = (mId == 195) ? 0.88 : 0.0;
-      rough = (mId == 196) ? 0.04 : ((mId == 195) ? 0.24 : ((mId == 194) ? 0.44 : ((mId == 191) ? 0.88 : 0.76)));
+      rough = (mId == 196) ? 0.04 : ((mId == 195) ? 0.24 : ((mId == 194) ? 0.44 : ((mId == 191) ? 0.88 : 0.78)));
       coat = (mId == 196) ? 0.96 : ((mId == 194) ? 0.26 : 0.0);
-      coatRough = (mId == 196) ? 0.022 : 0.18; f0Scalar = (mId == 195) ? 0.84 : 0.04; sss = 0.04;
-      sheen = (mId < 194) ? ((mId == 191) ? 0.52 : 0.34) : 0.12;
-      sheenTint = mix(baseCol, vec3(0.88, 0.90, 0.94), 0.58);
+      coatRough = (mId == 196) ? 0.022 : 0.18; f0Scalar = (mId == 195) ? 0.84 : 0.032; sss = (mId < 194) ? 0.08 : 0.04;
+      sheen = (mId < 194) ? ((mId == 191) ? 0.54 : 0.42) : 0.12;
+      sheenTint = mix(baseCol, vec3(0.92, 0.93, 0.96), 0.62);
     } else if (mId >= 186) {
-      // Anisotropic Marschner-Inspired Keratin Hair with Natural Ash-Blonde Root-to-Tip Depth
+      // Silky Anti-Aliased Marschner-Inspired Keratin Hair (Zero Noisy Glare, Smooth Cuticle Highlight Band)
       bool isGrayStrand = (mId >= 187);
       float hairAct = step(0.005, uHairColor.x + uHairColor.y + uHairColor.z);
       vec3 pigCol = mix(vec3(0.32, 0.26, 0.17), clamp(uHairColor.rgb, vec3(0.010), vec3(0.90)), hairAct);
       float blondeW = (1.0 - smoothstep(0.08, 0.36, uHairColor.a)) * hairAct;
       vec3 ashBlonde = vec3(pigCol.r * 0.96, mix(pigCol.g, pigCol.r * 0.79, 0.54), mix(pigCol.b, pigCol.r * 0.50, 0.64));
       pigCol = mix(pigCol, ashBlonde, blondeW * 0.74);
-      float hairRough = mix(0.26, clamp(uHairParams.z, 0.16, 0.50), hairAct);
+      float hairRough = mix(0.28, clamp(uHairParams.z, 0.18, 0.52), hairAct);
+      float hairDensLive = (uHairParams.w > 50.0) ? clamp(mod(uHairParams.w - 100.0, 1000.0) / 100.0, 0.10, 1.0) : 0.82;
       vec3 fRawH = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(0.0, -1.0, 0.0);
       vec3 tProjH = fRawH - n * dot(fRawH, n);
       vec3 tHair = (dot(tProjH, tProjH) > 1e-4) ? normalize(tProjH) : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
       vec3 bHair = normalize(cross(n, tHair));
       anisoT = tHair; anisoB = bHair; anisoActive = 1.0;
-      vec2 fibH = evalFiberField(lp, tHair, bHair, 0.018, 5200.0, 0.12);
-      float rootTip = clamp(bakedAo, 0.12, 1.0), tipLift = smoothstep(0.52, 0.96, rootTip);
-      vec3 silverCol = mix(vec3(0.34, 0.35, 0.37), vec3(0.56, 0.57, 0.59), fibH.x * 0.55 + nMid * 0.45);
+      float pxH = length(fwidth(lp));
+      float hairFineFade = 1.0 - smoothstep(0.00028, 0.00135, pxH);
+      float hairMacroFade = 1.0 - smoothstep(0.00090, 0.00380, pxH);
+      float grazFadeH = smoothstep(0.08, 0.38, abs(dot(nGeo, v)));
+      vec2 fibMacroH = evalFiberField(lp, tHair, bHair, 0.042, 1380.0, 0.14);
+      vec2 fibFineH  = evalFiberField(lp + vec3(0.007, 0.004, 0.009), tHair, bHair, 0.018, 3300.0, 0.09);
+      float strandH = mix(0.50, fibMacroH.x * 0.68 + fibFineH.x * 0.32, 0.35 + 0.65 * hairMacroFade);
+      float rootTip = clamp(bakedAo, 0.12, 1.0), tipLift = smoothstep(0.50, 0.96, rootTip);
+      vec3 silverCol = mix(vec3(0.36, 0.37, 0.39), vec3(0.58, 0.59, 0.61), strandH * 0.55 + nMid * 0.45);
       float liveGrayMix = isGrayStrand ? 1.0 : clamp(uHairParams.y * smoothstep(0.22, 0.82, nMacro * 0.65 + nMid * 0.35) * 1.15, 0.0, 0.92);
-      vec3 strandVar = mix(vec3(0.84, 0.80, 0.76), vec3(1.14, 1.12, 1.06), fibH.x * 0.62 + nMacro * 0.38);
-      vec3 strandCol = mix(pigCol * strandVar * (0.86 + 0.26 * nMacro), silverCol, liveGrayMix);
-      vec3 rootTint = mix(vec3(0.36, 0.33, 0.31), vec3(0.46, 0.41, 0.35), blondeW);
-      vec3 tipTint  = mix(vec3(1.06, 1.04, 1.02), vec3(1.24, 1.19, 1.10), blondeW);
-      baseCol = strandCol * mix(rootTint, tipTint, smoothstep(0.14, 0.90, rootTip));
+      vec3 strandVar = mix(vec3(0.86, 0.82, 0.78), vec3(1.13, 1.11, 1.05), strandH * 0.60 + nMacro * 0.40);
+      vec3 strandCol = mix(pigCol * strandVar * (0.87 + 0.24 * nMacro), silverCol, liveGrayMix);
+      float densDepth = mix(0.76, 1.04, hairDensLive);
+      vec3 rootTint = mix(vec3(0.38, 0.35, 0.33), vec3(0.47, 0.42, 0.36), blondeW) * mix(1.14, 0.96, hairDensLive);
+      vec3 tipTint  = mix(vec3(1.05, 1.03, 1.01), vec3(1.22, 1.18, 1.09), blondeW);
+      baseCol = strandCol * mix(rootTint, tipTint, smoothstep(0.14, 0.90, rootTip)) * densDepth;
       baseCol = mix(baseCol, baseCol * vec3(1.08, 1.06, 1.00), tipLift * blondeW * 0.28 * (1.0 - liveGrayMix));
-      n = normalize(n + bHair * (fibH.y * 0.14 * uRelief));
-      rough = clamp(hairRough + (1.0 - fibH.x) * 0.11, 0.22, 0.58);
-      anisoRoughT = clamp(hairRough * 0.62, 0.13, 0.32); anisoRoughB = clamp(hairRough * 1.90, 0.44, 0.78);
-      sss = mix(0.28, 0.32, liveGrayMix); coat = 0.0; coatRough = 0.26; f0Scalar = 0.042;
-      sheen = mix(0.09, 0.12, liveGrayMix);
-      sheenTint = mix(min(vec3(0.92), baseCol * 1.85), vec3(0.78, 0.80, 0.84), liveGrayMix);
-      sssTint = mix(min(vec3(0.98), baseCol * 2.15 + vec3(0.020, 0.012, 0.004)), vec3(0.72, 0.74, 0.78), liveGrayMix);
+      float hSlope = (fibMacroH.y * 0.052 * hairMacroFade + fibFineH.y * 0.024 * hairFineFade) * uRelief * grazFadeH;
+      n = normalize(n + bHair * hSlope);
+      float aaBroad = (1.0 - hairMacroFade) * 0.07;
+      rough = clamp(hairRough + (1.0 - strandH) * 0.09 + aaBroad, 0.24, 0.58);
+      anisoRoughT = clamp(hairRough * 0.56 + aaBroad * 0.5, 0.15, 0.32);
+      anisoRoughB = clamp(hairRough * 1.78 + aaBroad, 0.46, 0.80);
+      sss = mix(0.30, 0.34, liveGrayMix); coat = 0.0; coatRough = 0.28; f0Scalar = 0.038;
+      sheen = mix(0.11, 0.14, liveGrayMix);
+      sheenTint = mix(min(vec3(0.94), baseCol * 1.80 + vec3(0.05, 0.04, 0.02)), vec3(0.80, 0.82, 0.86), liveGrayMix);
+      sssTint = mix(min(vec3(0.98), baseCol * 2.10 + vec3(0.025, 0.015, 0.006)), vec3(0.74, 0.76, 0.80), liveGrayMix);
     } else if (mId == 185) {
       float vMam = voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)), lob = smoothstep(0.05, 0.28, vMam), duct = 1.0 - smoothstep(0.03, 0.16, vMam);
       baseCol = mix(mix(vec3(0.74, 0.49, 0.51), vec3(0.94, 0.82, 0.78), lob * 0.62 + nMid * 0.38), vec3(0.91, 0.87, 0.84), duct * 0.34);
@@ -1132,18 +1229,21 @@ void main() {
     gSkin -= n * dot(gSkin, n);
     n = normalize(n - gSkin * uRelief);
 
-    float effSeb = clamp(sebum + 0.28 * faceTZone, 0.08, 1.0);
+    float effSeb = clamp(sebum + 0.26 * faceTZone - 0.06 * (1.0 - sunZone), 0.08, 1.0);
+    float orgPatchR = (nMacro - 0.5) * 0.065 + (nMid - 0.5) * 0.042;
+    float toksvigSkin = (1.0 - fadeLine) * 0.055;
+    float thinExtrem = smoothstep(0.62, 0.84, lp.y) * smoothstep(0.24, 0.33, axS) * 0.12;
     skinSpecOcc = cavOcc;
-    skinDualMix = mix(0.56, 0.72, gerEl);
-    rough = clamp(mix(mix(0.40, 0.24, effSeb), mix(0.72, 0.34, clamp(kneeW + elbowW, 0.0, 1.0)), gerEl * 0.80) - 0.10 * sweatS, 0.15, 0.86);
-    skinDualRough2 = clamp(mix(0.68, 0.54, nMid) + 0.07 * ageEl + 0.09 * gerEl + 0.05 * faceWrinkle - 0.12 * sweatS, 0.40, 0.88);
-    sss   = clamp(mix(0.92, 0.50, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.16 * ageEl - 0.24 * gerEl) + 0.16 * faceEarThin, 0.26, 0.98);
-    coat  = clamp(0.024 + 0.068 * sebum * (1.0 - 0.60 * gerEl) + 0.125 * faceTZone * (1.0 - 0.58 * gerEl) + 0.34 * sweatS, 0.014, 0.60) * cavOcc;
-    coatRough = clamp(mix(0.32, 0.17, effSeb) - 0.08 * sweatS, 0.09, 0.44);
-    f0Scalar = 0.032; sheen = 0.0;
-    skinPeachFuzz = mix(0.24, 0.10, sweatS);
-    skinPeachCol  = mix(vec3(1.00, 0.91, 0.82), vec3(0.78, 0.60, 0.48), clamp(mel * 2.2, 0.0, 1.0));
-    sssTint = mix(vec3(1.00, 0.34, 0.18), vec3(0.76, 0.28, 0.12), clamp(mel * 2.2, 0.0, 1.0));
+    skinDualMix = mix(0.58, 0.74, gerEl);
+    rough = clamp(mix(mix(0.42, 0.26, effSeb), mix(0.74, 0.36, clamp(kneeW + elbowW, 0.0, 1.0)), gerEl * 0.80) + orgPatchR + toksvigSkin - 0.10 * sweatS, 0.18, 0.88);
+    skinDualRough2 = clamp(mix(0.70, 0.56, nMid) + 0.07 * ageEl + 0.09 * gerEl + 0.05 * faceWrinkle + orgPatchR * 0.5 - 0.12 * sweatS, 0.42, 0.90);
+    sss   = clamp(mix(0.94, 0.52, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.15 * ageEl - 0.23 * gerEl) + 0.18 * faceEarThin + thinExtrem, 0.28, 0.98);
+    coat  = clamp(0.020 + 0.062 * sebum * (1.0 - 0.62 * gerEl) + 0.115 * faceTZone * (1.0 - 0.60 * gerEl) + 0.34 * sweatS, 0.012, 0.56) * cavOcc;
+    coatRough = clamp(mix(0.34, 0.19, effSeb) + toksvigSkin * 0.5 - 0.08 * sweatS, 0.11, 0.46);
+    f0Scalar = 0.031; sheen = 0.0;
+    skinPeachFuzz = mix(0.27, 0.11, sweatS);
+    skinPeachCol  = mix(vec3(1.00, 0.91, 0.83), vec3(0.80, 0.62, 0.50), clamp(mel * 2.2, 0.0, 1.0));
+    sssTint = mix(vec3(1.00, 0.36, 0.19), vec3(0.78, 0.30, 0.13), clamp(mel * 2.2, 0.0, 1.0));
     sssTint = mix(sssTint, vec3(0.88, 0.64, 0.18), jaund * 0.45);
     sssTint = mix(sssTint, vec3(0.45, 0.36, 0.62), cyano * 0.45);
   } else if (mId == 40) {
@@ -1194,7 +1294,9 @@ void main() {
   // Warm multi-bounce baked anatomical occlusion (warm hemoglobin bounce on skin, crisp cool bounce on white swimsuit!)
   float isCostalCart = (mId == 2) ? 1.0 : 0.0, isMuscleMat = (mId >= 36 && mId <= 39) ? 1.0 : 0.0;
   float isAdiposeMat = (mId == 40 || mId == 184) ? 1.0 : 0.0, isSkinMat = (mId == 41) ? 1.0 : 0.0;
-  float isClothWhite = (mId == 190 || mId == 193) ? 1.0 : 0.0;
+  float hsAo = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? (uHeadCenter.y / 1.585) : 1.0;
+  bool isDenimAo = ((mId == 190 || mId == 193) && outfitMode == 3 && (lp.y / hsAo) <= 0.996);
+  float isClothWhite = ((mId == 190 || mId == 193) && !isDenimAo) ? 1.0 : 0.0;
   float isTendonLike = (mId == 37 || mId == 38) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
   float aoStrengthMat = (mId == 3 || mId == 43) ? 0.28
                         : ((isSkinMat > 0.5) ? 0.38
@@ -1298,10 +1400,13 @@ void main() {
   float coatOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * coatRough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
   vec3 sheenRim;
   if (mId >= 188 && mId <= 193 && sheen > 0.01) {
-    float clothSheenR = clamp(mix(0.46, 0.74, rough), 0.38, 0.86);
+    float clothSheenR = clamp(mix(0.44, 0.78, rough), 0.38, 0.86);
     float chKey = evalCharlieSheen(n, v, lKey, clothSheenR), chFill = evalCharlieSheen(n, v, lFill, clothSheenR), chRim = evalCharlieSheen(n, v, lRim, clothSheenR);
-    sheenRim = sheenTint * sheen * (0.34 + 0.66 * bakedAo)
-             * (keyIrr * (chKey * (0.26 + 0.74 * shadow) * 0.42) + fillIrr * (chFill * 0.34 * fillVis) + rimIrr * (chRim * 0.64 * rimVis));
+    float satinGraz = pow(1.0 - ndv, 2.7) * mix(0.24, 0.09, clamp((rough - 0.40) / 0.40, 0.0, 1.0));
+    sheenRim = sheenTint * sheen * (0.36 + 0.64 * bakedAo)
+             * (keyIrr * ((chKey * 0.44 + satinGraz * (0.35 + 0.65 * ndlKey)) * (0.28 + 0.72 * shadow))
+              + fillIrr * ((chFill * 0.36 + satinGraz * 0.22) * fillVis)
+              + rimIrr * ((chRim * 0.62 + satinGraz * 0.48) * rimVis));
   } else {
     sheenRim = sheenTint * pow(1.0 - ndv, 3.1) * sheen * (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
   }
@@ -1320,19 +1425,24 @@ void main() {
 
   vec3 hairSpecExtra = vec3(0.0);
   if (mId >= 186 && mId <= 187) {
-    specKey *= 0.10; specFill *= 0.08; specRim *= 0.08; envSpec *= 0.18;
+    specKey *= 0.08; specFill *= 0.06; specRim *= 0.06; envSpec *= 0.16;
     bool isGrayH = (mId >= 187);
     vec3 tH = normalize(anisoT), hKey = normalize(lKey + v), hFill = normalize(lFill + v), hRim = normalize(lRim + v);
-    float tdH_R = dot(normalize(tH + n * 0.075), hKey), tdH_TRT = dot(normalize(tH - n * 0.115), hKey), tdH_Rf = dot(normalize(tH + n * 0.075), hFill);
-    float lobeR   = min(0.24, pow(sqrt(max(0.0, 1.0 - tdH_R * tdH_R)), 52.0) * 0.22);
-    float lobeTRT = pow(sqrt(max(0.0, 1.0 - tdH_TRT * tdH_TRT)), 22.0) * (isGrayH ? 0.16 : 0.34);
-    float lobeRf  = min(0.12, pow(sqrt(max(0.0, 1.0 - tdH_Rf * tdH_Rf)), 36.0) * 0.14);
-    float rimSin  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
-    float lobeTT  = pow(rimSin, 18.0) * pow(1.0 - ndv, 1.85) * 0.30;
-    vec3 trtCol   = isGrayH ? vec3(0.82, 0.80, 0.76) : min(vec3(0.98), baseCol * vec3(1.95, 1.82, 1.58));
-    hairSpecExtra = (vec3(0.95, 0.96, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * (0.28 + 0.72 * shadow) * (0.36 + 0.64 * bakedAo)
-                  + vec3(0.92, 0.94, 0.98) * lobeRf * fillIrr * (0.65 * fillVis)
-                  + sssTint * lobeTT * rimIrr * (0.42 + 0.58 * bakedAo);
+    float strandShift = (nMacro - 0.5) * 0.048 + (nMid - 0.5) * 0.024;
+    vec3 tR   = normalize(tH + n * (0.078 + strandShift));
+    vec3 tTRT = normalize(tH - n * (0.118 - strandShift * 0.60));
+    float sinR   = sqrt(max(0.0, 1.0 - dot(tR, hKey) * dot(tR, hKey)));
+    float sinTRT = sqrt(max(0.0, 1.0 - dot(tTRT, hKey) * dot(tTRT, hKey)));
+    float sinRf  = sqrt(max(0.0, 1.0 - dot(tR, hFill) * dot(tR, hFill)));
+    float sinTT  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
+    float lobeR   = min(0.24, pow(sinR, 60.0) * 0.24 + pow(sinR, 22.0) * 0.032);
+    float lobeTRT = pow(sinTRT, 22.0) * (isGrayH ? 0.17 : 0.36) + pow(sinTRT, 12.0) * pow(1.0 - ndv, 1.7) * 0.045;
+    float lobeRf  = min(0.12, pow(sinRf, 38.0) * 0.14);
+    float lobeTT  = pow(sinTT, 18.0) * pow(1.0 - ndv, 1.85) * 0.32;
+    vec3 trtCol   = isGrayH ? vec3(0.84, 0.83, 0.80) : min(vec3(0.98), baseCol * vec3(1.96, 1.84, 1.56));
+    hairSpecExtra = (vec3(0.97, 0.98, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * (0.30 + 0.70 * shadow) * (0.38 + 0.62 * bakedAo)
+                  + vec3(0.92, 0.95, 0.99) * lobeRf * fillIrr * (0.66 * fillVis)
+                  + sssTint * lobeTT * rimIrr * (0.44 + 0.56 * bakedAo);
   }
 
   vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec + hairSpecExtra) * uExposure;
@@ -1352,10 +1462,10 @@ in vec3 vLocalPos, vRestPos, vWorldPos, vNorm, vFiberDir;
 flat in float vMat;
 in float vCartBlend, vAo, vStress, vJointId;
 uniform mat4 uView;
-uniform vec3 uKeyDir, uCamPos;
-uniform int uLightPreset, uDirectOut, uMode, uSliceAxis, uShowHeatmap;
+uniform vec3 uKeyDir, uCamPos, uHeadCenter;
+uniform int uLightPreset, uDirectOut, uMode, uSliceAxis, uShowHeatmap, uHasCraniumSutures;
 uniform float uExposure, uHdrEncode, uSliceVal, uSliceFlip, uAgeMorph;
-uniform vec4 uSkinPigment, uIrisColor, uHairColor;
+uniform vec4 uSkinPigment, uIrisColor, uHairColor, uDiseaseFace;
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
 
@@ -1372,6 +1482,15 @@ void main() {
   if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(uCamPos - vWorldPos);
   int mId = int(floor(vMat + 0.5));
+  int outfitLite = int(floor(uDiseaseFace.w + 0.5));
+  float hsL = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? (uHeadCenter.y / 1.585) : 1.0;
+  float yhL = vRestPos.y / hsL;
+  if ((mId == 190 || mId == 193) && outfitLite >= 1) {
+    if (outfitLite >= 4) discard;
+    if (outfitLite == 2 && yhL > 0.962) discard;
+    if (outfitLite == 1 && yhL > 0.962 && yhL < 1.152) discard;
+    if (outfitLite == 3 && yhL > 0.996 && yhL < 1.018) discard;
+  }
   float rough = 0.42, sssAmt = 0.28;
   vec3 baseCol = vec3(0.84, 0.77, 0.64), sssTint = vec3(0.95, 0.52, 0.34);
 
@@ -1420,7 +1539,11 @@ void main() {
   else if (mId == 198) { baseCol = vec3(0.88, 0.76, 0.74); rough = 0.06; }
   else if (mId == 197) { baseCol = vec3(0.84, 0.68, 0.64); rough = 0.24; }
   else if (mId == 206) { baseCol = vec3(0.86, 0.76, 0.64); rough = 0.38; }
-  else if (mId == 190 || mId == 193) { baseCol = (mId == 193) ? vec3(0.80, 0.82, 0.855) : vec3(0.765, 0.79, 0.83); rough = 0.44; }
+  else if (mId == 190 || mId == 193) {
+    if (outfitLite == 3 && yhL <= 0.996) { baseCol = vec3(0.11, 0.16, 0.26); rough = 0.78; sssAmt = 0.04; }
+    else if (outfitLite == 1 || outfitLite == 2 || outfitLite == 3) { baseCol = vec3(0.82, 0.815, 0.802); rough = 0.74; sssAmt = 0.14; }
+    else { baseCol = (mId == 193) ? vec3(0.79, 0.81, 0.845) : vec3(0.765, 0.79, 0.828); rough = 0.48; sssAmt = 0.10; }
+  }
   else if (mId >= 188) { baseCol = vec3(0.22, 0.25, 0.30); rough = 0.76; }
   else { baseCol = vec3(0.68, 0.62, 0.54); rough = 0.38; }
 
@@ -1432,8 +1555,13 @@ void main() {
   vec3 lKey = normalize(uKeyDir), lFill = normalize(vec3(-lKey.z * 0.85, 0.28, lKey.x * 0.85)), lRim = normalize(vec3(-lKey.x * 0.75, 0.55, -lKey.z * 0.75));
   float ndlK = max(0.0, dot(n, lKey)), ndlF = max(0.0, dot(n, lFill)), ndlR = max(0.0, dot(n, lRim)), ndv = clamp(dot(n, v), 0.001, 1.0);
   float wrapK = clamp((dot(n, lKey) + 0.42) / 1.42, 0.0, 1.0);
-  float spec = pow(max(0.0, dot(n, normalize(lKey + v))), mix(96.0, 10.0, rough)) * mix(0.45, 0.08, rough) * ndlK;
-  float fres = pow(1.0 - ndv, 4.0) * 0.22, ao = (mId == 43) ? 1.0 : mix(0.56, 1.0, clamp(vAo, 0.0, 1.0));
+  float spec = pow(max(0.0, dot(n, normalize(lKey + v))), mix(86.0, 10.0, rough)) * mix(0.38, 0.06, rough) * ndlK;
+  if (mId == 186 || mId == 187) {
+    vec3 tL = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir - n * dot(vFiberDir, n)) : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
+    float sH = sqrt(max(0.0, 1.0 - pow(dot(normalize(tL + n * 0.08), normalize(lKey + v)), 2.0)));
+    spec = min(0.24, pow(sH, 48.0) * 0.22 + pow(sH, 18.0) * 0.08) * (0.4 + 0.6 * ndlK);
+  }
+  float fres = pow(1.0 - ndv, 3.6) * ((mId >= 188 && mId <= 193) ? 0.28 : 0.20), ao = (mId == 43) ? 1.0 : mix(0.56, 1.0, clamp(vAo, 0.0, 1.0));
   vec3 hemi = (mId == 41) ? mix(vec3(0.16, 0.12, 0.10), vec3(0.35, 0.34, 0.34), n.y * 0.5 + 0.5)
                           : mix(vec3(0.10, 0.11, 0.13), vec3(0.30, 0.33, 0.38), n.y * 0.5 + 0.5);
   vec3 col = baseCol * (vec3(1.18, 1.12, 1.04) * ndlK + vec3(0.44, 0.49, 0.56) * ndlF + vec3(0.52, 0.58, 0.68) * ndlR * 0.55 + hemi) * ao

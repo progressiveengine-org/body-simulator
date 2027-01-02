@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -60,18 +61,33 @@ struct FlatGrid3D {
     int mnx = 1000000000, mny = 1000000000, mnz = 1000000000;
     int mxx = -1000000000, mxy = -1000000000, mxz = -1000000000;
     std::vector<int> ccoords(count * 3u);
-    for (size_t i = 0u; i < count; ++i) {
-      const Vec3 p = get_pos(i);
-      const int ix = static_cast<int>(std::floor(p.x * inv_cell));
-      const int iy = static_cast<int>(std::floor(p.y * inv_cell));
-      const int iz = static_cast<int>(std::floor(p.z * inv_cell));
-      ccoords[i * 3u + 0u] = ix;
-      ccoords[i * 3u + 1u] = iy;
-      ccoords[i * 3u + 2u] = iz;
-      mnx = std::min(mnx, ix); mxx = std::max(mxx, ix);
-      mny = std::min(mny, iy); mxy = std::max(mxy, iy);
-      mnz = std::min(mnz, iz); mxz = std::max(mxz, iz);
-    }
+    std::mutex mm_mtx;
+    bs::parallel_for_range(
+        0u, count,
+        [&](size_t b, size_t e) {
+          int lmnx = 1000000000, lmny = 1000000000, lmnz = 1000000000;
+          int lmxx = -1000000000, lmxy = -1000000000, lmxz = -1000000000;
+          for (size_t i = b; i < e; ++i) {
+            const Vec3 p = get_pos(i);
+            const int ix = static_cast<int>(std::floor(p.x * inv_cell));
+            const int iy = static_cast<int>(std::floor(p.y * inv_cell));
+            const int iz = static_cast<int>(std::floor(p.z * inv_cell));
+            ccoords[i * 3u + 0u] = ix;
+            ccoords[i * 3u + 1u] = iy;
+            ccoords[i * 3u + 2u] = iz;
+            if (ix < lmnx) lmnx = ix;
+            if (ix > lmxx) lmxx = ix;
+            if (iy < lmny) lmny = iy;
+            if (iy > lmxy) lmxy = iy;
+            if (iz < lmnz) lmnz = iz;
+            if (iz > lmxz) lmxz = iz;
+          }
+          std::lock_guard<std::mutex> lk(mm_mtx);
+          mnx = std::min(mnx, lmnx); mxx = std::max(mxx, lmxx);
+          mny = std::min(mny, lmny); mxy = std::max(mxy, lmxy);
+          mnz = std::min(mnz, lmnz); mxz = std::max(mxz, lmxz);
+        },
+        1024u);
     ox = mnx; oy = mny; oz = mnz;
     nx = std::clamp(mxx - mnx + 1, 1, 256);
     ny = std::clamp(mxy - mny + 1, 1, 384);
@@ -79,14 +95,18 @@ struct FlatGrid3D {
     const size_t ncells = static_cast<size_t>(nx) * static_cast<size_t>(ny) * static_cast<size_t>(nz);
     offsets.assign(ncells + 1u, 0u);
     std::vector<uint32_t> cell_idx(count);
-    for (size_t i = 0u; i < count; ++i) {
-      const int lx = std::clamp(ccoords[i * 3u + 0u] - ox, 0, nx - 1);
-      const int ly = std::clamp(ccoords[i * 3u + 1u] - oy, 0, ny - 1);
-      const int lz = std::clamp(ccoords[i * 3u + 2u] - oz, 0, nz - 1);
-      const uint32_t ci = static_cast<uint32_t>((lz * ny + ly) * nx + lx);
-      cell_idx[i] = ci;
-      ++offsets[static_cast<size_t>(ci) + 1u];
-    }
+    bs::parallel_for_range(
+        0u, count,
+        [&](size_t b, size_t e) {
+          for (size_t i = b; i < e; ++i) {
+            const int lx = std::clamp(ccoords[i * 3u + 0u] - ox, 0, nx - 1);
+            const int ly = std::clamp(ccoords[i * 3u + 1u] - oy, 0, ny - 1);
+            const int lz = std::clamp(ccoords[i * 3u + 2u] - oz, 0, nz - 1);
+            cell_idx[i] = static_cast<uint32_t>((lz * ny + ly) * nx + lx);
+          }
+        },
+        2048u);
+    for (size_t i = 0u; i < count; ++i) ++offsets[static_cast<size_t>(cell_idx[i]) + 1u];
     for (size_t c = 0u; c < ncells; ++c) offsets[c + 1u] += offsets[c];
     std::vector<uint32_t> wp = offsets;
     ids.resize(count);
@@ -95,6 +115,33 @@ struct FlatGrid3D {
     }
   }
 };
+
+inline void build_vertex_adjacency_csr(
+    size_t nv,
+    const std::vector<uint32_t>& indices,
+    std::vector<uint32_t>& adj_off,
+    std::vector<uint32_t>& adj_nbr) {
+  adj_off.assign(nv + 1u, 0u);
+  for (size_t t = 0u; t + 2u < indices.size(); t += 3u) {
+    const uint32_t a = indices[t], b = indices[t + 1u], c = indices[t + 2u];
+    if (a < nv && b < nv && c < nv) {
+      adj_off[a + 1u] += 2u;
+      adj_off[b + 1u] += 2u;
+      adj_off[c + 1u] += 2u;
+    }
+  }
+  for (size_t i = 0u; i < nv; ++i) adj_off[i + 1u] += adj_off[i];
+  adj_nbr.resize(adj_off[nv]);
+  std::vector<uint32_t> wp = adj_off;
+  for (size_t t = 0u; t + 2u < indices.size(); t += 3u) {
+    const uint32_t a = indices[t], b = indices[t + 1u], c = indices[t + 2u];
+    if (a < nv && b < nv && c < nv) {
+      adj_nbr[wp[a]++] = b; adj_nbr[wp[a]++] = c;
+      adj_nbr[wp[b]++] = a; adj_nbr[wp[b]++] = c;
+      adj_nbr[wp[c]++] = a; adj_nbr[wp[c]++] = b;
+    }
+  }
+}
 
 struct BoneCortexHash {
   float cell = 0.022f;  // Matches 22 mm query radius so spatial lookup stays 3x3x3 (rad=1)
@@ -119,13 +166,16 @@ struct BoneCortexHash {
     samples.clear();
     part_names.clear();
     grid.clear();
+    struct PartSlice {
+      const ProceduralBoneMesh* part = nullptr;
+      uint16_t pidx = 0u;
+      size_t dst_off = 0u;
+      size_t nv = 0u;
+      size_t step = 1u;
+    };
+    std::vector<PartSlice> slices;
+    slices.reserve(skel.parts.size());
     size_t est = 0u;
-    for (const auto& p : skel.parts) {
-      if (!is_bone_cortex_part(p.name)) continue;
-      const size_t nv = p.positions.size() / 3u;
-      if (nv > 0u && p.normals.size() == nv * 3u) est += (nv > 8000u) ? ((nv + 1u) / 2u) : nv;
-    }
-    samples.reserve(est);
     for (const auto& p : skel.parts) {
       if (!is_bone_cortex_part(p.name)) continue;
       const size_t nv = p.positions.size() / 3u;
@@ -133,12 +183,24 @@ struct BoneCortexHash {
       const uint16_t pidx = static_cast<uint16_t>(part_names.size());
       part_names.push_back(p.name);
       const size_t step = (nv > 8000u) ? 2u : 1u;
-      for (size_t i = 0; i < nv; i += step) {
-        const Vec3 vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
-        const Vec3 vn = normalize({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]});
-        samples.push_back({vp, vn, pidx});
-      }
+      const size_t cnt = (nv + step - 1u) / step;
+      slices.push_back({&p, pidx, est, nv, step});
+      est += cnt;
     }
+    samples.resize(est);
+    bs::parallel_for(
+        0u, slices.size(),
+        [&](size_t si) {
+          const auto& sl = slices[si];
+          const auto& p = *sl.part;
+          size_t out_i = sl.dst_off;
+          for (size_t i = 0u; i < sl.nv; i += sl.step) {
+            const Vec3 vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+            const Vec3 vn = normalize({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]});
+            samples[out_i++] = {vp, vn, sl.pidx};
+          }
+        },
+        1u);
     grid.build_from(samples.size(), cell, [&](size_t i) { return samples[i].pos; });
   }
 
@@ -245,10 +307,15 @@ MuscleBonePenetrationReport audit_muscle_bone_clearance(
       }
     }
     struct CompBoneStat { size_t total = 0u, pen = 0u; float max_mm = 0.0f; Vec3 ctr{}; };
-    std::unordered_map<uint32_t, CompBoneStat> cstat;
-
-    std::vector<uint32_t> roots(nv, 0u);
-    for (size_t i = 0; i < nv; ++i) roots[i] = find_r(static_cast<uint32_t>(i));
+    std::vector<uint32_t> root_to_cid(nv, 0u);
+    std::vector<uint32_t> vert_cid(nv, 0u);
+    uint32_t num_c = 0u;
+    for (size_t i = 0u; i < nv; ++i) {
+      const uint32_t r = find_r(static_cast<uint32_t>(i));
+      if (root_to_cid[r] == 0u) root_to_cid[r] = ++num_c;
+      vert_cid[i] = root_to_cid[r];
+    }
+    std::vector<CompBoneStat> cstat(static_cast<size_t>(num_c) + 1u);
     std::vector<uint8_t> aud_mask(nv, 0u);
     std::vector<float> pen_mm(nv, 0.0f);
     std::vector<uint16_t> pen_bone(nv, 0u);
@@ -272,11 +339,11 @@ MuscleBonePenetrationReport audit_muscle_bone_clearance(
           }
         },
         256u);
-    for (size_t i = 0; i < nv; ++i) {
+    for (size_t i = 0u; i < nv; ++i) {
       if (!aud_mask[i]) continue;
       ++rep.total_belly_verts;
       const Vec3 vp{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      auto& cs = cstat[roots[i]];
+      auto& cs = cstat[vert_cid[i]];
       ++cs.total;
       cs.ctr = cs.ctr + vp;
       const float depth_mm = pen_mm[i];
@@ -293,7 +360,8 @@ MuscleBonePenetrationReport audit_muscle_bone_clearance(
         }
       }
     }
-    for (const auto& [r, cs] : cstat) {
+    for (uint32_t cid = 1u; cid <= num_c; ++cid) {
+      const auto& cs = cstat[cid];
       if (cs.total < 24u) continue;
       const float pct = 100.0f * static_cast<float>(cs.pen) / static_cast<float>(cs.total);
       if (pct > rep.worst_component_pen_pct) rep.worst_component_pen_pct = pct;
@@ -334,15 +402,8 @@ size_t resolve_muscle_bone_penetrations(
     if (part.normals.size() != nv * 3u) finalize_mesh_normals(part);
     const bool has_vm = (part.vertex_material.size() == nv);
 
-    std::vector<std::vector<uint32_t>> adj(nv);
-    for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
-      const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
-      if (a < nv && b < nv && c < nv) {
-        adj[a].push_back(b); adj[a].push_back(c);
-        adj[b].push_back(a); adj[b].push_back(c);
-        adj[c].push_back(a); adj[c].push_back(b);
-      }
-    }
+    std::vector<uint32_t> adj_off, adj_nbr;
+    build_vertex_adjacency_csr(nv, part.indices, adj_off, adj_nbr);
 
     for (int it = 0; it < std::max(1, iterations); ++it) {
       std::vector<Vec3> push(nv, {0.0f, 0.0f, 0.0f});
@@ -381,10 +442,11 @@ size_t resolve_muscle_bone_penetrations(
             0u, nv,
             [&](size_t b, size_t e) {
               for (size_t i = b; i < e; ++i) {
-                if (adj[i].empty()) continue;
+                const uint32_t ab = adj_off[i], ae = adj_off[i + 1u];
+                if (ab == ae) continue;
                 Vec3 avg{};
-                for (uint32_t nb : adj[i]) avg = avg + push[nb];
-                avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+                for (uint32_t k = ab; k < ae; ++k) avg = avg + push[adj_nbr[k]];
+                avg = avg * (1.0f / static_cast<float>(ae - ab));
                 const float m_self = length(push[i]);
                 const float m_avg = length(avg);
                 if (m_self > 1e-6f) {
@@ -400,13 +462,18 @@ size_t resolve_muscle_bone_penetrations(
         push = std::move(next_p);
       }
 
-      for (size_t i = 0; i < nv; ++i) {
-        if (length(push[i]) > 1e-6f) {
-          part.positions[i * 3u + 0u] += push[i].x;
-          part.positions[i * 3u + 1u] += push[i].y;
-          part.positions[i * 3u + 2u] += push[i].z;
-        }
-      }
+      bs::parallel_for_range(
+          0u, nv,
+          [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
+              if (length(push[i]) > 1e-6f) {
+                part.positions[i * 3u + 0u] += push[i].x;
+                part.positions[i * 3u + 1u] += push[i].y;
+                part.positions[i * 3u + 2u] += push[i].z;
+              }
+            }
+          },
+          1024u);
       finalize_mesh_normals(part);
     }
   }
@@ -443,51 +510,115 @@ struct MuscleContactHash {
     grid.clear();
     fascia_grid.clear();
     out_part_comp.assign(skel.parts.size(), {});
-    uint32_t next_comp = 1u;
     constexpr uint8_t kFascia = static_cast<uint8_t>(BoneMaterialKind::DeepFasciaAponeurosis);
 
-    for (size_t pi = 0; pi < skel.parts.size(); ++pi) {
+    std::vector<size_t> m_parts;
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
       const auto& part = skel.parts[pi];
       if (part.name.rfind("Muscles_", 0) != 0) continue;
       const size_t nv = part.positions.size() / 3u;
       if (nv == 0u || part.normals.size() != nv * 3u) continue;
-
-      std::vector<uint32_t> parent(nv);
-      for (size_t i = 0; i < nv; ++i) parent[i] = static_cast<uint32_t>(i);
-      auto find_r = [&](uint32_t x) {
-        while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
-        return x;
-      };
-      auto unite = [&](uint32_t a, uint32_t b) {
-        const uint32_t ra = find_r(a), rb = find_r(b);
-        if (ra != rb) parent[rb] = ra;
-      };
-      for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
-        const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
-        if (a < nv && b < nv && c < nv) { unite(a, b); unite(b, c); }
-      }
-      std::unordered_map<uint32_t, uint32_t> root_to_id;
-      out_part_comp[pi].resize(nv, 0u);
-      const bool has_vm = (part.vertex_material.size() == nv);
-      const bool is_hip_part = (part.name == "Muscles_HipThigh");
-      for (size_t i = 0; i < nv; ++i) {
-        const uint32_t r = find_r(static_cast<uint32_t>(i));
-        auto [it, ins] = root_to_id.emplace(r, next_comp);
-        if (ins) ++next_comp;
-        const uint32_t cid = it->second;
-        out_part_comp[pi][i] = cid;
-
-        const uint8_t vm = has_vm ? part.vertex_material[i] : static_cast<uint8_t>(part.material);
-        if (is_eyeball_vertex(vm) && !include_eyeballs) continue;
-        if (!include_tendons && !is_eyeball_vertex(vm) && !is_auditable_muscle_vertex(vm)) continue;
-        const Vec3 vp{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-        const Vec3 vn = normalize({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
-        const uint32_t vid = static_cast<uint32_t>(verts.size());
-        verts.push_back({vp, vn, cid, static_cast<uint16_t>(pi), static_cast<uint32_t>(i), vm});
-        if (is_hip_part && vm == kFascia) fascia_vids.push_back(vid);
-      }
+      m_parts.push_back(pi);
     }
-    num_components = static_cast<size_t>(next_comp - 1u);
+    if (m_parts.empty()) {
+      num_components = 0u;
+      return;
+    }
+
+    struct LocalPartBuild {
+      uint32_t local_comps = 0u;
+      std::vector<uint32_t> comp_ids;
+      std::vector<MuscleCompVertex> local_verts;
+      std::vector<uint32_t> local_fascia;
+    };
+    std::vector<LocalPartBuild> builds(m_parts.size());
+
+    bs::parallel_for(
+        0u, m_parts.size(),
+        [&](size_t mi) {
+          const size_t pi = m_parts[mi];
+          const auto& part = skel.parts[pi];
+          const size_t nv = part.positions.size() / 3u;
+          auto& lb = builds[mi];
+
+          std::vector<uint32_t> parent(nv);
+          for (size_t i = 0u; i < nv; ++i) parent[i] = static_cast<uint32_t>(i);
+          auto find_r = [&](uint32_t x) {
+            while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+            return x;
+          };
+          auto unite = [&](uint32_t a, uint32_t b) {
+            const uint32_t ra = find_r(a), rb = find_r(b);
+            if (ra != rb) parent[rb] = ra;
+          };
+          for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+            const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+            if (a < nv && b < nv && c < nv) { unite(a, b); unite(b, c); }
+          }
+
+          std::vector<uint32_t> root_to_id(nv, 0u);
+          lb.comp_ids.resize(nv, 0u);
+          lb.local_verts.reserve(nv);
+          uint32_t next_local = 0u;
+          const bool has_vm = (part.vertex_material.size() == nv);
+          const bool is_hip_part = (part.name == "Muscles_HipThigh");
+          for (size_t i = 0u; i < nv; ++i) {
+            const uint32_t r = find_r(static_cast<uint32_t>(i));
+            if (root_to_id[r] == 0u) root_to_id[r] = ++next_local;
+            const uint32_t cid = root_to_id[r];
+            lb.comp_ids[i] = cid;
+
+            const uint8_t vm = has_vm ? part.vertex_material[i] : static_cast<uint8_t>(part.material);
+            if (is_eyeball_vertex(vm) && !include_eyeballs) continue;
+            if (!include_tendons && !is_eyeball_vertex(vm) && !is_auditable_muscle_vertex(vm)) continue;
+            const Vec3 vp{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+            const Vec3 vn = normalize({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
+            const uint32_t lvid = static_cast<uint32_t>(lb.local_verts.size());
+            lb.local_verts.push_back({vp, vn, cid, static_cast<uint16_t>(pi), static_cast<uint32_t>(i), vm});
+            if (is_hip_part && vm == kFascia) lb.local_fascia.push_back(lvid);
+          }
+          lb.local_comps = next_local;
+        },
+        1u);
+
+    std::vector<uint32_t> comp_off(m_parts.size(), 0u);
+    std::vector<size_t> vert_off(m_parts.size(), 0u);
+    std::vector<size_t> fasc_off(m_parts.size(), 0u);
+    uint32_t tot_comps = 0u;
+    size_t tot_verts = 0u, tot_fasc = 0u;
+    for (size_t mi = 0u; mi < m_parts.size(); ++mi) {
+      comp_off[mi] = tot_comps;
+      vert_off[mi] = tot_verts;
+      fasc_off[mi] = tot_fasc;
+      tot_comps += builds[mi].local_comps;
+      tot_verts += builds[mi].local_verts.size();
+      tot_fasc += builds[mi].local_fascia.size();
+    }
+    num_components = static_cast<size_t>(tot_comps);
+    verts.resize(tot_verts);
+    fascia_vids.resize(tot_fasc);
+
+    bs::parallel_for(
+        0u, m_parts.size(),
+        [&](size_t mi) {
+          const size_t pi = m_parts[mi];
+          const uint32_t coff = comp_off[mi];
+          const size_t voff = vert_off[mi];
+          const size_t foff = fasc_off[mi];
+          auto& lb = builds[mi];
+          for (uint32_t& c : lb.comp_ids) c += coff;
+          out_part_comp[pi] = std::move(lb.comp_ids);
+          for (size_t k = 0u; k < lb.local_verts.size(); ++k) {
+            MuscleCompVertex mv = lb.local_verts[k];
+            mv.comp_id += coff;
+            verts[voff + k] = mv;
+          }
+          for (size_t k = 0u; k < lb.local_fascia.size(); ++k) {
+            fascia_vids[foff + k] = static_cast<uint32_t>(voff) + lb.local_fascia[k];
+          }
+        },
+        1u);
+
     grid.build_from(verts.size(), cell, [&](size_t i) { return verts[i].pos; });
     if (!fascia_vids.empty()) {
       fascia_grid.build_from(fascia_vids.size(), cell, [&](size_t i) { return verts[fascia_vids[i]].pos; });
@@ -565,7 +696,7 @@ MuscleMuscleContactReport audit_muscle_muscle_interpenetration(
   constexpr uint8_t kFascia = static_cast<uint8_t>(BoneMaterialKind::DeepFasciaAponeurosis);
   std::vector<float> depths_mm;
   struct CompStat { uint16_t part_idx = 0u; size_t total = 0u, hits = 0u; float max_mm = 0.0f; Vec3 ctr{}; };
-  std::unordered_map<uint32_t, CompStat> cstats;
+  std::vector<CompStat> cstats(mhash.num_components + 1u);
 
   const size_t nmv = mhash.verts.size();
   std::vector<uint8_t> hit_kind(nmv, 0u);  // 0=none, 1=fascia pierce, 2=opposing overlap
@@ -636,7 +767,8 @@ MuscleMuscleContactReport audit_muscle_muscle_interpenetration(
       }
     }
   }
-  for (const auto& [cid, cs] : cstats) {
+  for (size_t cid = 1u; cid < cstats.size(); ++cid) {
+    const auto& cs = cstats[cid];
     if (cs.total < 24u) continue;
     const float pct = 100.0f * static_cast<float>(cs.hits) / static_cast<float>(cs.total);
     if (pct > rep.worst_component_overlap_pct) rep.worst_component_overlap_pct = pct;
@@ -734,54 +866,50 @@ size_t resolve_muscle_muscle_contacts(
     if (iter_hits == 0u) break;
     total_resolved += iter_hits;
 
-    for (size_t pi = 0; pi < skel.parts.size(); ++pi) {
-      if (pushes[pi].empty()) continue;
-      auto& part = skel.parts[pi];
-      const size_t nv = pushes[pi].size();
-      std::vector<std::vector<uint32_t>> adj(nv);
-      for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
-        const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
-        if (a < nv && b < nv && c < nv) {
-          adj[a].push_back(b); adj[a].push_back(c);
-          adj[b].push_back(a); adj[b].push_back(c);
-          adj[c].push_back(a); adj[c].push_back(b);
-        }
-      }
-      auto& pvec = pushes[pi];
-      for (int sp = 0; sp < 2; ++sp) {
-        std::vector<Vec3> next_p = pvec;
-        bs::parallel_for_range(
-            0u, nv,
-            [&](size_t b, size_t e) {
-              for (size_t i = b; i < e; ++i) {
-                if (adj[i].empty()) continue;
-                Vec3 avg{};
-                for (uint32_t nb : adj[i]) avg = avg + pvec[nb];
-                avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-                const float m_self = length(pvec[i]);
-                if (m_self > 1e-6f) {
-                  const Vec3 bl = pvec[i] * 0.78f + avg * 0.22f;
-                  const float mb = length(bl);
-                  next_p[i] = (mb > 1e-6f && mb < m_self) ? (bl * (m_self / mb)) : bl;
-                } else {
-                  next_p[i] = avg * 0.45f;
-                }
-              }
-            },
-            512u);
-        pvec = std::move(next_p);
-      }
-      bool mod = false;
-      for (size_t i = 0; i < nv; ++i) {
-        if (length(pvec[i]) > 1e-6f) {
-          part.positions[i * 3u + 0u] += pvec[i].x;
-          part.positions[i * 3u + 1u] += pvec[i].y;
-          part.positions[i * 3u + 2u] += pvec[i].z;
-          mod = true;
-        }
-      }
-      if (mod) finalize_mesh_normals(part);
+    std::vector<size_t> active_parts;
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+      if (!pushes[pi].empty()) active_parts.push_back(pi);
     }
+    bs::parallel_for(
+        0u, active_parts.size(),
+        [&](size_t ai) {
+          const size_t pi = active_parts[ai];
+          auto& part = skel.parts[pi];
+          const size_t nv = pushes[pi].size();
+          std::vector<uint32_t> adj_off, adj_nbr;
+          build_vertex_adjacency_csr(nv, part.indices, adj_off, adj_nbr);
+          auto& pvec = pushes[pi];
+          for (int sp = 0; sp < 2; ++sp) {
+            std::vector<Vec3> next_p = pvec;
+            for (size_t i = 0u; i < nv; ++i) {
+              const uint32_t ab = adj_off[i], ae = adj_off[i + 1u];
+              if (ab == ae) continue;
+              Vec3 avg{};
+              for (uint32_t k = ab; k < ae; ++k) avg = avg + pvec[adj_nbr[k]];
+              avg = avg * (1.0f / static_cast<float>(ae - ab));
+              const float m_self = length(pvec[i]);
+              if (m_self > 1e-6f) {
+                const Vec3 bl = pvec[i] * 0.78f + avg * 0.22f;
+                const float mb = length(bl);
+                next_p[i] = (mb > 1e-6f && mb < m_self) ? (bl * (m_self / mb)) : bl;
+              } else {
+                next_p[i] = avg * 0.45f;
+              }
+            }
+            pvec = std::move(next_p);
+          }
+          bool mod = false;
+          for (size_t i = 0u; i < nv; ++i) {
+            if (length(pvec[i]) > 1e-6f) {
+              part.positions[i * 3u + 0u] += pvec[i].x;
+              part.positions[i * 3u + 1u] += pvec[i].y;
+              part.positions[i * 3u + 2u] += pvec[i].z;
+              mod = true;
+            }
+          }
+          if (mod) finalize_mesh_normals(part);
+        },
+        1u);
   }
   return total_resolved;
 }
@@ -799,32 +927,54 @@ BilateralSymmetryReport audit_bilateral_symmetry(
   float pelv_mid_x = 0.0f, pelv_min_y = 1e9f;
   bool has_pl = false, has_pr = false;
   float pl_med_x = 0.0f, pr_med_x = 0.0f;
-  for (const auto& p : skel.parts) {
-    if (p.positions.empty()) continue;
-    const size_t nv = p.positions.size() / 3u;
+  struct PartBound {
+    bool valid = false;
     float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f, minz = 1e9f, maxz = -1e9f;
-    for (size_t i = 0; i < nv; ++i) {
-      const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
-      minx = std::min(minx, x); maxx = std::max(maxx, x);
-      miny = std::min(miny, y); maxy = std::max(maxy, y);
-      minz = std::min(minz, z); maxz = std::max(maxz, z);
-    }
-    if (p.name == "Head") {
-      head_min_y = miny;
-      head_cz = 0.5f * (minz + maxz);
-      float ominx = 1e9f, omaxx = -1e9f;
-      for (size_t i = 0; i < nv; ++i) {
-        const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
-        if (z > head_cz + 0.025f && y > miny + 0.25f * (maxy - miny) && y < miny + 0.55f * (maxy - miny)) {
-          ominx = std::min(ominx, x);
-          omaxx = std::max(omaxx, x);
+    float head_mid_x = 0.0f;
+  };
+  std::vector<PartBound> pbounds(skel.parts.size());
+  bs::parallel_for(
+      0u, skel.parts.size(),
+      [&](size_t pi) {
+        const auto& p = skel.parts[pi];
+        if (p.name != "Head" && p.name != "Pelvis_L" && p.name != "Pelvis_R") return;
+        if (p.positions.empty()) return;
+        const size_t nv = p.positions.size() / 3u;
+        PartBound pb{};
+        pb.valid = true;
+        for (size_t i = 0u; i < nv; ++i) {
+          const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
+          pb.minx = std::min(pb.minx, x); pb.maxx = std::max(pb.maxx, x);
+          pb.miny = std::min(pb.miny, y); pb.maxy = std::max(pb.maxy, y);
+          pb.minz = std::min(pb.minz, z); pb.maxz = std::max(pb.maxz, z);
         }
-      }
-      head_mid_x = (ominx < omaxx) ? (0.5f * (ominx + omaxx)) : (0.5f * (minx + maxx));
+        if (p.name == "Head") {
+          const float cz = 0.5f * (pb.minz + pb.maxz);
+          float ominx = 1e9f, omaxx = -1e9f;
+          for (size_t i = 0u; i < nv; ++i) {
+            const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
+            if (z > cz + 0.025f && y > pb.miny + 0.25f * (pb.maxy - pb.miny) && y < pb.miny + 0.55f * (pb.maxy - pb.miny)) {
+              ominx = std::min(ominx, x);
+              omaxx = std::max(omaxx, x);
+            }
+          }
+          pb.head_mid_x = (ominx < omaxx) ? (0.5f * (ominx + omaxx)) : (0.5f * (pb.minx + pb.maxx));
+        }
+        pbounds[pi] = pb;
+      },
+      1u);
+  for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    if (!pbounds[pi].valid) continue;
+    const auto& p = skel.parts[pi];
+    const auto& pb = pbounds[pi];
+    if (p.name == "Head") {
+      head_min_y = pb.miny;
+      head_cz = 0.5f * (pb.minz + pb.maxz);
+      head_mid_x = pb.head_mid_x;
     } else if (p.name == "Pelvis_L") {
-      pl_med_x = minx; pelv_min_y = std::min(pelv_min_y, miny); has_pl = true;
+      pl_med_x = pb.minx; pelv_min_y = std::min(pelv_min_y, pb.miny); has_pl = true;
     } else if (p.name == "Pelvis_R") {
-      pr_med_x = maxx; pelv_min_y = std::min(pelv_min_y, miny); has_pr = true;
+      pr_med_x = pb.maxx; pelv_min_y = std::min(pelv_min_y, pb.miny); has_pr = true;
     }
   }
   if (has_pl && has_pr) pelv_mid_x = 0.5f * (pl_med_x + pr_med_x);
@@ -834,7 +984,7 @@ BilateralSymmetryReport audit_bilateral_symmetry(
     size_t n = 0u;
     Vec3 ctr{}, bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
   };
-  std::unordered_map<uint32_t, CompBox> cbox;
+  std::vector<CompBox> cbox(mhash.num_components + 1u);
   for (const auto& mv : mhash.verts) {
     auto& cb = cbox[mv.comp_id];
     cb.part_idx = mv.part_idx;
@@ -844,15 +994,16 @@ BilateralSymmetryReport audit_bilateral_symmetry(
     cb.bmin.y = std::min(cb.bmin.y, mv.pos.y); cb.bmax.y = std::max(cb.bmax.y, mv.pos.y);
     cb.bmin.z = std::min(cb.bmin.z, mv.pos.z); cb.bmax.z = std::max(cb.bmax.z, mv.pos.z);
   }
-  for (auto& [cid, cb] : cbox) {
-    if (cb.n > 0u) cb.ctr = cb.ctr * (1.0f / static_cast<float>(cb.n));
+  for (size_t cid = 1u; cid < cbox.size(); ++cid) {
+    if (cbox[cid].n > 0u) cbox[cid].ctr = cbox[cid].ctr * (1.0f / static_cast<float>(cbox[cid].n));
   }
   // Refine `head_mid_x` to exact bilateral OrbicularisOculi (verts==814) symmetry center if present
   {
     float o_lx = 0.0f, o_rx = 0.0f;
     bool got_l = false, got_r = false;
-    for (const auto& [cid, cb] : cbox) {
-      if (skel.parts[cb.part_idx].name == "Muscles_HeadNeck" && cb.n == 814u) {
+    for (size_t cid = 1u; cid < cbox.size(); ++cid) {
+      const auto& cb = cbox[cid];
+      if (cb.n == 814u && skel.parts[cb.part_idx].name == "Muscles_HeadNeck") {
         if (cb.ctr.x > head_mid_x) { o_lx = cb.ctr.x; got_l = true; }
         else { o_rx = cb.ctr.x; got_r = true; }
       }
@@ -860,50 +1011,76 @@ BilateralSymmetryReport audit_bilateral_symmetry(
     if (got_l && got_r) head_mid_x = 0.5f * (o_lx + o_rx);
   }
 
-  // Audit anterior facial mimetic (`Muscles_HeadNeck`) and superficial/deep perineal outlet (`Muscles_HipThigh`) pairs!
+  // Parallel deterministic audit of anterior facial mimetic (`Muscles_HeadNeck`) and superficial/deep perineal pairs!
   if (pelv_min_y > 1e8f) pelv_min_y = 0.82f;
-  for (const auto& [cid, cb] : cbox) {
-    if (cb.n < 36u) continue;
-    const std::string& rn = skel.parts[cb.part_idx].name;
-    // Audit anterior facial mimetic (`Muscles_HeadNeck`) and procedural 3-layer perineal outlet (`Muscles_HipThigh`) pairs!
-    const bool is_face = (rn == "Muscles_HeadNeck" && cb.ctr.z > head_cz + 0.048f && cb.ctr.y > head_min_y + 0.008f);
-    const bool is_peri = (rn == "Muscles_HipThigh" && cb.n >= 300u &&
-                          cb.ctr.y >= pelv_min_y - 0.025f && cb.ctr.y <= pelv_min_y + 0.055f &&
-                          std::fabs(cb.ctr.x - pelv_mid_x) < 0.075f && cb.ctr.z < 0.018f);
-    if (!is_face && !is_peri) continue;
-    const float mid_x = is_face ? head_mid_x : pelv_mid_x;
-    if (cb.ctr.x <= mid_x + 0.010f) continue;  // Evaluate each L/R pair once from the +X (Left) side
+  struct SymCheckOut {
+    bool active = false;
+    bool violation = false;
+    uint16_t part_idx = 0u;
+    size_t n = 0u;
+    float c_mm = 0.0f;
+    float s_mm = 0.0f;
+    Vec3 ctr{};
+  };
+  std::vector<SymCheckOut> sym_out(cbox.size());
+  bs::parallel_for(
+      1u, cbox.size(),
+      [&](size_t cid) {
+        const auto& cb = cbox[cid];
+        if (cb.n < 36u) return;
+        const std::string& rn = skel.parts[cb.part_idx].name;
+        const bool is_face = (rn == "Muscles_HeadNeck" && cb.ctr.z > head_cz + 0.048f && cb.ctr.y > head_min_y + 0.008f);
+        const bool is_peri = (rn == "Muscles_HipThigh" && cb.n >= 300u &&
+                              cb.ctr.y >= pelv_min_y - 0.025f && cb.ctr.y <= pelv_min_y + 0.055f &&
+                              std::fabs(cb.ctr.x - pelv_mid_x) < 0.075f && cb.ctr.z < 0.018f);
+        if (!is_face && !is_peri) return;
+        const float mid_x = is_face ? head_mid_x : pelv_mid_x;
+        if (cb.ctr.x <= mid_x + 0.010f) return;  // Evaluate each L/R pair once from the +X (Left) side
 
-    const Vec3 mirror_c{2.0f * mid_x - cb.ctr.x, cb.ctr.y, cb.ctr.z};
-    const Vec3 sp_a = cb.bmax - cb.bmin;
-    float best_d = 1e9f;
-    float best_span_d = 0.0f;
-    bool found = false;
-    for (const auto& [oid, ob] : cbox) {
-      if (oid == cid || ob.part_idx != cb.part_idx) continue;
-      if (ob.n < cb.n / 2u || ob.n > cb.n * 2u) continue;
-      if (ob.ctr.x >= mid_x - 0.004f) continue;
-      const float cd = length(ob.ctr - mirror_c);
-      if (cd < best_d) {
-        best_d = cd;
-        const Vec3 sp_b = ob.bmax - ob.bmin;
-        best_span_d = std::max(std::fabs(sp_a.y - sp_b.y), std::fabs(sp_a.z - sp_b.z));
-        found = true;
-      }
-    }
+        const Vec3 mirror_c{2.0f * mid_x - cb.ctr.x, cb.ctr.y, cb.ctr.z};
+        const Vec3 sp_a = cb.bmax - cb.bmin;
+        float best_d = 1e9f;
+        float best_span_d = 0.0f;
+        bool found = false;
+        for (size_t oid = 1u; oid < cbox.size(); ++oid) {
+          const auto& ob = cbox[oid];
+          if (oid == cid || ob.n == 0u || ob.part_idx != cb.part_idx) continue;
+          if (ob.n < cb.n / 2u || ob.n > cb.n * 2u) continue;
+          if (ob.ctr.x >= mid_x - 0.004f) continue;
+          const float cd = length(ob.ctr - mirror_c);
+          if (cd < best_d) {
+            best_d = cd;
+            const Vec3 sp_b = ob.bmax - ob.bmin;
+            best_span_d = std::max(std::fabs(sp_a.y - sp_b.y), std::fabs(sp_a.z - sp_b.z));
+            found = true;
+          }
+        }
+        auto& out = sym_out[cid];
+        out.active = true;
+        out.part_idx = cb.part_idx;
+        out.n = cb.n;
+        out.ctr = cb.ctr;
+        out.c_mm = found ? (best_d * 1000.0f) : 99.0f;
+        out.s_mm = found ? (best_span_d * 1000.0f) : 99.0f;
+        out.violation = (out.c_mm > max_asym_mm || out.s_mm > max_asym_mm * 1.4f);
+      },
+      1u);
+
+  for (size_t cid = 1u; cid < sym_out.size(); ++cid) {
+    const auto& out = sym_out[cid];
+    if (!out.active) continue;
     ++rep.audited_paired_components;
-    const float c_mm = found ? (best_d * 1000.0f) : 99.0f;
-    const float s_mm = found ? (best_span_d * 1000.0f) : 99.0f;
-    rep.max_centroid_asym_mm = std::max(rep.max_centroid_asym_mm, c_mm);
-    rep.max_span_asym_mm = std::max(rep.max_span_asym_mm, s_mm);
-    if (c_mm > max_asym_mm || s_mm > max_asym_mm * 1.4f) {
+    rep.max_centroid_asym_mm = std::max(rep.max_centroid_asym_mm, out.c_mm);
+    rep.max_span_asym_mm = std::max(rep.max_span_asym_mm, out.s_mm);
+    if (out.violation) {
       ++rep.asymmetric_components;
-      rep.violations.push_back({rn, cb.n, c_mm, s_mm, {cb.ctr.x, cb.ctr.y, cb.ctr.z}});
+      const std::string& rn = skel.parts[out.part_idx].name;
+      rep.violations.push_back({rn, out.n, out.c_mm, out.s_mm, {out.ctr.x, out.ctr.y, out.ctr.z}});
       if (emit_stderr_warnings) {
         std::fprintf(stderr,
                      "[bs_muscle_validator] WARNING: Bilateral asymmetry in %s "
                      "(verts=%zu, ctr=[%.3f,%.3f,%.3f]m, centroid_asym=%.1fmm, span_asym=%.1fmm)\n",
-                     rn.c_str(), cb.n, cb.ctr.x, cb.ctr.y, cb.ctr.z, c_mm, s_mm);
+                     rn.c_str(), out.n, out.ctr.x, out.ctr.y, out.ctr.z, out.c_mm, out.s_mm);
       }
     }
   }
@@ -913,44 +1090,70 @@ BilateralSymmetryReport audit_bilateral_symmetry(
 MeshTopologyAuditReport audit_mesh_manifold_topology(
     const ProceduralSkeleton& skel, bool emit_stderr_warnings) {
   MeshTopologyAuditReport rep{};
-  for (const auto& part : skel.parts) {
-    if (part.name.rfind("Muscles_", 0) != 0) continue;
-    ++rep.total_parts;
-    const size_t nv = part.positions.size() / 3u;
-    const size_t nt = part.indices.size() / 3u;
-    rep.total_verts += nv;
-    rep.total_tris += nt;
+  std::vector<size_t> m_parts;
+  for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    if (skel.parts[pi].name.rfind("Muscles_", 0) == 0) m_parts.push_back(pi);
+  }
+  std::vector<MeshTopologyAuditReport> part_reps(m_parts.size());
+  bs::parallel_for(
+      0u, m_parts.size(),
+      [&](size_t mi) {
+        const auto& part = skel.parts[m_parts[mi]];
+        auto& pr = part_reps[mi];
+        pr.total_parts = 1u;
+        const size_t nv = part.positions.size() / 3u;
+        const size_t nt = part.indices.size() / 3u;
+        pr.total_verts = nv;
+        pr.total_tris = nt;
 
-    for (size_t i = 0; i < nv; ++i) {
-      const float x = part.positions[i * 3u], y = part.positions[i * 3u + 1u], z = part.positions[i * 3u + 2u];
-      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) ++rep.non_finite_verts;
-      if (part.normals.size() == nv * 3u) {
-        const float nx = part.normals[i * 3u], ny = part.normals[i * 3u + 1u], nz = part.normals[i * 3u + 2u];
-        const float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
-        if (!std::isfinite(nl) || nl < 0.85f || nl > 1.15f) ++rep.bad_normal_verts;
-      }
-    }
-    std::unordered_map<uint64_t, uint32_t> edge_val;
-    edge_val.reserve(nt * 2u);
-    auto ekey = [](uint32_t a, uint32_t b) -> uint64_t {
-      if (a > b) std::swap(a, b);
-      return (static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b);
-    };
-    for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
-      const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
-      if (a >= nv || b >= nv || c >= nv) { ++rep.out_of_bounds_indices; continue; }
-      if (a == b || b == c || a == c) { ++rep.degenerate_tris; continue; }
-      const Vec3 pa{part.positions[a * 3u], part.positions[a * 3u + 1u], part.positions[a * 3u + 2u]};
-      const Vec3 pb{part.positions[b * 3u], part.positions[b * 3u + 1u], part.positions[b * 3u + 2u]};
-      const Vec3 pc{part.positions[c * 3u], part.positions[c * 3u + 1u], part.positions[c * 3u + 2u]};
-      if (0.5f * length(cross(pb - pa, pc - pa)) < 1e-11f) ++rep.degenerate_tris;
-      ++edge_val[ekey(a, b)];
-      ++edge_val[ekey(b, c)];
-      ++edge_val[ekey(c, a)];
-    }
-    for (const auto& [ek, cnt] : edge_val) {
-      if (cnt > 2u) ++rep.non_manifold_edges;
-    }
+        const bool has_nrm = (part.normals.size() == nv * 3u);
+        for (size_t i = 0u; i < nv; ++i) {
+          const float x = part.positions[i * 3u], y = part.positions[i * 3u + 1u], z = part.positions[i * 3u + 2u];
+          if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) ++pr.non_finite_verts;
+          if (has_nrm) {
+            const float nx = part.normals[i * 3u], ny = part.normals[i * 3u + 1u], nz = part.normals[i * 3u + 2u];
+            const float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (!std::isfinite(nl) || nl < 0.85f || nl > 1.15f) ++pr.bad_normal_verts;
+          }
+        }
+        std::vector<uint64_t> edges;
+        edges.reserve(nt * 3u);
+        auto ekey = [](uint32_t a, uint32_t b) noexcept -> uint64_t {
+          if (a > b) std::swap(a, b);
+          return (static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b);
+        };
+        for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+          const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+          if (a >= nv || b >= nv || c >= nv) { ++pr.out_of_bounds_indices; continue; }
+          if (a == b || b == c || a == c) { ++pr.degenerate_tris; continue; }
+          const Vec3 pa{part.positions[a * 3u], part.positions[a * 3u + 1u], part.positions[a * 3u + 2u]};
+          const Vec3 pb{part.positions[b * 3u], part.positions[b * 3u + 1u], part.positions[b * 3u + 2u]};
+          const Vec3 pc{part.positions[c * 3u], part.positions[c * 3u + 1u], part.positions[c * 3u + 2u]};
+          if (0.5f * length(cross(pb - pa, pc - pa)) < 1e-11f) ++pr.degenerate_tris;
+          edges.push_back(ekey(a, b));
+          edges.push_back(ekey(b, c));
+          edges.push_back(ekey(c, a));
+        }
+        std::sort(edges.begin(), edges.end());
+        size_t i = 0u;
+        while (i < edges.size()) {
+          size_t j = i + 1u;
+          while (j < edges.size() && edges[j] == edges[i]) ++j;
+          if (j - i > 2u) ++pr.non_manifold_edges;
+          i = j;
+        }
+      },
+      1u);
+
+  for (const auto& pr : part_reps) {
+    rep.total_parts += pr.total_parts;
+    rep.total_verts += pr.total_verts;
+    rep.total_tris += pr.total_tris;
+    rep.non_finite_verts += pr.non_finite_verts;
+    rep.out_of_bounds_indices += pr.out_of_bounds_indices;
+    rep.bad_normal_verts += pr.bad_normal_verts;
+    rep.degenerate_tris += pr.degenerate_tris;
+    rep.non_manifold_edges += pr.non_manifold_edges;
   }
   if (emit_stderr_warnings && (rep.non_finite_verts > 0u || rep.out_of_bounds_indices > 0u || rep.bad_normal_verts > 0u)) {
     std::fprintf(stderr,
@@ -979,8 +1182,16 @@ MuscleAttachmentAuditReport audit_muscle_attachments(
     bool is_eyeball = false;
     std::vector<uint32_t> v_indices;
   };
-  std::unordered_map<uint32_t, CompAccum> comps;
-  comps.reserve(mhash.num_components);
+  const size_t n_comps = mhash.num_components;
+  std::vector<uint32_t> comp_counts(n_comps + 1u, 0u);
+  for (const auto& mv : mhash.verts) ++comp_counts[mv.comp_id];
+  std::vector<CompAccum> comps(n_comps + 1u);
+  for (size_t cid = 1u; cid <= n_comps; ++cid) {
+    if (comp_counts[cid] > 0u) {
+      comps[cid].v_indices.reserve(comp_counts[cid]);
+      ++rep.total_components;
+    }
+  }
   for (uint32_t vid = 0u; vid < static_cast<uint32_t>(mhash.verts.size()); ++vid) {
     const auto& mv = mhash.verts[vid];
     auto& acc = comps[mv.comp_id];
@@ -988,12 +1199,6 @@ MuscleAttachmentAuditReport audit_muscle_attachments(
     if (is_eyeball_vertex(mv.vm)) acc.is_eyeball = true;
     acc.v_indices.push_back(vid);
   }
-  rep.total_components = comps.size();
-
-  std::vector<std::pair<uint32_t, CompAccum>> comp_list;
-  comp_list.reserve(comps.size());
-  for (auto& kv : comps) comp_list.emplace_back(kv.first, std::move(kv.second));
-  std::sort(comp_list.begin(), comp_list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 
   struct CompAttachResult {
     bool active = false;
@@ -1008,13 +1213,13 @@ MuscleAttachmentAuditReport audit_muscle_attachments(
     size_t vcount = 0u;
     uint16_t part_idx = 0u;
   };
-  std::vector<CompAttachResult> results(comp_list.size());
+  std::vector<CompAttachResult> results(n_comps + 1u);
 
   bs::parallel_for(
-      0u, comp_list.size(),
+      1u, n_comps + 1u,
       [&](size_t ci) {
-        const uint32_t cid = comp_list[ci].first;
-        const auto& acc = comp_list[ci].second;
+        const uint32_t cid = static_cast<uint32_t>(ci);
+        const auto& acc = comps[ci];
         if (acc.v_indices.size() < 12u || acc.is_eyeball) return;
         auto& out = results[ci];
         out.active = true;

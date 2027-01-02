@@ -15,7 +15,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <thread>
 #include <vector>
 
 namespace bs::render {
@@ -162,35 +161,25 @@ float eval_facial_langer_angle(float u, float v) noexcept {
   return std::atan2(vy, vx);
 }
 
-/// Draws a soft organic anti-aliased micro-capillary line segment directly into a uint8 buffer!
-void stamp_soft_segment(
-    std::vector<uint8_t>& buf,
-    int res,
-    float u0,
-    float v0,
-    float u1,
-    float v1,
-    float radius_uv,
-    float strength) {
-  const int x0 = std::max(0, static_cast<int>(std::floor((std::min(u0, u1) - radius_uv * 2.5f) * static_cast<float>(res))));
-  const int x1 = std::min(res - 1, static_cast<int>(std::ceil((std::max(u0, u1) + radius_uv * 2.5f) * static_cast<float>(res))));
-  const int y0 = std::max(0, static_cast<int>(std::floor((std::min(v0, v1) - radius_uv * 2.5f) * static_cast<float>(res))));
-  const int y1 = std::min(res - 1, static_cast<int>(std::ceil((std::max(v0, v1) + radius_uv * 2.5f) * static_cast<float>(res))));
-  const float du = u1 - u0, dv = v1 - v0;
-  const float l2 = std::max(1e-10f, du * du + dv * dv);
-  const float inv_r = 1.0f / std::max(1e-6f, radius_uv);
-  const float inv_res = 1.0f / static_cast<float>(res);
+struct CapSeg { float u0, v0, u1, v1, rad, str; int x0, x1, y0, y1; };
 
-  for (int py = y0; py <= y1; ++py) {
+/// Stamps an anti-aliased micro-capillary segment strictly within `[y_begin, y_end)` for race-free row-band parallelism.
+void stamp_cap_seg_band(std::vector<uint8_t>& buf, int res, const CapSeg& s, int y_begin, int y_end) noexcept {
+  const int py0 = std::max(s.y0, y_begin);
+  const int py1 = std::min(s.y1, y_end - 1);
+  if (py0 > py1) return;
+  const float du = s.u1 - s.u0, dv = s.v1 - s.v0;
+  const float l2 = std::max(1e-10f, du * du + dv * dv);
+  const float inv_r = 1.0f / std::max(1e-6f, s.rad);
+  const float inv_res = 1.0f / static_cast<float>(res);
+  for (int py = py0; py <= py1; ++py) {
     const float pv = (static_cast<float>(py) + 0.5f) * inv_res;
-    for (int px = x0; px <= x1; ++px) {
+    for (int px = s.x0; px <= s.x1; ++px) {
       const float pu = (static_cast<float>(px) + 0.5f) * inv_res;
-      const float t = clamp01(((pu - u0) * du + (pv - v0) * dv) / l2);
-      const float dx = pu - (u0 + du * t);
-      const float dy = pv - (v0 + dv * t);
-      const float d = std::hypot(dx, dy) * inv_r;
+      const float t = clamp01(((pu - s.u0) * du + (pv - s.v0) * dv) / l2);
+      const float d = std::hypot(pu - (s.u0 + du * t), pv - (s.v0 + dv * t)) * inv_r;
       if (d < 2.2f) {
-        const float w = std::exp(-d * d * 1.45f) * strength;
+        const float w = std::exp(-d * d * 1.45f) * s.str;
         uint8_t& dst_u8 = buf[static_cast<size_t>(py * res + px)];
         const float dst = static_cast<float>(dst_u8) * (1.0f / 255.0f);
         dst_u8 = to_u8(std::min(1.0f, dst + w * (1.0f - dst * 0.65f)));
@@ -199,9 +188,9 @@ void stamp_soft_segment(
   }
 }
 
-/// Recursively grows a Murray's-Law branching micro-capillary tree (for alar creases & cheeks)!
+/// Recursively collects a Murray's-Law branching micro-capillary tree in deterministic DFS order for parallel rasterization.
 void grow_capillary_tree(
-    std::vector<uint8_t>& buf,
+    std::vector<CapSeg>& segs,
     int res,
     float u,
     float v,
@@ -215,22 +204,28 @@ void grow_capillary_tree(
   constexpr int kSteps = 4;
   float cu = u, cv = v, ca = ang;
   const float step = len / static_cast<float>(kSteps);
+  const float f_res = static_cast<float>(res);
   for (int s = 0; s < kSteps; ++s) {
     const uint32_t sh = hash_u32(seed + static_cast<uint32_t>(s * 7919 + depth * 131));
     const float jitter = (static_cast<float>(sh & 0xFFFFu) / 32768.0f - 1.0f) * 0.42f;
     ca += jitter;
     const float nu = cu + std::cos(ca) * step;
     const float nv = cv + std::sin(ca) * step;
-    stamp_soft_segment(buf, res, cu, cv, nu, nv, radius, strength * (1.0f - 0.14f * static_cast<float>(s)));
+    const float pad = radius * 2.5f;
+    segs.push_back({cu, cv, nu, nv, radius, strength * (1.0f - 0.14f * static_cast<float>(s)),
+                    std::max(0, static_cast<int>(std::floor((std::min(cu, nu) - pad) * f_res))),
+                    std::min(res - 1, static_cast<int>(std::ceil((std::max(cu, nu) + pad) * f_res))),
+                    std::max(0, static_cast<int>(std::floor((std::min(cv, nv) - pad) * f_res))),
+                    std::min(res - 1, static_cast<int>(std::ceil((std::max(cv, nv) + pad) * f_res)))});
     if (s == 2 && depth > 1) {
       const float branch_sign = ((sh >> 16u) & 1u) ? 1.0f : -1.0f;
-      grow_capillary_tree(buf, res, nu, nv, ca + branch_sign * (0.45f + 0.30f * (static_cast<float>((sh >> 8u) & 255u) / 255.0f)),
+      grow_capillary_tree(segs, res, nu, nv, ca + branch_sign * (0.45f + 0.30f * (static_cast<float>((sh >> 8u) & 255u) / 255.0f)),
                           len * 0.66f, radius * 0.72f, strength * 0.72f, depth - 1, sh ^ 0xA5A5u);
     }
     cu = nu;
     cv = nv;
   }
-  grow_capillary_tree(buf, res, cu, cv, ca + 0.18f, len * 0.72f, radius * 0.78f, strength * 0.76f, depth - 1, seed + 4099u);
+  grow_capillary_tree(segs, res, cu, cv, ca + 0.18f, len * 0.72f, radius * 0.78f, strength * 0.76f, depth - 1, seed + 4099u);
 }
 
 /// Evaluates the exact smooth anatomical Cupid's-bow vermilion lip SDF & border metrics at BFAC0001 UV `(u, v)`.
@@ -601,67 +596,67 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
   // Compact memory footprint enabling true 8K (8192x8192) procedural skin synthesis (~70% less peak RAM!):
   // Pack chromo & micro RGBA directly per pixel, keeping only `height_f` for the 3x3 Sobel normal pass!
   std::vector<float> height_f(N, 0.0f);
-  std::vector<uint8_t> cap_tree(N, 0u);
+  std::vector<uint8_t> cap_tree;
   out.face_chromo_rgba.resize(N * 4u);
   out.face_micro_rgba.resize(N * 4u);
   out.face_height_u8.resize(N);
-  out.face_pheo_u8.assign(N, 128u);
+  out.face_pheo_u8.resize(N);
 
-  // Phase H11/K1: Pre-splat Hannah's 500 or Kira's 520 lighting-invariant 8K biophysical freckles & nevi in UV space!
+  // Phase H11/K1: Pre-splat hero 8K biophysical freckles & nevi in parallel disjoint row bands (100% bit-exact!).
   std::vector<uint8_t> h_spot_eu;
   std::vector<uint8_t> h_spot_ph;
   const bool use_hero_spots = (p.is_hannah_1to1 && p.freckle_01 > 0.05f) || p.is_kira_1to1 || p.is_lukas_1to1 || p.is_sabine_1to1;
   if (use_hero_spots) {
     h_spot_eu.assign(N, 0u);
     h_spot_ph.assign(N, 0u);
-    const float f_rf = static_cast<float>(R);
-    const float inv_rf = 1.0f / f_rf;
+    const float f_rf = static_cast<float>(R), inv_rf = 1.0f / f_rf;
     const size_t n_sp = p.is_kira_1to1 ? kira_pigment::kNumSpots
                         : (p.is_lukas_1to1 ? lukas_pigment::kNumSpots
                         : (p.is_sabine_1to1 ? sabine_pigment::kNumSpots : hannah_pigment::kNumSpots));
+    const float han_y_sp = (p.is_hannah_1to1 && !p.is_kira_1to1 && !p.is_lukas_1to1 && !p.is_sabine_1to1)
+                               ? (1.0f - smoothstep01(34.0f, 48.0f, p.age_years)) : 0.0f;
+    const float u_asp = 1.0f + 0.14f * han_y_sp;
+    struct SpotBox { float uc, vc, inv_r, d_eu, d_ph; int x0, x1, y0, y1; uint32_t seed; };
+    std::vector<SpotBox> spots(n_sp);
     for (size_t si = 0; si < n_sp; ++si) {
       uint16_t u16 = 0u, v16 = 0u; uint8_t r8 = 0u, eu8 = 0u, ph8 = 0u;
-      if (p.is_kira_1to1) {
-        const auto& sp = kira_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
-      } else if (p.is_lukas_1to1) {
-        const auto& sp = lukas_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
-      } else if (p.is_sabine_1to1) {
-        const auto& sp = sabine_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
-      } else {
-        const auto& sp = hannah_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8;
-      }
-      const float uc = static_cast<float>(u16) * (1.0f / 65535.0f);
-      const float vc = static_cast<float>(v16) * (1.0f / 65535.0f);
-      const float han_y_sp = (p.is_hannah_1to1 && !p.is_kira_1to1 && !p.is_lukas_1to1 && !p.is_sabine_1to1)
-                                 ? (1.0f - smoothstep01(34.0f, 48.0f, p.age_years)) : 0.0f;
+      if (p.is_kira_1to1) { const auto& sp = kira_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8; }
+      else if (p.is_lukas_1to1) { const auto& sp = lukas_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8; }
+      else if (p.is_sabine_1to1) { const auto& sp = sabine_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8; }
+      else { const auto& sp = hannah_pigment::kPigmentSpots[si]; u16 = sp.u16; v16 = sp.v16; r8 = sp.r8; eu8 = sp.eu8; ph8 = sp.ph8; }
+      const float uc = static_cast<float>(u16) * (1.0f / 65535.0f), vc = static_cast<float>(v16) * (1.0f / 65535.0f);
       const float r_uv = std::max(0.00055f, static_cast<float>(r8) * (0.012f / 255.0f) * (1.0f - 0.08f * han_y_sp));
-      const float d_eu = static_cast<float>(eu8) * (0.28f / 255.0f);
-      const float d_ph = static_cast<float>(ph8) * (0.35f / 255.0f);
-      const float inv_r = 1.0f / r_uv;
-      const float u_asp = 1.0f + 0.14f * han_y_sp;
-      const int x0 = std::max(0, static_cast<int>(std::floor((uc - r_uv * 2.45f) * f_rf)));
-      const int x1 = std::min(R - 1, static_cast<int>(std::ceil((uc + r_uv * 2.45f) * f_rf)));
-      const int y0 = std::max(0, static_cast<int>(std::floor((vc - r_uv * 2.45f) * f_rf)));
-      const int y1 = std::min(R - 1, static_cast<int>(std::ceil((vc + r_uv * 2.45f) * f_rf)));
-      const uint32_t s_seed = p.seed ^ static_cast<uint32_t>(si * 2654435761u + 911u);
-      for (int py = y0; py <= y1; ++py) {
-        const float pv = (static_cast<float>(py) + 0.5f) * inv_rf;
-        for (int px = x0; px <= x1; ++px) {
-          const float pu = (static_cast<float>(px) + 0.5f) * inv_rf;
-          const float du_s = (pu - uc) * inv_r * u_asp;
-          const float dv_s = (pv - vc) * inv_r;
-          const float r2 = du_s * du_s + dv_s * dv_s;
-          if (r2 > 5.8f) continue;
-          const float edge_n = (vnoise2(pu * 480.0f, pv * 480.0f, s_seed) - 0.5f) * (0.34f - 0.10f * han_y_sp);
-          const float w = std::exp(-std::max(0.0f, r2 * (1.10f - 0.18f * han_y_sp + edge_n)));
-          const size_t tidx = static_cast<size_t>(py * R + px);
-          const float cur_eu = static_cast<float>(h_spot_eu[tidx]) * (0.45f / 255.0f);
-          const float cur_ph = static_cast<float>(h_spot_ph[tidx]) * (0.45f / 255.0f);
-          h_spot_eu[tidx] = to_u8((cur_eu + w * d_eu) * (1.0f / 0.45f));
-          h_spot_ph[tidx] = to_u8((cur_ph + w * d_ph) * (1.0f / 0.45f));
+      spots[si] = {uc, vc, 1.0f / r_uv, static_cast<float>(eu8) * (0.28f / 255.0f), static_cast<float>(ph8) * (0.35f / 255.0f),
+                   std::max(0, static_cast<int>(std::floor((uc - r_uv * 2.45f) * f_rf))),
+                   std::min(R - 1, static_cast<int>(std::ceil((uc + r_uv * 2.45f) * f_rf))),
+                   std::max(0, static_cast<int>(std::floor((vc - r_uv * 2.45f) * f_rf))),
+                   std::min(R - 1, static_cast<int>(std::ceil((vc + r_uv * 2.45f) * f_rf))),
+                   p.seed ^ static_cast<uint32_t>(si * 2654435761u + 911u)};
+    }
+    bs::parallel_for_range(0u, static_cast<size_t>(R), [&](size_t yb, size_t ye) {
+      const int y_lo = static_cast<int>(yb), y_hi = static_cast<int>(ye) - 1;
+      for (const auto& sp : spots) {
+        if (sp.y1 < y_lo || sp.y0 > y_hi) continue;
+        const int py0 = std::max(sp.y0, y_lo), py1 = std::min(sp.y1, y_hi);
+        for (int py = py0; py <= py1; ++py) {
+          const float pv = (static_cast<float>(py) + 0.5f) * inv_rf;
+          const float dv_s = (pv - sp.vc) * sp.inv_r;
+          for (int px = sp.x0; px <= sp.x1; ++px) {
+            const float pu = (static_cast<float>(px) + 0.5f) * inv_rf;
+            const float du_s = (pu - sp.uc) * sp.inv_r * u_asp;
+            const float r2 = du_s * du_s + dv_s * dv_s;
+            if (r2 > 5.8f) continue;
+            const float edge_n = (vnoise2(pu * 480.0f, pv * 480.0f, sp.seed) - 0.5f) * (0.34f - 0.10f * han_y_sp);
+            const float w = std::exp(-std::max(0.0f, r2 * (1.10f - 0.18f * han_y_sp + edge_n)));
+            const size_t tidx = static_cast<size_t>(py * R + px);
+            const float cur_eu = static_cast<float>(h_spot_eu[tidx]) * (0.45f / 255.0f);
+            const float cur_ph = static_cast<float>(h_spot_ph[tidx]) * (0.45f / 255.0f);
+            h_spot_eu[tidx] = to_u8((cur_eu + w * sp.d_eu) * (1.0f / 0.45f));
+            h_spot_ph[tidx] = to_u8((cur_ph + w * sp.d_ph) * (1.0f / 0.45f));
+          }
         }
       }
-    }
+    }, 8u);
   }
 
   const float age_01 = clamp01((p.age_years - 20.0f) / 60.0f);
@@ -672,19 +667,20 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
   const float mel_shield = clamp01(1.12f - p.melanin_01 * 2.45f);
   const float pheo_boost = clampf(0.85f + p.pheomelanin_01 * 2.80f, 0.85f, 1.40f);
 
-  // Pre-generate Layer 4B: Recursive Branching Micro-Capillary Telangiectasia along alar creases & mature cheeks
-  // Strictly gated to mature adults (`age_01 > 0.22` -> 33y+): eliminates dark spider-vein scribbles on 25y noses!
+  // Pre-generate Layer 4B: Recursive Branching Micro-Capillary Telangiectasia (parallel row-band rasterization)
   if (age_01 > 0.22f) {
+    cap_tree.assign(N, 0u);
+    std::vector<CapSeg> cap_segs;
+    cap_segs.reserve(768u);
     const float cap_age_s = smoothstep01(0.22f, 0.72f, age_01);
     for (float sx : {-1.0f, 1.0f}) {
       const float u_ala = 0.5000f + sx * 0.0365f;
       const float v_ala = 0.4560f;
       for (int k = 0; k < 5; ++k) {
         const uint32_t cs = p.seed ^ static_cast<uint32_t>((k + 1) * 19937 + (sx > 0 ? 11 : 73));
-        const float ju = (hash21(k, 1, cs) - 0.5f) * 0.008f;
-        const float jv = (hash21(k, 2, cs) - 0.5f) * 0.012f;
+        const float ju = (hash21(k, 1, cs) - 0.5f) * 0.008f, jv = (hash21(k, 2, cs) - 0.5f) * 0.012f;
         const float ang = (sx > 0.0f ? 0.35f : (kPi - 0.35f)) + (hash21(k, 3, cs) - 0.5f) * 1.1f;
-        grow_capillary_tree(cap_tree, R, u_ala + ju, v_ala + jv, ang,
+        grow_capillary_tree(cap_segs, R, u_ala + ju, v_ala + jv, ang,
                             0.018f + 0.010f * age_01, 0.00055f, (0.20f + 0.22f * age_01) * cap_age_s, 3, cs);
       }
       if (age_01 > 0.32f) {
@@ -692,10 +688,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           const uint32_t cs = p.seed ^ static_cast<uint32_t>(k * 31337 + (sx > 0 ? 97 : 211));
           const float uc = 0.50f + sx * (0.065f + 0.045f * hash21(k, 4, cs));
           const float vc = 0.46f + 0.06f * (hash21(k, 5, cs) - 0.5f);
-          grow_capillary_tree(cap_tree, R, uc, vc, hash21(k, 6, cs) * 2.0f * kPi,
+          grow_capillary_tree(cap_segs, R, uc, vc, hash21(k, 6, cs) * 2.0f * kPi,
                               0.016f, 0.00048f, 0.14f * cap_age_s, 2, cs);
         }
       }
+    }
+    if (!cap_segs.empty()) {
+      bs::parallel_for_range(0u, static_cast<size_t>(R), [&](size_t yb, size_t ye) {
+        for (const auto& sg : cap_segs) stamp_cap_seg_band(cap_tree, R, sg, static_cast<int>(yb), static_cast<int>(ye));
+      }, 8u);
     }
   }
 
@@ -1108,7 +1109,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // Balanced physiological facial dermal perfusion (soft rosy malar blush + medial canthus caruncle warmth, ZERO orange nose stripe!)
       const float vasc_vis = 0.30f + 0.70f * mel_shield;
       const float alar_asym = 0.65f + 0.55f * vnoise2(u * 48.0f + 3.1f, v * 48.0f, p.seed + 1409u);
-      const float cap_val = static_cast<float>(cap_tree[idx]) * (1.0f / 255.0f);
+      const float cap_val = cap_tree.empty() ? 0.0f : static_cast<float>(cap_tree[idx]) * (1.0f / 255.0f);
       const float med_canthus = std::exp(-std::pow((adu - 0.031f) / 0.0065f, 2.0f)) *
                                 std::exp(-std::pow((v - 0.560f) / 0.0060f, 2.0f));
       // Phase H6 Anatomical Perioral Pallor Halo (orbicularis-oris slightly paler ring framing lip white roll)
@@ -1433,24 +1434,26 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
     }
   };
 
-  auto run_parallel_rows = [&](auto&& fn) {
-    if (R < 256) {
-      fn(0, R);
-      return;
-    }
-    bs::parallel_for_range(0u, static_cast<size_t>(R), [&](size_t b, size_t e) {
-      fn(static_cast<int>(b), static_cast<int>(e));
-    }, 8u);
-  };
-
-  run_parallel_rows(eval_face_rows);
+  // Stride-interleaved 4-row stripe dispatch balances heavy facial zones evenly across worker chunks (bit-exact!).
+  {
+    constexpr size_t kRowBlock = 4u, kSpread = 16u;
+    const size_t n_blk = (static_cast<size_t>(R) + kRowBlock - 1u) / kRowBlock;
+    const size_t q = (n_blk + kSpread - 1u) / kSpread;
+    bs::parallel_for(0u, kSpread * q, [&](size_t idx_b) {
+      const size_t b = (idx_b % kSpread) * q + (idx_b / kSpread);
+      if (b < n_blk) {
+        const int y0 = static_cast<int>(b * kRowBlock);
+        eval_face_rows(y0, std::min(R, y0 + static_cast<int>(kRowBlock)));
+      }
+    }, 1u);
+  }
 
   // Parallel 3x3 Sobel tangent-space micro-relief gradient pass into BOTH `face_micro_rgba[0..1]` (8-bit WebGL2)
   // AND `face_normal_snorm16` (16-bit unquantized SNORM for 8K CPU path tracer -> ZERO 8-bit slope banding!)
   out.face_normal_snorm16.resize(N * 2u);
   const float sobel_gain = 0.48f * (static_cast<float>(R) / 1536.0f);
-  auto eval_sobel_rows = [&](int y_begin, int y_end) {
-    for (int py = y_begin; py < y_end; ++py) {
+  bs::parallel_for_range(0u, static_cast<size_t>(R), [&](size_t yb, size_t ye) {
+    for (int py = static_cast<int>(yb); py < static_cast<int>(ye); ++py) {
       const int ym = std::max(0, py - 1);
       const int yp = std::min(R - 1, py + 1);
       for (int px = 0; px < R; ++px) {
@@ -1473,8 +1476,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         out.face_normal_snorm16[idx * 2u + 1u] = static_cast<int16_t>(std::lround(sy_n * 32767.0f));
       }
     }
-  };
-  run_parallel_rows(eval_sobel_rows);
+  }, 8u);
 
   // Layer 11: Clean-Room Optical Iris & Sclera Atlas (`procedural_eye_maps.cpp`)
   skin_map_detail::synthesize_optical_eye_atlas(p, ER, out.eye_iris_sclera_rgba);

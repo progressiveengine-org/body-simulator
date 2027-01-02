@@ -568,23 +568,76 @@ SoftTissueEvalResult eval_living_field(
   }
 
   // -------------------------------------------------------------------------------------------
-  // 3. JOINT-CREASE SOFT-TISSUE COMPLIANCE (Cubital, Popliteal & Inguinal Crease Softening)
+  // 3. JOINT-CREASE SOFT-TISSUE COMPLIANCE & PELVIC-LUMBAR / ABDOMINAL COUPLING
   // -------------------------------------------------------------------------------------------
   if (st.enable_joint_creases && !is_head && body_safe > 1e-4f) {
-    const float hip_f = clamp01(((sx > 0.0f) ? st.left_hip_flex_deg : st.right_hip_flex_deg) / 95.0f);
-    if (hip_f > 0.08f && yn > 0.78f && yn < 0.94f && zn > 0.02f && axn > 0.025f && axn < 0.165f) {
+    const float hip_deg = std::fabs((sx > 0.0f) ? st.left_hip_flex_deg : st.right_hip_flex_deg);
+    const float hip_f = clamp01(hip_deg / 95.0f);
+    if (hip_f > 0.08f && yn > 0.77f && yn < 0.95f && zn > 0.018f && axn > 0.024f && axn < 0.175f) {
       const float y_ing = 0.805f + 0.095f * clamp01((axn - 0.030f) / 0.120f);
       const float d_ing = (yn - y_ing) * hs;
-      if (std::fabs(d_ing) < 0.028f) {
-        float prof = mexican_hat_indent(d_ing, 0.0085f);
+      const float lat_taper = smoothstep01(0.024f, 0.052f, axn) * (1.0f - smoothstep01(0.135f, 0.175f, axn));
+      const float ant_taper = smoothstep01(0.018f, 0.050f, zn);
+      if (std::fabs(d_ing) < 0.036f * hs && lat_taper > 1e-4f) {
+        // Wider C2 inguinal compliance profile: avoids pre-notching a sharp crease before 90-125 deg
+        // flexion while providing soft volume-preserving supra-inguinal & lateral adipose compliance.
+        float prof = mexican_hat_indent(d_ing, 0.0125f * hs);
         // Under inverted vertical-split poses (`gdir.y > 0.25`), suppress outward rim pillowing
         // near the swimsuit leg opening to prevent hip garment poke-through.
         if (ctx.gdir.y > 0.25f) {
           prof = std::min(prof, 0.0f);
+        } else if (hip_deg > 70.0f && prof < 0.0f) {
+          // Attenuate pre-pose inward notch under deep flexion so 3D post-pose contact cushion dominates.
+          prof *= (1.0f - 0.55f * smoothstep01(70.0f, 125.0f, hip_deg));
         }
-        const float dn = prof * (0.0022f * hip_f * ctx.compliance * hs) * body_safe;
+        const float dn = prof * (0.0017f * hip_f * ctx.compliance * hs) * lat_taper * ant_taper * body_safe;
         out.disp = out.disp + n_out * dn;
-        if (prof < -0.35f) out.ao_drop = std::max(out.ao_drop, -prof * hip_f * 16.0f);
+        if (prof < -0.35f) out.ao_drop = std::max(out.ao_drop, -prof * hip_f * 12.0f * lat_taper);
+      }
+    }
+    // Deep-flexion infragluteal fold pre-softening (strictly 0.0000 mm in standing & garment_panties_test!).
+    if (hip_deg > 42.0f && yn > 0.735f && yn < 0.855f && zn < -0.025f && axn > 0.024f && axn < 0.175f) {
+      const float gl_soft = smoothstep01(42.0f, 115.0f, hip_deg);
+      const float cleft_g = smoothstep01(0.024f, 0.056f, axn) * (1.0f - smoothstep01(0.140f, 0.175f, axn));
+      const float post_g = smoothstep01(-0.025f, -0.068f, zn);
+      const float y_sg = 0.778f + 0.018f * smoothstep01(0.055f, 0.140f, axn);
+      const float sg_fill = std::exp(-std::pow((yn - y_sg) / 0.024f, 2.0f)) * cleft_g * post_g * body_safe;
+      if (sg_fill > 1e-4f) {
+        out.disp = out.disp + n_out * (0.0016f * gl_soft * (0.65f + 0.35f * ctx.compliance) * hs * sg_fill);
+      }
+    }
+    // Pelvic-tilt <-> Lumbar lower-back & Abdominal soft-tissue coupling during squatting/sitting/bending
+    // (strictly 0.0000 mm at standing neutral when hips & trunk are unflexed!).
+    const float hip_l_f = clamp01(std::fabs(st.left_hip_flex_deg) / 95.0f);
+    const float hip_r_f = clamp01(std::fabs(st.right_hip_flex_deg) / 95.0f);
+    const float hip_couple = 0.65f * std::min(hip_l_f, hip_r_f) + 0.35f * 0.5f * (hip_l_f + hip_r_f);
+    const float trunk_bend_f = clamp01(std::fabs(st.torso_side_bend_deg) / 30.0f);
+    const float pelvic_lum_act = smoothstep01(0.15f, 0.85f, std::max(hip_couple, 0.55f * trunk_bend_f));
+    if (pelvic_lum_act > 1e-4f && yn > 0.865f && yn < 1.115f && axn < 0.195f) {
+      const float y_lum_env = smoothstep01(0.865f, 0.915f, yn) * (1.0f - smoothstep01(1.055f, 1.115f, yn)) * body_safe;
+      if (y_lum_env > 1e-4f) {
+        // (a) Posterior lumbar soft tissue smoothly flattens standing lordotic hollow during squat/sit.
+        if (zn < -0.020f && axn < 0.150f) {
+          const float post_l = smoothstep01(-0.020f, -0.065f, zn) *
+                               std::exp(-std::pow(axn / 0.082f, 2.0f)) *
+                               std::exp(-std::pow((yn - 0.985f) / 0.062f, 2.0f)) * y_lum_env;
+          if (post_l > 1e-4f) {
+            out.disp.z -= (0.0028f * pelvic_lum_act * (0.60f + 0.55f * ctx.compliance) * hs) * post_l;
+          }
+        }
+        // (b) Anterior abdominal wall soft compression + volume-preserving lateral oblique fullness.
+        if (zn > 0.020f && ctx.gdir.y <= 0.25f) {
+          const float ant_l = smoothstep01(0.020f, 0.065f, zn) *
+                              std::exp(-std::pow((yn - 0.965f) / 0.060f, 2.0f)) * y_lum_env;
+          if (ant_l > 1e-4f) {
+            const float mid_ab = std::exp(-std::pow(axn / 0.080f, 2.0f));
+            const float lat_ob = std::exp(-std::pow((axn - 0.115f) / 0.036f, 2.0f)) *
+                                 (1.0f - smoothstep01(0.155f, 0.195f, axn));
+            const float k_ab = pelvic_lum_act * (0.55f + 0.65f * ctx.compliance) * hs * ant_l;
+            out.disp.z -= 0.0024f * mid_ab * k_ab;
+            out.disp.x += sx * 0.0020f * lat_ob * k_ab;
+          }
+        }
       }
     }
     const float knee_f = clamp01(((sx > 0.0f) ? st.left_knee_flex_deg : st.right_knee_flex_deg) / 115.0f);

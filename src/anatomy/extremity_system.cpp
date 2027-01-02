@@ -138,6 +138,120 @@ inline NailLocalFrame build_nail_frame(
   return nf;
 }
 
+/// Appends watertight proximal overlap skirts along true per-vertex manifold surface-continuing
+/// proximal tangents, guaranteeing outward manifold winding (`inv == 0`) & smooth dihedrals on all 4 cuffs.
+inline void append_tangential_cuff_overlap_skirt(ProceduralBoneMesh& mesh, size_t lnv, float h_scale) {
+  struct DirEdge { uint64_t key; uint32_t a, b, c; };
+  std::vector<DirEdge> dir_edges;
+  dir_edges.reserve(mesh.indices.size());
+  for (size_t t = 0u; t + 2u < mesh.indices.size(); t += 3u) {
+    const uint32_t a = mesh.indices[t], b = mesh.indices[t + 1u], c = mesh.indices[t + 2u];
+    dir_edges.push_back({(static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b), a, b, c});
+    dir_edges.push_back({(static_cast<uint64_t>(b) << 32u) | static_cast<uint64_t>(c), b, c, a});
+    dir_edges.push_back({(static_cast<uint64_t>(c) << 32u) | static_cast<uint64_t>(a), c, a, b});
+  }
+  std::sort(dir_edges.begin(), dir_edges.end(), [](const DirEdge& x, const DirEdge& y) { return x.key < y.key; });
+  std::vector<DirEdge> b_edges;
+  for (const auto& de : dir_edges) {
+    const uint64_t rev = (static_cast<uint64_t>(de.b) << 32u) | static_cast<uint64_t>(de.a);
+    auto it = std::lower_bound(dir_edges.begin(), dir_edges.end(), rev,
+                               [](const DirEdge& x, uint64_t k) { return x.key < k; });
+    if (it == dir_edges.end() || it->key != rev) b_edges.push_back(de);
+  }
+  if (b_edges.empty()) return;
+  auto get_v = [&](uint32_t li) -> V3 {
+    return {mesh.positions[li * 3u], mesh.positions[li * 3u + 1u], mesh.positions[li * 3u + 2u]};
+  };
+  auto get_n = [&](uint32_t li) -> V3 {
+    return {mesh.normals[li * 3u], mesh.normals[li * 3u + 1u], mesh.normals[li * 3u + 2u]};
+  };
+  std::vector<std::vector<size_t>> v2e(lnv);
+  for (size_t ei = 0u; ei < b_edges.size(); ++ei) {
+    v2e[b_edges[ei].a].push_back(ei);
+    v2e[b_edges[ei].b].push_back(ei);
+  }
+  std::vector<uint8_t> evis(b_edges.size(), 0u);
+  std::vector<int32_t> skirt_id(lnv, -1);
+  for (size_t ei = 0u; ei < b_edges.size(); ++ei) {
+    if (evis[ei]) continue;
+    std::vector<size_t> comp{ei};
+    evis[ei] = 1u;
+    for (size_t qi = 0u; qi < comp.size(); ++qi) {
+      const auto& de = b_edges[comp[qi]];
+      for (size_t ne : v2e[de.a]) if (!evis[ne]) { evis[ne] = 1u; comp.push_back(ne); }
+      for (size_t ne : v2e[de.b]) if (!evis[ne]) { evis[ne] = 1u; comp.push_back(ne); }
+    }
+    V3 c_sum{};
+    for (size_t cei : comp) c_sum = c_sum + get_v(b_edges[cei].a);
+    const V3 c_ctr = c_sum * (1.0f / static_cast<float>(std::max<size_t>(1u, comp.size())));
+    V3 int_sum{};
+    size_t int_cnt = 0u;
+    for (uint32_t li = 0u; li < static_cast<uint32_t>(lnv); ++li) {
+      const V3 p = get_v(li);
+      const float d = len3(p - c_ctr);
+      if (d > 0.015f * h_scale && d < 0.055f * h_scale) { int_sum = int_sum + p; ++int_cnt; }
+    }
+    V3 up_ax = (int_cnt >= 6u) ? norm3(c_ctr - int_sum * (1.0f / static_cast<float>(int_cnt))) : V3{0.0f, 1.0f, 0.0f};
+    if (up_ax.y < 0.15f) up_ax = norm3(up_ax + V3{0.0f, 0.85f, 0.0f});
+    // Accumulate exact in-plane outward surface-continuing tangent `cross(pb - pa, fn)` at each boundary vertex!
+    std::vector<V3> ext_acc(lnv, {0.0f, 0.0f, 0.0f});
+    for (size_t cei : comp) {
+      const auto& de = b_edges[cei];
+      const V3 pa = get_v(de.a), pb = get_v(de.b), pc = get_v(de.c);
+      const V3 fn = norm3(cross3(pb - pa, pc - pa));
+      const V3 t_out = norm3(cross3(pb - pa, fn));
+      ext_acc[de.a] = ext_acc[de.a] + t_out;
+      ext_acc[de.b] = ext_acc[de.b] + t_out;
+    }
+    auto get_skirt_v = [&](uint32_t li) -> uint32_t {
+      if (skirt_id[li] >= 0) return static_cast<uint32_t>(skirt_id[li]);
+      const uint32_t nid = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      skirt_id[li] = static_cast<int32_t>(nid);
+      const V3 p = get_v(li), n = get_n(li);
+      const V3 rel = p - c_ctr;
+      const V3 rad = rel - up_ax * dot3(rel, up_ax);
+      const V3 rad_out = (len3(rad) > 1e-4f) ? norm3(rad) : n;
+      const V3 t_surf = (len3(ext_acc[li]) > 1e-4f) ? norm3(ext_acc[li]) : up_ax;
+      // Blend exact surface continuation (45%) + proximal limb axis (55%) and tuck 1.2 mm inward under forearm skin.
+      V3 dir = norm3(t_surf * 0.45f + up_ax * 0.55f);
+      if (dot3(dir, t_surf) < 0.20f) dir = norm3(t_surf * 0.70f + up_ax * 0.30f);
+      const V3 ps = p + dir * (0.0052f * h_scale) - rad_out * (0.0012f * h_scale);
+      mesh.positions.insert(mesh.positions.end(), {ps.x, ps.y, ps.z});
+      mesh.normals.insert(mesh.normals.end(), {n.x, n.y, n.z});
+      mesh.vertex_material.push_back(mesh.vertex_material[li]);
+      mesh.vertex_joint_id.push_back(mesh.vertex_joint_id[li]);
+      mesh.vertex_joint_id_b.push_back(mesh.vertex_joint_id_b[li]);
+      mesh.vertex_joint_w_a.push_back(mesh.vertex_joint_w_a[li]);
+      mesh.vertex_ao.push_back(mesh.vertex_ao[li]);
+      mesh.vertex_uv.push_back(mesh.vertex_uv[li * 2u]);
+      mesh.vertex_uv.push_back(mesh.vertex_uv[li * 2u + 1u]);
+      return nid;
+    };
+    auto set_v = [&](uint32_t li, const V3& q) {
+      mesh.positions[li * 3u] = q.x; mesh.positions[li * 3u + 1u] = q.y; mesh.positions[li * 3u + 2u] = q.z;
+    };
+    for (size_t cei : comp) {
+      const auto& de = b_edges[cei];
+      const uint32_t sa = get_skirt_v(de.a), sb = get_skirt_v(de.b);
+      const V3 pa = get_v(de.a), pb = get_v(de.b), pc = get_v(de.c);
+      const V3 fn = norm3(cross3(pb - pa, pc - pa));
+      const V3 psa = get_v(sa), psb = get_v(sb);
+      const V3 n1 = norm3(cross3(pa - pb, psa - pb));
+      const V3 n2 = norm3(cross3(psa - pb, psb - pb));
+      if (dot3(n1, fn) < 0.20f || dot3(n2, fn) < 0.20f) {
+        // Inner concave stair-step corner: blend skirt pair smoothly onto the non-crossing coplanar continuation!
+        const V3 t_e = norm3(cross3(pb - pa, fn));
+        const V3 mid_r = norm3((pa + pb) * 0.5f - c_ctr);
+        const V3 d_safe = norm3(t_e * 0.65f + up_ax * 0.35f) * (0.0046f * h_scale) - mid_r * (0.0010f * h_scale);
+        set_v(sa, psa * 0.25f + (pa + d_safe) * 0.75f);
+        set_v(sb, psb * 0.25f + (pb + d_safe) * 0.75f);
+      }
+      // Strictly manifold opposite half-edge `(b, a)` matching outward triangle `(a, b, c)`!
+      mesh.indices.insert(mesh.indices.end(), {de.b, de.a, sa, de.b, sa, sb});
+    }
+  }
+}
+
 }  // namespace
 
 ExtremityBuildResult attach_extremities_to_skeleton(
@@ -182,7 +296,8 @@ ExtremityBuildResult attach_extremities_to_skeleton(
   // Detect the 4 open wrist/ankle cuff loops, per-vertex distance to cuff, and 1-ring periungual skin rim
   std::vector<uint8_t> is_cuff_v(nv, 0u);
   std::vector<uint8_t> is_nail_rim(nv, 0u);
-  for (const auto& [a, b] : extract_open_edges(atlas->indices, nv)) {
+  const auto atlas_open_edges = extract_open_edges(atlas->indices, nv);
+  for (const auto& [a, b] : atlas_open_edges) {
     is_cuff_v[a] = 1u;
     is_cuff_v[b] = 1u;
   }
@@ -697,161 +812,9 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     extremity_detail::pose_hannah_hands_and_seat_nails(
         *atlas, pts, is_cuff_v, is_nail_rim, cuff_dist, h_scale, age_f, curl, kNailMat);
   } else if (curl > 0.01f) {
-    for (uint8_t pid = 0u; pid <= 1u; ++pid) {
-      const float sx = (pid == 0u) ? 1.0f : -1.0f;  // +1 Left, -1 Right
-      const V3 curl_axis = norm3({0.0f, 0.0f, -sx});
-      const V3 adduct_axis{1.0f, 0.0f, 0.0f};
-      const float adduct_scale = opt.preserve_morph_topology ? 0.55f : 1.0f;
-      // Sleek feminine MCP knuckle-row breadth matching 3D OBJ female palm width
-      if (!opt.preserve_morph_topology && fem_youth > 0.01f) {
-        float pz0 = 1e9f, pz1 = -1e9f;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas->part_id[i] == pid && atlas->digit_id[i] == 0u) {
-            pz0 = std::min(pz0, pts[i].z); pz1 = std::max(pz1, pts[i].z);
-          }
-        }
-        const float pm_cz = 0.5f * (pz0 + pz1);
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas->part_id[i] == pid && atlas->digit_id[i] >= 2u && atlas->phal_id[i] >= 1u) {
-            pts[i].z = pm_cz + (pts[i].z - pm_cz) * (1.0f - 0.105f * fem_youth);
-          }
-        }
-      }
-      // Gentle anatomical thumb adduction & natural soft opposition beside index finger (ZERO thigh poke!)
-      {
-        V3 t1_sum{};
-        size_t t1_cnt = 0u, t2_cnt = 0u;
-        for (size_t i = 0; i < nv; ++i) {
-          if (atlas->part_id[i] == pid && atlas->digit_id[i] == 1u) {
-            if (atlas->phal_id[i] == 1u) { t1_sum = t1_sum + pts[i]; ++t1_cnt; }
-            else if (atlas->phal_id[i] == 2u) { ++t2_cnt; }
-          }
-        }
-        if (t1_cnt > 0u) {
-          const V3 t_piv = t1_sum * (1.0f / static_cast<float>(t1_cnt));
-          const float th_add = (is_hannah_3d ? 24.0f : 29.0f) * kDeg2Rad * adduct_scale;
-          const float th_opp = (is_hannah_3d ? 4.0f : 11.5f) * kDeg2Rad * std::max(curl, 0.50f);
-          for (size_t i = 0; i < nv; ++i) {
-            if (atlas->part_id[i] != pid || atlas->digit_id[i] != 1u || atlas->phal_id[i] == 0u) continue;
-            const float dist_p = len3(pts[i] - t_piv);
-            const float w = smoothstep01(0.002f * h_scale, 0.026f * h_scale, dist_p);
-            pts[i] = rotate_around_axis(pts[i], t_piv, adduct_axis, th_add * w);
-            pts[i] = rotate_around_axis(pts[i], t_piv, curl_axis, th_opp * w);
-          }
-          if (t2_cnt > 0u && !opt.preserve_morph_topology) {
-            V3 tip_piv{};
-            size_t tc = 0u;
-            for (size_t i = 0; i < nv; ++i) {
-              if (atlas->part_id[i] == pid && atlas->digit_id[i] == 1u && atlas->phal_id[i] == 2u) {
-                tip_piv = tip_piv + pts[i]; ++tc;
-              }
-            }
-            if (tc > 0u) {
-              tip_piv = tip_piv * (1.0f / static_cast<float>(tc));
-              const float th_ip = 7.5f * kDeg2Rad * curl;
-              for (size_t i = 0; i < nv; ++i) {
-                if (atlas->part_id[i] != pid || atlas->digit_id[i] != 1u || atlas->phal_id[i] < 2u) continue;
-                const float w = smoothstep01(0.001f * h_scale, 0.016f * h_scale, std::max(0.0f, tip_piv.y - pts[i].y));
-                pts[i] = rotate_around_axis(pts[i], tip_piv, curl_axis, th_ip * w);
-              }
-            }
-          }
-        }
-      }
-      // Natural resting finger adduction closing splayed interdigital gaps cleanly (zero pitchfork, zero overlap!)
-      constexpr float kAdductDeg[4] = {20.5f, 2.5f, -14.5f, -28.0f};  // digits 2 (index) .. 5 (pinky)
-      for (uint8_t d = 2u; d <= 5u; ++d) {
-        V3 p1_sum{};
-        size_t p1_cnt = 0u, p2_cnt = 0u, p3_cnt = 0u;
-        float p1_ymax = -1e9f;
-        for (size_t i = 0; i < nv; ++i) {
-          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d) continue;
-          const uint8_t ph = atlas->phal_id[i];
-          if (ph == 1u) { p1_sum = p1_sum + pts[i]; ++p1_cnt; p1_ymax = std::max(p1_ymax, pts[i].y); }
-          else if (ph == 2u) { ++p2_cnt; }
-          else if (ph == 3u) { ++p3_cnt; }
-        }
-        if (p1_cnt == 0u) continue;
-        V3 mcp_piv = p1_sum * (1.0f / static_cast<float>(p1_cnt));
-        mcp_piv.y = p1_ymax - 0.004f * h_scale;
-        const float digit_gain = 0.76f + 0.14f * static_cast<float>(d - 2u);
-        const float mcp_rad = curl * digit_gain * (is_hannah_3d ? 16.5f : 12.5f) * kDeg2Rad;
-        const float pip_rad = curl * digit_gain * (is_hannah_3d ? 31.0f : 19.5f) * kDeg2Rad;
-        const float dip_rad = curl * digit_gain * (is_hannah_3d ? 17.5f : 10.5f) * kDeg2Rad;
-        const float add_rad = (kAdductDeg[d - 2u] * kDeg2Rad) * adduct_scale;
-        const float clino_sign = ((d + pid) % 2u == 0u) ? 1.0f : -0.75f;
-        const float clino_rad = opt.preserve_morph_topology ? 0.0f : (3.4f * kDeg2Rad * ger_e * clino_sign);
-        for (size_t i = 0; i < nv; ++i) {
-          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] == 0u) continue;
-          const float dy = std::max(0.0f, mcp_piv.y - pts[i].y);
-          const float w_mcp = smoothstep01(0.001f * h_scale, 0.018f * h_scale, dy);
-          pts[i] = rotate_around_axis(pts[i], mcp_piv, adduct_axis, add_rad * w_mcp);
-          pts[i] = rotate_around_axis(pts[i], mcp_piv, curl_axis, mcp_rad * w_mcp);
-          if (atlas->phal_id[i] >= 2u && std::fabs(clino_rad) > 1e-4f) {
-            const float cw = (atlas->phal_id[i] == 3u) ? 1.0f : 0.35f;
-            pts[i] = rotate_around_axis(pts[i], mcp_piv, adduct_axis, clino_rad * cw);
-          }
-        }
-        if (p2_cnt > 0u) {
-          V3 pip_piv{}; size_t c2 = 0u; float y2max = -1e9f;
-          for (size_t i = 0; i < nv; ++i) {
-            if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 2u) {
-              pip_piv = pip_piv + pts[i]; ++c2; y2max = std::max(y2max, pts[i].y);
-            }
-          }
-          if (c2 > 0u) {
-            pip_piv = pip_piv * (1.0f / static_cast<float>(c2));
-            pip_piv.y = y2max - 0.002f * h_scale;
-            for (size_t i = 0; i < nv; ++i) {
-              if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] < 2u) continue;
-              const float w_pip = smoothstep01(0.001f * h_scale, 0.014f * h_scale, std::max(0.0f, pip_piv.y - pts[i].y));
-              pts[i] = rotate_around_axis(pts[i], pip_piv, curl_axis, pip_rad * w_pip);
-            }
-          }
-        }
-        if (p3_cnt > 0u) {
-          V3 dip_piv{}; size_t c3 = 0u; float y3max = -1e9f;
-          for (size_t i = 0; i < nv; ++i) {
-            if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 3u) {
-              dip_piv = dip_piv + pts[i]; ++c3; y3max = std::max(y3max, pts[i].y);
-            }
-          }
-          if (c3 > 0u) {
-            dip_piv = dip_piv * (1.0f / static_cast<float>(c3));
-            dip_piv.y = y3max - 0.0015f * h_scale;
-            for (size_t i = 0; i < nv; ++i) {
-              if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] < 3u) continue;
-              const float w_dip = smoothstep01(0.001f * h_scale, 0.010f * h_scale, std::max(0.0f, dip_piv.y - pts[i].y));
-              pts[i] = rotate_around_axis(pts[i], dip_piv, curl_axis, dip_rad * w_dip);
-            }
-          }
-        }
-      }
-      // Cuff-locked 3D-OBJ resting wrist pitch (-9.5 deg forward) & natural pronation (+13.5 deg): 0.00 mm on cuff!
-      if (!opt.preserve_morph_topology && is_hannah_3d) {
-        V3 wr_sum{}; size_t wr_cnt = 0u; float y_hi_p = -1e9f, y_lo_p = 1e9f;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas->part_id[i] != pid) continue;
-          if (is_cuff_v[i]) { wr_sum = wr_sum + pts[i]; ++wr_cnt; }
-          if (atlas->digit_id[i] == 0u) { y_hi_p = std::max(y_hi_p, pts[i].y); y_lo_p = std::min(y_lo_p, pts[i].y); }
-        }
-        if (wr_cnt > 0u) {
-          const V3 wr_ctr = wr_sum * (1.0f / static_cast<float>(wr_cnt));
-          const float pm_sy = std::max(0.03f, y_hi_p - y_lo_p);
-          const float pitch_rad = -9.5f * kDeg2Rad;
-          const float pron_rad = (-sx) * (13.5f * kDeg2Rad);
-          for (size_t i = 0u; i < nv; ++i) {
-            if (atlas->part_id[i] != pid) continue;
-            const float uy_f = clamp01((y_hi_p - pts[i].y) / pm_sy);
-            const float w_pr = smoothstep01(0.018f * h_scale, 0.050f * h_scale, cuff_dist[i]) * smoothstep01(0.28f, 0.72f, uy_f);
-            if (w_pr > 1e-4f) {
-              pts[i] = rotate_around_axis(pts[i], wr_ctr, {1.0f, 0.0f, 0.0f}, pitch_rad * w_pr);
-              pts[i] = rotate_around_axis(pts[i], wr_ctr, {0.0f, 1.0f, 0.0f}, pron_rad * w_pr);
-            }
-          }
-        }
-      }
-    }
+    extremity_detail::pose_generic_adult_hands_smooth(
+        *atlas, pts, is_cuff_v, is_nail_rim, cuff_dist, h_scale, fem_youth, ger_e, curl,
+        opt.preserve_morph_topology, is_hannah_3d, kNailMat);
   }
 
   // Authentic short bare athletic/nurse fingernails (~1.2-1.5 mm clean ivory free edge, zero long claws!):
@@ -1039,19 +1002,52 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       std::vector<Match> matches;
       matches.reserve(cuff_ids.size());
       V3 open_ctr = atlas_cuff_ctr;
+      float rad_scale = 1.0f;
       if (loop_cand_verts.size() >= 6u) {
         V3 osum{};
         for (size_t ca : loop_cand_verts) osum = osum + limb_cands[ca].pos;
         open_ctr = osum * (1.0f / static_cast<float>(loop_cand_verts.size()));
+        float r_a = 0.0f, r_l = 0.0f;
+        for (uint32_t ci : cuff_ids) r_a += std::hypot(pts[ci].x - atlas_cuff_ctr.x, pts[ci].z - atlas_cuff_ctr.z);
+        for (size_t ca : loop_cand_verts) r_l += std::hypot(limb_cands[ca].pos.x - open_ctr.x, limb_cands[ca].pos.z - open_ctr.z);
+        r_a /= static_cast<float>(cuff_ids.size());
+        r_l /= static_cast<float>(loop_cand_verts.size());
+        if (r_a > 1e-4f && r_l > 1e-4f) rad_scale = clampf(r_l / r_a, 0.65f, 1.55f);
       }
       for (uint32_t ci : cuff_ids) {
         float best_d2 = 1e9f;
         V3 best_p{}, best_n{};
         size_t best_idx = 0u;
         bool matched_edge = false;
+        if (is_hand && !local_open_edges.empty()) {
+          // Hand wrist cuts are oblique 3D stair-step loops shared identically with `Skin_IntegumentLimbs`:
+          // match radially-scaled 3D predictions onto `local_open_edges` to prevent 2D XZ rays from swapping
+          // vertically stacked stair-step vertices into inverted bowties!
+          const V3 q_pred{
+              open_ctr.x + (pts[ci].x - atlas_cuff_ctr.x) * rad_scale,
+              open_ctr.y + (pts[ci].y - atlas_cuff_ctr.y),
+              open_ctr.z + (pts[ci].z - atlas_cuff_ctr.z) * rad_scale,
+          };
+          float best_pred_d2 = 1e9f;
+          for (const auto& [ca, cb] : local_open_edges) {
+            const V3& pa = limb_cands[ca].pos;
+            const V3 ab = limb_cands[cb].pos - pa;
+            const float ab2 = dot3(ab, ab);
+            const float t_e = (ab2 > 1e-10f) ? clamp01(dot3(q_pred - pa, ab) / ab2) : 0.0f;
+            const V3 q = pa + ab * t_e;
+            const float pd2 = dot3(q - q_pred, q - q_pred);
+            if (pd2 < best_pred_d2) {
+              best_pred_d2 = pd2; best_p = q;
+              best_n = norm3(limb_cands[ca].nrm * (1.0f - t_e) + limb_cands[cb].nrm * t_e);
+              best_idx = (t_e < 0.5f) ? ca : cb;
+              best_d2 = dot3(q - pts[ci], q - pts[ci]);
+              matched_edge = true;
+            }
+          }
+        }
         const float dx_c = pts[ci].x - atlas_cuff_ctr.x, dz_c = pts[ci].z - atlas_cuff_ctr.z;
         const float r_c = std::hypot(dx_c, dz_c);
-        if (r_c > 1e-4f && !local_open_edges.empty()) {
+        if (!matched_edge && r_c > 1e-4f && !local_open_edges.empty()) {
           const float rx = dx_c / r_c, rz = dz_c / r_c;
           float best_ray_score = 1e9f;
           for (const auto& [ca, cb] : local_open_edges) {
@@ -1122,14 +1118,20 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             }
           }
           if (best_m != nullptr) {
-            const float w = is_cuff_v[i] ? 1.0f : (1.0f - smoothstep01(0.0f, feather, std::sqrt(best_d2)));
-            const V3 use_delta = (is_cuff_v[i] || w_sum < 1e-5f) ? best_m->delta : (w_delta * (1.0f / w_sum));
+            const float d_c = std::sqrt(best_d2);
+            const float w = is_cuff_v[i] ? 1.0f : (1.0f - smoothstep01(0.0f, feather, d_c));
+            V3 use_delta = (is_cuff_v[i] || w_sum < 1e-5f) ? best_m->delta : (w_delta * (1.0f / w_sum));
+            if (is_hand && !is_cuff_v[i] && w_sum >= 1e-5f) {
+              // Continuous C1 transition from exact local cuff-rim match to Gaussian wrist blend (zero rim fold!)
+              const float loc_b = 1.0f - smoothstep01(0.0f, 0.015f * h_scale, d_c);
+              use_delta = best_m->delta * loc_b + use_delta * (1.0f - loc_b);
+            }
             pts[i] = pts[i] + use_delta * w;
             if (limb_has_n && len3(best_m->nrm) > 0.5f) {
               cuff_nrm_target[i] = best_m->nrm;
               cuff_nrm_w[i] = w * 0.90f;
             }
-            if (best_m->has_j && w > 0.15f) {
+            if (!is_hand && best_m->has_j && w > 0.15f) {
               if (w > 0.85f || is_cuff_v[i]) {
                 cuff_jid_a[i] = best_m->jid_a; cuff_jid_b[i] = best_m->jid_b; cuff_jw_a[i] = best_m->jw_a;
               } else {
@@ -1141,10 +1143,44 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           }
         }
 
-        // Stage 2B: Exact 48-gon forearm/shank rim -> 24-gon welded cuff chord snap (0.0000 mm seam gap!).
-        // On hands, also fair single-vertex XZ corner protrusions along the shared locked wrist ring (< 2.2 mm)
-        // so forearm rim & hand cuff stay bit-exact locked with zero sharp triangular lateral/medial wrist beak.
-        if (loop_cand_verts.size() >= 12u && cuff_ids.size() >= 8u) {
+        // Stage 2B: Exact forearm/shank rim -> welded cuff edge snap (0.0000 mm seam gap!).
+        // On hands, project each forearm rim vertex onto the closest 3D true topological open-boundary edge of
+        // `Skin_Hands` so all oblique 3D wrist stair-steps stay 100% untwisted (zero 2D polar-angle scrambling!).
+        if (is_hand && loop_cand_verts.size() >= 12u && cuff_ids.size() >= 8u) {
+          std::vector<std::pair<uint32_t, uint32_t>> hand_b_edges;
+          hand_b_edges.reserve(cuff_ids.size());
+          for (const auto& [ea, eb] : atlas_open_edges) {
+            if (atlas->part_id[ea] == pid && atlas->part_id[eb] == pid) hand_b_edges.emplace_back(ea, eb);
+          }
+          if (!hand_b_edges.empty()) {
+            for (size_t ca : loop_cand_verts) {
+              const V3 lp = limb_cands[ca].pos;
+              float best_ed2 = 1e9f;
+              V3 target = lp;
+              for (const auto& [ea, eb] : hand_b_edges) {
+                const V3& pa = pts[ea];
+                const V3 ab = pts[eb] - pa;
+                const float ab2 = dot3(ab, ab);
+                const float te = (ab2 > 1e-10f) ? clamp01(dot3(lp - pa, ab) / ab2) : 0.0f;
+                const V3 q = pa + ab * te;
+                const float d2 = dot3(q - lp, q - lp);
+                if (d2 < best_ed2) { best_ed2 = d2; target = q; }
+              }
+              if (best_ed2 < (0.025f * h_scale) * (0.025f * h_scale)) {
+                const uint32_t oi = limb_cands[ca].orig_idx;
+                const V3 d_snap = target - lp;
+                live_limbs->positions[oi * 3u + 0u] = target.x;
+                live_limbs->positions[oi * 3u + 1u] = target.y;
+                live_limbs->positions[oi * 3u + 2u] = target.z;
+                if (live_sat_limbs != nullptr && live_sat_limbs->positions.size() == live_limbs->positions.size()) {
+                  live_sat_limbs->positions[oi * 3u + 0u] += d_snap.x;
+                  live_sat_limbs->positions[oi * 3u + 1u] += d_snap.y;
+                  live_sat_limbs->positions[oi * 3u + 2u] += d_snap.z;
+                }
+              }
+            }
+          }
+        } else if (!is_hand && loop_cand_verts.size() >= 12u && cuff_ids.size() >= 8u) {
           struct AngPt { float ang; uint32_t ci; V3 pos; };
           std::vector<AngPt> ring;
           ring.reserve(cuff_ids.size());
@@ -1153,51 +1189,6 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           }
           std::sort(ring.begin(), ring.end(), [](const AngPt& a, const AngPt& b) { return a.ang < b.ang; });
           const size_t rn = ring.size();
-          if (is_hand && !opt.preserve_morph_topology && is_hannah_3d && rn >= 10u) {
-            std::vector<V3> ring_d(rn, {0.0f, 0.0f, 0.0f});
-            for (int fp = 0; fp < 2; ++fp) {
-              std::vector<V3> nxt(rn);
-              for (size_t k = 0u; k < rn; ++k) {
-                const V3& prev = ring[(k + rn - 1u) % rn].pos;
-                const V3& cur = ring[k].pos;
-                const V3& next = ring[(k + 1u) % rn].pos;
-                const float mx = 0.5f * (prev.x + next.x) - cur.x;
-                const float mz = 0.5f * (prev.z + next.z) - cur.z;
-                const float rx = cur.x - open_ctr.x, rz = cur.z - open_ctr.z;
-                const float rl = std::max(1e-5f, std::hypot(rx, rz));
-                // Relax only outward corner spikes (negative radial dot of midpoint pull -> inward corner fairing)
-                const float rad_pull = (mx * rx + mz * rz) / rl;
-                const float gain = (rad_pull < 0.0f) ? 0.42f : 0.14f;
-                const float dl = std::hypot(mx * gain, mz * gain);
-                const float cap = (dl > 0.0014f * h_scale) ? ((0.0014f * h_scale) / dl) : 1.0f;
-                nxt[k] = {cur.x + mx * gain * cap, cur.y, cur.z + mz * gain * cap};
-              }
-              for (size_t k = 0u; k < rn; ++k) {
-                ring_d[k] = ring_d[k] + (nxt[k] - ring[k].pos);
-                ring[k].pos = nxt[k];
-                pts[ring[k].ci] = nxt[k];
-              }
-            }
-            const float f_r = 0.036f * h_scale;
-            const float f_r2 = f_r * f_r;
-            for (size_t i = 0u; i < nv; ++i) {
-              if (atlas->part_id[i] != pid || is_cuff_v[i] || atlas->digit_id[i] != 0u) continue;
-              V3 wd{}; float ws = 0.0f; float md2 = f_r2;
-              for (size_t k = 0u; k < rn; ++k) {
-                const V3 dd = pts[i] - ring[k].pos;
-                const float d2 = dot3(dd, dd);
-                if (d2 < f_r2) {
-                  md2 = std::min(md2, d2);
-                  const float gw = std::exp(-d2 / std::max(1e-7f, 2.0f * (0.014f * h_scale) * (0.014f * h_scale)));
-                  wd = wd + ring_d[k] * gw; ws += gw;
-                }
-              }
-              if (ws > 1e-5f) {
-                const float w = 1.0f - smoothstep01(0.0f, f_r, std::sqrt(md2));
-                pts[i] = pts[i] + wd * (w / ws);
-              }
-            }
-          }
           for (size_t ca : loop_cand_verts) {
             const V3 lp = limb_cands[ca].pos;
             const float dx = lp.x - open_ctr.x, dz = lp.z - open_ctr.z;
@@ -1280,34 +1271,46 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     }
   }
 
-  // Cuff-pinned C2 Taubin fairing across the wrist-to-palm collar band (pid <= 1, !is_cuff_v, cuff_dist < 38 mm):
-  // Smooths the forearm-to-hypothenar/thenar transition without moving a single wrist cuff boundary vertex (0.00 mm!).
-  if (!opt.preserve_morph_topology) {
-    std::vector<std::vector<uint32_t>> h_adj(nv);
-    for (size_t t = 0u; t + 2u < atlas->indices.size(); t += 3u) {
-      const uint32_t a = atlas->indices[t], b = atlas->indices[t + 1u], c = atlas->indices[t + 2u];
-      if (a >= nv || b >= nv || c >= nv || atlas->part_id[a] > 1u) continue;
-      h_adj[a].push_back(b); h_adj[a].push_back(c);
-      h_adj[b].push_back(a); h_adj[b].push_back(c);
-      h_adj[c].push_back(a); h_adj[c].push_back(b);
-    }
-    for (int cyc = 0; cyc < 3; ++cyc) {
-      for (float lam : {0.34f, -0.30f}) {
-        std::vector<V3> nxt = pts;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas->part_id[i] > 1u || is_cuff_v[i] || atlas->digit_id[i] != 0u || h_adj[i].empty()) continue;
-          const float dc = cuff_dist[i];
-          if (dc >= 0.040f * h_scale) continue;
-          const float tw = smoothstep01(0.002f * h_scale, 0.012f * h_scale, dc) *
-                           (1.0f - smoothstep01(0.022f * h_scale, 0.040f * h_scale, dc));
-          if (tw < 1e-3f) continue;
-          V3 avg{};
-          for (uint32_t nb : h_adj[i]) avg = avg + pts[nb];
-          avg = avg * (1.0f / static_cast<float>(h_adj[i].size()));
-          nxt[i] = pts[i] + (avg - pts[i]) * (lam * tw);
+  // Progressive distal-60% forearm + C2 harmonic wrist-to-palm skinning weights (0.000 seam mismatch,
+  // eliminates single-ring wrist candy-wrapper pinching across +-85 deg pronation/supination & flexion!).
+  extremity_detail::refine_wrist_forearm_skinning_weights(
+      *atlas, pts, is_cuff_v, cuff_dist, h_scale,
+      opt.weld_to_limb_cuffs ? live_limbs : nullptr,
+      opt.weld_to_limb_cuffs ? live_sat_limbs : nullptr,
+      cuff_jid_a, cuff_jid_b, cuff_jw_a, has_cuff_j);
+
+  // Cuff-pinned C2 Taubin fairing + post-weld crease unfolding across hands (`pid <= 1`):
+  // Smooths the forearm-to-palm transition & guarantees `inv == 0` with 0.000 mm cuff rim drift
+  // across BOTH normal and `preserve_morph_topology == true` builds (100% topology-invariant!).
+  {
+    std::array<std::vector<std::vector<uint32_t>>, 2> hand_adj = {
+        extremity_detail::h_build_part_adj(*atlas, nv, 0u),
+        extremity_detail::h_build_part_adj(*atlas, nv, 1u),
+    };
+    if (!opt.preserve_morph_topology) {
+      for (int cyc = 0; cyc < 3; ++cyc) {
+        for (float lam : {0.34f, -0.30f}) {
+          std::vector<V3> nxt = pts;
+          for (size_t i = 0u; i < nv; ++i) {
+            const uint8_t pid = atlas->part_id[i];
+            if (pid > 1u || is_cuff_v[i] || atlas->digit_id[i] != 0u || hand_adj[pid][i].empty()) continue;
+            const float dc = cuff_dist[i];
+            if (dc >= 0.042f * h_scale) continue;
+            const float tw = smoothstep01(0.001f * h_scale, 0.010f * h_scale, dc) *
+                             (1.0f - smoothstep01(0.022f * h_scale, 0.042f * h_scale, dc));
+            if (tw < 1e-3f) continue;
+            V3 avg{};
+            for (uint32_t nb : hand_adj[pid][i]) avg = avg + pts[nb];
+            avg = avg * (1.0f / static_cast<float>(hand_adj[pid][i].size()));
+            nxt[i] = pts[i] + (avg - pts[i]) * (lam * tw);
+          }
+          pts.swap(nxt);
         }
-        pts.swap(nxt);
       }
+    }
+    for (uint8_t pid = 0u; pid <= 1u; ++pid) {
+      extremity_detail::h_unfold_hand_creases(
+          *atlas, pts, hand_adj[pid], is_cuff_v, is_nail_rim, pid, kNailMat, 36);
     }
   }
 
@@ -1408,48 +1411,8 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       mesh.normals[li * 3u] = nn.x; mesh.normals[li * 3u + 1u] = nn.y; mesh.normals[li * 3u + 2u] = nn.z;
     }
 
-    // Phase H52 Watertight 8 mm Internal Proximal Overlap Skirt on all wrist & ankle open cuff loops (morph=1!)
-    {
-      std::vector<uint64_t> dir_edges;
-      dir_edges.reserve(mesh.indices.size());
-      for (size_t t = 0u; t + 2u < mesh.indices.size(); t += 3u) {
-        const uint32_t a = mesh.indices[t], b = mesh.indices[t + 1u], c = mesh.indices[t + 2u];
-        dir_edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
-        dir_edges.push_back((static_cast<uint64_t>(b) << 32u) | static_cast<uint64_t>(c));
-        dir_edges.push_back((static_cast<uint64_t>(c) << 32u) | static_cast<uint64_t>(a));
-      }
-      std::sort(dir_edges.begin(), dir_edges.end());
-      std::vector<std::pair<uint32_t, uint32_t>> b_edges;
-      for (uint64_t de : dir_edges) {
-        const uint32_t a = static_cast<uint32_t>(de >> 32u), b = static_cast<uint32_t>(de & 0xFFFFFFFFu);
-        if (!std::binary_search(dir_edges.begin(), dir_edges.end(), (static_cast<uint64_t>(b) << 32u) | static_cast<uint64_t>(a))) {
-          b_edges.emplace_back(a, b);
-        }
-      }
-      std::vector<int32_t> skirt_id(lnv, -1);
-      auto get_skirt_v = [&](uint32_t li) -> uint32_t {
-        if (skirt_id[li] >= 0) return static_cast<uint32_t>(skirt_id[li]);
-        const uint32_t nid = static_cast<uint32_t>(mesh.positions.size() / 3u);
-        skirt_id[li] = static_cast<int32_t>(nid);
-        const V3 p{mesh.positions[li * 3u], mesh.positions[li * 3u + 1u], mesh.positions[li * 3u + 2u]};
-        const V3 n{mesh.normals[li * 3u], mesh.normals[li * 3u + 1u], mesh.normals[li * 3u + 2u]};
-        const V3 ps = p + V3{0.0f, 0.0080f * h_scale, 0.0f} - n * (0.0018f * h_scale);
-        mesh.positions.insert(mesh.positions.end(), {ps.x, ps.y, ps.z});
-        mesh.normals.insert(mesh.normals.end(), {n.x, n.y, n.z});
-        mesh.vertex_material.push_back(mesh.vertex_material[li]);
-        mesh.vertex_joint_id.push_back(mesh.vertex_joint_id[li]);
-        mesh.vertex_joint_id_b.push_back(mesh.vertex_joint_id_b[li]);
-        mesh.vertex_joint_w_a.push_back(mesh.vertex_joint_w_a[li]);
-        mesh.vertex_ao.push_back(mesh.vertex_ao[li]);
-        mesh.vertex_uv.push_back(mesh.vertex_uv[li * 2u]);
-        mesh.vertex_uv.push_back(mesh.vertex_uv[li * 2u + 1u]);
-        return nid;
-      };
-      for (const auto& [a, b] : b_edges) {
-        const uint32_t sa = get_skirt_v(a), sb = get_skirt_v(b);
-        mesh.indices.insert(mesh.indices.end(), {b, a, sa, b, sa, sb});
-      }
-    }
+    // Phase H52+ Watertight Proximal Overlap Skirt along true per-cuff-loop proximal tangent axes (inv == 0!)
+    append_tangential_cuff_overlap_skirt(mesh, lnv, h_scale);
 
     res.total_vertices_added += mesh.positions.size() / 3u;
     res.total_triangles_added += mesh.indices.size() / 3u;

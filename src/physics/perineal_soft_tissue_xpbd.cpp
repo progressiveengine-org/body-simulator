@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "core/parallel_for.h"
+#include "physics/perineal_finger_traction.h"
 
 namespace bs::physics {
 namespace {
@@ -216,6 +217,9 @@ struct PerinealSoftTissueXpbdSolver::Impl {
   std::vector<HingeConstraint> hinges;
   std::vector<std::vector<uint32_t>> hinge_color_batches;
   std::vector<uint32_t> hinge_overflow;
+  std::vector<traction_detail::SubcutaneousFascialLink> fascial_links;
+  std::vector<std::vector<uint32_t>> fascial_color_batches;
+  std::vector<uint32_t> fascial_overflow;
 
   std::vector<uint32_t> majora_l_verts, majora_r_verts, majora_l_tris, majora_r_tris;
   std::vector<uint32_t> minora_l_verts, minora_r_verts, minora_l_tris, minora_r_tris;
@@ -262,10 +266,18 @@ struct PerinealSoftTissueXpbdSolver::Impl {
       const V3& left_axis, float min_clear, float dt_sub, int sweeps,
       bool record_self, float global_wet) {
     if (verts_l.empty() || verts_r.empty() || tris_l.empty() || tris_r.empty()) return 0u;
-    const float cell_h = std::max(0.0060f, min_clear * 6.0f);
-    const float pad = std::max(0.0055f, min_clear * 5.0f);
-    const float inv_h = 1.0f / cell_h;
+    // Fast O(N) bilateral separation early-out: if closest L/R projections along left_axis already
+    // exceed search_d, zero bilateral collision is possible -> skip spatial-hash sorting cleanly!
     const float search_d = std::max(0.0090f, min_clear * 8.0f);
+    {
+      float min_l = std::numeric_limits<float>::max(), max_r = -std::numeric_limits<float>::max();
+      for (uint32_t vi : verts_l) min_l = std::min(min_l, dot3(p_live[vi], left_axis));
+      for (uint32_t vi : verts_r) max_r = std::max(max_r, dot3(p_live[vi], left_axis));
+      if (min_l - max_r > search_d) return 0u;
+    }
+    const float cell_h = std::max(0.0060f, min_clear * 6.0f);
+    const float pad = std::max(0.0024f, min_clear * 3.0f);
+    const float inv_h = 1.0f / cell_h;
     const float dt2 = std::max(1e-8f, dt_sub * dt_sub);
     size_t total_res = 0u;
 
@@ -381,7 +393,8 @@ struct PerinealSoftTissueXpbdSolver::Impl {
             }
           } else if (dist < clear_m && clear_m - dist > worst_pen) {
             worst_pen = clear_m - dist;
-            best_push = (dot3(diff, nr) > 0.0f && dist > 1e-6f) ? (diff * (1.0f / dist)) : nr;
+            // Push strictly outward along glans surface normal (never inward along closed-hood underside normal!)
+            best_push = (dot3(diff, gn) > 0.0f && dist > 1e-6f) ? (diff * (1.0f / dist)) : gn;
           }
         });
         if (worst_pen > 1e-7f) { corr_a[k] = best_push * worst_pen; corr_hit_a[k] = 1u; }
@@ -599,6 +612,23 @@ bool PerinealSoftTissueXpbdSolver::initialize(
       if (col >= st->hinge_color_batches.size()) st->hinge_color_batches.resize(col + 1u);
       st->hinge_color_batches[col].push_back(hi);
     } else { st->hinge_overflow.push_back(hi); }
+  }
+
+  // Build & graph-color compliant cross-submesh subcutaneous fascial links uniting continuous
+  // multi-part perineal soft tissues (empty on single-region patches, never bridging L<->R or Hood<->Glans).
+  st->fascial_links = traction_detail::build_subcutaneous_fascial_links(
+      rest_mesh.positions.data(), st->regions.data(), nv, 0.0072f);
+  std::vector<uint64_t> fm(nv, 0ULL);
+  for (uint32_t fi = 0u; fi < static_cast<uint32_t>(st->fascial_links.size()); ++fi) {
+    const auto& fl = st->fascial_links[fi];
+    const uint64_t used = fm[fl.a] | fm[fl.b];
+    if (used != ~0ULL) {
+      const unsigned col = static_cast<unsigned>(std::countr_one(used));
+      const uint64_t bit = 1ULL << col;
+      fm[fl.a] |= bit; fm[fl.b] |= bit;
+      if (col >= st->fascial_color_batches.size()) st->fascial_color_batches.resize(col + 1u);
+      st->fascial_color_batches[col].push_back(fi);
+    } else { st->fascial_overflow.push_back(fi); }
   }
 
   st->adj_offsets.assign(nv + 1u, 0u);
@@ -864,7 +894,44 @@ PerinealXpbdReport PerinealSoftTissueXpbdSolver::step(
       }
     }, kChunkVerts);
 
-    // 4. Graph-colored parallel Neo-Hookean edge stretch constraints
+    // 4a. Graph-colored parallel cross-submesh subcutaneous fascial coupling (Colles'/dartos lamina)
+    //     Active during external finger/probe manipulation; strictly tension-only (collagen fascia
+    //     transmits smooth pull across adjacent submeshes without compressive point-pinching) and
+    //     runs BEFORE Neo-Hookean edge projection so all mesh edge strains remain bounded!
+    if (n_ap > 0u && !impl_->fascial_links.empty()) {
+      auto solve_fascia = [&](uint32_t fi) {
+        const auto& fl = impl_->fascial_links[fi];
+        const float wa = impl_->inv_m[fl.a], wb = impl_->inv_m[fl.b], ws = wa + wb;
+        if (ws <= 0.0f) return;
+        const float env_f = std::min(impl_->fold_arch_env[fl.a], impl_->fold_arch_env[fl.b]);
+        if (env_f < 0.10f) return;
+        const V3 diff = impl_->p_live[fl.b] - impl_->p_live[fl.a];
+        const float d = len3(diff);
+        const float l_rest = fl.rest_len * (1.0f + 0.08f * abd_factor);
+        if (d <= l_rest * 1.02f || d < 1e-7f) return;  // Tension-only fascial collagen bridge
+        const float eps = (d - l_rest) / std::max(1e-5f, l_rest);
+        const auto& ma = reg_mat[fl.reg_a], &mb = reg_mat[fl.reg_b];
+        const float e_pa = 500.0f * (ma.youngs_modulus_kpa + mb.youngs_modulus_kpa);
+        const float t_avg = 0.5f * (ma.thickness_m + mb.thickness_m);
+        const float dir_scale = traction_detail::eval_fung_neohookean_stiffening(eps * 0.35f, t_avg);
+        const float k_f = std::max(1e-3f, e_pa * t_avg * 0.14f * env_f * fl.stiffness_scale * dir_scale);
+        const float dl = -(d - l_rest) / (ws + (1.0f / k_f) / dt2);
+        const float max_dp = 0.00035f * env_f;
+        const float dp_a = std::clamp(-dl * wa, -max_dp, max_dp);
+        const float dp_b = std::clamp(+dl * wb, -max_dp, max_dp);
+        const V3 u_dir = diff * (1.0f / d);
+        impl_->p_live[fl.a] = impl_->p_live[fl.a] + u_dir * dp_a;
+        impl_->p_live[fl.b] = impl_->p_live[fl.b] + u_dir * dp_b;
+      };
+      for (const auto& batch : impl_->fascial_color_batches) {
+        bs::parallel_for_range(0u, batch.size(), [&](size_t bb, size_t be) {
+          for (size_t k = bb; k < be; ++k) solve_fascia(batch[k]);
+        }, kChunkConstraints);
+      }
+      for (uint32_t fi : impl_->fascial_overflow) solve_fascia(fi);
+    }
+
+    // 4b. Graph-colored parallel Neo-Hookean edge stretch constraints
     auto solve_edge = [&](uint32_t ei) {
       const auto& ec = impl_->edges[ei];
       const float wa = impl_->inv_m[ec.a], wb = impl_->inv_m[ec.b], ws = wa + wb;
@@ -885,12 +952,10 @@ PerinealXpbdReport PerinealSoftTissueXpbdSolver::step(
       const float eps = (d - l_rest) / std::max(1e-6f, l_rest);
       const float e_pa = 500.0f * (ma.youngs_modulus_kpa + mb.youngs_modulus_kpa);
       const float t_avg = 0.5f * (ma.thickness_m + mb.thickness_m);
-      const float ec_c = std::min(std::max(0.0f, eps), 0.55f);
-      const float nh = (eps > 0.0f) ? (1.0f + 24.0f * ec_c * ec_c * std::exp(8.0f * ec_c))
-                                    : ((t_avg < 0.005f) ? 0.35f : 0.70f);
+      const float nh = traction_detail::eval_fung_neohookean_stiffening(eps, t_avg);
       // Continuum scaling k ~ E * t * (L_ref_edge / L0) keeps engineering strain uniform across varied edge lengths
       const float len_scale = std::clamp(0.0030f / std::max(0.0006f, l_rest), 0.50f, 3.50f);
-      const float alpha_e = (eps > 0.26f) ? 0.0f : (1.0f / std::max(1e-3f, e_pa * t_avg * 0.48f * len_scale * nh));
+      const float alpha_e = (eps > 0.24f) ? 0.0f : (1.0f / std::max(1e-3f, e_pa * t_avg * 0.48f * len_scale * nh));
       const float dl = -(d - l_rest) / (ws + alpha_e / dt2);
       const V3 corr = diff * (dl / d);
       impl_->p_live[ec.a] = impl_->p_live[ec.a] - corr * wa;
@@ -938,13 +1003,15 @@ PerinealXpbdReport PerinealSoftTissueXpbdSolver::step(
       for (uint32_t hi : impl_->hinge_overflow) solve_hinge(hi);
     }
 
-    // 6. Parallel probe contact projection & wetness-coupled Coulomb stick-slip friction
+    // 6. Parallel probe contact projection, wetness-coupled Coulomb stick-slip friction & soft-flesh welt
     for (size_t api = 0u; api < n_ap; ++api) {
       const auto& pr = probes[active_probes[api]];
       const V3 pv = to_v3(pr.velocity_mps), pa = to_v3(pr.position_m) - pv * rem_t;
       const V3 pb = (pr.shape == ContactProbeShape::Capsule) ? (to_v3(pr.endpoint_b_m) - pv * rem_t) : pa;
       const V3 dx_probe = pv * dt_sub;
       const float r_eff = pr.radius_m + kProbeClearanceMarginM, pr_wet = clamp01(pr.wetness_01);
+      const float r_welt_max = r_eff * 2.35f;
+      const float est_indent = std::clamp(pr.applied_force_n * 0.0022f, 0.0f, 0.0026f);
       const size_t base = api * nv;
 
       bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
@@ -952,7 +1019,19 @@ PerinealXpbdReport PerinealSoftTissueXpbdSolver::step(
           const V3 q = closest_point_on_segment(impl_->p_live[i], pa, pb);
           const V3 diff = impl_->p_live[i] - q;
           const float dist = len3(diff);
-          if (dist >= r_eff) continue;
+          if (dist >= r_eff) {
+            // Soft-flesh incompressible annular rim bulge around force-indented fingertip pad
+            if (est_indent > 1e-5f && dist < r_welt_max && impl_->inv_m[i] > 0.0f) {
+              const float bulge = traction_detail::eval_incompressible_rim_bulge_m(dist, r_eff, est_indent, 0.48f);
+              if (bulge > 1e-6f) {
+                const V3 nr = impl_->n_rest[i];
+                if (dot3(diff, nr) < 0.35f * dist) {
+                  impl_->p_live[i] = impl_->p_live[i] + nr * (bulge * (1.0f / static_cast<float>(substeps)));
+                }
+              }
+            }
+            continue;
+          }
           const V3 n_push = (dist > 1e-7f) ? (diff * (1.0f / dist)) : (-impl_->n_rest[i]);
           const float pen = r_eff - dist, wi = impl_->inv_m[i];
           if (wi > 0.0f) impl_->p_live[i] = q + n_push * r_eff;
@@ -988,15 +1067,17 @@ PerinealXpbdReport PerinealSoftTissueXpbdSolver::step(
     }
 
     // 7. Bilateral self-collision guard & hood-over-glans glide barrier
-    if (params.enable_bilateral_self_collision) {
+    if (params.enable_bilateral_self_collision &&
+        (nv <= 4000u || (sub & 1) == 0 || (sub + 1 == substeps))) {
       const bool rec_sc = params.emit_self_contact_events && (sub + 1 == substeps);
       const float b_clr = std::max(0.0002f, params.bilateral_clearance_m);
+      const int sw_cnt = (nv > 4000u && sub + 1 < substeps) ? 1 : 2;
       rep.bilateral_collisions_resolved += impl_->resolve_bilateral_pair(
           impl_->majora_l_verts, impl_->majora_l_tris, impl_->majora_r_verts, impl_->majora_r_tris,
-          left_axis, b_clr, dt_sub, 2, rec_sc, global_wet);
+          left_axis, b_clr, dt_sub, sw_cnt, rec_sc, global_wet);
       rep.bilateral_collisions_resolved += impl_->resolve_bilateral_pair(
           impl_->minora_l_verts, impl_->minora_l_tris, impl_->minora_r_verts, impl_->minora_r_tris,
-          left_axis, b_clr, dt_sub, 2, rec_sc, global_wet);
+          left_axis, b_clr, dt_sub, sw_cnt, rec_sc, global_wet);
       rep.hood_glans_collisions_resolved +=
           impl_->resolve_hood_glans_barrier(std::max(0.0002f, params.hood_glans_clearance_m));
     }

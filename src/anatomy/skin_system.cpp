@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skin_system.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -98,6 +101,93 @@ inline float eval_regional_skin_thickness_m(
   return std::clamp(mm, 0.65f, 4.40f) * 0.001f * std::clamp(st_scale, 0.80f, 1.25f);
 }
 
+struct WeldCell { V3 n{}; uint8_t mask = 0u; };
+
+/// 16-bucket parallel spatial-hash normal & seam-mask welder (preserves exact sequential accumulation order -> bit-exact!).
+struct ParallelNormalWeld {
+  static constexpr size_t kB = 16u;
+  std::array<std::unordered_map<int64_t, WeldCell>, kB> buckets;
+
+  static inline size_t bucket_of(int64_t k) noexcept {
+    return static_cast<size_t>((static_cast<uint64_t>(k) * 11400714819323198485ULL) >> 60u);
+  }
+
+  void build(const ProceduralBoneMesh* m1, uint8_t b1, const ProceduralBoneMesh* m2, uint8_t b2) {
+    struct Rec { int64_t k; V3 n; uint8_t bit; };
+    std::array<std::vector<Rec>, kB> lists;
+    auto push_mesh = [&](const ProceduralBoneMesh* src, uint8_t bit) {
+      if (!src || src->positions.empty()) return;
+      const size_t nv = src->positions.size() / 3u;
+      const bool has_n = (src->normals.size() == src->positions.size());
+      for (size_t i = 0u; i < nv; ++i) {
+        const int64_t k = quant_key({src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]});
+        const V3 n = has_n ? V3{src->normals[i * 3u], src->normals[i * 3u + 1u], src->normals[i * 3u + 2u]}
+                           : V3{0.0f, 1.0f, 0.0f};
+        lists[bucket_of(k)].push_back({k, n, bit});
+      }
+    };
+    push_mesh(m1, b1);
+    push_mesh(m2, b2);
+    bs::parallel_for(0u, kB, [&](size_t b) {
+      auto& mp = buckets[b];
+      mp.reserve(lists[b].size());
+      for (const auto& r : lists[b]) {
+        auto& cell = mp[r.k];
+        cell.n = cell.n + r.n;
+        cell.mask |= r.bit;
+      }
+      for (auto& kv : mp) kv.second.n = norm3(kv.second.n);
+    }, 1u);
+  }
+
+  const WeldCell* find(int64_t k) const noexcept {
+    const auto& mp = buckets[bucket_of(k)];
+    const auto it = mp.find(k);
+    return (it != mp.end()) ? &it->second : nullptr;
+  }
+};
+
+/// Deterministic 1T==NT bit-exact 2-barrier parallel area-weighted smooth normal solver via int64 fixed-point accumulation.
+void recompute_skin_normals_parallel(ProceduralBoneMesh& dst) {
+  const size_t nv = dst.positions.size() / 3u, nt = dst.indices.size() / 3u;
+  if (nv == 0u || nt == 0u) return;
+  constexpr double kNormScale = 1.0e14;
+  std::vector<int64_t> acc(nv * 3u, 0);
+  bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+    for (size_t t = tb; t < te; ++t) {
+      const uint32_t i0 = dst.indices[t * 3u], i1 = dst.indices[t * 3u + 1u], i2 = dst.indices[t * 3u + 2u];
+      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+      const V3 p0{dst.positions[i0 * 3u], dst.positions[i0 * 3u + 1u], dst.positions[i0 * 3u + 2u]};
+      const V3 p1{dst.positions[i1 * 3u], dst.positions[i1 * 3u + 1u], dst.positions[i1 * 3u + 2u]};
+      const V3 p2{dst.positions[i2 * 3u], dst.positions[i2 * 3u + 1u], dst.positions[i2 * 3u + 2u]};
+      const V3 fn = cross3(p1 - p0, p2 - p0);
+      const int64_t qx = std::llround(std::clamp(static_cast<double>(fn.x) * kNormScale, -1.0e15, 1.0e15));
+      const int64_t qy = std::llround(std::clamp(static_cast<double>(fn.y) * kNormScale, -1.0e15, 1.0e15));
+      const int64_t qz = std::llround(std::clamp(static_cast<double>(fn.z) * kNormScale, -1.0e15, 1.0e15));
+      for (uint32_t idx : {i0, i1, i2}) {
+        std::atomic_ref<int64_t>(acc[idx * 3u]).fetch_add(qx, std::memory_order_relaxed);
+        std::atomic_ref<int64_t>(acc[idx * 3u + 1u]).fetch_add(qy, std::memory_order_relaxed);
+        std::atomic_ref<int64_t>(acc[idx * 3u + 2u]).fetch_add(qz, std::memory_order_relaxed);
+      }
+    }
+  }, 4096u);
+  dst.normals.resize(nv * 3u);
+  const double eps = 1e-7 * kNormScale;
+  bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      const double dx = static_cast<double>(acc[i * 3u]), dy = static_cast<double>(acc[i * 3u + 1u]), dz = static_cast<double>(acc[i * 3u + 2u]);
+      const double l = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (l > eps) {
+        dst.normals[i * 3u] = static_cast<float>(dx / l);
+        dst.normals[i * 3u + 1u] = static_cast<float>(dy / l);
+        dst.normals[i * 3u + 2u] = static_cast<float>(dz / l);
+      } else {
+        dst.normals[i * 3u] = 0.0f; dst.normals[i * 3u + 1u] = 1.0f; dst.normals[i * 3u + 2u] = 0.0f;
+      }
+    }
+  }, 4096u);
+}
+
 void build_skin_layer_from_sat_pair(
     const ProceduralBoneMesh* sat_tor,
     const ProceduralBoneMesh* sat_lmb,
@@ -114,32 +204,8 @@ void build_skin_layer_from_sat_pair(
     ProceduralBoneMesh& out_lmb) {
   // 1. Collect unified welded normals AND cross-part seam bitmask across BOTH torso and limb SAT shells
   //    so skin displacement at shoulder/axilla/hip boundaries has 0.000 mm seam gap and 100% C1 continuous normals!
-  std::unordered_map<int64_t, V3> weld_nrm;
-  std::unordered_map<int64_t, uint8_t> weld_part_mask;
-  const size_t est_v = (sat_tor ? sat_tor->positions.size() / 3u : 0u) +
-                       (sat_lmb ? sat_lmb->positions.size() / 3u : 0u);
-  weld_nrm.reserve(est_v);
-  weld_part_mask.reserve(est_v);
-
-  auto accum_normals = [&](const ProceduralBoneMesh* src, uint8_t part_bit) {
-    if (!src) return;
-    const size_t nv = src->positions.size() / 3u;
-    const bool has_n = (src->normals.size() == src->positions.size());
-    for (size_t i = 0; i < nv; ++i) {
-      const V3 p{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-      const V3 n = has_n ? V3{src->normals[i * 3u], src->normals[i * 3u + 1u], src->normals[i * 3u + 2u]}
-                         : V3{0.0f, 1.0f, 0.0f};
-      const int64_t k = quant_key(p);
-      auto& acc = weld_nrm[k];
-      acc = acc + n;
-      weld_part_mask[k] |= part_bit;
-    }
-  };
-  accum_normals(sat_tor, 1u);
-  accum_normals(sat_lmb, 2u);
-  for (auto& kv : weld_nrm) {
-    kv.second = norm3(kv.second);
-  }
+  ParallelNormalWeld weld;
+  weld.build(sat_tor, 1u, sat_lmb, 2u);
 
   auto synthesize_one = [&](const ProceduralBoneMesh* src, bool is_torso_part,
                             const char* fma, const char* name, ProceduralBoneMesh& dst) {
@@ -151,36 +217,59 @@ void build_skin_layer_from_sat_pair(
     dst.hounsfield_units = 42.0f;
 
     const size_t nv = dst.positions.size() / 3u;
+    const size_t nt = dst.indices.size() / 3u;
     dst.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
     if (dst.vertex_ao.size() != nv) dst.vertex_ao.assign(nv, 232u);
 
     // 2. Smooth extrusion normal field across 1-ring neighbors (2 passes) while PINNING shared torso/limb
-    //    seam vertices strictly to `weld_nrm` so BOTH halves displace identically with 0.000 mm crack!
+    //    seam vertices strictly to `weld` so BOTH halves displace identically with 0.000 mm crack!
     std::vector<V3> ext_n(nv);
     std::vector<uint8_t> is_shared_seam(nv, 0u);
-    for (size_t i = 0; i < nv; ++i) {
-      const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-      const int64_t k = quant_key(p0);
-      const auto it = weld_nrm.find(k);
-      const auto mit = weld_part_mask.find(k);
-      if (mit != weld_part_mask.end() && mit->second == 3u) is_shared_seam[i] = 1u;
-      ext_n[i] = (it != weld_nrm.end())
-                     ? it->second
-                     : ((src->normals.size() == src->positions.size())
-                            ? norm3({src->normals[i * 3u], src->normals[i * 3u + 1u], src->normals[i * 3u + 2u]})
-                            : V3{0.0f, 1.0f, 0.0f});
-    }
-    for (int sp = 0; sp < 2; ++sp) {
-      std::vector<V3> acc_n = ext_n;
-      for (size_t t = 0; t + 2u < dst.indices.size(); t += 3u) {
-        const uint32_t i0 = dst.indices[t], i1 = dst.indices[t + 1u], i2 = dst.indices[t + 2u];
-        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-        acc_n[i0] = acc_n[i0] + (ext_n[i1] + ext_n[i2]) * 0.25f;
-        acc_n[i1] = acc_n[i1] + (ext_n[i0] + ext_n[i2]) * 0.25f;
-        acc_n[i2] = acc_n[i2] + (ext_n[i0] + ext_n[i1]) * 0.25f;
+    const bool src_has_n = (src->normals.size() == src->positions.size());
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+        const WeldCell* wc = weld.find(quant_key(p0));
+        if (wc != nullptr && wc->mask == 3u) is_shared_seam[i] = 1u;
+        ext_n[i] = (wc != nullptr)
+                       ? wc->n
+                       : (src_has_n
+                              ? norm3({src->normals[i * 3u], src->normals[i * 3u + 1u], src->normals[i * 3u + 2u]})
+                              : V3{0.0f, 1.0f, 0.0f});
       }
-      for (size_t i = 0; i < nv; ++i) {
-        if (!is_shared_seam[i]) ext_n[i] = norm3(acc_n[i]);
+    }, 2048u);
+    {
+      constexpr double kSmScale = static_cast<double>(1LL << 40);
+      std::vector<int64_t> acc_n(nv * 3u, 0);
+      for (int sp = 0; sp < 2; ++sp) {
+        bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+          for (size_t i = b; i < e; ++i) {
+            acc_n[i * 3u] = std::llround(static_cast<double>(ext_n[i].x) * kSmScale);
+            acc_n[i * 3u + 1u] = std::llround(static_cast<double>(ext_n[i].y) * kSmScale);
+            acc_n[i * 3u + 2u] = std::llround(static_cast<double>(ext_n[i].z) * kSmScale);
+          }
+        }, 8192u);
+        bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+          for (size_t t = tb; t < te; ++t) {
+            const uint32_t i0 = dst.indices[t * 3u], i1 = dst.indices[t * 3u + 1u], i2 = dst.indices[t * 3u + 2u];
+            if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+            auto add_pair = [&](uint32_t dst_v, uint32_t a, uint32_t b) noexcept {
+              const V3 d = (ext_n[a] + ext_n[b]) * 0.25f;
+              std::atomic_ref<int64_t>(acc_n[dst_v * 3u]).fetch_add(std::llround(static_cast<double>(d.x) * kSmScale), std::memory_order_relaxed);
+              std::atomic_ref<int64_t>(acc_n[dst_v * 3u + 1u]).fetch_add(std::llround(static_cast<double>(d.y) * kSmScale), std::memory_order_relaxed);
+              std::atomic_ref<int64_t>(acc_n[dst_v * 3u + 2u]).fetch_add(std::llround(static_cast<double>(d.z) * kSmScale), std::memory_order_relaxed);
+            };
+            add_pair(i0, i1, i2); add_pair(i1, i0, i2); add_pair(i2, i0, i1);
+          }
+        }, 4096u);
+        bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+          for (size_t i = b; i < e; ++i) {
+            if (is_shared_seam[i]) continue;
+            const double dx = static_cast<double>(acc_n[i * 3u]), dy = static_cast<double>(acc_n[i * 3u + 1u]), dz = static_cast<double>(acc_n[i * 3u + 2u]);
+            const double l = std::sqrt(dx * dx + dy * dy + dz * dz);
+            ext_n[i] = (l > 1e-7 * kSmScale) ? V3{static_cast<float>(dx / l), static_cast<float>(dy / l), static_cast<float>(dz / l)} : V3{0.0f, 1.0f, 0.0f};
+          }
+        }, 8192u);
       }
     }
 
@@ -188,7 +277,8 @@ void build_skin_layer_from_sat_pair(
     const float inv_sc = 1.0f / std::max(0.5f, st_scale);
     const float youth_sculpt = 1.0f - smoothstep01(52.0f, 78.0f, age_y);
     const float hannah_k = is_hannah ? 1.0f : 0.0f;
-    for (size_t i = 0; i < nv; ++i) {
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
       const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
       const V3 n_u = ext_n[i];
       const float yn = p0.y * inv_sc;
@@ -282,14 +372,16 @@ void build_skin_layer_from_sat_pair(
       dst.positions[i * 3u + 1u] = p_out.y;
       dst.positions[i * 3u + 2u] = p_out.z;
     }
+    }, 1024u);
 
     // 2B. Upper-neck C2 surface fairing strictly on non-boundary torso neck interior (yn in 1.452..1.575):
-    //     dissolves any residual mid/upper-neck horizontal band while strictly pinning open collar & preserving >= 0.72 mm SAT clearance!
+    //     operates strictly on compact active neck vertex list (ZERO full-mesh copies or wasted barriers!).
     std::vector<std::vector<uint32_t>> neck_adj;
     std::vector<uint8_t> neck_open_bnd;
+    std::vector<uint32_t> neck_all_v, neck_int_v;
     if (is_torso_part && !hemisect_mode) {
       std::unordered_map<uint64_t, uint32_t> e_cnt;
-      e_cnt.reserve(dst.indices.size());
+      e_cnt.reserve(4096u);
       auto pe = [](uint32_t a, uint32_t b) noexcept -> uint64_t {
         return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
       };
@@ -311,60 +403,55 @@ void build_skin_layer_from_sat_pair(
           neck_open_bnd[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 1u;
         }
       }
+      for (size_t i = 0; i < nv; ++i) {
+        if (is_shared_seam[i] || neck_adj[i].empty()) continue;
+        neck_all_v.push_back(static_cast<uint32_t>(i));
+        if (!neck_open_bnd[i]) neck_int_v.push_back(static_cast<uint32_t>(i));
+      }
       const float min_clr = 0.00072f * st_scale;
       const float sm_gain = is_hannah ? 0.34f : 0.22f;
+      std::vector<V3> upd_p(neck_int_v.size());
       for (int pass = 0; pass < 2; ++pass) {
-        std::vector<float> nxt = dst.positions;
-        for (size_t i = 0; i < nv; ++i) {
-          if (is_shared_seam[i] || neck_open_bnd[i] || neck_adj[i].empty()) continue;
-          const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-          const float yn = p0.y * inv_sc;
-          const float w_sm = smoothstep01(1.450f, 1.482f, yn) * (1.0f - smoothstep01(1.545f, 1.578f, yn));
-          if (w_sm < 0.01f) continue;
-          V3 avg{0.0f, 0.0f, 0.0f};
-          for (uint32_t nb : neck_adj[i]) {
-            avg.x += dst.positions[nb * 3u];
-            avg.y += dst.positions[nb * 3u + 1u];
-            avg.z += dst.positions[nb * 3u + 2u];
+        bs::parallel_for_range(0u, neck_int_v.size(), [&](size_t b, size_t e) {
+          for (size_t k = b; k < e; ++k) {
+            const uint32_t i = neck_int_v[k];
+            const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+            const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
+            const float yn = p0.y * inv_sc;
+            const float w_sm = smoothstep01(1.450f, 1.482f, yn) * (1.0f - smoothstep01(1.545f, 1.578f, yn));
+            if (w_sm < 0.01f) { upd_p[k] = cur; continue; }
+            V3 avg{0.0f, 0.0f, 0.0f};
+            for (uint32_t nb : neck_adj[i]) {
+              avg.x += dst.positions[nb * 3u]; avg.y += dst.positions[nb * 3u + 1u]; avg.z += dst.positions[nb * 3u + 2u];
+            }
+            avg = avg * (1.0f / static_cast<float>(neck_adj[i].size()));
+            V3 p_new = cur + (avg - cur) * (sm_gain * w_sm);
+            const float dn = dot3(p_new - p0, ext_n[i]);
+            if (dn < min_clr) p_new = p_new + ext_n[i] * (min_clr - dn);
+            upd_p[k] = (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) ? p_new : cur;
           }
-          avg = avg * (1.0f / static_cast<float>(neck_adj[i].size()));
-          const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
-          V3 p_new = cur + (avg - cur) * (sm_gain * w_sm);
-          const float dn = dot3(p_new - p0, ext_n[i]);
-          if (dn < min_clr) p_new = p_new + ext_n[i] * (min_clr - dn);
-          if (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) {
-            nxt[i * 3u] = p_new.x; nxt[i * 3u + 1u] = p_new.y; nxt[i * 3u + 2u] = p_new.z;
-          }
+        }, 2048u);
+        for (size_t k = 0u; k < neck_int_v.size(); ++k) {
+          const uint32_t i = neck_int_v[k];
+          dst.positions[i * 3u] = upd_p[k].x; dst.positions[i * 3u + 1u] = upd_p[k].y; dst.positions[i * 3u + 2u] = upd_p[k].z;
         }
-        dst.positions.swap(nxt);
       }
-      // Posterior upper-neck C2 spline fairing strictly on young Hannah (`age < 35`): settles the high
-      // posterolateral interior rim tooth (`yn ~ 1.528`, `|x| ~ 28 mm`) & midline dermal bulge onto the smooth
-      // cervical curve while preserving >= 0.78 mm SAT clearance (eliminates the profile nape spike!).
       if (is_hannah && age_y < 35.0f) {
         const float nape_clr = 0.00078f * st_scale;
-        for (size_t i = 0; i < nv; ++i) {
-          if (is_shared_seam[i] || neck_adj[i].empty()) continue;
+        for (uint32_t i : neck_all_v) {
           const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-          const float yn = p0.y * inv_sc;
-          const float axn = std::fabs(p0.x) * inv_sc;
-          const float zn = p0.z * inv_sc;
+          const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
           if (yn < 1.495f || yn > 1.555f || zn > -0.012f || axn > 0.044f || ext_n[i].z > -0.25f) continue;
           const float w_post = smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn));
           V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
-          // Gently taper excess upper-nape dermal offset toward the cervical cuff floor (0.86 mm)
           const float w_cap = smoothstep01(1.505f, 1.524f, yn) * w_post;
           if (w_cap > 0.01f) {
-            const float dn = dot3(cur - p0, ext_n[i]);
-            const float d_tgt = 0.00086f * st_scale;
+            const float dn = dot3(cur - p0, ext_n[i]), d_tgt = 0.00086f * st_scale;
             if (dn > d_tgt) cur = cur - ext_n[i] * ((dn - d_tgt) * (0.85f * w_cap));
           }
-          // Settle elevated posterolateral interior tooth (`yn > 1.522`) cleanly onto the level collar ring
           if (!neck_open_bnd[i]) {
             const float w_tooth = smoothstep01(1.521f, 1.528f, yn) * w_post;
-            if (w_tooth > 0.01f) {
-              cur.y -= 0.0036f * st_scale * w_tooth;
-            }
+            if (w_tooth > 0.01f) cur.y -= 0.0036f * st_scale * w_tooth;
           }
           const float dn_post = dot3(cur - p0, ext_n[i]);
           if (dn_post < nape_clr) cur = cur + ext_n[i] * (nape_clr - dn_post);
@@ -373,43 +460,43 @@ void build_skin_layer_from_sat_pair(
           }
         }
         for (int pass = 0; pass < 4; ++pass) {
-          std::vector<float> nxt = dst.positions;
-          for (size_t i = 0; i < nv; ++i) {
-            if (is_shared_seam[i] || neck_open_bnd[i] || neck_adj[i].empty()) continue;
-            const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-            const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
-            const float w = smoothstep01(1.495f, 1.514f, yn) * (1.0f - smoothstep01(1.536f, 1.552f, yn)) *
-                            smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn)) *
-                            smoothstep01(-0.25f, -0.60f, ext_n[i].z);
-            if (w < 0.01f) continue;
-            V3 avg{0.0f, 0.0f, 0.0f};
-            for (uint32_t nb : neck_adj[i]) {
-              avg.x += dst.positions[nb * 3u];
-              avg.y += dst.positions[nb * 3u + 1u];
-              avg.z += dst.positions[nb * 3u + 2u];
+          bs::parallel_for_range(0u, neck_int_v.size(), [&](size_t b, size_t e) {
+            for (size_t k = b; k < e; ++k) {
+              const uint32_t i = neck_int_v[k];
+              const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+              const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
+              const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
+              const float w = smoothstep01(1.495f, 1.514f, yn) * (1.0f - smoothstep01(1.536f, 1.552f, yn)) *
+                              smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn)) *
+                              smoothstep01(-0.25f, -0.60f, ext_n[i].z);
+              if (w < 0.01f) { upd_p[k] = cur; continue; }
+              V3 avg{0.0f, 0.0f, 0.0f};
+              for (uint32_t nb : neck_adj[i]) {
+                avg.x += dst.positions[nb * 3u]; avg.y += dst.positions[nb * 3u + 1u]; avg.z += dst.positions[nb * 3u + 2u];
+              }
+              avg = avg * (1.0f / static_cast<float>(neck_adj[i].size()));
+              V3 p_new = cur + (avg - cur) * (0.35f * w);
+              const float dn = dot3(p_new - p0, ext_n[i]);
+              if (dn < nape_clr) p_new = p_new + ext_n[i] * (nape_clr - dn);
+              upd_p[k] = (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) ? p_new : cur;
             }
-            avg = avg * (1.0f / static_cast<float>(neck_adj[i].size()));
-            const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
-            V3 p_new = cur + (avg - cur) * (0.35f * w);
-            const float dn = dot3(p_new - p0, ext_n[i]);
-            if (dn < nape_clr) p_new = p_new + ext_n[i] * (nape_clr - dn);
-            if (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) {
-              nxt[i * 3u] = p_new.x; nxt[i * 3u + 1u] = p_new.y; nxt[i * 3u + 2u] = p_new.z;
-            }
+          }, 2048u);
+          for (size_t k = 0u; k < neck_int_v.size(); ++k) {
+            const uint32_t i = neck_int_v[k];
+            dst.positions[i * 3u] = upd_p[k].x; dst.positions[i * 3u + 1u] = upd_p[k].y; dst.positions[i * 3u + 2u] = upd_p[k].z;
           }
-          dst.positions.swap(nxt);
         }
       }
     }
 
     // 2C. Posterior upper-arm & axillary fold C2 outward-biased fairing strictly on young Hannah (`age < 35`):
-    //     eliminates the vertical medial-triceps crease while pinning shared seams & keeping >= 0.76 mm SAT clearance!
     const bool do_arm_fair = (is_hannah && age_y < 35.0f && !hemisect_mode);
     std::vector<std::vector<uint32_t>> arm_adj;
     std::vector<uint8_t> arm_open_bnd;
+    std::vector<uint32_t> arm_int_v;
     if (do_arm_fair) {
       std::unordered_map<uint64_t, uint32_t> e_cnt;
-      e_cnt.reserve(dst.indices.size());
+      e_cnt.reserve(4096u);
       auto pe = [](uint32_t a, uint32_t b) noexcept -> uint64_t {
         return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
       };
@@ -432,68 +519,49 @@ void build_skin_layer_from_sat_pair(
           arm_open_bnd[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 1u;
         }
       }
-      if (!is_torso_part) {
+      for (size_t i = 0; i < nv; ++i) {
+        if (!is_shared_seam[i] && !arm_open_bnd[i] && !arm_adj[i].empty()) arm_int_v.push_back(static_cast<uint32_t>(i));
+      }
+      if (!is_torso_part && !arm_int_v.empty()) {
         const float min_clr = 0.00078f * st_scale;
+        std::vector<V3> upd_p(arm_int_v.size());
         for (int pass = 0; pass < 8; ++pass) {
-          std::vector<float> nxt = dst.positions;
-          for (size_t i = 0; i < nv; ++i) {
-            if (is_shared_seam[i] || arm_open_bnd[i] || arm_adj[i].empty()) continue;
-            const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-            const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc;
-            const float w = smoothstep01(1.00f, 1.06f, yn) * (1.0f - smoothstep01(1.33f, 1.39f, yn)) *
-                            smoothstep01(0.115f, 0.132f, axn) * (1.0f - smoothstep01(0.195f, 0.230f, axn)) *
-                            smoothstep01(0.35f, -0.05f, ext_n[i].z);
-            if (w < 0.01f) continue;
-            V3 avg{0.0f, 0.0f, 0.0f};
-            for (uint32_t nb : arm_adj[i]) {
-              avg.x += dst.positions[nb * 3u];
-              avg.y += dst.positions[nb * 3u + 1u];
-              avg.z += dst.positions[nb * 3u + 2u];
+          bs::parallel_for_range(0u, arm_int_v.size(), [&](size_t b, size_t e) {
+            for (size_t k = b; k < e; ++k) {
+              const uint32_t i = arm_int_v[k];
+              const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+              const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
+              const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc;
+              const float w = smoothstep01(1.00f, 1.06f, yn) * (1.0f - smoothstep01(1.33f, 1.39f, yn)) *
+                              smoothstep01(0.115f, 0.132f, axn) * (1.0f - smoothstep01(0.195f, 0.230f, axn)) *
+                              smoothstep01(0.35f, -0.05f, ext_n[i].z);
+              if (w < 0.01f) { upd_p[k] = cur; continue; }
+              V3 avg{0.0f, 0.0f, 0.0f};
+              for (uint32_t nb : arm_adj[i]) {
+                avg.x += dst.positions[nb * 3u]; avg.y += dst.positions[nb * 3u + 1u]; avg.z += dst.positions[nb * 3u + 2u];
+              }
+              avg = avg * (1.0f / static_cast<float>(arm_adj[i].size()));
+              const V3 diff = avg - cur;
+              const float dn_d = dot3(diff, ext_n[i]);
+              const V3 tan_d = diff - ext_n[i] * dn_d;
+              V3 p_new = cur + tan_d * (0.42f * w) + ext_n[i] * (dn_d * ((dn_d > 0.0f ? 0.55f : 0.18f) * w));
+              const float dn = dot3(p_new - p0, ext_n[i]);
+              if (dn < min_clr) p_new = p_new + ext_n[i] * (min_clr - dn);
+              upd_p[k] = (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) ? p_new : cur;
             }
-            avg = avg * (1.0f / static_cast<float>(arm_adj[i].size()));
-            const V3 cur{dst.positions[i * 3u], dst.positions[i * 3u + 1u], dst.positions[i * 3u + 2u]};
-            const V3 diff = avg - cur;
-            const float dn_d = dot3(diff, ext_n[i]);
-            const V3 tan_d = diff - ext_n[i] * dn_d;
-            V3 p_new = cur + tan_d * (0.42f * w) + ext_n[i] * (dn_d * ((dn_d > 0.0f ? 0.55f : 0.18f) * w));
-            const float dn = dot3(p_new - p0, ext_n[i]);
-            if (dn < min_clr) p_new = p_new + ext_n[i] * (min_clr - dn);
-            if (std::isfinite(p_new.x) && std::isfinite(p_new.y) && std::isfinite(p_new.z)) {
-              nxt[i * 3u] = p_new.x; nxt[i * 3u + 1u] = p_new.y; nxt[i * 3u + 2u] = p_new.z;
-            }
+          }, 2048u);
+          for (size_t k = 0u; k < arm_int_v.size(); ++k) {
+            const uint32_t i = arm_int_v[k];
+            dst.positions[i * 3u] = upd_p[k].x; dst.positions[i * 3u + 1u] = upd_p[k].y; dst.positions[i * 3u + 2u] = upd_p[k].z;
           }
-          dst.positions.swap(nxt);
         }
       }
     }
 
-    // 3. Recompute crisp outward smooth normals on the displaced skin shell
-    std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
-    for (size_t t = 0; t + 2u < dst.indices.size(); t += 3u) {
-      const uint32_t i0 = dst.indices[t];
-      const uint32_t i1 = dst.indices[t + 1u];
-      const uint32_t i2 = dst.indices[t + 2u];
-      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-      const V3 p0{dst.positions[i0 * 3u], dst.positions[i0 * 3u + 1u], dst.positions[i0 * 3u + 2u]};
-      const V3 p1{dst.positions[i1 * 3u], dst.positions[i1 * 3u + 1u], dst.positions[i1 * 3u + 2u]};
-      const V3 p2{dst.positions[i2 * 3u], dst.positions[i2 * 3u + 1u], dst.positions[i2 * 3u + 2u]};
-      const V3 fn = cross3(p1 - p0, p2 - p0);
-      n_acc[i0] = n_acc[i0] + fn;
-      n_acc[i1] = n_acc[i1] + fn;
-      n_acc[i2] = n_acc[i2] + fn;
-    }
-    dst.normals.resize(nv * 3u);
-    for (size_t i = 0; i < nv; ++i) {
-      const V3 nn = norm3(n_acc[i]);
-      dst.normals[i * 3u] = nn.x;
-      dst.normals[i * 3u + 1u] = nn.y;
-      dst.normals[i * 3u + 2u] = nn.z;
-    }
-    if (do_arm_fair && is_torso_part && !neck_adj.empty()) {
-      // Align posterior upper-neck normals cleanly onto the upward-concave cervical spline strictly on young Hannah
-      // (removes open-cuff downward normal tilt so neck collar welding & K5 clearance stay 100% bump-free!).
-      for (size_t i = 0; i < nv; ++i) {
-        if (is_shared_seam[i] || neck_adj[i].empty()) continue;
+    // 3. Recompute crisp outward smooth normals on the displaced skin shell in parallel (bit-exact!)
+    recompute_skin_normals_parallel(dst);
+    if (do_arm_fair && is_torso_part && !neck_all_v.empty()) {
+      for (uint32_t i : neck_all_v) {
         const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
         const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
         const float w_pn = smoothstep01(1.504f, 1.520f, yn) * smoothstep01(-0.012f, -0.022f, zn) *
@@ -507,62 +575,66 @@ void build_skin_layer_from_sat_pair(
         nn = norm3(nn);
         dst.normals[i * 3u] = nn.x; dst.normals[i * 3u + 1u] = nn.y; dst.normals[i * 3u + 2u] = nn.z;
       }
+      std::vector<V3> upd_n(neck_int_v.size());
       for (int pass = 0; pass < 3; ++pass) {
-        std::vector<float> nxt_n = dst.normals;
-        for (size_t i = 0; i < nv; ++i) {
-          if (is_shared_seam[i] || neck_open_bnd[i] || neck_adj[i].empty()) continue;
-          const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-          const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
-          const float w = smoothstep01(1.498f, 1.514f, yn) * (1.0f - smoothstep01(1.538f, 1.552f, yn)) *
-                          smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn)) *
-                          smoothstep01(-0.30f, -0.65f, ext_n[i].z);
-          if (w < 0.01f) continue;
-          V3 navg{0.0f, 0.0f, 0.0f};
-          for (uint32_t nb : neck_adj[i]) {
-            navg.x += dst.normals[nb * 3u]; navg.y += dst.normals[nb * 3u + 1u]; navg.z += dst.normals[nb * 3u + 2u];
+        bs::parallel_for_range(0u, neck_int_v.size(), [&](size_t b, size_t e) {
+          for (size_t k = b; k < e; ++k) {
+            const uint32_t i = neck_int_v[k];
+            const V3 ncur{dst.normals[i * 3u], dst.normals[i * 3u + 1u], dst.normals[i * 3u + 2u]};
+            const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+            const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc, zn = p0.z * inv_sc;
+            const float w = smoothstep01(1.498f, 1.514f, yn) * (1.0f - smoothstep01(1.538f, 1.552f, yn)) *
+                            smoothstep01(-0.012f, -0.022f, zn) * (1.0f - smoothstep01(0.032f, 0.044f, axn)) *
+                            smoothstep01(-0.30f, -0.65f, ext_n[i].z);
+            if (w < 0.01f) { upd_n[k] = ncur; continue; }
+            V3 navg{0.0f, 0.0f, 0.0f};
+            for (uint32_t nb : neck_adj[i]) {
+              navg.x += dst.normals[nb * 3u]; navg.y += dst.normals[nb * 3u + 1u]; navg.z += dst.normals[nb * 3u + 2u];
+            }
+            const float inv_c = 1.0f / static_cast<float>(neck_adj[i].size());
+            upd_n[k] = norm3(ncur * (1.0f - 0.50f * w) + (navg * inv_c) * (0.50f * w));
           }
-          const float inv_c = 1.0f / static_cast<float>(neck_adj[i].size());
-          const V3 ncur{dst.normals[i * 3u], dst.normals[i * 3u + 1u], dst.normals[i * 3u + 2u]};
-          const V3 nnew = norm3(ncur * (1.0f - 0.50f * w) + (navg * inv_c) * (0.50f * w));
-          nxt_n[i * 3u] = nnew.x; nxt_n[i * 3u + 1u] = nnew.y; nxt_n[i * 3u + 2u] = nnew.z;
+        }, 2048u);
+        for (size_t k = 0u; k < neck_int_v.size(); ++k) {
+          const uint32_t i = neck_int_v[k];
+          dst.normals[i * 3u] = upd_n[k].x; dst.normals[i * 3u + 1u] = upd_n[k].y; dst.normals[i * 3u + 2u] = upd_n[k].z;
         }
-        dst.normals.swap(nxt_n);
       }
     }
-    if (do_arm_fair) {
-      // Smooth posterior upper-arm & axillary shading normals and AO strictly on young Hannah (0 vertical stripe!)
+    if (do_arm_fair && !arm_int_v.empty()) {
       const int n_passes = is_torso_part ? 3 : 5;
+      std::vector<V3> upd_n(arm_int_v.size());
+      std::vector<uint8_t> upd_ao(arm_int_v.size());
       for (int pass = 0; pass < n_passes; ++pass) {
-        std::vector<float> nxt_n = dst.normals;
-        std::vector<uint8_t> nxt_ao = dst.vertex_ao;
-        for (size_t i = 0; i < nv; ++i) {
-          if (is_shared_seam[i] || arm_open_bnd[i] || arm_adj[i].empty()) continue;
-          const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-          const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc;
-          const float y_lo = is_torso_part ? 1.24f : 1.00f;
-          const float x_hi = is_torso_part ? 0.195f : 0.230f;
-          const float w = smoothstep01(y_lo, y_lo + 0.05f, yn) * (1.0f - smoothstep01(1.34f, 1.40f, yn)) *
-                          smoothstep01(0.115f, 0.132f, axn) * (1.0f - smoothstep01(x_hi - 0.030f, x_hi, axn)) *
-                          smoothstep01(0.35f, -0.05f, ext_n[i].z);
-          if (w < 0.01f) continue;
-          V3 navg{0.0f, 0.0f, 0.0f};
-          float ao_avg = 0.0f;
-          for (uint32_t nb : arm_adj[i]) {
-            navg.x += dst.normals[nb * 3u];
-            navg.y += dst.normals[nb * 3u + 1u];
-            navg.z += dst.normals[nb * 3u + 2u];
-            ao_avg += static_cast<float>(dst.vertex_ao[nb]);
+        bs::parallel_for_range(0u, arm_int_v.size(), [&](size_t b, size_t e) {
+          for (size_t k = b; k < e; ++k) {
+            const uint32_t i = arm_int_v[k];
+            const V3 ncur{dst.normals[i * 3u], dst.normals[i * 3u + 1u], dst.normals[i * 3u + 2u]};
+            const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+            const float yn = p0.y * inv_sc, axn = std::fabs(p0.x) * inv_sc;
+            const float y_lo = is_torso_part ? 1.24f : 1.00f;
+            const float x_hi = is_torso_part ? 0.195f : 0.230f;
+            const float w = smoothstep01(y_lo, y_lo + 0.05f, yn) * (1.0f - smoothstep01(1.34f, 1.40f, yn)) *
+                            smoothstep01(0.115f, 0.132f, axn) * (1.0f - smoothstep01(x_hi - 0.030f, x_hi, axn)) *
+                            smoothstep01(0.35f, -0.05f, ext_n[i].z);
+            if (w < 0.01f) { upd_n[k] = ncur; upd_ao[k] = dst.vertex_ao[i]; continue; }
+            V3 navg{0.0f, 0.0f, 0.0f};
+            float ao_avg = 0.0f;
+            for (uint32_t nb : arm_adj[i]) {
+              navg.x += dst.normals[nb * 3u]; navg.y += dst.normals[nb * 3u + 1u]; navg.z += dst.normals[nb * 3u + 2u];
+              ao_avg += static_cast<float>(dst.vertex_ao[nb]);
+            }
+            const float inv_cnt = 1.0f / static_cast<float>(arm_adj[i].size());
+            upd_n[k] = norm3(ncur * (1.0f - 0.55f * w) + (navg * inv_cnt) * (0.55f * w));
+            const float ao_cur = static_cast<float>(dst.vertex_ao[i]);
+            upd_ao[k] = static_cast<uint8_t>(std::clamp(std::lround(ao_cur + (ao_avg * inv_cnt - ao_cur) * (0.50f * w)), 92L, 255L));
           }
-          const float inv_cnt = 1.0f / static_cast<float>(arm_adj[i].size());
-          const V3 ncur{dst.normals[i * 3u], dst.normals[i * 3u + 1u], dst.normals[i * 3u + 2u]};
-          const V3 nnew = norm3(ncur * (1.0f - 0.55f * w) + (navg * inv_cnt) * (0.55f * w));
-          nxt_n[i * 3u] = nnew.x; nxt_n[i * 3u + 1u] = nnew.y; nxt_n[i * 3u + 2u] = nnew.z;
-          const float ao_cur = static_cast<float>(dst.vertex_ao[i]);
-          const float ao_new = ao_cur + (ao_avg * inv_cnt - ao_cur) * (0.50f * w);
-          nxt_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new), 92L, 255L));
+        }, 2048u);
+        for (size_t k = 0u; k < arm_int_v.size(); ++k) {
+          const uint32_t i = arm_int_v[k];
+          dst.normals[i * 3u] = upd_n[k].x; dst.normals[i * 3u + 1u] = upd_n[k].y; dst.normals[i * 3u + 2u] = upd_n[k].z;
+          dst.vertex_ao[i] = upd_ao[k];
         }
-        dst.normals.swap(nxt_n);
-        dst.vertex_ao.swap(nxt_ao);
       }
     }
 
@@ -586,11 +658,13 @@ void build_skin_layer_from_sat_pair(
     }
 
     // Re-soften baked AO gently on living skin so dermal SSS looks natural rather than over-darkened
-    for (size_t i = 0; i < nv; ++i) {
-      const float ao = static_cast<float>(dst.vertex_ao[i]) / 255.0f;
-      const float skin_ao = 0.28f + 0.72f * ao;
-      dst.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(skin_ao * 255.0f), 92L, 255L));
-    }
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        const float ao = static_cast<float>(dst.vertex_ao[i]) / 255.0f;
+        const float skin_ao = 0.28f + 0.72f * ao;
+        dst.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(skin_ao * 255.0f), 92L, 255L));
+      }
+    }, 8192u);
   };
 
   if (include_torso) {
@@ -600,33 +674,22 @@ void build_skin_layer_from_sat_pair(
     synthesize_one(sat_lmb, false, "FMA7163", "Skin_IntegumentLimbs", out_lmb);
   }
 
-  // 5. Re-unify boundary normals between Skin_IntegumentTorso and Skin_IntegumentLimbs so the torso/limb
-  //    partition has 0.0 degree normal discontinuity!
+  // 5. Re-unify boundary normals between Skin_IntegumentTorso and Skin_IntegumentLimbs in parallel (bit-exact!)
   if (!out_tor.positions.empty() && !out_lmb.positions.empty()) {
-    std::unordered_map<int64_t, V3> seam_n;
-    auto push_n = [&](const ProceduralBoneMesh& m) {
-      const size_t nv = m.positions.size() / 3u;
-      for (size_t i = 0; i < nv; ++i) {
-        const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
-        const V3 n{m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]};
-        auto& acc = seam_n[quant_key(p)];
-        acc = acc + n;
-      }
-    };
-    push_n(out_tor);
-    push_n(out_lmb);
-    for (auto& kv : seam_n) kv.second = norm3(kv.second);
+    ParallelNormalWeld seam_w;
+    seam_w.build(&out_tor, 1u, &out_lmb, 2u);
     auto apply_n = [&](ProceduralBoneMesh& m) {
       const size_t nv = m.positions.size() / 3u;
-      for (size_t i = 0; i < nv; ++i) {
-        const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
-        const auto it = seam_n.find(quant_key(p));
-        if (it != seam_n.end()) {
-          m.normals[i * 3u] = it->second.x;
-          m.normals[i * 3u + 1u] = it->second.y;
-          m.normals[i * 3u + 2u] = it->second.z;
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
+          if (const WeldCell* wc = seam_w.find(quant_key(p))) {
+            m.normals[i * 3u] = wc->n.x;
+            m.normals[i * 3u + 1u] = wc->n.y;
+            m.normals[i * 3u + 2u] = wc->n.z;
+          }
         }
-      }
+      }, 4096u);
     };
     apply_n(out_tor);
     apply_n(out_lmb);
@@ -717,25 +780,25 @@ SkinBuildResult attach_skin_to_skeleton(
         skin_per.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
       }
       const bool has_n = (skin_per.normals.size() == skin_per.positions.size());
-      for (size_t i = 0; i < nv; ++i) {
-        const uint8_t vm = skin_per.vertex_material[i];
-        const bool is_muc = (vm == static_cast<uint8_t>(BoneMaterialKind::LipMucosa));
-        if (!is_muc) {
-          skin_per.vertex_material[i] = static_cast<uint8_t>(BoneMaterialKind::HumanSkin);
-        }
-        const float d = (is_muc ? 0.00025f : 0.00075f) * st_scale;
-        if (has_n) {
-          const V3 n_v = norm3({skin_per.normals[i * 3u], skin_per.normals[i * 3u + 1u], skin_per.normals[i * 3u + 2u]});
-          const float px = skin_per.positions[i * 3u] + n_v.x * d;
-          const float py = skin_per.positions[i * 3u + 1u] + n_v.y * d;
-          const float pz = skin_per.positions[i * 3u + 2u] + n_v.z * d;
-          if (std::isfinite(px) && std::isfinite(py) && std::isfinite(pz)) {
-            skin_per.positions[i * 3u] = px;
-            skin_per.positions[i * 3u + 1u] = py;
-            skin_per.positions[i * 3u + 2u] = pz;
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const uint8_t vm = skin_per.vertex_material[i];
+          const bool is_muc = (vm == static_cast<uint8_t>(BoneMaterialKind::LipMucosa));
+          if (!is_muc) skin_per.vertex_material[i] = static_cast<uint8_t>(BoneMaterialKind::HumanSkin);
+          const float d = (is_muc ? 0.00025f : 0.00075f) * st_scale;
+          if (has_n) {
+            const V3 n_v = norm3({skin_per.normals[i * 3u], skin_per.normals[i * 3u + 1u], skin_per.normals[i * 3u + 2u]});
+            const float px = skin_per.positions[i * 3u] + n_v.x * d;
+            const float py = skin_per.positions[i * 3u + 1u] + n_v.y * d;
+            const float pz = skin_per.positions[i * 3u + 2u] + n_v.z * d;
+            if (std::isfinite(px) && std::isfinite(py) && std::isfinite(pz)) {
+              skin_per.positions[i * 3u] = px;
+              skin_per.positions[i * 3u + 1u] = py;
+              skin_per.positions[i * 3u + 2u] = pz;
+            }
           }
         }
-      }
+      }, 512u);
       push_part(skin_per);
     }
   }
@@ -779,22 +842,30 @@ SkinAuditReport audit_skin_anatomy(const ProceduralSkeleton& skel, bool is_male)
   auto measure_pair = [&](const ProceduralBoneMesh* skin, const ProceduralBoneMesh* sat, bool is_tor) {
     if (!skin || !sat || skin->positions.size() != sat->positions.size()) return;
     const size_t nv = skin->positions.size() / 3u;
-    for (size_t i = 0; i < nv; ++i) {
-      const V3 ps{skin->positions[i * 3u], skin->positions[i * 3u + 1u], skin->positions[i * 3u + 2u]};
-      const V3 pa{sat->positions[i * 3u], sat->positions[i * 3u + 1u], sat->positions[i * 3u + 2u]};
-      const float d = len3(ps - pa);
-      // Standing bilateral medial thigh contact strip (all limb vertices with |x| < 5 mm are medial legs,
-      // whereas upper limbs start at |x| > 140 mm; scales cleanly across tall adult males up to 2.25 m!)
-      const bool medial_thigh_contact = (!is_tor && std::fabs(pa.x) < 0.0055f && pa.y < 1.05f);
-      if (d > 1e-5f && !medial_thigh_contact) min_clr_m = std::min(min_clr_m, d);
-      if (is_tor && ps.y > 1.18f && ps.y < 1.40f && ps.z < -0.05f && std::fabs(ps.x) < 0.14f) {
-        back_sum_m += d;
-        ++back_cnt;
+    constexpr size_t kBlk = 32u;
+    struct BlkStat { float min_c = 1e9f; double b_sum = 0.0, f_sum = 0.0; size_t b_cnt = 0u, f_cnt = 0u; };
+    std::array<BlkStat, kBlk> bs_arr{};
+    bs::parallel_for(0u, kBlk, [&](size_t bi) {
+      const size_t i0 = (bi * nv) / kBlk, i1 = ((bi + 1u) * nv) / kBlk;
+      auto& st = bs_arr[bi];
+      for (size_t i = i0; i < i1; ++i) {
+        const V3 ps{skin->positions[i * 3u], skin->positions[i * 3u + 1u], skin->positions[i * 3u + 2u]};
+        const V3 pa{sat->positions[i * 3u], sat->positions[i * 3u + 1u], sat->positions[i * 3u + 2u]};
+        const float d = len3(ps - pa);
+        const bool medial_thigh_contact = (!is_tor && std::fabs(pa.x) < 0.0055f && pa.y < 1.05f);
+        if (d > 1e-5f && !medial_thigh_contact) st.min_c = std::min(st.min_c, d);
+        if (is_tor && ps.y > 1.18f && ps.y < 1.40f && ps.z < -0.05f && std::fabs(ps.x) < 0.14f) {
+          st.b_sum += d; ++st.b_cnt;
+        }
+        if (!is_tor && ps.y > 0.86f && ps.y < 1.02f && std::fabs(ps.x) > 0.16f) {
+          st.f_sum += d; ++st.f_cnt;
+        }
       }
-      if (!is_tor && ps.y > 0.86f && ps.y < 1.02f && std::fabs(ps.x) > 0.16f) {
-        fore_sum_m += d;
-        ++fore_cnt;
-      }
+    }, 1u);
+    for (const auto& st : bs_arr) {
+      min_clr_m = std::min(min_clr_m, st.min_c);
+      back_sum_m += st.b_sum; back_cnt += st.b_cnt;
+      fore_sum_m += st.f_sum; fore_cnt += st.f_cnt;
     }
   };
   measure_pair(skin_tor, sat_tor, true);

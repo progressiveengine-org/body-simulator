@@ -49,28 +49,19 @@ inline float smoothstep01(float e0, float e1, float x) noexcept {
 }
 
 inline float deterministic_hash01(uint32_t x) noexcept {
-  x ^= x >> 16u;
-  x *= 0x7feb352du;
-  x ^= x >> 15u;
-  x *= 0x846ca68bu;
-  x ^= x >> 16u;
+  x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u;
   return static_cast<float>(x & 0x00FFFFFFu) / 16777216.0f;
 }
-
 inline uint64_t make_edge_key(uint32_t a, uint32_t b) noexcept {
   return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
 }
-
 inline V3 read_mesh_pos(const ProceduralBoneMesh& m, uint32_t idx) noexcept {
   const size_t o = static_cast<size_t>(idx) * 3u;
   return {m.positions[o], m.positions[o + 1u], m.positions[o + 2u]};
 }
-
 inline V3 read_mesh_norm(const ProceduralBoneMesh& m, uint32_t idx) noexcept {
   const size_t o = static_cast<size_t>(idx) * 3u;
-  return (o + 2u < m.normals.size())
-             ? norm3({m.normals[o], m.normals[o + 1u], m.normals[o + 2u]})
-             : V3{0.0f, 1.0f, 0.0f};
+  return (o + 2u < m.normals.size()) ? norm3({m.normals[o], m.normals[o + 1u], m.normals[o + 2u]}) : V3{0.0f, 1.0f, 0.0f};
 }
 
 // ============================================================================
@@ -94,20 +85,21 @@ struct RegionBiomechRow {
 };
 
 // Indexed by `AnatomicalCutRegion` (0..12)
+// Calibrated anisotropic Langer kappa gives ~2.25-2.60x perpendicular-vs-parallel gape ratio.
 constexpr std::array<RegionBiomechRow, 13> kRegionTable = {{
-    {"GenericAuto",    0.978f,  0.208f, 32.0f, 2.35f, 0.095f, 1.50f, 3.80f, 0.45f, 0.75f, 18.0f},
-    {"Forearm",        0.978f,  0.208f, 32.0f, 2.35f, 0.095f, 1.50f, 3.80f, 0.45f, 0.75f, 18.0f},
-    {"UpperArm",       0.961f,  0.276f, 34.5f, 2.30f, 0.100f, 1.80f, 4.60f, 0.50f, 0.85f, 26.0f},
-    {"AnteriorThigh",  0.966f, -0.259f, 33.5f, 2.40f, 0.105f, 2.00f, 5.80f, 0.55f, 1.15f, 38.0f},
-    {"PosteriorThigh", 0.970f,  0.242f, 29.5f, 2.25f, 0.110f, 2.25f, 6.40f, 0.55f, 1.05f, 36.0f},
-    {"LowerLeg",       0.985f,  0.174f, 35.5f, 2.45f, 0.105f, 1.70f, 3.40f, 0.45f, 0.90f, 22.0f},
-    {"Abdomen",       -0.155f,  0.988f, 21.0f, 2.40f, 0.100f, 2.15f, 7.00f, 0.65f, 0.95f, 14.0f},
-    {"Chest",         -0.208f,  0.978f, 39.0f, 2.50f, 0.100f, 2.05f, 5.00f, 0.50f, 0.85f, 17.0f},
-    {"Back",          -0.242f,  0.970f, 42.0f, 2.35f, 0.120f, 3.70f, 5.20f, 0.55f, 1.15f, 26.0f},
-    {"Face",           0.000f,  1.000f, 15.0f, 2.10f, 0.080f, 1.65f, 2.80f, 0.45f, 0.55f,  7.5f},
-    {"Neck",           0.000f,  1.000f, 18.5f, 2.45f, 0.085f, 1.35f, 2.40f, 0.40f, 0.60f, 12.0f},
-    {"Hand",           0.259f,  0.966f, 26.0f, 2.00f, 0.130f, 1.35f, 1.80f, 0.35f, 0.60f,  8.5f},
-    {"Foot",           0.309f,  0.951f, 28.0f, 2.05f, 0.140f, 1.55f, 2.10f, 0.40f, 0.75f,  9.5f},
+    {"GenericAuto",    0.978f,  0.208f, 32.0f, 1.48f, 0.095f, 1.50f, 3.80f, 0.45f, 0.75f, 18.0f},
+    {"Forearm",        0.978f,  0.208f, 32.0f, 1.48f, 0.095f, 1.50f, 3.80f, 0.45f, 0.75f, 18.0f},
+    {"UpperArm",       0.961f,  0.276f, 34.5f, 1.44f, 0.100f, 1.80f, 4.60f, 0.50f, 0.85f, 26.0f},
+    {"AnteriorThigh",  0.966f, -0.259f, 33.5f, 1.52f, 0.105f, 2.00f, 5.80f, 0.55f, 1.15f, 38.0f},
+    {"PosteriorThigh", 0.970f,  0.242f, 29.5f, 1.42f, 0.110f, 2.25f, 6.40f, 0.55f, 1.05f, 36.0f},
+    {"LowerLeg",       0.985f,  0.174f, 35.5f, 1.56f, 0.105f, 1.70f, 3.40f, 0.45f, 0.90f, 22.0f},
+    {"Abdomen",       -0.155f,  0.988f, 21.0f, 1.50f, 0.100f, 2.15f, 7.00f, 0.65f, 0.95f, 14.0f},
+    {"Chest",         -0.208f,  0.978f, 39.0f, 1.58f, 0.100f, 2.05f, 5.00f, 0.50f, 0.85f, 17.0f},
+    {"Back",          -0.242f,  0.970f, 42.0f, 1.46f, 0.120f, 3.70f, 5.20f, 0.55f, 1.15f, 26.0f},
+    {"Face",           0.000f,  1.000f, 15.0f, 1.30f, 0.080f, 1.65f, 2.80f, 0.45f, 0.55f,  7.5f},
+    {"Neck",           0.000f,  1.000f, 18.5f, 1.52f, 0.085f, 1.35f, 2.40f, 0.40f, 0.60f, 12.0f},
+    {"Hand",           0.259f,  0.966f, 26.0f, 1.28f, 0.130f, 1.35f, 1.80f, 0.35f, 0.60f,  8.5f},
+    {"Foot",           0.309f,  0.951f, 28.0f, 1.32f, 0.140f, 1.55f, 2.10f, 0.40f, 0.75f,  9.5f},
 }};
 
 struct StratumVisualRow {
@@ -120,14 +112,14 @@ struct StratumVisualRow {
 };
 
 constexpr std::array<StratumVisualRow, kTissueStratumCount> kStratumTable = {{
-    {"Epidermis",           BoneMaterialKind::HumanSkin,             {0.76f, 0.56f, 0.45f}, 0.18f, 0.00f, 0.48f},
-    {"PapillaryDermis",     BoneMaterialKind::LipMucosa,             {0.86f, 0.54f, 0.50f}, 0.65f, 0.80f, 0.25f},
-    {"ReticularDermis",     BoneMaterialKind::JointCapsule,          {0.89f, 0.72f, 0.66f}, 0.58f, 0.55f, 0.28f},
-    {"SubcutaneousAdipose", BoneMaterialKind::SubcutaneousAdipose,   {0.93f, 0.75f, 0.24f}, 0.72f, 0.36f, 0.18f},
-    {"SuperficialFascia",   BoneMaterialKind::FibrousLigament,       {0.86f, 0.82f, 0.78f}, 0.64f, 0.22f, 0.22f},
-    {"DeepFascia",          BoneMaterialKind::DeepFasciaAponeurosis, {0.89f, 0.89f, 0.91f}, 0.68f, 0.18f, 0.19f},
-    {"SkeletalMuscle",      BoneMaterialKind::SkeletalMuscleBelly,   {0.54f, 0.11f, 0.12f}, 0.86f, 0.94f, 0.20f},
-    {"PeriosteumBone",      BoneMaterialKind::CorticalBone,          {0.87f, 0.83f, 0.73f}, 0.56f, 0.30f, 0.30f},
+    {"Epidermis",           BoneMaterialKind::HumanSkin,             {0.77f, 0.57f, 0.46f}, 0.18f, 0.00f, 0.46f},
+    {"PapillaryDermis",     BoneMaterialKind::LipMucosa,             {0.89f, 0.53f, 0.51f}, 0.78f, 0.86f, 0.20f},
+    {"ReticularDermis",     BoneMaterialKind::JointCapsule,          {0.92f, 0.74f, 0.69f}, 0.64f, 0.56f, 0.25f},
+    {"SubcutaneousAdipose", BoneMaterialKind::SubcutaneousAdipose,   {0.95f, 0.77f, 0.22f}, 0.76f, 0.34f, 0.15f},
+    {"SuperficialFascia",   BoneMaterialKind::FibrousLigament,       {0.88f, 0.85f, 0.82f}, 0.68f, 0.20f, 0.20f},
+    {"DeepFascia",          BoneMaterialKind::DeepFasciaAponeurosis, {0.92f, 0.92f, 0.95f}, 0.74f, 0.16f, 0.14f},
+    {"SkeletalMuscle",      BoneMaterialKind::SkeletalMuscleBelly,   {0.50f, 0.09f, 0.11f}, 0.88f, 0.95f, 0.18f},
+    {"PeriosteumBone",      BoneMaterialKind::CorticalBone,          {0.88f, 0.84f, 0.74f}, 0.58f, 0.28f, 0.28f},
 }};
 
 inline size_t region_index(AnatomicalCutRegion r) noexcept {
@@ -182,15 +174,27 @@ inline V3 closest_point_on_triangle(
   return a + ab * v + ac * w;
 }
 
-/// Evaluates deterministic 3D subcutaneous fat-lobule pillowing bump in [0, 1].
+/// Evaluates deterministic 3D subcutaneous fat-globule pillowing dome in [0, 1] with septa crevices.
 inline float eval_fat_lobule_bump01(const V3& p_m, uint32_t seed) noexcept {
-  const float phase = deterministic_hash01(seed ^ 0x51A7u) * 6.2831853f;
-  const float fx = p_m.x * 1350.0f + phase;
-  const float fy = p_m.y * 1420.0f + phase * 1.37f;
-  const float fz = p_m.z * 1380.0f + phase * 0.73f;
-  const float s1 = std::sin(fx) * std::cos(fy) + std::sin(fy * 1.13f + fz * 0.87f);
-  const float s2 = std::cos(fx * 1.71f - fz * 1.49f) * std::sin(fy * 1.63f + 0.8f);
-  return std::sqrt(clamp01(0.5f + 0.28f * s1 + 0.22f * s2));
+  const float inv_c = 1.0f / 0.0031f;
+  const float gx = p_m.x * inv_c, gy = p_m.y * inv_c, gz = p_m.z * inv_c;
+  const int ix = static_cast<int>(std::floor(gx)), iy = static_cast<int>(std::floor(gy)), iz = static_cast<int>(std::floor(gz));
+  float d1 = 9.0f, d2 = 9.0f;
+  for (int dx = -1; dx <= 1; ++dx) {
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dz = -1; dz <= 1; ++dz) {
+        const uint32_t h = static_cast<uint32_t>(ix + dx) * 73856093u ^ static_cast<uint32_t>(iy + dy) * 19349663u ^
+                           static_cast<uint32_t>(iz + dz) * 83492791u ^ seed;
+        const float rx = gx - (static_cast<float>(ix + dx) + 0.18f + 0.64f * deterministic_hash01(h + 1u));
+        const float ry = gy - (static_cast<float>(iy + dy) + 0.18f + 0.64f * deterministic_hash01(h + 2u));
+        const float rz = gz - (static_cast<float>(iz + dz) + 0.18f + 0.64f * deterministic_hash01(h + 3u));
+        const float d2c = rx * rx + ry * ry + rz * rz;
+        if (d2c < d1) { d2 = d1; d1 = d2c; } else if (d2c < d2) { d2 = d2c; }
+      }
+    }
+  }
+  const float septum = smoothstep01(0.03f, 0.34f, std::sqrt(d2) - std::sqrt(d1));
+  return clamp01(std::sqrt(clamp01(1.0f - d1 * 1.15f)) * (0.35f + 0.65f * septum));
 }
 
 /// Evaluates deterministic multi-harmonic laceration edge displacement (mm).
@@ -200,9 +204,9 @@ inline float eval_laceration_wave_mm(
   const float p1 = deterministic_hash01(seed + channel * 101u + 1u) * 2.0f * kPi;
   const float p2 = deterministic_hash01(seed + channel * 101u + 2u) * 2.0f * kPi;
   const float p3 = deterministic_hash01(seed + channel * 101u + 3u) * 2.0f * kPi;
-  const float w = 0.45f * std::sin(2.0f * kPi * 4.0f * s + p1) +
-                  0.35f * std::sin(2.0f * kPi * 9.0f * s + p2) +
-                  0.20f * std::sin(2.0f * kPi * 17.0f * s + p3);
+  const float w = 0.50f * std::sin(2.0f * kPi * 4.0f * s + p1) +
+                  0.38f * std::sin(2.0f * kPi * 9.0f * s + p2) +
+                  0.12f * std::sin(2.0f * kPi * 15.0f * s + p3);
   return irregularity * max_amp_mm * w;
 }
 
@@ -409,21 +413,19 @@ inline StationInternal sample_station_at_s(const std::vector<StationInternal>& s
 
 inline IncisionStratumTag build_stratum_tag(
     TissueStratumKind stratum, float depth_mm, float max_depth_mm,
-    float station_t, int8_t wall_side, float color_jitter_01) noexcept {
+    float station_t, int8_t wall_side, float color_jitter_01, float meniscus_01 = 0.0f) noexcept {
   const auto& row = kStratumTable[stratum_index(stratum)];
-  const float shade = 0.94f + 0.12f * clamp01(color_jitter_01);
-  return {
-      stratum,
-      row.material,
-      std::max(0.0f, depth_mm),
-      (max_depth_mm > 1e-5f) ? clamp01(depth_mm / max_depth_mm) : 0.0f,
-      clamp01(station_t),
-      wall_side,
-      {clamp01(row.rgb[0] * shade), clamp01(row.rgb[1] * shade), clamp01(row.rgb[2] * shade)},
-      row.wetness,
-      row.vascularity,
-      row.roughness,
-  };
+  const float shade = 0.92f + 0.16f * clamp01(color_jitter_01), m = clamp01(meniscus_01);
+  // Fresh capillary blood-meniscus rim coating shifts dermal margin toward glossy arterial crimson
+  const float r = clamp01(row.rgb[0] * shade * (1.0f - 0.52f * m) + 0.2912f * m);
+  const float g = clamp01(row.rgb[1] * shade * (1.0f - 0.84f * m) + 0.0378f * m);
+  const float b = clamp01(row.rgb[2] * shade * (1.0f - 0.82f * m) + 0.0451f * m);
+  return {stratum, row.material, std::max(0.0f, depth_mm),
+          (max_depth_mm > 1e-5f) ? clamp01(depth_mm / max_depth_mm) : 0.0f,
+          clamp01(station_t), wall_side, {r, g, b},
+          clamp01(row.wetness + (0.96f - row.wetness) * m),
+          clamp01(row.vascularity + (0.95f - row.vascularity) * 0.65f * m),
+          std::clamp(row.roughness * (1.0f - 0.62f * m), 0.09f, 0.95f)};
 }
 
 /// Computes normalized cross-section depth samples `tau in [0, 1]` hitting every exposed stratum.
@@ -445,10 +447,10 @@ std::vector<float> build_depth_profile_taus(const TissueStratigraphy& strat, flo
     if (dmax <= z0 + 1e-4f) break;
     const float span = std::min(dmax, z1) - z0;
     if (span <= 1e-4f) continue;
-    const int sub = (k == 3u || k == 6u) ? 3 : 2;
+    const int sub = (k == 3u) ? 4 : ((k == 2u || k == 6u) ? 3 : 2);
     for (int j = 1; j <= sub; ++j) {
       const float frac = static_cast<float>(j) / static_cast<float>(sub);
-      const float z_s = (j < sub) ? (z0 + span * (frac - 0.08f)) : (z0 + span * 0.94f);
+      const float z_s = (j < sub) ? (z0 + span * (frac - 0.06f)) : (z0 + span * 0.94f);
       raw.push_back(clamp01(z_s / dmax));
     }
   }
@@ -456,7 +458,7 @@ std::vector<float> build_depth_profile_taus(const TissueStratigraphy& strat, flo
   std::sort(raw.begin(), raw.end());
   std::vector<float> out;
   for (float t : raw) {
-    if (out.empty() || t - out.back() > 0.012f) out.push_back(t);
+    if (out.empty() || t - out.back() > 0.008f) out.push_back(t);
   }
   if (out.back() < 0.999f) out.push_back(1.0f);
   else out.back() = 1.0f;
@@ -545,9 +547,11 @@ LangerTensionSample evaluate_langer_tension(
     proj = (std::fabs(n.y) < 0.85f) ? cross3(up, n) : cross3(V3{1.0f, 0.0f, 0.0f}, n);
   }
 
-  // Chronological dermal elastin degradation across adult age 18..95y
-  const float age_t = (std::clamp(age_years, 18.0f, 95.0f) - 18.0f) / 77.0f;
-  const float elastin = std::clamp(1.0f - 0.52f * std::pow(age_t, 1.25f), 0.42f, 1.0f);
+  // Chronological dermal elastin fragmentation & senescent delayed recoil across adult age 18..95y
+  const float age_c = std::clamp(age_years, 18.0f, 95.0f);
+  const float age_t = (age_c - 18.0f) / 77.0f;
+  const float senesc = smoothstep01(55.0f, 92.0f, age_c);
+  const float elastin = std::clamp(1.0f - 0.44f * std::pow(age_t, 1.20f) - 0.16f * senesc, 0.36f, 1.0f);
   return {
       to_arr3(norm3(proj, V3{1.0f, 0.0f, 0.0f})),
       row.base_tension_n_m * elastin,
@@ -562,19 +566,22 @@ TissueStratigraphy evaluate_tissue_stratigraphy(
   const AnatomicalCutRegion reg =
       (region == AnatomicalCutRegion::GenericAuto) ? AnatomicalCutRegion::Forearm : region;
   const auto& row = kRegionTable[region_index(reg)];
-  const float age_t = (std::clamp(age_years, 18.0f, 95.0f) - 18.0f) / 77.0f;
+  const float age_c = std::clamp(age_years, 18.0f, 95.0f);
+  const float age_t = (age_c - 18.0f) / 77.0f;
+  const float senesc = smoothstep01(55.0f, 92.0f, age_c);
   const float adip = std::clamp(adiposity_factor, 0.40f, 2.50f);
 
   TissueStratigraphy s{};
   s.region = reg;
-  s.epidermis_thickness_mm = std::max(0.06f, row.epi_mm * (1.0f - 0.16f * age_t));
-  const float derm = std::max(0.55f, row.derm_mm * (1.0f - 0.36f * age_t));
-  s.papillary_dermis_thickness_mm = derm * 0.22f;
-  s.reticular_dermis_thickness_mm = derm * 0.78f;
-  s.subcutaneous_adipose_thickness_mm = std::max(0.80f, row.sat_mm * adip);
+  s.epidermis_thickness_mm = std::max(0.055f, row.epi_mm * (1.0f - 0.15f * age_t - 0.09f * senesc));
+  const float derm = std::max(0.48f, row.derm_mm * (1.0f - 0.32f * age_t - 0.14f * senesc));
+  const float pap_frac = 0.22f - 0.04f * senesc;
+  s.papillary_dermis_thickness_mm = derm * pap_frac;
+  s.reticular_dermis_thickness_mm = derm * (1.0f - pap_frac);
+  s.subcutaneous_adipose_thickness_mm = std::max(0.75f, row.sat_mm * adip * (1.0f - 0.10f * senesc));
   s.superficial_fascia_thickness_mm = row.sup_fascia_mm;
   s.deep_fascia_thickness_mm = row.deep_fascia_mm;
-  s.skeletal_muscle_thickness_mm = std::max(4.0f, row.muscle_mm * (1.0f - 0.24f * std::pow(age_t, 1.35f)));
+  s.skeletal_muscle_thickness_mm = std::max(4.0f, row.muscle_mm * (1.0f - 0.26f * std::pow(age_t, 1.35f)));
 
   s.epidermis_end_mm = s.epidermis_thickness_mm;
   s.papillary_dermis_end_mm = s.epidermis_end_mm + s.papillary_dermis_thickness_mm;
@@ -721,9 +728,11 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
   const float bevel_rad = std::clamp(spec.bevel_angle_deg, -55.0f, 55.0f) * kDegToRad;
   const float tan_bevel = std::tan(bevel_rad), sin_bevel = std::sin(bevel_rad);
   const float irreg = clamp01(spec.edge_irregularity);
-  const float open_factor = std::pow(clamp01(1.0f - clamp01(spec.closure_factor)), 1.15f);
+  const float closure = clamp01(spec.closure_factor);
+  const float open_factor = std::pow(clamp01(1.0f - closure), 1.35f);
   const float pose_scale = std::max(0.15f, 1.0f + 2.8f * spec.pose_stretch_strain);
   const float f_len = std::clamp(std::pow(res.incision_length_mm / 50.0f, 0.65f), 0.25f, 1.85f);
+  const float age_senesc = smoothstep01(55.0f, 92.0f, std::clamp(spec.age_years, 18.0f, 95.0f));
 
   float max_half_gape_mm = 0.0f;
   double sum_gape_mm = 0.0, sum_langer_deg = 0.0;
@@ -752,22 +761,34 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
                                  std::max(0.30f, res.stratigraphy.reticular_dermis_end_mm - res.stratigraphy.epidermis_end_mm));
     const float subq_t = clamp01((depth_mm - res.stratigraphy.reticular_dermis_end_mm) /
                                  std::max(1.00f, res.stratigraphy.deep_fascia_end_mm - res.stratigraphy.reticular_dermis_end_mm));
-    const float f_depth = 0.03f * epi_t + 0.82f * smoothstep01(0.0f, 1.0f, derm_t) + 0.30f * smoothstep01(0.0f, 1.0f, subq_t);
+    const float fasc_t = clamp01((depth_mm - res.stratigraphy.deep_fascia_end_mm) / 4.5f);
+    const float f_depth = 0.025f * epi_t + 0.62f * std::pow(smoothstep01(0.0f, 1.0f, derm_t), 1.20f) +
+                          0.34f * smoothstep01(0.0f, 1.0f, subq_t) + 0.18f * smoothstep01(0.0f, 1.0f, fasc_t);
 
+    // Viscoelastic delayed recoil dampens immediate elastic snap-back in senescent 75..95y skin
+    const float recoil_damping = 0.78f + 0.22f * lt.elastin_recoil_01;
     const float tip_env = std::pow(std::max(0.0f, std::sin(kPi * s)), 0.85f);
-    const float base_half = 2.15f * f_len * f_depth * (lt.resting_tension_n_m / 30.0f) *
+    const float base_half = 1.48f * f_len * f_depth * (lt.resting_tension_n_m / 30.0f) * recoil_damping *
                             (1.0f + lt.anisotropy_kappa * sin2_th) * pose_scale * open_factor * tip_env;
+    // Keep a microscopic 35-um hairline surgical coaptation slit at full suture closure to prevent Z-fighting
+    const float closed_slit = (closure > 0.0f && depth_mm > 0.05f) ? (0.035f * closure * tip_env) : 0.0f;
     const float asym = 0.24f * sin_bevel;
-    const float half_l = std::max(0.0f, base_half * (1.0f + asym));
-    const float half_r = std::max(0.0f, base_half * (1.0f - asym));
+    const float half_l = std::max(closed_slit, base_half * (1.0f + asym));
+    const float half_r = std::max(closed_slit, base_half * (1.0f - asym));
     const float total_gape = half_l + half_r;
     const float und_l = (bevel_rad > 0.0f) ? (depth_mm * tan_bevel) : 0.0f;
     const float und_r = (bevel_rad < 0.0f) ? (depth_mm * (-tan_bevel)) : 0.0f;
-    const float eversion_mm =
-        std::min(1.8f, 0.08f * total_gape + 0.28f * clamp01(depth_mm / 4.0f)) * open_factor * tip_env;
+    // Gently rolled dermal edge on perpendicular cuts + surgical coaptation eversion ridge when sutured
+    const float langer_roll = 0.70f + 0.58f * sin2_th;
+    const float open_ever = std::min(1.55f, (0.095f * total_gape + 0.24f * clamp01(depth_mm / 3.5f)) *
+                                                langer_roll * (0.55f + 0.45f * lt.elastin_recoil_01)) *
+                            open_factor;
+    const float suture_bite = 0.86f + 0.14f * std::cos(2.0f * kPi * (res.incision_length_mm / 6.5f) * s);
+    const float close_ever = 0.36f * smoothstep01(0.18f, 0.96f, closure) * clamp01(depth_mm / 2.5f) * suture_bite;
+    const float eversion_mm = (open_ever + close_ever) * tip_env;
 
     const float max_cjag = std::min(2.2f, 0.045f * res.incision_length_mm);
-    const float max_ljag = std::min(2.8f, 0.26f * total_gape + 1.15f * open_factor);
+    const float max_ljag = std::min(2.4f, 0.28f * total_gape + 1.05f * open_factor);
     sts[i].jag_center_m = eval_laceration_wave_mm(s, irreg, max_cjag, spec.seed, 2u) * tip_env * 0.001f;
     sts[i].jag_left_m = eval_laceration_wave_mm(s, irreg, max_ljag, spec.seed, 3u) * tip_env * 0.001f;
     sts[i].jag_right_m = eval_laceration_wave_mm(s, irreg, max_ljag, spec.seed, 4u) * tip_env * 0.001f;
@@ -790,7 +811,8 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
 
   // 2. Parallel vertex ribbon classification & contiguous dual-path OpenSplit extraction
   const float max_half_gape_m = max_half_gape_mm * 0.001f;
-  const float decay_m = std::max(0.012f, 3.2f * max_half_gape_m);
+  // Slightly wider elastic decay in aged skin reflects delayed viscoelastic recoil dissipation
+  const float decay_m = std::max(0.014f, (3.4f + 0.45f * age_senesc) * max_half_gape_m);
   const float cutoff_m = 3.2f * decay_m;
   const float surface_tol_m = std::clamp(0.35f * cut_length_m, 0.020f, 0.055f);
 
@@ -810,10 +832,14 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
           }
           const RibbonQuery rq = query_cut_ribbon(p, sts);
           const V3 vn = read_mesh_norm(base_mesh, static_cast<uint32_t>(vi));
+          // Simulation-of-Simplicity micro-perturbation prevents cut iso-contour hitting exact mesh vertices
+          const float u_so = (std::fabs(rq.u_eff_m) < 0.00018f)
+                                 ? ((rq.u_eff_m >= 0.0f) ? 0.00018f : -0.00018f)
+                                 : rq.u_eff_m;
           v_s[vi] = rq.s;
-          v_u_eff[vi] = rq.u_eff_m;
+          v_u_eff[vi] = u_so;
           v_d_long[vi] = rq.d_long_outside_m;
-          v_side[vi] = (rq.u_eff_m >= 0.0f) ? int8_t{1} : int8_t{-1};
+          v_side[vi] = (u_so >= 0.0f) ? int8_t{1} : int8_t{-1};
           v_front_ok[vi] = (dot3(vn, rq.normal) > 0.12f && std::fabs(rq.d_normal_m) < surface_tol_m) ? 1u : 0u;
         }
       },
@@ -1073,16 +1099,19 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
     right_rim_rest[i] = read_mesh_pos(split_mesh, right_rim_vids[i]);
   }
 
-  // 4. Parallel smooth Langer elastic retraction, margin eversion & periwound masks
+  // 4. Parallel smooth Langer elastic retraction, rolled dermal eversion & blood-meniscus rim masks
   const size_t nv_split = split_mesh.positions.size() / 3u;
   res.periwound_erythema.assign(nv_split, 0.0f);
   res.wetness_seed.assign(nv_split, 0.0f);
-  const float ev_decay_m = std::max(0.0045f, 0.9f * max_half_gape_m);
+  const float ev_decay_m = std::max(0.0055f, 1.15f * max_half_gape_m);
+  const float jag_decay_m = std::max(0.0110f, 2.15f * max_half_gape_m);
+  const float long_decay_m = std::max(0.024f, 1.85f * decay_m);
   const float ery_rad_m = 0.006f + 0.008f * clamp01(spec.max_depth_mm / 10.0f) + 0.004f * irreg;
-  const float wet_rad_m = 0.003f + 0.006f * clamp01(spec.max_depth_mm / 8.0f);
+  const float wet_rad_m = (0.0028f + 0.0058f * clamp01(spec.max_depth_mm / 8.0f)) * (0.45f + 0.55f * open_factor);
+  const float meniscus_rad_m = 0.0018f;
   const bool vascular_bleed = (spec.max_depth_mm >= 0.15f);
   const float ery_amp = 0.25f + 0.55f * clamp01(spec.max_depth_mm / 6.0f) + 0.20f * irreg;
-  const float wet_amp = vascular_bleed ? (0.45f + 0.55f * clamp01((spec.max_depth_mm - 0.15f) / 6.0f)) : 0.0f;
+  const float wet_amp = vascular_bleed ? (0.48f + 0.52f * clamp01((spec.max_depth_mm - 0.15f) / 6.0f)) : 0.0f;
 
   bs::parallel_for_range(
       0u, nv_split,
@@ -1093,13 +1122,15 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
           const float r_dist = std::sqrt(inf.u_abs_m * inf.u_abs_m + inf.d_long_m * inf.d_long_m);
           const auto st = sample_station_at_s(sts, inf.s);
 
-          if (inf.side != 0 && inf.d_long_m < 0.004f && inf.u_abs_m < cutoff_m) {
-            const float lf = 1.0f - smoothstep01(0.0f, 0.004f, inf.d_long_m);
+          if (inf.side != 0 && inf.d_long_m < long_decay_m && inf.u_abs_m < cutoff_m) {
+            const float lf = 1.0f - smoothstep01(0.0f, long_decay_m, inf.d_long_m);
             const float lat_f = std::exp(-std::pow(inf.u_abs_m / decay_m, 1.6f)) * smoothstep01(cutoff_m, 0.0f, inf.u_abs_m);
-            const float ev_f = std::exp(-std::pow(inf.u_abs_m / ev_decay_m, 1.5f)) * smoothstep01(cutoff_m * 0.5f, 0.0f, inf.u_abs_m);
+            const float u_ev = inf.u_abs_m / ev_decay_m;
+            const float ev_f = (0.86f + 0.22f * std::min(1.0f, u_ev * 1.8f)) *
+                               std::exp(-std::pow(u_ev, 1.55f)) * smoothstep01(cutoff_m * 0.55f, 0.0f, inf.u_abs_m);
             const float base_w = ((inf.side > 0) ? st.pub.half_gape_left_mm : st.pub.half_gape_right_mm) * 0.001f;
             const float lip_jag = (inf.side > 0) ? st.jag_left_m : st.jag_right_m;
-            const float eff_w = std::max(0.0f, base_w + lip_jag * std::exp(-inf.u_abs_m / 0.0045f));
+            const float eff_w = std::max(0.0f, base_w + lip_jag * std::exp(-inf.u_abs_m / jag_decay_m));
             const V3 disp = st.binormal * (static_cast<float>(inf.side) * eff_w * lat_f * lf) +
                             st.normal * ((st.pub.eversion_mm * 0.001f) * ev_f * lf);
             split_mesh.positions[vi * 3u] += disp.x;
@@ -1111,13 +1142,17 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
             const float jit = 0.88f + 0.24f * deterministic_hash01(static_cast<uint32_t>(vi) ^ spec.seed);
             res.periwound_erythema[vi] = clamp01(ery_amp * std::exp(-rn * rn) * jit);
           }
-          if (vascular_bleed && r_dist < wet_rad_m * 2.4f) {
-            const float rn = r_dist / wet_rad_m;
-            const float gbias = (read_mesh_pos(split_mesh, static_cast<uint32_t>(vi)).y < st.pos.y) ? 1.18f : 0.92f;
-            res.wetness_seed[vi] = clamp01(wet_amp * std::exp(-rn * rn * 1.35f) * gbias);
+          if (vascular_bleed && r_dist < std::max(wet_rad_m, meniscus_rad_m) * 2.5f) {
+            const float rn = r_dist / std::max(0.001f, wet_rad_m);
+            const float rm = r_dist / meniscus_rad_m;
+            const float gbias = (read_mesh_pos(split_mesh, static_cast<uint32_t>(vi)).y < st.pos.y) ? 1.22f : 0.90f;
+            const float halo = wet_amp * std::exp(-rn * rn * 1.35f) * gbias;
+            const float rim_meniscus = (0.58f + 0.38f * clamp01(spec.max_depth_mm / 4.0f)) *
+                                       std::exp(-rm * rm * 1.8f) * gbias;
+            res.wetness_seed[vi] = clamp01(std::max(halo, rim_meniscus));
           }
           if (split_mesh.vertex_ao.size() == nv_split && r_dist < 0.006f) {
-            const float drop = 28.0f * (1.0f - smoothstep01(0.0f, 0.006f, r_dist)) * open_factor;
+            const float drop = (26.0f * open_factor + 12.0f * closure) * (1.0f - smoothstep01(0.0f, 0.006f, r_dist));
             split_mesh.vertex_ao[vi] =
                 static_cast<uint8_t>(std::clamp(std::lround(static_cast<float>(split_mesh.vertex_ao[vi]) - drop), 90L, 255L));
           }
@@ -1191,63 +1226,114 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
     const V3 p_l = read_mesh_pos(split_mesh, l_svid), p_r = read_mesh_pos(split_mesh, r_svid);
     const V3 p_mid = (p_l + p_r) * 0.5f, span_v = p_l - p_r;
     const float half_span_m = 0.5f * len3(span_v);
-    const V3 b_loc = (half_span_m > 1e-6f) ? (span_v * (0.5f / half_span_m)) : st.binormal;
+    const V3 b_raw = (half_span_m > 1e-5f) ? (span_v * (0.5f / half_span_m)) : st.binormal;
+    const V3 b_loc = (dot3(b_raw, st.binormal) > 0.5f) ? b_raw : st.binormal;
     const V3 n_loc = st.normal;
-    const float local_d_mm = std::max(0.04f, st.pub.depth_mm), local_d_m = local_d_mm * 0.001f;
-    const float floor_ratio = std::clamp(0.20f + 0.14f * clamp01(local_d_mm / 12.0f), 0.18f, 0.36f);
-    const V3 fib = norm3(to_v3(st.pub.langer_tangent), st.tangent);
+    const float local_d_mm = std::max(0.05f, st.pub.depth_mm), local_d_m = local_d_mm * 0.001f;
+    // Manual approximation / suturing narrows deep dead-space cavity proportionally
+    const float close_cavity_scale = 0.42f + 0.58f * open_factor;
+    const float floor_ratio = std::clamp((0.24f + 0.16f * clamp01(local_d_mm / 12.0f)) * close_cavity_scale, 0.14f, 0.40f);
+    const float floor_half = half_span_m * floor_ratio;
+    const float sin2_loc = std::sin(st.pub.langer_angle_rad) * std::sin(st.pub.langer_angle_rad);
+    // Smooth convex dermal shoulder exponent (>1 gently rolls perpendicular Langer edges; <1 keeps parallel narrow)
+    const float wall_exp = 0.85f + 0.45f * sin2_loc * (1.0f - 0.45f * age_senesc) * open_factor;
+    const float prev_s = (i > 0u) ? rim_s[i - 1u] : s;
+    const float next_s = (i + 1u < rim_count) ? rim_s[i + 1u] : s;
+    const float local_step_m = std::max(0.0001f, 0.5f * (std::fabs(s - prev_s) + std::fabs(next_s - s)) * cut_length_m);
+    const float relief_damp = smoothstep01(0.00025f, 0.0022f, local_step_m);
+    const V3 fib_langer = norm3(to_v3(st.pub.langer_tangent), st.tangent);
+    const float rete_wave = std::sin(s * res.incision_length_mm * 1.45f + deterministic_hash01(spec.seed ^ 0x29Au) * 6.2831853f);
     ring_start[i] = static_cast<uint32_t>(interior.positions.size() / 3u);
 
     auto emit_wall_v = [&](size_t r_idx, int8_t sgn, float v_uv) -> uint32_t {
-      const float tau = taus[r_idx], z_mm = local_d_mm * tau, z_m = z_mm * 0.001f;
-      const TissueStratumKind sk = (r_idx == 0u) ? TissueStratumKind::Epidermis
-                                                 : classify_stratum_at_depth(res.stratigraphy, z_mm);
-      V3 pos{};
-      float jit = 0.5f;
+      const float tau = taus[r_idx];
+      float z_mm = local_d_mm * tau;
+      // Subtle dermal-epidermal rete-ridge micro-undulation (flattens in senescent 90y skin)
+      if (r_idx > 0u && r_idx + 1u < n_wall && std::fabs(z_mm - res.stratigraphy.epidermis_end_mm) < 0.25f) {
+        const float max_dz = 0.18f * local_d_mm * std::min(tau - taus[r_idx - 1u], taus[r_idx + 1u] - tau);
+        z_mm += std::min(max_dz, 0.042f * (1.0f - 0.65f * age_senesc)) * rete_wave * relief_damp;
+      }
+      const float z_m = z_mm * 0.001f;
+      const TissueStratumKind sk = (r_idx == 0u) ? TissueStratumKind::Epidermis : classify_stratum_at_depth(res.stratigraphy, z_mm);
+      V3 pos{}, v_fib = fib_langer;
+      float jit = 0.5f, ao_bias = 0.0f, meniscus = 0.0f;
       if (r_idx == 0u) {
         pos = (sgn > 0) ? p_l : p_r;
+        if (vascular_bleed) meniscus = 0.36f * (0.45f + 0.55f * open_factor);
       } else {
-        float lat_m = half_span_m * (1.0f - (1.0f - floor_ratio) * std::pow(tau, 0.85f));
+        float lat_m = half_span_m * (1.0f - (1.0f - floor_ratio) * std::pow(tau, wall_exp));
         const float bshift = z_m * tan_bevel;
-        const V3 approx = p_mid + b_loc * (static_cast<float>(sgn) * lat_m + bshift) + n_loc * (-z_m);
-        if (sk == TissueStratumKind::SubcutaneousAdipose) {
+        const float min_safe_lat = floor_half * 0.62f;
+        const float ring_dz_m = local_d_m * (tau - taus[r_idx - 1u]);
+        const float max_relief = 0.16f * std::min({ring_dz_m, half_span_m, local_step_m}) * relief_damp;
+        if (sk == TissueStratumKind::Epidermis) {
+          jit = 0.52f;
+        } else if (sk == TissueStratumKind::PapillaryDermis || sk == TissueStratumKind::ReticularDermis) {
+          const float derm_u = clamp01((z_mm - res.stratigraphy.epidermis_end_mm) /
+                                       std::max(0.35f, res.stratigraphy.reticular_dermis_end_mm - res.stratigraphy.epidermis_end_mm));
+          jit = 0.50f + 0.25f * rete_wave * (1.0f - derm_u);
+          if (vascular_bleed) {
+            const float g_lip = (dot3(b_loc * static_cast<float>(sgn), V3{0.0f, -1.0f, 0.0f}) > 0.1f) ? 1.15f : 0.92f;
+            meniscus = clamp01(std::exp(-derm_u * derm_u * 3.8f) * (0.68f + 0.28f * open_factor) * g_lip);
+          }
+        } else if (sk == TissueStratumKind::SubcutaneousAdipose) {
+          const V3 approx = p_mid + b_loc * (static_cast<float>(sgn) * lat_m + bshift) + n_loc * (-z_m);
           jit = eval_fat_lobule_bump01(approx, spec.seed);
-          lat_m = std::max(0.00005f, lat_m - std::min(0.00042f, 0.28f * lat_m) * jit);
-        } else if (sk == TissueStratumKind::SkeletalMuscle) {
-          jit = 0.5f + 0.5f * std::sin(dot3(approx, st.tangent) * 1800.0f + tau * 9.0f);
-          lat_m = std::max(0.00005f, lat_m - std::min(0.00018f, 0.15f * lat_m) * (jit - 0.5f));
+          const float max_bulge = std::min({0.00042f, 0.24f * std::max(0.0f, lat_m - min_safe_lat), max_relief});
+          lat_m = std::max(min_safe_lat, lat_m - max_bulge * jit * (0.35f + 0.65f * open_factor));
+          ao_bias = -16.0f * (1.0f - jit);
         } else if (sk == TissueStratumKind::DeepFascia || sk == TissueStratumKind::SuperficialFascia) {
-          lat_m += std::min(0.00015f, 0.08f * half_span_m);
-          jit = 0.65f;
+          lat_m = std::min(half_span_m, lat_m + std::min({0.00014f, 0.06f * half_span_m, max_relief}) * (0.40f + 0.60f * open_factor));
+          jit = (sk == TissueStratumKind::DeepFascia) ? 0.82f : 0.68f;
+          v_fib = norm3(st.tangent * 0.70f + b_loc * 0.70f, fib_langer);
+        } else if (sk == TissueStratumKind::SkeletalMuscle) {
+          const V3 approx = p_mid + b_loc * (static_cast<float>(sgn) * lat_m + bshift) + n_loc * (-z_m);
+          jit = 0.5f + 0.5f * std::sin(dot3(approx, st.tangent) * 2100.0f + tau * 10.5f);
+          const float max_m = std::min({0.00012f, 0.10f * std::max(0.0f, lat_m - min_safe_lat), 0.5f * max_relief});
+          lat_m = std::max(min_safe_lat, lat_m - max_m * (jit - 0.5f));
+          ao_bias = -10.0f * (1.0f - jit);
+          v_fib = st.tangent;
         }
         pos = p_mid + b_loc * (static_cast<float>(sgn) * lat_m + bshift) + n_loc * (-z_m);
       }
-      const uint8_t ao = static_cast<uint8_t>(std::clamp(std::lround(234.0f - 88.0f * tau), 120L, 240L));
-      return push_int_v(pos, build_stratum_tag(sk, z_mm, spec.max_depth_mm, s, sgn, jit), ao, s, v_uv, fib,
-                        (sgn > 0) ? l_svid : r_svid);
+      const uint8_t ao = static_cast<uint8_t>(std::clamp(std::lround(234.0f - 88.0f * tau + ao_bias), 110L, 244L));
+      return push_int_v(pos, build_stratum_tag(sk, z_mm, spec.max_depth_mm, s, sgn, jit, meniscus), ao, s, v_uv,
+                        v_fib, (sgn > 0) ? l_svid : r_svid);
     };
 
     uint32_t l_ivid = UINT32_MAX, r_ivid = UINT32_MAX;
     for (size_t r = 0u; r < n_wall; ++r) {
-      const uint32_t v = emit_wall_v(r, int8_t{1}, 0.42f * static_cast<float>(r) / static_cast<float>(n_wall - 1u));
+      const uint32_t v = emit_wall_v(r, int8_t{1}, 0.40f * static_cast<float>(r) / static_cast<float>(n_wall - 1u));
       if (r == 0u) l_ivid = v;
     }
     const float floor_bshift = local_d_m * tan_bevel;
-    const float floor_half = std::max(0.00005f, half_span_m * floor_ratio);
     for (size_t f = 0u; f < n_floor_mid; ++f) {
       const float uf = static_cast<float>(f + 1u) / static_cast<float>(n_floor_mid + 1u);
-      const float lsgn = 1.0f - 2.0f * uf;
-      const float z_m = local_d_m * (1.0f + 0.06f * std::sin(kPi * uf));
-      const V3 pos = p_mid + b_loc * (lsgn * floor_half + floor_bshift) + n_loc * (-z_m);
+      const float lsgn = 1.0f - 2.0f * uf, bowl = std::sin(kPi * uf);
+      float z_m = local_d_m * (1.0f + 0.036f * bowl);
+      V3 pos = p_mid + b_loc * (lsgn * floor_half + floor_bshift) + n_loc * (-z_m);
       const TissueStratumKind fs = classify_stratum_at_depth(res.stratigraphy, z_m * 1000.0f);
-      const float jit = (fs == TissueStratumKind::SubcutaneousAdipose) ? eval_fat_lobule_bump01(pos, spec.seed) : 0.45f;
-      const uint8_t ao = static_cast<uint8_t>(std::clamp(std::lround(142.0f - 10.0f * std::sin(kPi * uf)), 118L, 160L));
-      push_int_v(pos, build_stratum_tag(fs, z_m * 1000.0f, spec.max_depth_mm, s, 0, jit), ao, s, 0.42f + 0.16f * uf,
-                 fib, (lsgn >= 0.0f) ? l_svid : r_svid);
+      float jit = 0.45f;
+      V3 f_fib = fib_langer;
+      const float floor_relief = 0.14f * std::min(local_d_m, local_step_m) * relief_damp;
+      if (fs == TissueStratumKind::SubcutaneousAdipose) {
+        jit = eval_fat_lobule_bump01(pos, spec.seed);
+        z_m -= std::min({0.00018f, 0.045f * local_d_m, floor_relief}) * jit * open_factor;
+        pos = p_mid + b_loc * (lsgn * floor_half + floor_bshift) + n_loc * (-z_m);
+      } else if (fs == TissueStratumKind::SkeletalMuscle) {
+        jit = 0.5f + 0.5f * std::sin(dot3(pos, st.tangent) * 2100.0f + lsgn * 8.0f);
+        z_m -= std::min({0.00007f, 0.016f * local_d_m, 0.5f * floor_relief}) * (jit - 0.5f);
+        pos = p_mid + b_loc * (lsgn * floor_half + floor_bshift) + n_loc * (-z_m);
+        f_fib = st.tangent;
+      }
+      const float floor_meniscus = (vascular_bleed && fs != TissueStratumKind::Epidermis) ? (0.18f * bowl) : 0.0f;
+      const uint8_t ao = static_cast<uint8_t>(std::clamp(std::lround(142.0f - 14.0f * bowl + 8.0f * (jit - 0.5f)), 112L, 162L));
+      push_int_v(pos, build_stratum_tag(fs, z_m * 1000.0f, spec.max_depth_mm, s, 0, jit, floor_meniscus), ao, s,
+                 0.40f + 0.20f * uf, f_fib, (lsgn >= 0.0f) ? l_svid : r_svid);
     }
     for (size_t k = 0u; k < n_wall; ++k) {
       const size_t r = (n_wall - 1u) - k;
-      const uint32_t v = emit_wall_v(r, int8_t{-1}, 0.58f + 0.42f * static_cast<float>(k) / static_cast<float>(n_wall - 1u));
+      const uint32_t v = emit_wall_v(r, int8_t{-1}, 0.60f + 0.40f * static_cast<float>(k) / static_cast<float>(n_wall - 1u));
       if (r == 0u) r_ivid = v;
     }
 
@@ -1284,6 +1370,16 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
     }
   }
   recompute_mesh_normals(interior);
+  // Align pinched acute-tip apex normals cleanly to surface normal so opposing left/right wall fans never bias them
+  for (size_t i = 0u; i < rim_count; ++i) {
+    if (ring_is_tip[i] != 0u && ring_start[i] != UINT32_MAX) {
+      const V3 tn = sample_station_at_s(sts, rim_s[i]).normal;
+      const size_t o = static_cast<size_t>(ring_start[i]) * 3u;
+      interior.normals[o] = tn.x;
+      interior.normals[o + 1u] = tn.y;
+      interior.normals[o + 2u] = tn.z;
+    }
+  }
 
   const size_t n_int_v = interior.positions.size() / 3u, n_int_t = interior.indices.size() / 3u;
   V3 ctr{0.0f, 0.0f, 0.0f};
@@ -1328,7 +1424,7 @@ SoftTissueIncisionResult apply_soft_tissue_incision(
         const auto st = sample_station_at_s(sts, s_pos);
         if (st.pub.depth_mm < min_d_mm) continue;
         const float ld = st.pub.depth_mm;
-        const float fr = std::clamp(0.20f + 0.14f * clamp01(ld / 12.0f), 0.18f, 0.36f);
+        const float fr = std::clamp((0.23f + 0.16f * clamp01(ld / 12.0f)) * (0.42f + 0.58f * open_factor), 0.12f, 0.40f);
         const int n_sides = (kind == IncisionVesselKind::Arteriole) ? 1 : 2;
         for (int si = 0; si < n_sides; ++si) {
           int8_t side = (si == 0) ? int8_t{1} : int8_t{-1};

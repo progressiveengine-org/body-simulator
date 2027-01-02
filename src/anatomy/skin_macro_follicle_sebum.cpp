@@ -11,77 +11,46 @@
 #include <utility>
 #include <vector>
 
+#include "anatomy/hair/hair_follicle_bulb_macro.h"
 #include "core/parallel_for.h"
 
 namespace bs::anatomy {
 
 namespace {
 
-constexpr float kPi = 3.14159265358979323846f;
-constexpr float kDegToRad = kPi / 180.0f;
-
-// Strictly binary vector helper (no unary operator- anywhere).
-struct V3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
-
-inline V3 make_v3(const std::array<float, 3>& a) noexcept { return {a[0], a[1], a[2]}; }
-inline std::array<float, 3> to_arr3(const V3& v) noexcept { return {v.x, v.y, v.z}; }
-inline V3 add3(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-inline V3 sub3(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline V3 mul3(const V3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
-inline V3 neg3(const V3& a) noexcept { return {-a.x, -a.y, -a.z}; }
-inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline V3 cross3(const V3& a, const V3& b) noexcept {
-  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
-inline V3 norm3(const V3& a, const V3& fb = V3{0.0f, 1.0f, 0.0f}) noexcept {
-  const float l = len3(a);
-  return (std::isfinite(l) && l > 1e-8f) ? mul3(a, 1.0f / l) : fb;
-}
-inline V3 load_v3(const std::vector<float>& buf, size_t i) noexcept {
-  return {buf[i * 3u], buf[i * 3u + 1u], buf[i * 3u + 2u]};
-}
-inline void store_v3(std::vector<float>& b, size_t i, const V3& v) noexcept {
-  b[i * 3u] = v.x; b[i * 3u + 1u] = v.y; b[i * 3u + 2u] = v.z;
-}
-inline void push_v3(std::vector<float>& b, const V3& v) { b.push_back(v.x); b.push_back(v.y); b.push_back(v.z); }
-inline float clampf(float v, float lo, float hi) noexcept { return std::isfinite(v) ? std::clamp(v, lo, hi) : lo; }
-inline float clamp01(float v) noexcept { return clampf(v, 0.0f, 1.0f); }
-inline float lerpf(float a, float b, float t) noexcept { return a + (b - a) * clamp01(t); }
-inline float smoothstep01(float e0, float e1, float x) noexcept {
-  const float d = e1 - e0;
-  const float t = (std::fabs(d) < 1e-7f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
-  return t * t * (3.0f - 2.0f * t);
-}
-inline float clamp_adult_age(float age_years) noexcept { return clampf(age_years, 18.0f, 95.0f); }
-inline uint32_t hash_u32(uint32_t x) noexcept {
-  x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; return x ^ (x >> 16u);
-}
-inline float rand01(uint32_t s) noexcept { return static_cast<float>(hash_u32(s) & 0x00FFFFFFu) / 16777216.0f; }
-inline float rand_signed(uint32_t s) noexcept { return rand01(s) * 2.0f - 1.0f; }
-inline void build_basis(const V3& w_in, V3& u_out, V3& v_out, V3& w_out) noexcept {
-  w_out = norm3(w_in);
-  const V3 ref = (std::fabs(w_out.y) < 0.88f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f};
-  u_out = norm3(cross3(ref, w_out)); v_out = norm3(cross3(w_out, u_out));
-}
-inline bool is_glabrous(SkinAnatomyRegion r) noexcept { return r == SkinAnatomyRegion::Palm || r == SkinAnatomyRegion::Sole; }
-inline bool is_tzone(SkinAnatomyRegion r) noexcept {
-  return r == SkinAnatomyRegion::Forehead || r == SkinAnatomyRegion::Nose || r == SkinAnatomyRegion::Chin;
-}
-inline bool is_facial_vellus(SkinAnatomyRegion r) noexcept {
-  return r == SkinAnatomyRegion::Cheek || r == SkinAnatomyRegion::EarHelix || is_tzone(r);
-}
-inline bool is_body_vellus(SkinAnatomyRegion r) noexcept {
-  return !is_glabrous(r) && !is_facial_vellus(r) && r != SkinAnatomyRegion::Scalp &&
-         r != SkinAnatomyRegion::Eyebrow && r != SkinAnatomyRegion::Axilla;
-}
-inline float eval_age_sebum_factor(float age_years) noexcept {
-  const float a = clamp_adult_age(age_years);
-  return clampf(1.0f - 0.20f * smoothstep01(32.0f, 60.0f, a) - 0.44f * smoothstep01(58.0f, 92.0f, a), 0.32f, 1.05f);
-}
-inline float eval_temp_sebum_factor(float skin_temp_c) noexcept {
-  return clampf(1.0f + 0.09f * (clampf(skin_temp_c, 22.0f, 41.0f) - 33.5f), 0.45f, 1.65f);
-}
+using follicle_macro::LatheRing;
+using follicle_macro::MacroMeshChunk;
+using follicle_macro::V3;
+using follicle_macro::VertMeta;
+using follicle_macro::add3;
+using follicle_macro::build_basis;
+using follicle_macro::clamp01;
+using follicle_macro::clamp_adult_age;
+using follicle_macro::clampf;
+using follicle_macro::cross3;
+using follicle_macro::dot3;
+using follicle_macro::eval_age_sebum_factor;
+using follicle_macro::eval_temp_sebum_factor;
+using follicle_macro::hash_u32;
+using follicle_macro::is_body_vellus;
+using follicle_macro::is_facial_vellus;
+using follicle_macro::is_glabrous;
+using follicle_macro::is_tzone;
+using follicle_macro::kDegToRad;
+using follicle_macro::kPi;
+using follicle_macro::len3;
+using follicle_macro::lerpf;
+using follicle_macro::load_v3;
+using follicle_macro::make_v3;
+using follicle_macro::merge_chunks;
+using follicle_macro::mul3;
+using follicle_macro::norm3;
+using follicle_macro::rand01;
+using follicle_macro::rand_signed;
+using follicle_macro::smoothstep01;
+using follicle_macro::store_v3;
+using follicle_macro::sub3;
+using follicle_macro::to_arr3;
 
 inline V3 eval_regional_flow(SkinAnatomyRegion reg, const V3& pos, const V3& nrm, uint32_t seed) noexcept {
   const float sx = (pos.x >= 0.0f) ? 1.0f : -1.0f;
@@ -102,181 +71,8 @@ inline V3 eval_regional_flow(SkinAnatomyRegion reg, const V3& pos, const V3& nrm
   return norm3(proj);
 }
 
-struct VertMeta {
-  uint8_t ao = 210u, mat = static_cast<uint8_t>(BoneMaterialKind::JointCapsule), ja = 0u, jb = 0u;
-  float wa = 1.0f;
-};
-
-struct MeshChunk {
-  std::vector<float> pos, nrm, wa;
-  std::vector<uint8_t> ao, ja, jb, mat;
-  std::vector<int8_t> fiber_oct;
-  std::vector<uint32_t> idx;
-  std::vector<HairCurveSeg> curves;
-
-  [[nodiscard]] uint32_t nv() const noexcept { return static_cast<uint32_t>(pos.size() / 3u); }
-  uint32_t push_v(const V3& p, const V3& n, const VertMeta& m, const std::array<int8_t, 2>* oct = nullptr) {
-    const uint32_t id = nv();
-    push_v3(pos, p); push_v3(nrm, norm3(n));
-    ao.push_back(m.ao); mat.push_back(m.mat); ja.push_back(m.ja); jb.push_back(m.jb); wa.push_back(m.wa);
-    if (oct != nullptr) { fiber_oct.push_back((*oct)[0]); fiber_oct.push_back((*oct)[1]); }
-    return id;
-  }
-  void push_tri(uint32_t a, uint32_t b, uint32_t c) { idx.push_back(a); idx.push_back(b); idx.push_back(c); }
-};
-
-void merge_chunks(const std::vector<MeshChunk>& chunks, ProceduralBoneMesh& dst, bool with_fiber) {
-  size_t tv = 0u, ti = 0u, tc = 0u;
-  for (const auto& c : chunks) { tv += c.nv(); ti += c.idx.size(); tc += c.curves.size(); }
-  dst.positions.reserve(tv * 3u); dst.normals.reserve(tv * 3u); dst.vertex_ao.reserve(tv);
-  dst.vertex_material.reserve(tv); dst.vertex_joint_id.reserve(tv); dst.vertex_joint_id_b.reserve(tv);
-  dst.vertex_joint_w_a.reserve(tv); dst.indices.reserve(ti); dst.hair_curves.reserve(tc);
-  if (with_fiber) dst.vertex_fiber_oct.reserve(tv * 2u);
-  uint32_t base = 0u;
-  for (const auto& c : chunks) {
-    dst.positions.insert(dst.positions.end(), c.pos.begin(), c.pos.end());
-    dst.normals.insert(dst.normals.end(), c.nrm.begin(), c.nrm.end());
-    dst.vertex_ao.insert(dst.vertex_ao.end(), c.ao.begin(), c.ao.end());
-    dst.vertex_material.insert(dst.vertex_material.end(), c.mat.begin(), c.mat.end());
-    dst.vertex_joint_id.insert(dst.vertex_joint_id.end(), c.ja.begin(), c.ja.end());
-    dst.vertex_joint_id_b.insert(dst.vertex_joint_id_b.end(), c.jb.begin(), c.jb.end());
-    dst.vertex_joint_w_a.insert(dst.vertex_joint_w_a.end(), c.wa.begin(), c.wa.end());
-    if (with_fiber) dst.vertex_fiber_oct.insert(dst.vertex_fiber_oct.end(), c.fiber_oct.begin(), c.fiber_oct.end());
-    for (uint32_t id : c.idx) dst.indices.push_back(base + id);
-    dst.hair_curves.insert(dst.hair_curves.end(), c.curves.begin(), c.curves.end());
-    base += c.nv();
-  }
-}
-
-void recompute_chunk_normals(MeshChunk& ch, uint32_t v0, uint32_t v1, size_t i0, size_t i1) noexcept {
-  if (v1 <= v0) return;
-  std::vector<V3> acc(v1 - v0, V3{0.0f, 0.0f, 0.0f});
-  for (size_t t = i0; t + 2u < i1; t += 3u) {
-    const uint32_t a = ch.idx[t], b = ch.idx[t + 1u], c = ch.idx[t + 2u];
-    if (a < v0 || a >= v1 || b < v0 || b >= v1 || c < v0 || c >= v1) continue;
-    const V3 fn = cross3(sub3(load_v3(ch.pos, b), load_v3(ch.pos, a)),
-                         sub3(load_v3(ch.pos, c), load_v3(ch.pos, a)));
-    acc[a - v0] = add3(acc[a - v0], fn);
-    acc[b - v0] = add3(acc[b - v0], fn);
-    acc[c - v0] = add3(acc[c - v0], fn);
-  }
-  for (uint32_t k = 0u; k < v1 - v0; ++k) {
-    const uint32_t vi = v0 + k;
-    store_v3(ch.nrm, vi, norm3(acc[k], norm3(load_v3(ch.nrm, vi))));
-  }
-}
-
-struct LatheRing { float z = 0.0f, r = 0.0001f; uint8_t ao = 210u; };
-
-void append_closed_lathe(
-    MeshChunk& ch, const V3& org, const V3& u, const V3& v, const V3& w,
-    float z_bot, float z_top, const std::vector<LatheRing>& rings, int n_seg, VertMeta m,
-    float rx_sc = 1.0f, float ry_sc = 1.0f) {
-  if (rings.size() < 2u || n_seg < 5) return;
-  const uint32_t v_begin = ch.nv();
-  const size_t i_begin = ch.idx.size();
-  m.ao = rings.front().ao;
-  const uint32_t bot = ch.push_v(add3(org, mul3(w, z_bot)), neg3(w), m);
-  const uint32_t base = ch.nv();
-  for (const auto& rg : rings) {
-    m.ao = rg.ao;
-    const float rr = std::max(1.5e-6f, rg.r);
-    for (int j = 0; j < n_seg; ++j) {
-      const float phi = (2.0f * kPi * static_cast<float>(j)) / static_cast<float>(n_seg);
-      const V3 rad = add3(mul3(u, std::cos(phi) * rx_sc), mul3(v, std::sin(phi) * ry_sc));
-      ch.push_v(add3(add3(org, mul3(w, rg.z)), mul3(rad, rr)), norm3(rad), m);
-    }
-  }
-  m.ao = rings.back().ao;
-  const uint32_t top = ch.push_v(add3(org, mul3(w, z_top)), w, m);
-  const uint32_t ns = static_cast<uint32_t>(n_seg);
-  for (uint32_t j = 0u; j < ns; ++j) ch.push_tri(bot, base + (j + 1u) % ns, base + j);
-  for (size_t r = 0u; r + 1u < rings.size(); ++r) {
-    const uint32_t rA = base + static_cast<uint32_t>(r) * ns;
-    const uint32_t rB = base + static_cast<uint32_t>(r + 1u) * ns;
-    for (uint32_t j = 0u; j < ns; ++j) {
-      const uint32_t jn = (j + 1u) % ns;
-      ch.push_tri(rA + j, rA + jn, rB + jn);
-      ch.push_tri(rA + j, rB + jn, rB + j);
-    }
-  }
-  const uint32_t rLast = base + static_cast<uint32_t>(rings.size() - 1u) * ns;
-  for (uint32_t j = 0u; j < ns; ++j) ch.push_tri(rLast + j, rLast + (j + 1u) % ns, top);
-  recompute_chunk_normals(ch, v_begin, ch.nv(), i_begin, ch.idx.size());
-}
-
-void append_ellipsoid(
-    MeshChunk& ch, const V3& ctr, const V3& u, const V3& v, const V3& w,
-    float rx, float ry, float rz, int n_lat, int n_lon, const VertMeta& m) {
-  const float erx = std::max(2e-6f, rx), ery = std::max(2e-6f, ry), erz = std::max(2e-6f, rz);
-  std::vector<LatheRing> rings;
-  rings.reserve(static_cast<size_t>(std::max(2, n_lat - 1)));
-  for (int i = 1; i < n_lat; ++i) {
-    const float th = kPi - (kPi * static_cast<float>(i)) / static_cast<float>(n_lat);
-    rings.push_back({erz * std::cos(th), erx * std::sin(th), m.ao});
-  }
-  append_closed_lathe(ch, ctr, u, v, w, -erz, erz, rings, n_lon, m, 1.0f, ery / erx);
-}
-
-void append_lamellar_flake(MeshChunk& ch, const DandruffFlake& fl) {
-  const uint32_t n = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(fl.polygon_sides), 5, 8));
-  const V3 ctr = make_v3(fl.position), wn = norm3(make_v3(fl.normal));
-  V3 t1 = sub3(make_v3(fl.tangent), mul3(wn, dot3(make_v3(fl.tangent), wn)));
-  if (len3(t1) < 1e-5f) {
-    V3 tmp_v{}, tmp_w{};
-    build_basis(wn, t1, tmp_v, tmp_w);
-  } else {
-    t1 = norm3(t1);
-  }
-  const V3 t2 = norm3(cross3(wn, t1));
-  const float rad_m = std::max(0.00010f, fl.radius_mm * 0.001f);
-  const float aspect = clampf(fl.aspect_ratio, 0.85f, 1.85f);
-  const float ht = std::max(7.5e-6f, 0.5f * fl.thickness_um * 1e-6f);
-  const float lum = clamp01(0.30f * fl.albedo_rgb[0] + 0.59f * fl.albedo_rgb[1] + 0.11f * fl.albedo_rgb[2]);
-  const uint8_t j_id = (fl.state == FlakeAttachmentState::ShoulderResting)
-                           ? static_cast<uint8_t>(RigJointId::Thorax)
-                           : static_cast<uint8_t>(RigJointId::Cranium);
-  const VertMeta m{
-      static_cast<uint8_t>(std::clamp(std::lround(lum * 255.0f), 90L, 255L)),
-      static_cast<uint8_t>(fl.type == DandruffType::OilySeborrheic ? BoneMaterialKind::DentalPlaque
-                                                                   : BoneMaterialKind::KeratinNail),
-      j_id, j_id, 1.0f};
-
-  std::array<V3, 8u> tr{}, br{}, rn{};
-  for (uint32_t j = 0u; j < n; ++j) {
-    const float phi = (2.0f * kPi * static_cast<float>(j)) / static_cast<float>(n) +
-                      rand_signed(fl.shape_seed + j * 13u + 1u) * (0.24f * kPi / static_cast<float>(n));
-    const float rm = 0.72f + 0.42f * rand01(fl.shape_seed + j * 17u + 3u);
-    const V3 rv = add3(mul3(t1, std::cos(phi) * rad_m * rm * std::sqrt(aspect)),
-                       mul3(t2, std::sin(phi) * rad_m * rm / std::sqrt(aspect)));
-    const float curl = 0.10f * rad_m * rm * rm;
-    tr[j] = add3(add3(ctr, rv), mul3(wn, curl + ht));
-    br[j] = add3(add3(ctr, rv), mul3(wn, curl - ht));
-    rn[j] = norm3(rv, t1);
-  }
-
-  const uint32_t tc = ch.push_v(add3(ctr, mul3(wn, ht)), wn, m);
-  const uint32_t tb = ch.nv();
-  for (uint32_t j = 0u; j < n; ++j) ch.push_v(tr[j], wn, m);
-  const uint32_t bc = ch.push_v(add3(ctr, mul3(wn, -ht)), neg3(wn), m);
-  const uint32_t bb = ch.nv();
-  for (uint32_t j = 0u; j < n; ++j) ch.push_v(br[j], neg3(wn), m);
-  const uint32_t st = ch.nv();
-  for (uint32_t j = 0u; j < n; ++j) ch.push_v(tr[j], rn[j], m);
-  const uint32_t sb = ch.nv();
-  for (uint32_t j = 0u; j < n; ++j) ch.push_v(br[j], rn[j], m);
-
-  for (uint32_t j = 0u; j < n; ++j) {
-    const uint32_t jn = (j + 1u) % n;
-    ch.push_tri(tc, tb + j, tb + jn);
-    ch.push_tri(bc, bb + jn, bb + j);
-    ch.push_tri(sb + j, sb + jn, st + jn);
-    ch.push_tri(sb + j, st + jn, st + j);
-  }
-}
-
 void append_strand_geometry(
-    MeshChunk& ch, const std::vector<V3>& spine, float base_rad_m,
+    MacroMeshChunk& ch, const std::vector<V3>& spine, float base_rad_m,
     float root_ao, float tip_ao, VertMeta m, bool emit_prism) {
   if (spine.size() < 2u) return;
   const size_t np = spine.size();
@@ -534,6 +330,7 @@ void SkinMacroFollicleSebumSystem::initialize_on_skin_mesh(
 
   const bool is_male = (cfg.sex == BiologicalSex::Male);
   const float age_gray = (age_years_ >= 55.0f) ? (0.95f * smoothstep01(55.0f, 84.0f, age_years_)) : 0.0f;
+  const float sen_min = (age_years_ >= 65.0f) ? smoothstep01(65.0f, 90.0f, age_years_) : 0.0f;
 
   for (size_t k = 0u; k < target_f; ++k) {
     const uint32_t vi = cand[(k * cand.size()) / std::max<size_t>(1u, target_f)];
@@ -577,14 +374,14 @@ void SkinMacroFollicleSebumSystem::initialize_on_skin_mesh(
     if (kind == HairFollicleKind::Terminal) {
       f.bulb_depth_mm = (reg == SkinAnatomyRegion::Scalp) ? lerpf(3.15f, 4.35f, rand01(fs + 5u))
                                                           : lerpf(2.15f, 3.65f, rand01(fs + 5u));
-      f.bulb_radius_mm = lerpf(0.17f, 0.27f, rand01(fs + 6u));
+      f.bulb_radius_mm = lerpf(0.17f, 0.27f, rand01(fs + 6u)) * (1.0f - 0.14f * sen_min);
       f.dermal_papilla_radius_mm = f.bulb_radius_mm * lerpf(0.32f, 0.42f, rand01(fs + 7u));
       f.root_sheath_thickness_mm = lerpf(0.045f, 0.070f, rand01(fs + 8u));
       f.ostium_diameter_mm = lerpf(0.13f, 0.24f, rand01(fs + 9u));
       f.ostium_depth_mm = lerpf(0.07f, 0.11f, rand01(fs + 10u));
-      f.shaft_diameter_um = (reg == SkinAnatomyRegion::Scalp || reg == SkinAnatomyRegion::Eyebrow)
-                                ? lerpf(62.0f, 98.0f, rand01(fs + 11u))
-                                : lerpf(52.0f, 82.0f, rand01(fs + 11u));
+      f.shaft_diameter_um = ((reg == SkinAnatomyRegion::Scalp || reg == SkinAnatomyRegion::Eyebrow)
+                                 ? lerpf(62.0f, 98.0f, rand01(fs + 11u))
+                                 : lerpf(52.0f, 82.0f, rand01(fs + 11u))) * (1.0f - 0.22f * sen_min);
       f.shaft_length_mm = (reg == SkinAnatomyRegion::Scalp) ? lerpf(26.0f, 48.0f, rand01(fs + 12u))
                                                             : lerpf(9.0f, 19.0f, rand01(fs + 12u));
       f.curl_01 = lerpf(0.18f, 0.48f, rand01(fs + 13u));
@@ -694,22 +491,11 @@ void SkinMacroFollicleSebumSystem::apply_piloerection_and_ostia_relief(Procedura
             const auto it = grid.find({cx + dx, cy + dy, cz + dz});
             if (it == grid.end()) continue;
             for (uint32_t fi : it->second) {
-              const auto& f = follicles_[fi];
-              const V3 fn = norm3(make_v3(f.surface_normal));
-              const V3 rel = sub3(p0, make_v3(f.ostium_pos));
-              const float dn = dot3(rel, fn);
-              if (std::fabs(dn) > 0.0045f) continue;
-              const float r = len3(sub3(rel, mul3(fn, dn)));
-              const float rad_m = f.papule_radius_mm * 0.001f;
-              if (r > rad_m * 2.6f) continue;
-              const float sig = std::max(0.00025f, 0.56f * rad_m);
-              max_pap = std::max(max_pap, (f.active_papule_height_mm * 0.001f) * std::exp(-0.5f * (r * r) / (sig * sig)));
-              const float r_ost = std::max(0.00004f, 0.5f * f.ostium_diameter_mm * 0.001f);
-              if (r < r_ost * 3.0f) {
-                const float dip = (f.ostium_depth_mm * 0.001f) * lerpf(0.85f, 0.20f, pilo_s) *
-                                  std::exp(-0.5f * (r * r) / (r_ost * r_ost));
-                max_dip = std::max(max_dip, dip);
-              }
+              float pap_m = 0.0f;
+              float dip_m = 0.0f;
+              follicle_macro::eval_follicle_goosebump_displacement(follicles_[fi], p0, pilo_s, pap_m, dip_m);
+              max_pap = std::max(max_pap, pap_m);
+              max_dip = std::max(max_dip, dip_m);
             }
           }
         }
@@ -758,8 +544,7 @@ void SkinMacroFollicleSebumSystem::fast_forward_sebum_hours(
 
   sebum_field_.hours_since_wash += dt_h;
   const float phys_scale = eval_age_sebum_factor(age_years_) * eval_temp_sebum_factor(skin_temp_c) * horm;
-  const float rep_frac = 1.0f - (0.58f * std::exp(-dt_h / 2.6f) + 0.42f * std::exp(-dt_h / 16.5f));
-  const float ox_step = 1.0f - std::exp(-dt_h / 36.0f);
+  const bool has_pos = (host_positions_.size() >= sebum_field_.vertices.size() * 3u);
 
   run_parallel_range(0u, sebum_field_.vertices.size(), [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
@@ -768,7 +553,12 @@ void SkinMacroFollicleSebumSystem::fast_forward_sebum_hours(
         v.sebum_mass_ug_cm2 = 0.0f;
         v.oxidation_01 = 0.0f;
       } else {
-        const float m_eq = clampf(0.34f * v.sebaceous_density_cm2 * phys_scale, 0.0f, 385.0f);
+        const V3 vp = has_pos ? load_v3(host_positions_, i) : V3{0.0f, 0.0f, 0.0f};
+        const auto rk = follicle_macro::eval_regional_sebum_kinetics(v.region, vp, height_scale_);
+        const float rep_frac = 1.0f - (rk.fast_weight * std::exp(-dt_h / rk.tau_fast_h) +
+                                       (1.0f - rk.fast_weight) * std::exp(-dt_h / rk.tau_slow_h));
+        const float ox_step = 1.0f - std::exp(-dt_h / rk.ox_tau_h);
+        const float m_eq = clampf(rk.eq_coeff * v.sebaceous_density_cm2 * phys_scale, 0.0f, 385.0f);
         if (v.sebum_mass_ug_cm2 < m_eq) v.sebum_mass_ug_cm2 += (m_eq - v.sebum_mass_ug_cm2) * rep_frac;
         v.oxidation_01 = clamp01(v.oxidation_01 + (1.0f - v.oxidation_01) * ox_step);
       }
@@ -803,13 +593,17 @@ SebumWashReport SkinMacroFollicleSebumSystem::wash_skin_surface(float surfactant
   }
   run_parallel_range(0u, sebum_field_.vertices.size(), [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
-      sebum_field_.vertices[i].sebum_mass_ug_cm2 *= keep;
-      sebum_field_.vertices[i].oxidation_01 *= keep;
+      const float rkeep = follicle_macro::eval_surfactant_wash_keep(sebum_field_.vertices[i].region, eff);
+      sebum_field_.vertices[i].sebum_mass_ug_cm2 *= rkeep;
+      sebum_field_.vertices[i].oxidation_01 *= rkeep;
       refresh_sebum_vertex_optics(i);
     }
   }, 64u);
   sebum_field_.hours_since_wash = 0.0f;
   for (auto& f : follicles_) f.root_greasiness_01 *= keep;
+  for (auto& fl : dandruff_flakes_) {
+    fl.lipid_binding_01 *= keep;
+  }
   for (const auto& v : sebum_field_.vertices) {
     const double a = static_cast<double>(std::max(0.0f, v.vertex_area_cm2));
     rep.mass_after_ug += static_cast<double>(v.sebum_mass_ug_cm2) * a;
@@ -1005,7 +799,7 @@ void SkinMacroFollicleSebumSystem::seed_dandruff_flakes(DandruffType type, float
     fl.tangent = to_arr3(tang);
 
     if (type == DandruffType::DryPityriasis) {
-      fl.major_span_mm = lerpf(0.25f, 1.40f, rand01(fs + 10u));
+      fl.major_span_mm = follicle_macro::eval_dandruff_flake_span_mm(type, sev, local_seb, fs);
       fl.radius_mm = 0.5f * fl.major_span_mm;
       fl.thickness_um = lerpf(15.0f, 34.0f, rand01(fs + 11u));
       fl.lipid_binding_01 = lerpf(0.05f, 0.18f, rand01(fs + 12u));
@@ -1016,7 +810,7 @@ void SkinMacroFollicleSebumSystem::seed_dandruff_flakes(DandruffType type, float
       fl.terminal_speed_mps = lerpf(0.15f, 0.31f, (fl.thickness_um - 15.0f) / 19.0f);
     } else {
       const float seb01 = clamp01(std::max(local_seb, 60.0f) / 210.0f);
-      fl.major_span_mm = lerpf(0.80f, 2.20f + 0.40f * seb01, rand01(fs + 10u));
+      fl.major_span_mm = follicle_macro::eval_dandruff_flake_span_mm(type, sev, local_seb, fs);
       fl.radius_mm = 0.5f * fl.major_span_mm;
       fl.thickness_um = lerpf(32.0f, 60.0f, rand01(fs + 11u));
       fl.lipid_binding_01 = clamp01(lerpf(0.68f, 0.95f, 0.5f * (seb01 + rand01(fs + 12u))));
@@ -1156,70 +950,17 @@ ProceduralBoneMesh SkinMacroFollicleSebumSystem::build_follicle_bulbs_mesh(bool 
   if (ids.empty()) return out;
 
   constexpr size_t kPer = 24u;
-  std::vector<MeshChunk> chunks((ids.size() + kPer - 1u) / kPer);
+  std::vector<MacroMeshChunk> chunks((ids.size() + kPer - 1u) / kPer);
   run_parallel_range(0u, chunks.size(), [&](size_t cb, size_t ce) {
     for (size_t c = cb; c < ce; ++c) {
       const size_t i0 = c * kPer, i1 = std::min(ids.size(), i0 + kPer);
       auto& ch = chunks[c];
       for (size_t k = i0; k < i1; ++k) {
         const auto& f = follicles_[ids[k]];
-        const V3 ost = make_v3(f.active_ostium_pos), bulb = make_v3(f.bulb_center);
-        const V3 cvec = sub3(ost, bulb);
-        const float clen = std::max(0.00025f, len3(cvec));
-        V3 u{}, v{}, w{};
-        build_basis(cvec, u, v, w);
-
-        const float rb = std::max(0.000035f, f.bulb_radius_mm * 0.001f);
-        const float rsh = std::max(0.000022f, rb * 0.50f + f.root_sheath_thickness_mm * 0.00035f);
-        const float rost = std::max(0.000025f, 0.45f * f.ostium_diameter_mm * 0.001f);
-        const VertMeta m_sh{215u, static_cast<uint8_t>(BoneMaterialKind::JointCapsule), f.joint_a, f.joint_b, f.joint_wa};
-
-        // 1. Pear-shaped Hair Bulb + translucent Outer/Inner Root Sheath with basal papilla indentation.
-        append_closed_lathe(ch, bulb, u, v, w, -0.36f * rb, clen, {
-            {-0.78f * rb, 0.52f * rb, 175u}, {-0.52f * rb, 0.96f * rb, 205u},
-            {-0.05f * rb, 1.00f * rb, 225u}, {0.55f * rb, 0.72f * rb, 220u},
-            {std::min(clen * 0.45f, 1.40f * rb), rsh, 215u},
-            {clen * 0.78f, rsh * 0.96f, 205u}, {clen * 0.96f, rost, 185u}}, 8, m_sh);
-
-        // 2. Vascular Dermal Papilla inside the basal cup.
-        const float rp = std::max(0.000018f, f.dermal_papilla_radius_mm * 0.001f);
-        append_ellipsoid(ch, make_v3(f.dermal_papilla_pos), u, v, w, rp, rp, rp * 1.25f, 5, 8,
-                         {210u, static_cast<uint8_t>(BoneMaterialKind::SystemicArtery), f.joint_a, f.joint_b, f.joint_wa});
-
-        // 3. Holocrine Sebaceous Gland multi-lobular acini.
-        const V3 gc = make_v3(f.sebaceous_gland_pos);
-        const float rg = std::max(0.00004f, f.sebaceous_gland_radius_mm * 0.001f);
-        const int nlob = std::clamp<int>(static_cast<int>(f.sebaceous_lobule_count), 2, 4);
-        const VertMeta m_seb{230u, static_cast<uint8_t>(BoneMaterialKind::SubcutaneousAdipose), f.joint_a, f.joint_b, f.joint_wa};
-        for (int l = 0; l < nlob; ++l) {
-          const float a = (2.0f * kPi * static_cast<float>(l)) / static_cast<float>(nlob);
-          const V3 lo = add3(mul3(u, std::cos(a) * rg * 0.45f),
-                             add3(mul3(v, std::sin(a) * rg * 0.45f), mul3(w, (l == 0 ? 0.25f : -0.20f) * rg)));
-          append_ellipsoid(ch, add3(gc, lo), u, v, w, rg * 0.72f, rg * 0.68f, rg * 0.85f, 5, 7, m_seb);
-        }
-
-        // 4. Arrector Pili Smooth Muscle ribbon.
-        if (f.has_arrector_pili) {
-          const V3 a = make_v3(f.arrector_pili_insertion), b = make_v3(f.arrector_pili_origin);
-          const float ml = len3(sub3(b, a));
-          if (ml > 1e-5f) {
-            V3 mu{}, mv{}, mw{};
-            build_basis(sub3(b, a), mu, mv, mw);
-            const float mr = std::max(0.000025f, rb * (0.28f + 0.08f * piloerection_01_));
-            append_closed_lathe(ch, a, mu, mv, mw, 0.0f, ml,
-                                {{0.05f * ml, mr, 195u}, {0.50f * ml, mr * 0.90f, 195u}, {0.95f * ml, mr * 0.78f, 195u}}, 6,
-                                {195u, static_cast<uint8_t>(BoneMaterialKind::SkeletalMuscleBelly), f.joint_a, f.joint_b, f.joint_wa});
-          }
-        }
-
-        // 5. Optional T-zone sebaceous filament micro-plug inside upper infundibulum.
-        if (f.sebaceous_filament_plug_01 > 0.15f) {
-          const float pl = std::min(clen * 0.35f, 0.00045f) * f.sebaceous_filament_plug_01;
-          const float rpl = rost * 0.82f;
-          append_closed_lathe(ch, sub3(ost, mul3(w, pl)), u, v, w, 0.0f, pl,
-                              {{0.15f * pl, rpl * 0.65f, 185u}, {0.85f * pl, rpl, 215u}}, 6,
-                              {210u, static_cast<uint8_t>(BoneMaterialKind::DentalPlaque), f.joint_a, f.joint_b, f.joint_wa});
-        }
+        const float local_seb = (f.host_vertex < sebum_field_.vertices.size())
+                                    ? sebum_field_.vertices[f.host_vertex].sebum_mass_ug_cm2
+                                    : 0.0f;
+        follicle_macro::append_pilosebaceous_histology_unit(ch, f, piloerection_01_, local_seb);
       }
     }
   }, 1u);
@@ -1236,23 +977,13 @@ ProceduralBoneMesh SkinMacroFollicleSebumSystem::build_ostia_and_goosebump_relie
   if (follicles_.empty()) return out;
 
   constexpr size_t kPer = 32u;
-  std::vector<MeshChunk> chunks((follicles_.size() + kPer - 1u) / kPer);
+  std::vector<MacroMeshChunk> chunks((follicles_.size() + kPer - 1u) / kPer);
   run_parallel_range(0u, chunks.size(), [&](size_t cb, size_t ce) {
     for (size_t c = cb; c < ce; ++c) {
       const size_t i0 = c * kPer, i1 = std::min(follicles_.size(), i0 + kPer);
       auto& ch = chunks[c];
       for (size_t k = i0; k < i1; ++k) {
-        const auto& f = follicles_[k];
-        V3 u{}, v{}, w{};
-        build_basis(make_v3(f.surface_normal), u, v, w);
-        const float hp = std::max(0.00004f, f.active_papule_height_mm * 0.001f);
-        const float rp = std::max(0.00035f, f.papule_radius_mm * 0.001f);
-        const float ro = std::max(0.00004f, 0.5f * f.ostium_diameter_mm * 0.001f);
-        const float zd = hp - std::min(hp * 0.35f, f.ostium_depth_mm * 0.0004f);
-        append_closed_lathe(ch, make_v3(f.ostium_pos), u, v, w, -0.00008f, zd - 0.00002f, {
-            {-0.00005f, rp * 0.95f, 195u}, {0.25f * hp, rp * 0.72f, 215u},
-            {0.78f * hp, rp * 0.36f, 232u}, {hp, std::max(ro * 1.45f, rp * 0.16f), 228u}, {zd, ro, 165u}}, 8,
-            {215u, static_cast<uint8_t>(BoneMaterialKind::HumanSkin), f.joint_a, f.joint_b, f.joint_wa});
+        follicle_macro::append_ostium_goosebump_collar(ch, follicles_[k], piloerection_01_);
       }
     }
   }, 1u);
@@ -1278,14 +1009,21 @@ ProceduralBoneMesh SkinMacroFollicleSebumSystem::build_sebum_film_overlay_mesh()
   out.vertex_joint_w_a = host_joint_wa_;
   out.indices = host_indices_;
 
+  std::vector<uint8_t> pore_host(nv, 0u);
+  for (const auto& f : follicles_) {
+    if (f.host_vertex < nv) pore_host[f.host_vertex] = 1u;
+  }
+
   run_parallel_range(0u, nv, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
       const auto& st = sebum_field_.vertices[i];
       const V3 p0 = load_v3(host_positions_, i), n0 = norm3(load_v3(host_normals_, i));
-      const float hm = st.film_thickness_um * 1e-6f;
+      const float pore_boost = (pore_host[i] != 0u && st.film_thickness_um > 0.25f) ? 1.14f : 1.0f;
+      const float hm = st.film_thickness_um * 1e-6f * pore_boost;
       store_v3(out.positions, i, add3(p0, mul3(n0, (hm > 1e-8f) ? std::max(1.2e-5f, hm) : 5.0e-6f)));
       store_v3(out.normals, i, n0);
-      out.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(clamp01(st.film_thickness_um / 3.5f) * 255.0f), 0L, 255L));
+      const float sheen_01 = clamp01((st.film_thickness_um * pore_boost) / 3.5f);
+      out.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(sheen_01 * 255.0f), 0L, 255L));
     }
   }, 64u);
   return out;
@@ -1300,11 +1038,11 @@ ProceduralBoneMesh SkinMacroFollicleSebumSystem::build_dandruff_flakes_mesh() co
   if (dandruff_flakes_.empty()) return out;
 
   constexpr size_t kPer = 24u;
-  std::vector<MeshChunk> chunks((dandruff_flakes_.size() + kPer - 1u) / kPer);
+  std::vector<MacroMeshChunk> chunks((dandruff_flakes_.size() + kPer - 1u) / kPer);
   run_parallel_range(0u, chunks.size(), [&](size_t cb, size_t ce) {
     for (size_t c = cb; c < ce; ++c) {
       const size_t i0 = c * kPer, i1 = std::min(dandruff_flakes_.size(), i0 + kPer);
-      for (size_t k = i0; k < i1; ++k) append_lamellar_flake(chunks[c], dandruff_flakes_[k]);
+      for (size_t k = i0; k < i1; ++k) follicle_macro::append_curled_keratin_flake(chunks[c], dandruff_flakes_[k]);
     }
   }, 1u);
   merge_chunks(chunks, out, false);
@@ -1325,7 +1063,7 @@ ProceduralBoneMesh SkinMacroFollicleSebumSystem::build_macro_vellus_and_follicle
   const float body_dens = (vellus_params.body_vellus_density_01 > 0.0f) ? clamp01(vellus_params.body_vellus_density_01) : 1.0f;
 
   constexpr size_t kPer = 32u;
-  std::vector<MeshChunk> chunks((follicles_.size() + kPer - 1u) / kPer);
+  std::vector<MacroMeshChunk> chunks((follicles_.size() + kPer - 1u) / kPer);
   run_parallel_range(0u, chunks.size(), [&](size_t cb, size_t ce) {
     std::vector<V3> spine;
     spine.reserve(6u);

@@ -19,6 +19,7 @@
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
 #include "core/body_params.h"
+#include "physics/posture_equilibrium_proof.h"
 #include "physics/spine_and_contact_solver.h"
 
 namespace bs::physics {
@@ -32,6 +33,8 @@ struct FootSupportConstraint {
   std::array<float, 2> ring_center_xz_m{0.0f, 0.0f};
   float ring_outer_rx_m = 0.185f, ring_outer_rz_m = 0.233f, ring_inner_rx_m = 0.122f, ring_inner_rz_m = 0.168f;
   bool align_yaw_to_shin = true; float yaw_offset_deg = 0.0f, fixed_yaw_deg = 0.0f;
+  bool include_ischial_seat = false;
+  float seat_height_m = 0.420f, seat_load_fraction_01 = 0.0f;
 };
 
 struct FootPlantarLandmarks {
@@ -46,6 +49,7 @@ struct FootGroundingSideReport {
   bool enabled = false, grounded = false, in_support = true;
   float sole_pitch_deg = 0.0f, sole_roll_deg = 0.0f, sole_tilt_deg = 0.0f;
   float sole_y_m = 0.0f, sole_y_error_mm = 0.0f, support_edge_margin_mm = 100.0f;
+  float heel_y_error_mm = 0.0f, toe_y_error_mm = 0.0f, toe_tip_y_error_mm = 0.0f, max_contact_y_spread_mm = 0.0f;
   float max_ring_outer_r = 0.0f, min_ring_inner_r = 0.0f;
   std::array<float, 3> calcaneus_pos_m{0.0f, 0.0f, 0.0f}, mth1_pos_m{0.0f, 0.0f, 0.0f}, mth5_pos_m{0.0f, 0.0f, 0.0f};
   std::array<float, 3> heel_back_pos_m{0.0f, 0.0f, 0.0f}, toe_tip_pos_m{0.0f, 0.0f, 0.0f};
@@ -56,11 +60,14 @@ struct DeLevaComReport {
   std::array<float, 2> support_x_bounds_m{0.0f, 0.0f}, support_z_bounds_m{0.0f, 0.0f};
   bool in_support_polygon = false;
   float heel_margin_mm = 0.0f, toe_margin_mm = 0.0f, lateral_margin_mm = 0.0f, min_margin_mm = 0.0f;
+  float convex_polygon_margin_mm = 0.0f;
+  bool includes_ischial_seat = false;
 };
 
 struct FootGroundingReport {
   FootGroundingSideReport left{}, right{};
   DeLevaComReport com{};
+  PostureEquilibriumProof equilibrium_proof{};
   float recommended_y_shift_m = 0.0f;
   std::array<float, 2> recommended_xz_shift_m{0.0f, 0.0f};
   float max_sole_pitch_deg = 0.0f, max_sole_roll_deg = 0.0f, max_y_error_mm = 0.0f;
@@ -202,9 +209,16 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
         if (up.y < 0.0f) up = mul3(up, -1.0f);
         up = norm3(up, {0.0f, 1.0f, 0.0f});
         const V3 raw_f = sub3(mul3(add3(m1, m5), 0.5f), calc);
+        // Project all 5 plantar contact points cleanly onto the coplanar tripod sole plane at true lowest skin y (`min_y`)
+        // so level ankle grounding (`pitch=0, roll=0`) yields <= 0.1 mm vertical spread across calcaneus, MTH1/5, heel & toe!
+        auto project_to_sole = [&](const V3& q) noexcept -> V3 { return sub3(q, mul3(up, dot3(sub3(q, calc), up))); };
+        const V3 hb_p = project_to_sole({hb.x, calc.y, z0 + 0.005f});
+        const V3 tt_p = project_to_sole({tt.x, calc.y, z1 - 0.004f});
+        const float plane_drop = std::max(0.0f, std::min({calc.y, m1.y, m5.y, hb_p.y, tt_p.y}) - min_y);
+        const V3 shift = mul3(up, 0.0f - plane_drop);
         lm.valid = true;
-        lm.calcaneus = to_a3(calc); lm.mth1 = to_a3(m1); lm.mth5 = to_a3(m5);
-        lm.heel_back = to_a3({hb.x, min_y, z0 + 0.005f}); lm.toe_tip = to_a3({tt.x, min_y, z1 - 0.004f});
+        lm.calcaneus = to_a3(add3(calc, shift)); lm.mth1 = to_a3(add3(m1, shift)); lm.mth5 = to_a3(add3(m5, shift));
+        lm.heel_back = to_a3(add3(hb_p, shift)); lm.toe_tip = to_a3(add3(tt_p, shift));
         lm.sole_up = to_a3(up);
         lm.sole_fwd = to_a3(norm3(sub3(raw_f, mul3(up, dot3(raw_f, up))), {0.0f, 0.0f, 1.0f}));
         lm.sole_min_y_m = min_y;
@@ -224,40 +238,21 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
   return lm;
 }
 
-/// Evaluates exact De Leva (1996) segment-mass weighted Center of Mass from FK rig matrices.
+/// Evaluates exact 18-segment De Leva (1996) / Winter / Dempster CoM from FK rig matrices.
 [[nodiscard]] inline std::array<float, 3> evaluate_de_leva_com_point(
     const anatomy::SkeletonRig& rig,
     const std::array<std::array<float, 16>, anatomy::kRigJointCount>& m,
     const Spine24Solution& sp,
     bs::BiologicalSex sex = bs::BiologicalSex::Female) noexcept {
-  using namespace foot_ground_detail;
-  auto jp = [&](size_t j) -> V3 { return xform_pt(m[j], to_v3(rig.joints[j].pivot)); };
-  auto spt = [&](size_t k) -> V3 { return xform_pt(sp.segments[k].world_mat, to_v3(sp.segments[k].rest_pivot_m)); };
-  const V3 pel = add3(jp(0), xform_dir(m[0], {0.0f, -0.010f, -0.012f}));
-  const V3 abd = add3(spt(2), xform_dir(m[1], {0.0f, 0.025f, 0.032f}));
-  const V3 thx = add3(mul3(add3(spt(5), spt(16)), 0.5f), xform_dir(m[2], {0.0f, 0.0f, 0.038f}));
-  const V3 nck = add3(spt(20), xform_dir(m[3], {0.0f, 0.0f, 0.008f}));
-  const V3 hd = add3(jp(4), xform_dir(m[4], {0.0f, 0.088f, 0.012f}));
-  const V3 hipL = jp(14), knL = jp(16), anL = jp(18), hipR = jp(15), knR = jp(17), anR = jp(19);
-  const V3 thL = add3(hipL, mul3(sub3(knL, hipL), 0.361f)), thR = add3(hipR, mul3(sub3(knR, hipR), 0.361f));
-  const V3 shL = add3(knL, mul3(sub3(anL, knL), 0.435f)), shR = add3(knR, mul3(sub3(anR, knR), 0.435f));
-  const V3 ftL = add3(anL, xform_dir(m[18], {0.0f, -0.035f, 0.055f})), ftR = add3(anR, xform_dir(m[19], {0.0f, -0.035f, 0.055f}));
-  const V3 sL = jp(8), eL = jp(10), wL = jp(12), sR = jp(9), eR = jp(11), wR = jp(13);
-  const V3 uaL = add3(sL, mul3(sub3(eL, sL), 0.575f)), uaR = add3(sR, mul3(sub3(eR, sR), 0.575f));
-  const V3 faL = add3(eL, mul3(sub3(wL, eL), 0.456f)), faR = add3(eR, mul3(sub3(wR, eR), 0.456f));
-  const V3 haL = add3(wL, xform_dir(m[12], {0.0f, -0.070f, 0.0f})), haR = add3(wR, xform_dir(m[13], {0.0f, -0.070f, 0.0f}));
-  const bool fem = (sex == bs::BiologicalSex::Female);
-  const float w_hd = fem ? 0.0668f : 0.0694f, w_nk = fem ? 0.0145f : 0.0155f, w_tx = fem ? 0.1545f : 0.1596f;
-  const float w_ab = fem ? 0.1465f : 0.1633f, w_pl = fem ? 0.1247f : 0.1117f, w_th = fem ? 0.1478f : 0.1416f;
-  const float w_sh = fem ? 0.0481f : 0.0433f, w_ft = fem ? 0.0129f : 0.0137f, w_ua = fem ? 0.0255f : 0.0271f;
-  const float w_fa = fem ? 0.0138f : 0.0162f, w_ha = fem ? 0.0056f : 0.0061f;
-  const float w_tot = w_hd + w_nk + w_tx + w_ab + w_pl + 2.0f * (w_th + w_sh + w_ft + w_ua + w_fa + w_ha);
-  V3 acc{};
-  auto aw = [&](const V3& p, float w) { acc = add3(acc, mul3(p, w)); };
-  aw(hd, w_hd); aw(nck, w_nk); aw(thx, w_tx); aw(abd, w_ab); aw(pel, w_pl);
-  aw(thL, w_th); aw(thR, w_th); aw(shL, w_sh); aw(shR, w_sh); aw(ftL, w_ft); aw(ftR, w_ft);
-  aw(uaL, w_ua); aw(uaR, w_ua); aw(faL, w_fa); aw(faR, w_fa); aw(haL, w_ha); aw(haR, w_ha);
-  return to_a3(mul3(acc, 1.0f / std::max(1e-5f, w_tot)));
+  std::array<std::array<float, 3>, 24> sp_piv{};
+  std::array<std::array<float, 16>, 24> sp_mat{};
+  for (size_t k = 0u; k < 24u; ++k) {
+    sp_piv[k] = sp.segments[k].rest_pivot_m;
+    sp_mat[k] = sp.segments[k].world_mat;
+  }
+  std::array<SegmentMassState, kEquilibriumSegmentCount> segs{};
+  float f_sum = 1.0f;
+  return compute_18_segment_com_from_mats(rig, m, sp_piv, sp_mat, sex, 62.0f, segs, f_sum);
 }
 
 /// Evaluates plantar geometry & support-region containment for one foot under current FK matrix `m_foot`.
@@ -282,8 +277,14 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
   r.sole_pitch_deg = std::atan2(ball.y - calc.y, dl) * kRad2Deg;
   r.sole_roll_deg = std::atan2(m5.y - m1.y, dw) * kRad2Deg;
   r.sole_tilt_deg = std::acos(clampf(norm3(xform_dir(m_foot, to_v3(lm.sole_up)), {0.0f, 1.0f, 0.0f}).y, -1.0f, 1.0f)) * kRad2Deg;
-  r.sole_y_m = std::min({calc.y, m1.y, m5.y});
-  r.sole_y_error_mm = std::fabs(r.sole_y_m - c.y_target_m) * 1000.0f;
+  const float min_contact_y = std::min({calc.y, m1.y, m5.y, hb.y, tt.y});
+  const float max_contact_y = std::max({calc.y, m1.y, m5.y, hb.y, tt.y});
+  r.sole_y_m = min_contact_y;
+  r.heel_y_error_mm = (calc.y - c.y_target_m) * 1000.0f;
+  r.toe_y_error_mm = (ball.y - c.y_target_m) * 1000.0f;
+  r.toe_tip_y_error_mm = (tt.y - c.y_target_m) * 1000.0f;
+  r.max_contact_y_spread_mm = (max_contact_y - min_contact_y) * 1000.0f;
+  r.sole_y_error_mm = std::max(std::fabs(min_contact_y - c.y_target_m), std::fabs(max_contact_y - c.y_target_m)) * 1000.0f;
   r.grounded = c.enabled && (r.sole_y_error_mm <= 0.55f) && (std::fabs(r.sole_pitch_deg) <= 0.5f) && (std::fabs(r.sole_roll_deg) <= 0.5f);
 
   if (!c.enabled || c.footprint_kind == SupportFootprintKind::UnboundedPlane) {
@@ -345,13 +346,29 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
     } else {
       f_des = rotate_around_y({0.0f, 0.0f, 1.0f}, c.fixed_yaw_deg);
     }
-    f_des = norm3({f_des.x, 0.0f, f_des.z}, {0.0f, 0.0f, 1.0f});
-    const V3 t_up{0.0f, 1.0f, 0.0f}, t_left = norm3(cross3(t_up, f_des), {1.0f, 0.0f, 0.0f});
-    const V3 r_up = to_v3(lm.sole_up), r_fwd = to_v3(lm.sole_fwd);
-    const V3 r_left = norm3(cross3(r_up, r_fwd), {1.0f, 0.0f, 0.0f});
-    const Mat4 r_w = mat3_mul_rt(mat4_from_cols(t_left, t_up, f_des), mat4_from_cols(r_left, r_up, r_fwd));
-    const auto loc = local_euler_from_parent_and_world(
-        mats[j_k], {r_w[0], r_w[1], r_w[2]}, {r_w[4], r_w[5], r_w[6]}, {r_w[8], r_w[9], r_w[10]});
+    const auto solve_for_fwd = [&](const V3& fd_in) -> std::array<float, 3> {
+      const V3 fd = norm3({fd_in.x, 0.0f, fd_in.z}, {0.0f, 0.0f, 1.0f});
+      const V3 t_up{0.0f, 1.0f, 0.0f}, t_left = norm3(cross3(t_up, fd), {1.0f, 0.0f, 0.0f});
+      const V3 r_up = to_v3(lm.sole_up), r_fwd = to_v3(lm.sole_fwd);
+      const V3 r_left = norm3(cross3(r_up, r_fwd), {1.0f, 0.0f, 0.0f});
+      const Mat4 r_w = mat3_mul_rt(mat4_from_cols(t_left, t_up, fd), mat4_from_cols(r_left, r_up, r_fwd));
+      return local_euler_from_parent_and_world(
+          mats[j_k], {r_w[0], r_w[1], r_w[2]}, {r_w[4], r_w[5], r_w[6]}, {r_w[8], r_w[9], r_w[10]});
+    };
+    auto loc = solve_for_fwd(f_des);
+    // If yaw/roll hits ankle ROM limits under wide hip external rotation, blend yaw gently toward shin
+    // so the plantar sole remains strictly level (0.0 deg pitch/roll, zero floating toes or sunk heels!).
+    if (c.align_yaw_to_shin && (std::fabs(loc[1]) > 46.0f || std::fabs(loc[2]) > 40.0f)) {
+      const V3 sf_xz = norm3({sf.x, 0.0f, sf.z}, f_des);
+      for (int k = 1; k <= 4; ++k) {
+        const float w = 0.25f * static_cast<float>(k);
+        const auto cand = solve_for_fwd(add3(mul3(f_des, 1.0f - w), mul3(sf_xz, w)));
+        if (std::max(std::fabs(cand[1]) - 46.0f, std::fabs(cand[2]) - 40.0f) <
+            std::max(std::fabs(loc[1]) - 46.0f, std::fabs(loc[2]) - 40.0f)) {
+          loc = cand;
+        }
+      }
+    }
     joint_euler_deg[j_f] = {clampf(loc[0], -58.0f, 68.0f), clampf(loc[1], -48.0f, 48.0f), clampf(loc[2], -42.0f, 42.0f)};
   };
 
@@ -362,17 +379,17 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
     compute_full_rig_and_spine_matrices(rig, joint_euler_deg, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
   };
 
-  // 1. Elliptical-ring-arc stance containment (e.g. ToiletRimPerchSquat): center both feet on rim width.
+  // 1. Elliptical-ring-arc stance containment (e.g. ToiletRimPerchSquat): center both feet securely on rim width.
   if (left_c.enabled && right_c.enabled &&
       left_c.footprint_kind == SupportFootprintKind::EllipticalRingArc &&
       right_c.footprint_kind == SupportFootprintKind::EllipticalRingArc) {
-    const float target_mid_x = 0.5f * (left_c.ring_inner_rx_m + left_c.ring_outer_rx_m) - 0.020f;
-    for (int it = 0; it < 12; ++it) {
+    const float target_mid_x = 0.5f * (left_c.ring_inner_rx_m + left_c.ring_outer_rx_m) - 0.015f;
+    for (int it = 0; it < 14; ++it) {
       refresh_fk();
       const V3 cl = xform_pt(mats[18], to_v3(lm_l.calcaneus));
       const V3 bl = mul3(add3(xform_pt(mats[18], to_v3(lm_l.mth1)), xform_pt(mats[18], to_v3(lm_l.mth5))), 0.5f);
       const float err_x = target_mid_x - 0.5f * (cl.x + bl.x);
-      if (std::fabs(err_x) < 0.002f) break;
+      if (std::fabs(err_x) < 0.0015f) break;
       const float d_abd = clampf(err_x * 95.0f, -4.0f, 4.0f);
       joint_euler_deg[14][2] = clampf(joint_euler_deg[14][2] + d_abd, 0.0f, 22.0f);
       joint_euler_deg[15][2] = clampf(joint_euler_deg[15][2] - d_abd, -22.0f, 0.0f);
@@ -380,14 +397,19 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
   }
   refresh_fk();
 
-  // 2. Bilateral vertical sole height equalization (ensures |y_L - y_R| <= 0.4 mm).
+  // 2. Bilateral vertical sole height equalization across ALL 5 plantar contact points (|y_L - y_R| <= 0.3 mm).
+  auto side_min_y = [&](size_t jf, const FootPlantarLandmarks& lm) noexcept -> float {
+    return std::min({xform_pt(mats[jf], to_v3(lm.calcaneus)).y, xform_pt(mats[jf], to_v3(lm.mth1)).y,
+                     xform_pt(mats[jf], to_v3(lm.mth5)).y, xform_pt(mats[jf], to_v3(lm.heel_back)).y,
+                     xform_pt(mats[jf], to_v3(lm.toe_tip)).y});
+  };
   if (left_c.enabled && right_c.enabled) {
-    for (int it = 0; it < 10; ++it) {
-      const float yl = std::min({xform_pt(mats[18], to_v3(lm_l.calcaneus)).y, xform_pt(mats[18], to_v3(lm_l.mth1)).y, xform_pt(mats[18], to_v3(lm_l.mth5)).y}) - left_c.y_target_m;
-      const float yr = std::min({xform_pt(mats[19], to_v3(lm_r.calcaneus)).y, xform_pt(mats[19], to_v3(lm_r.mth1)).y, xform_pt(mats[19], to_v3(lm_r.mth5)).y}) - right_c.y_target_m;
-      if (std::fabs(yl - yr) <= 0.00035f) break;
+    for (int it = 0; it < 12; ++it) {
+      const float yl = side_min_y(18u, lm_l) - left_c.y_target_m;
+      const float yr = side_min_y(19u, lm_r) - right_c.y_target_m;
+      if (std::fabs(yl - yr) <= 0.00025f) break;
       const size_t j_k = (yl > yr) ? 16u : 17u, j_h = (yl > yr) ? 14u : 15u;
-      const float sd = clampf(std::fabs(yl - yr) * 140.0f, 0.2f, 5.0f);
+      const float sd = clampf(std::fabs(yl - yr) * 140.0f, 0.15f, 5.0f);
       joint_euler_deg[j_k][0] = clampf(joint_euler_deg[j_k][0] - sd, 0.0f, 145.0f);
       joint_euler_deg[j_h][0] = clampf(joint_euler_deg[j_h][0] + sd * 0.45f, -140.0f, 25.0f);
       refresh_fk();
@@ -396,9 +418,6 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
 
   // 3. Recommended Y shift + optional XZ shift for EllipticalRingArc support containment.
   FootGroundingReport rep{};
-  auto side_min_y = [&](size_t jf, const FootPlantarLandmarks& lm) noexcept -> float {
-    return std::min({xform_pt(mats[jf], to_v3(lm.calcaneus)).y, xform_pt(mats[jf], to_v3(lm.mth1)).y, xform_pt(mats[jf], to_v3(lm.mth5)).y});
-  };
   float y_ref = 0.0f;
   if (left_c.enabled && right_c.enabled) y_ref = 0.5f * ((left_c.y_target_m - side_min_y(18u, lm_l)) + (right_c.y_target_m - side_min_y(19u, lm_r)));
   else if (left_c.enabled) y_ref = left_c.y_target_m - side_min_y(18u, lm_l);
@@ -421,27 +440,60 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
   rep.max_y_error_mm = std::max(left_c.enabled ? rep.left.sole_y_error_mm : 0.0f, right_c.enabled ? rep.right.sole_y_error_mm : 0.0f);
   rep.all_feet_in_support = (!left_c.enabled || rep.left.in_support) && (!right_c.enabled || rep.right.in_support);
 
-  // 4. De Leva CoM projection & support-polygon margin across grounded feet.
-  const bs::BiologicalSex sex = (genome_opt != nullptr) ? genome_opt->sex : bs::BiologicalSex::Female;
-  auto com = evaluate_de_leva_com_point(rig, mats, sp, sex);
-  com[0] += xz_shift[0]; com[1] += y_ref; com[2] += xz_shift[1];
-  rep.com.com_pos_m = com;
+  // 4. Exact 18-segment De Leva/Winter CoM, exact 2D convex-hull support polygon & static equilibrium proof.
+  std::array<Mat4, anatomy::kRigJointCount> mats_shifted{};
+  Spine24Solution sp_shifted{};
+  compute_full_rig_and_spine_matrices(
+      rig, joint_euler_deg, root_rot_deg, {xz_shift[0], y_ref, xz_shift[1]}, mats_shifted, sp_shifted, genome_opt);
+  std::array<std::array<float, 3>, 24> sp_piv{};
+  std::array<std::array<float, 16>, 24> sp_mat{};
+  for (size_t k = 0u; k < 24u; ++k) {
+    sp_piv[k] = sp_shifted.segments[k].rest_pivot_m;
+    sp_mat[k] = sp_shifted.segments[k].world_mat;
+  }
+  auto to_eq_lm = [](const FootPlantarLandmarks& flm) noexcept -> EquilibriumFootLandmarks {
+    return {flm.calcaneus, flm.mth1, flm.mth5, flm.heel_back, flm.toe_tip, flm.sole_up, flm.sole_fwd};
+  };
+  EquilibriumPostureSpec eq_spec{};
+  eq_spec.sex = (genome_opt != nullptr) ? genome_opt->sex : bs::BiologicalSex::Female;
+  eq_spec.age_years = (genome_opt != nullptr) ? static_cast<float>(genome_opt->age_years) : 28.0f;
+  eq_spec.stature_m = (genome_opt != nullptr && genome_opt->height_m > 1.0)
+                          ? static_cast<float>(genome_opt->height_m)
+                          : 1.68f;
+  const float est_bmi = (genome_opt != nullptr)
+                            ? clampf(21.2f + 16.0f * (static_cast<float>(genome_opt->metabolic.body_fat_fraction) - 0.22f) +
+                                     0.75f * (static_cast<float>(genome_opt->metabolic.skeletal_muscle_mass_index) - 7.5f),
+                                     16.5f, 42.0f)
+                            : 22.0f;
+  eq_spec.body_mass_kg = clampf(est_bmi * eq_spec.stature_m * eq_spec.stature_m, 42.0f, 145.0f);
+  eq_spec.foot_support_y_m = left_c.enabled ? left_c.y_target_m : right_c.y_target_m;
+  eq_spec.perched_on_rim = (left_c.footprint_kind == SupportFootprintKind::EllipticalRingArc) ||
+                           (right_c.footprint_kind == SupportFootprintKind::EllipticalRingArc);
+  eq_spec.seated_on_rim = left_c.include_ischial_seat || right_c.include_ischial_seat;
+  eq_spec.seat_load_fraction_01 = std::max(left_c.seat_load_fraction_01, right_c.seat_load_fraction_01);
+  eq_spec.seat_height_m = left_c.seat_height_m;
+  eq_spec.bowl_center_xz_m = left_c.ring_center_xz_m;
+  eq_spec.seat_outer_rx_m = left_c.ring_outer_rx_m;
+  eq_spec.seat_outer_rz_m = left_c.ring_outer_rz_m;
+  eq_spec.seat_inner_rx_m = left_c.ring_inner_rx_m;
+  eq_spec.seat_inner_rz_m = left_c.ring_inner_rz_m;
 
-  float sx0 = 1e9f, sx1 = -1e9f, sz0 = 1e9f, sz1 = -1e9f;
-  for (const auto* sr : {&rep.left, &rep.right}) {
-    if (!sr->enabled) continue;
-    for (const auto& q : {sr->calcaneus_pos_m, sr->mth1_pos_m, sr->mth5_pos_m, sr->heel_back_pos_m, sr->toe_tip_pos_m}) {
-      sx0 = std::min(sx0, q[0]); sx1 = std::max(sx1, q[0]); sz0 = std::min(sz0, q[2]); sz1 = std::max(sz1, q[2]);
-    }
-  }
-  if (sx1 > sx0 && sz1 > sz0) {
-    rep.com.support_x_bounds_m = {sx0, sx1}; rep.com.support_z_bounds_m = {sz0, sz1};
-    rep.com.heel_margin_mm = (com[2] - sz0) * 1000.0f;
-    rep.com.toe_margin_mm = (sz1 - com[2]) * 1000.0f;
-    rep.com.lateral_margin_mm = std::min(com[0] - sx0, sx1 - com[0]) * 1000.0f;
-    rep.com.min_margin_mm = std::min({rep.com.heel_margin_mm, rep.com.toe_margin_mm, rep.com.lateral_margin_mm});
-    rep.com.in_support_polygon = (rep.com.min_margin_mm >= 0.0f);
-  }
+  rep.equilibrium_proof = evaluate_posture_equilibrium_from_mats(
+      rig, mats_shifted, sp_piv, sp_mat, to_eq_lm(lm_l), to_eq_lm(lm_r), eq_spec,
+      {xz_shift[0], y_ref, xz_shift[1]});
+
+  rep.com.com_pos_m = rep.equilibrium_proof.com_world_m;
+  rep.com.includes_ischial_seat = eq_spec.seated_on_rim;
+  rep.com.support_x_bounds_m = {rep.equilibrium_proof.support_polygon.min_x_m,
+                                rep.equilibrium_proof.support_polygon.max_x_m};
+  rep.com.support_z_bounds_m = {rep.equilibrium_proof.support_polygon.min_z_m,
+                                rep.equilibrium_proof.support_polygon.max_z_m};
+  rep.com.heel_margin_mm = rep.equilibrium_proof.posterior_margin_cm * 10.0f;
+  rep.com.toe_margin_mm = rep.equilibrium_proof.anterior_margin_cm * 10.0f;
+  rep.com.lateral_margin_mm = rep.equilibrium_proof.lateral_margin_cm * 10.0f;
+  rep.com.convex_polygon_margin_mm = rep.equilibrium_proof.stability_margin_cm * 10.0f;
+  rep.com.min_margin_mm = rep.com.convex_polygon_margin_mm;
+  rep.com.in_support_polygon = rep.equilibrium_proof.com_inside_support;
   return rep;
 }
 
@@ -460,7 +512,8 @@ inline float seg_seg_distance(const V3& p0, const V3& p1, const V3& q0, const V3
     const float sz0 = rep.com.support_z_bounds_m[0], sz1 = rep.com.support_z_bounds_m[1];
     if (sz1 <= sz0 + 0.04f) break;
     const float err_z = (sz0 + (sz1 - sz0) * zf) - rep.com.com_pos_m[2];
-    if (std::fabs(err_z) <= 0.004f && rep.com.heel_margin_mm >= 18.0f && rep.com.toe_margin_mm >= 18.0f) break;
+    if (std::fabs(err_z) <= 0.004f && rep.com.convex_polygon_margin_mm >= 18.0f &&
+        rep.com.heel_margin_mm >= 18.0f && rep.com.toe_margin_mm >= 18.0f) break;
     const float tot = root_rot_deg[0] + joint_euler_deg[1][0] + joint_euler_deg[2][0];
     const float dp = clampf(tot + clampf(err_z * 145.0f, -6.5f, 6.5f), -6.0f, max_trunk_pitch_deg) - tot;
     const float dr = dp * 0.42f;

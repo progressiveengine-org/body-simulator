@@ -17,24 +17,14 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kDeg2Rad = kPi / 180.0f;
 
-struct V3 {
-  float x = 0.0f;
-  float y = 0.0f;
-  float z = 0.0f;
-};
-
+struct V3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
 inline V3 operator+(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline V3 operator-(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline V3 operator*(const V3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
 inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline V3 cross3(const V3& a, const V3& b) noexcept {
-  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
+inline V3 cross3(const V3& a, const V3& b) noexcept { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
-inline V3 norm3(const V3& a) noexcept {
-  const float l = len3(a);
-  return (l > 1e-7f) ? (a * (1.0f / l)) : V3{0.0f, 0.0f, 1.0f};
-}
+inline V3 norm3(const V3& a) noexcept { const float l = len3(a); return (l > 1e-7f) ? (a * (1.0f / l)) : V3{0.0f, 0.0f, 1.0f}; }
 inline float clampf(float v, float lo, float hi) noexcept { return std::clamp(v, lo, hi); }
 inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
 inline float smoothstep01(float e0, float e1, float x) noexcept {
@@ -43,28 +33,17 @@ inline float smoothstep01(float e0, float e1, float x) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 inline V3 to_v3(const std::array<float, 3>& a) noexcept { return {a[0], a[1], a[2]}; }
-
 inline std::string lower_slug(std::string_view sv) {
   std::string out;
   out.reserve(sv.size());
-  for (char c : sv) {
-    if (c == '-' || c == ' ') out.push_back('_');
-    else out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-  }
+  for (char c : sv) out.push_back((c == '-' || c == ' ') ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
   return out;
 }
-
 inline uint32_t hash_u32(uint32_t x) noexcept {
-  x ^= x >> 16u;
-  x *= 0x7feb352du;
-  x ^= x >> 15u;
-  x *= 0x846ca68bu;
-  x ^= x >> 16u;
+  x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u;
   return x;
 }
-inline float rand01(uint32_t seed) noexcept {
-  return static_cast<float>(hash_u32(seed) & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
-}
+inline float rand01(uint32_t seed) noexcept { return static_cast<float>(hash_u32(seed) & 0x00FFFFFFu) / static_cast<float>(0x01000000u); }
 inline float rand_signed(uint32_t seed) noexcept { return rand01(seed) * 2.0f - 1.0f; }
 
 inline uint32_t push_nasal_v(
@@ -891,13 +870,10 @@ NasalMorphometryReport sculpt_nasal_biodiversity_on_face(
     n_acc[c] = n_acc[c] + fn;
   }
 
-  // Measure live sculpted nasal morphometry directly from deformed vertices!
-  float tip_max_z = -1e9f;
-  V3 tip_live = ntip0;
-  float nasion_z = -1e9f;
-  float rhinion_z = -1e9f;
+  // Pass 1: write smooth unit normals on sculpted nasal triangles & locate live landmarks
+  float tip_max_z = -1e9f, nasion_z = -1e9f, rhinion_z = -1e9f, subnas_z = -1e9f;
   float alar_min_x = 1e9f, alar_max_x = -1e9f;
-  float subnas_z = -1e9f;
+  V3 tip_live = ntip0;
   for (size_t i = 0; i < nv; ++i) {
     if (!touched[i]) continue;
     const V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
@@ -906,34 +882,38 @@ NasalMorphometryReport sculpt_nasal_biodiversity_on_face(
       face_mesh.normals[i * 3u] = nn.x;
       face_mesh.normals[i * 3u + 1u] = nn.y;
       face_mesh.normals[i * 3u + 2u] = nn.z;
-      // Enhance crisp anatomical cavity AO inside nostril vestibule, alar crease & bifid cleft!
-      if (face_mesh.vertex_ao.size() == nv) {
-        const float ax = std::fabs(p.x);
-        const float nost_in = (ax > 0.0025f * h_scale && ax < 0.0145f * h_scale &&
-                               p.y < ntip0.y - 0.003f * h_scale && p.z < ntip0.z - 0.008f * h_scale)
-                                  ? clamp01(-nn.y * 0.7f - nn.z * 0.5f) : 0.0f;
-        const float bif_ao = p_bif * std::exp(-std::pow(ax / (0.0024f * h_scale), 2.0f)) *
-                             std::exp(-std::pow((p.y - ntip0.y) / (0.007f * h_scale), 2.0f));
-        const float cur_ao = static_cast<float>(face_mesh.vertex_ao[i]) / 255.0f;
-        const float new_ao = clampf(cur_ao - 0.24f * nost_in - 0.14f * bif_ao, 0.36f, 0.98f);
-        face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(new_ao * 255.0f), 92L, 250L));
-      }
     }
-    if (std::fabs(p.x) < 0.0045f * h_scale && p.y > y_subnas - 0.006f * h_scale && p.y < y_rhinion) {
-      if (p.z > tip_max_z) { tip_max_z = p.z; tip_live = p; }
+    const float ax = std::fabs(p.x);
+    if (ax < 0.0045f * h_scale && p.y > y_subnas - 0.006f * h_scale && p.y < y_rhinion && p.z > tip_max_z) {
+      tip_max_z = p.z; tip_live = p;
     }
-    if (std::fabs(p.x) < 0.0040f * h_scale && std::fabs(p.y - y_nasion) < 0.0045f * h_scale && p.z > eye_z + 0.012f * h_scale) {
-      nasion_z = std::max(nasion_z, p.z);
-    }
-    if (std::fabs(p.x) < 0.0040f * h_scale && std::fabs(p.y - y_rhinion) < 0.0045f * h_scale && p.z > eye_z + 0.014f * h_scale) {
-      rhinion_z = std::max(rhinion_z, p.z);
-    }
-    if (std::fabs(p.x) < 0.0040f * h_scale && std::fabs(p.y - y_subnas) < 0.0040f * h_scale && p.z > eye_z + 0.012f * h_scale) {
-      subnas_z = std::max(subnas_z, p.z);
-    }
+    if (ax < 0.0040f * h_scale && std::fabs(p.y - y_nasion) < 0.0045f * h_scale && p.z > eye_z + 0.012f * h_scale) nasion_z = std::max(nasion_z, p.z);
+    if (ax < 0.0040f * h_scale && std::fabs(p.y - y_rhinion) < 0.0045f * h_scale && p.z > eye_z + 0.014f * h_scale) rhinion_z = std::max(rhinion_z, p.z);
+    if (ax < 0.0040f * h_scale && std::fabs(p.y - y_subnas) < 0.0040f * h_scale && p.z > eye_z + 0.012f * h_scale) subnas_z = std::max(subnas_z, p.z);
     if (p.y > y_subnas - 0.005f * h_scale && p.y < ntip0.y + 0.002f * h_scale && p.z > ntip0.z - 0.022f * h_scale) {
-      if (p.x < alar_min_x) alar_min_x = p.x;
-      if (p.x > alar_max_x) alar_max_x = p.x;
+      alar_min_x = std::min(alar_min_x, p.x); alar_max_x = std::max(alar_max_x, p.x);
+    }
+  }
+  // Pass 2: smooth C2 live-anchored elliptical nostril-vestibule AO (zero box-edge polygon banding!)
+  if (face_mesh.vertex_ao.size() == nv) {
+    const float alar_sc_live = 1.0f + 0.22f * p_alw;
+    const float nx_c = 0.0082f * alar_sc_live * h_scale, nz_c = tip_live.z - 0.0124f * h_scale;
+    const float ny_roof = tip_live.y - 0.0054f * h_scale;
+    for (size_t i = 0; i < nv; ++i) {
+      if (!touched[i] || len3(n_acc[i]) <= 1e-10f) continue;
+      const V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
+      const V3 nn{face_mesh.normals[i * 3u], face_mesh.normals[i * 3u + 1u], face_mesh.normals[i * 3u + 2u]};
+      const float ax = std::fabs(p.x - tip_live.x);
+      const float ex = (ax - nx_c) / (0.0052f * alar_sc_live * h_scale);
+      const float ez = (p.z - nz_c) / (0.0064f * h_scale);
+      const float y_vest = 1.0f - smoothstep01(ny_roof + 0.0014f * h_scale, ny_roof + 0.0052f * h_scale, p.y);
+      const float nost_in = std::exp(-0.72f * (ex * ex + ez * ez)) * y_vest *
+                            smoothstep01(-0.10f, -0.78f, nn.y) * (0.72f + 0.28f * clamp01(-nn.z));
+      const float bif_ao = p_bif * std::exp(-std::pow(ax / (0.0024f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - tip_live.y) / (0.007f * h_scale), 2.0f));
+      const float cur_ao = static_cast<float>(face_mesh.vertex_ao[i]) / 255.0f;
+      const float new_ao = clampf(cur_ao - 0.28f * nost_in - 0.14f * bif_ao, 0.30f, 0.98f);
+      face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(new_ao * 255.0f), 76L, 250L));
     }
   }
 
@@ -1134,6 +1114,35 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
     skel.parts.push_back(std::move(cart));
   }
 
+  // Helper: watertight bilateral arched vestibule mucosal canopy (`Vestibulum nasi` -> `Limen nasi`)
+  // strictly tucked inside the alar walls & nostril dome (zero exterior skin poke-through; seals upward low-angle views!)
+  auto emit_vestibule_mucosal_canopy = [&](ProceduralBoneMesh& dst, bool extend_to_turbinates) {
+    constexpr int kU = 8, kV = 6;
+    const float z_ant = ntip.z - 0.0094f * h_scale;
+    const float z_post = ntip.z - (extend_to_turbinates ? 0.0235f : 0.0185f) * h_scale;
+    for (float sgn : {1.0f, -1.0f}) {
+      if (opt.sagittal_cutaway_mode && sgn < 0.0f) continue;
+      std::vector<V3> gp((kU + 1) * (kV + 1)), gn((kU + 1) * (kV + 1));
+      for (int r = 0; r <= kV; ++r) {
+        const float fv = static_cast<float>(r) / static_cast<float>(kV);
+        const float xc = mid_x + dev_m * 0.35f * fv + sgn * (0.0066f * alar_sc * h_scale);
+        const float yc = (ntip.y - 0.0050f * h_scale) + fv * (extend_to_turbinates ? 0.0052f : 0.0036f) * h_scale;
+        const float zc = z_ant + fv * (z_post - z_ant);
+        const float rx = (0.0033f + 0.0008f * fv) * alar_sc * h_scale;
+        const float ry = (0.0024f + (extend_to_turbinates ? 0.0028f : 0.0018f) * fv) * h_scale;
+        for (int c = 0; c <= kU; ++c) {
+          const float fu = static_cast<float>(c) / static_cast<float>(kU);
+          const float ph = (0.08f + 0.84f * fu) * kPi;  // 0 = medial septum -> pi/2 = roof dome -> pi = lateral alar wall
+          const float cp = std::cos(ph), sp = std::sin(ph);
+          const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+          gp[k] = {xc - sgn * cp * rx, yc + sp * ry, zc};
+          gn[k] = norm3({sgn * cp / rx, -sp / ry, 0.14f});
+        }
+      }
+      emit_thick_sheet(dst, gp, gn, kU, kV, 0.00050f * h_scale, m_muco, 166u);
+    }
+  };
+
   // ============================================================================================
   // 2. `Nasal_MucosaAndTurbinates` — Erectile Conchae (Nasal Cycle!), Kiesselbach & Regio Olfactoria!
   // ============================================================================================
@@ -1143,6 +1152,7 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
     muco.name = "Nasal_MucosaAndTurbinates";
     muco.material = BoneMaterialKind::NasalRespiratoryMucosa;
     muco.hounsfield_units = 38.0f;
+    emit_vestibule_mucosal_canopy(muco, true);
 
     // 2A. Bilateral 3-Tier Erectile Turbinate Cavernous Mucosa (`Concha inferior`, `media`, `superior`)!
     //     Dynamically swells medially according to the 2-4 hr alternating nasal cycle & allergic rhinitis!
@@ -1399,18 +1409,18 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
     skel.parts.push_back(std::move(sinu));
   }
 
-  // ============================================================================================
-  // 4. `Nasal_VestibuleVibrissae` — Protective Nostril Hairs & Optional Rhinorrhea Sheen!
+  // 4. `Nasal_VestibuleVibrissae` -- Protective Nostril Hairs, Vestibule Mucosal Continuity & Rhinorrhea!
   //    Strictly rooted inside the bilateral anterior nasal vestibule lumen (ZERO exterior skin poke-through!).
-  // ============================================================================================
   const float vib_d = clamp01(params.vibrissae_density_01);
   const float rhino = clamp01(params.rhinorrhea_01);
-  if (opt.include_vibrissae && (vib_d > 0.04f || rhino > 0.18f)) {
+  if (opt.include_vibrissae && (vib_d > 0.04f || rhino > 0.18f || !opt.include_mucosa_turbinates)) {
     ProceduralBoneMesh vib{};
     vib.fma_id = "FMA70756";
     vib.name = "Nasal_VestibuleVibrissae";
     vib.material = BoneMaterialKind::HairStrand;
     vib.hounsfield_units = 65.0f;
+    // Seal nostril-to-vestibule continuity in default portrait/macro renders (zero dark upward-looking leaks!)
+    if (!opt.include_mucosa_turbinates) emit_vestibule_mucosal_canopy(vib, false);
 
     if (vib_d > 0.04f) {
       const int n_per_nostril = std::clamp(static_cast<int>(std::lround(6.0f + 22.0f * vib_d)), 6, 28);

@@ -66,38 +66,62 @@ inline void add_draped_towel_shell(ApartmentMeshBuilder& mb, int nu, int nv,
   microprops::emit_two_sided_grid_ao(mb, w, h, pt, pb, ao_t, ao_b, mat_id, u_tag, false);
 }
 
-/// Sculpted Boston-round apothecary pump bottle with curved shoulder, paper label & metal pump.
+/// Sculpted Boston-round apothecary pump bottle with curved shoulder, optional optical clear glass
+/// shell revealing inner amber liquid soap & dip tube, minimalist paper label & metal pump.
 inline void add_apothecary_pump_bottle(ApartmentMeshBuilder& mb, float cx, float y0, float cz,
                                        float radius, float body_h, float nozzle_yaw_rad,
                                        uint8_t body_mat, float body_u,
-                                       uint8_t pump_mat, float pump_u, bool add_label = true) {
+                                       uint8_t pump_mat, float pump_u, bool add_label = true,
+                                       bool translucent_glass = false) {
   using namespace apartment_mat;
   const float r = std::max(0.018f, radius), h = std::max(0.095f, body_h), rn = r * 0.40f;
-  mb.add_elliptical_lathe_closed(
-      cx, cz,
-      {{y0, 0.0f, 0.0f}, {y0, r * 0.94f, r * 0.94f}, {y0 + 0.006f, r, r},
-       {y0 + h * 0.68f, r, r}, {y0 + h * 0.80f, r * 0.82f, r * 0.82f},
-       {y0 + h * 0.89f, rn * 1.12f, rn * 1.12f}, {y0 + h, rn, rn}, {y0 + h, 0.0f, 0.0f}},
-      20, body_mat, body_u, 240u);
-  if (add_label) {
-    const float rl = r + 0.0009f, yl0 = y0 + h * 0.21f, yl1 = y0 + h * 0.59f;
-    mb.add_vertical_frustum(cx, cz, yl0, yl1, rl, rl, 18, kWallPlasterFine, 0.95f, 245u);
-    mb.add_vertical_frustum(cx, cz, yl0 + (yl1 - yl0) * 0.66f, yl0 + (yl1 - yl0) * 0.72f,
-                            rl + 0.0004f, rl + 0.0004f, 16, kDarkAnodizedMetal, 0.28f, 232u);
+  if (translucent_glass) {
+    // Inner glowing amber/honey liquid soap volume (fills 72% of bottle with gentle capillary meniscus).
+    const float rlq = r * 0.82f;
+    const float y_l0 = y0 + 0.008f;
+    const float y_l1 = y0 + h * 0.64f;
+    mb.add_elliptical_lathe_closed(
+        cx, cz,
+        {{y_l0, 0.0f, 0.0f}, {y_l0, rlq * 0.94f, rlq * 0.94f}, {y_l0 + 0.005f, rlq, rlq},
+         {y_l1, rlq, rlq}, {y_l1 + 0.0025f, rlq * 0.96f, rlq * 0.96f},
+         {y_l1 - 0.0010f, rlq * 0.45f, rlq * 0.45f}, {y_l1 - 0.0015f, 0.0f, 0.0f}},
+        20, kTurnedOakWood, 0.36f, 240u);
+    // Visible vertical translucent pump dip-tube descending through the glass body to the base.
+    mb.add_vertical_frustum(cx, cz, y0 + 0.010f, y0 + h, 0.0024f, 0.0024f, 8, kGlazedPorcelain, 0.90f, 242u);
+    // Thick-walled optical clear glass Boston-round bottle (`kClearArchGlass`).
+    mb.add_elliptical_lathe_closed(
+        cx, cz,
+        {{y0, 0.0f, 0.0f}, {y0, r * 0.94f, r * 0.94f}, {y0 + 0.007f, r, r},
+         {y0 + h * 0.68f, r, r}, {y0 + h * 0.80f, r * 0.82f, r * 0.82f},
+         {y0 + h * 0.89f, rn * 1.12f, rn * 1.12f}, {y0 + h, rn, rn}, {y0 + h, 0.0f, 0.0f}},
+        24, kClearArchGlass, 0.50f, 248u);
+  } else {
+    mb.add_elliptical_lathe_closed(
+        cx, cz,
+        {{y0, 0.0f, 0.0f}, {y0, r * 0.94f, r * 0.94f}, {y0 + 0.006f, r, r},
+         {y0 + h * 0.68f, r, r}, {y0 + h * 0.80f, r * 0.82f, r * 0.82f},
+         {y0 + h * 0.89f, rn * 1.12f, rn * 1.12f}, {y0 + h, rn, rn}, {y0 + h, 0.0f, 0.0f}},
+        22, body_mat, body_u, 240u);
   }
-  const float yc0 = y0 + h - 0.003f, yc1 = y0 + h + 0.013f, y_top = yc1 + 0.025f;
+  if (add_label) {
+    const float rl = r + 0.0009f, yl0 = y0 + h * 0.22f, yl1 = y0 + h * 0.56f;
+    mb.add_vertical_frustum(cx, cz, yl0, yl1, rl, rl, 20, kWallPlasterFine, 0.95f, 245u);
+    mb.add_vertical_frustum(cx, cz, yl0 + (yl1 - yl0) * 0.66f, yl0 + (yl1 - yl0) * 0.72f,
+                            rl + 0.0004f, rl + 0.0004f, 18, kDarkAnodizedMetal, 0.28f, 232u);
+  }
+  const float yc0 = y0 + h - 0.003f, yc1 = y0 + h + 0.014f, y_top = yc1 + 0.026f;
   mb.add_elliptical_lathe_closed(
       cx, cz,
-      {{yc0, 0.0f, 0.0f}, {yc0, rn * 1.18f, rn * 1.18f}, {yc1, rn * 1.15f, rn * 1.15f},
+      {{yc0, 0.0f, 0.0f}, {yc0, rn * 1.20f, rn * 1.20f}, {yc1, rn * 1.16f, rn * 1.16f},
        {yc1 + 0.003f, rn * 0.78f, rn * 0.78f}, {yc1 + 0.003f, 0.0f, 0.0f}},
-      16, pump_mat, pump_u, 244u);
+      18, pump_mat, pump_u, 244u);
   mb.add_vertical_frustum(cx, cz, yc1, y_top - 0.004f, rn * 0.42f, rn * 0.40f, 12, pump_mat, pump_u, 244u);
-  mb.add_vertical_frustum(cx, cz, y_top - 0.006f, y_top + 0.005f, rn * 0.85f, rn * 0.80f, 14, pump_mat, pump_u, 246u);
+  mb.add_vertical_frustum(cx, cz, y_top - 0.006f, y_top + 0.005f, rn * 0.88f, rn * 0.82f, 14, pump_mat, pump_u, 246u);
   const float nx = std::cos(nozzle_yaw_rad), nz = std::sin(nozzle_yaw_rad);
   mb.add_tapered_tube_path(
       {{cx + nx * (rn * 0.40f), y_top, cz + nz * (rn * 0.40f)},
-       {cx + nx * (r * 0.85f), y_top - 0.001f, cz + nz * (r * 0.85f)},
-       {cx + nx * (r * 1.18f), y_top - 0.008f, cz + nz * (r * 1.18f)}},
+       {cx + nx * (r * 0.86f), y_top - 0.001f, cz + nz * (r * 0.86f)},
+       {cx + nx * (r * 1.22f), y_top - 0.009f, cz + nz * (r * 1.22f)}},
       {0.0042f, 0.0036f, 0.0028f}, 8, pump_mat, pump_u, 244u);
 }
 
@@ -217,7 +241,9 @@ inline void append_kitchen_oven_and_dish_towel(ApartmentMeshBuilder& mb) {
   mb.add_tube_path({{9.216f, 0.64f, 1.84f}, {9.174f, 0.64f, 1.84f}, {9.174f, 0.64f, 2.32f}, {9.216f, 0.64f, 2.32f}},
                    0.0105f, 10, kBrushedChromeBrass, 0.74f, 246u);
   for (float kz : {1.92f, 2.04f, 2.24f}) {
-    mb.add_tube_path({{9.216f, 0.73f, kz}, {9.190f, 0.73f, kz}}, 0.014f, 10, kBrushedChromeBrass, 0.74f, 244u);
+    mb.add_oval_ring_oriented({9.214f, 0.73f, kz}, {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                              0.0f, -0.003f, 0.004f, 0.0195f, 0.0195f, 0.0155f, 0.0155f, 16, kBrushedChromeBrass, 0.76f);
+    mb.add_tube_path({{9.216f, 0.73f, kz}, {9.188f, 0.73f, kz}}, 0.014f, 12, kBrushedChromeBrass, 0.76f, 244u);
   }
 
   // Soft folded textured linen kitchen dish towel cleanly draped over handle (`z=1.95..2.19`).
@@ -226,8 +252,8 @@ inline void append_kitchen_oven_and_dish_towel(ApartmentMeshBuilder& mb) {
     const float z_mid = 0.5f * (tz0 + tz1), half_w = 0.5f * (tz1 - tz0);
     const float dist_top = std::fabs(v - 0.48f) / 0.52f;
     const float z = z_mid + (u - 0.5f) * 2.0f * half_w * (0.94f + 0.08f * dist_top);
-    const float wave = 0.0048f * std::sin(u * 3.0f * kPi + 0.35f) * std::sin(dist_top * kPi);
-    const float scallop = 0.0045f * std::sin(u * 2.0f * kPi + 0.5f) * dist_top;
+    const float wave = 0.0056f * std::sin(u * 3.0f * kPi + 0.35f) * std::sin(dist_top * kPi);
+    const float scallop = 0.0048f * std::sin(u * 2.0f * kPi + 0.5f) * dist_top;
     if (v < 0.38f) {
       const float s = v / 0.38f;
       return {(x_bar + r_wrap) + 0.0016f * std::sin(u * 3.0f * kPi) * (1.0f - s),
@@ -242,12 +268,15 @@ inline void append_kitchen_oven_and_dish_towel(ApartmentMeshBuilder& mb) {
     return {(x_bar - r_wrap) - 0.0075f * std::sin(s * kHalfPi) - wave + x_shift,
             y_bar - (0.328f + scallop) * s, z};
   };
-  add_draped_towel_shell(mb, 14, 24, [=](float u, float v) -> std::pair<F3, float> {
+  add_draped_towel_shell(mb, 18, 28, [=](float u, float v) -> std::pair<F3, float> {
     return {eval_dish_towel(u, v, 0.0f), (v > 0.58f) ? 0.0085f : 0.0080f};
   }, kLinenFabric, 0.80f, 240u);
-  // Woven sage-linen decorative border band near lower front hem.
-  add_draped_towel_shell(mb, 12, 4, [=](float u, float v) -> std::pair<F3, float> {
-    return {eval_dish_towel(u, 0.86f + 0.07f * v, -0.0020f), 0.0046f};
+  // Twin woven sage-linen Nordic decorative border stripes near lower front hem.
+  add_draped_towel_shell(mb, 14, 4, [=](float u, float v) -> std::pair<F3, float> {
+    return {eval_dish_towel(u, 0.84f + 0.045f * v, -0.0020f), 0.0046f};
+  }, kWovenRugTowel, 0.28f, 236u);
+  add_draped_towel_shell(mb, 14, 4, [=](float u, float v) -> std::pair<F3, float> {
+    return {eval_dish_towel(u, 0.91f + 0.028f * v, -0.0020f), 0.0046f};
   }, kWovenRugTowel, 0.28f, 236u);
 }
 
@@ -358,6 +387,131 @@ inline void append_kitchen_countertop_culinary_props(ApartmentMeshBuilder& mb) {
   };
   add_turned_mill(9.74f, 1.55f, 0.184f, 0.22f);
   add_turned_mill(9.73f, 1.45f, 0.158f, 0.74f);
+
+  // A9. Sculptural Scandinavian Electric Gooseneck Pour-Over Kettle (`7.64, cy, 0.54`, clear of fridge/sink/soap).
+  {
+    const float kx = 7.64f, kz = 0.54f;
+    // Matte-charcoal cordless circular power base with subtle warm indicator LED bead.
+    mb.add_elliptical_lathe_closed(
+        kx, kz,
+        {{cy, 0.0f, 0.0f}, {cy, 0.076f, 0.076f}, {cy + 0.016f, 0.078f, 0.078f},
+         {cy + 0.020f, 0.072f, 0.072f}, {cy + 0.020f, 0.0f, 0.0f}},
+        24, kDarkAnodizedMetal, 0.26f, 226u);
+    mb.add_ellipsoid({kx, cy + 0.012f, kz + 0.076f}, 0.0042f, 0.0032f, 0.0032f,
+                     5, 8, kWarmPracticalLamp, 0.88f, 255u);
+    // Brushed-stainless base skirt collar + tapered matte-charcoal kettle body + stepped domed lid.
+    mb.add_elliptical_lathe_closed(
+        kx, kz,
+        {{cy + 0.020f, 0.0f, 0.0f}, {cy + 0.020f, 0.071f, 0.071f}, {cy + 0.036f, 0.074f, 0.074f},
+         {cy + 0.036f, 0.0f, 0.0f}},
+        24, kBrushedChromeBrass, 0.62f, 240u);
+    mb.add_elliptical_lathe_closed(
+        kx, kz,
+        {{cy + 0.035f, 0.0f, 0.0f}, {cy + 0.035f, 0.074f, 0.074f}, {cy + 0.115f, 0.066f, 0.066f},
+         {cy + 0.172f, 0.056f, 0.056f}, {cy + 0.180f, 0.059f, 0.059f}, {cy + 0.184f, 0.054f, 0.054f},
+         {cy + 0.184f, 0.0f, 0.0f}},
+        26, kDarkAnodizedMetal, 0.28f, 236u);
+    // Lid rim bezel + brushed-brass dial ring + turned oiled-oak lid finial knob.
+    mb.add_elliptical_lathe_closed(
+        kx, kz,
+        {{cy + 0.182f, 0.0f, 0.0f}, {cy + 0.182f, 0.053f, 0.053f}, {cy + 0.194f, 0.044f, 0.044f},
+         {cy + 0.200f, 0.020f, 0.020f}, {cy + 0.200f, 0.0f, 0.0f}},
+        22, kBrushedChromeBrass, 0.62f, 244u);
+    mb.add_elliptical_lathe_closed(
+        kx, kz,
+        {{cy + 0.199f, 0.0f, 0.0f}, {cy + 0.199f, 0.011f, 0.011f}, {cy + 0.214f, 0.016f, 0.016f},
+         {cy + 0.222f, 0.014f, 0.014f}, {cy + 0.225f, 0.008f, 0.008f}, {cy + 0.225f, 0.0f, 0.0f}},
+        16, kTurnedOakWood, 0.36f, 240u);
+    // S-curved brushed-stainless gooseneck pouring spout pointing cleanly SE toward sink (`dx=+0.82, dz=+0.57`).
+    const float sx_d = 0.82f, sz_d = 0.57f;
+    mb.add_tapered_tube_path(
+        {{kx + sx_d * 0.066f, cy + 0.046f, kz + sz_d * 0.066f},
+         {kx + sx_d * 0.108f, cy + 0.064f, kz + sz_d * 0.108f},
+         {kx + sx_d * 0.122f, cy + 0.128f, kz + sz_d * 0.122f},
+         {kx + sx_d * 0.132f, cy + 0.184f, kz + sz_d * 0.132f},
+         {kx + sx_d * 0.156f, cy + 0.196f, kz + sz_d * 0.156f}},
+        {0.0105f, 0.0082f, 0.0068f, 0.0060f, 0.0054f},
+        12, kBrushedChromeBrass, 0.78f, 246u);
+    // Counterbalanced ergonomic turned-oak handle on rear side (`-sx_d, -sz_d`, strictly inside counter!).
+    mb.add_tapered_tube_path(
+        {{kx - sx_d * 0.058f, cy + 0.160f, kz - sz_d * 0.058f},
+         {kx - sx_d * 0.112f, cy + 0.156f, kz - sz_d * 0.112f},
+         {kx - sx_d * 0.122f, cy + 0.104f, kz - sz_d * 0.122f},
+         {kx - sx_d * 0.106f, cy + 0.056f, kz - sz_d * 0.106f},
+         {kx - sx_d * 0.072f, cy + 0.052f, kz - sz_d * 0.072f}},
+        {0.0072f, 0.0095f, 0.0105f, 0.0088f, 0.0072f},
+        10, kTurnedOakWood, 0.36f, 238u);
+  }
+
+  // A10. Lived-In Prep Details on Oak Cutting Board (`y = cy + 0.022`, strictly inside `8.66..8.96, 0.36..0.60`):
+  //      Forged brushed-stainless chef's knife + crusty halved sourdough loaf + fresh citrus halves.
+  {
+    const float by = cy + 0.022f;
+    const float ka = 0.52f, ck = std::cos(ka), sk = std::sin(ka);
+    const F3 kr{ck, 0.0f, -sk}, kf{sk, 0.0f, ck}, ku{0.0f, 1.0f, 0.0f};
+    const F3 ko{8.82f, by + 0.004f, 0.45f};
+    // Walnut/oak riveted handle + brushed-steel bolster + tapered flat stainless chef's blade.
+    mb.add_oriented_box(ko, kr, ku, kf, -0.105f, -0.004f, -0.0105f, -0.012f, 0.0085f, 0.0105f, kTurnedOakWood, 0.24f, 236u);
+    mb.add_oriented_box(ko, kr, ku, kf, -0.012f, -0.004f, -0.0120f, 0.004f, 0.0085f, 0.0120f, kBrushedChromeBrass, 0.78f, 244u);
+    mb.add_oriented_box(ko, kr, ku, kf, 0.004f, -0.002f, -0.0145f, 0.088f, 0.0025f, 0.0105f, kBrushedChromeBrass, 0.80f, 248u);
+    mb.add_oriented_box(ko, kr, ku, kf, 0.088f, -0.002f, -0.0095f, 0.120f, 0.0022f, 0.0045f, kBrushedChromeBrass, 0.80f, 248u);
+    // Warm crusty artisan sourdough half-boule + two cut slices resting beside knife.
+    mb.add_ellipsoid({8.73f, by + 0.022f, 0.525f}, 0.056f, 0.032f, 0.044f, 7, 14, kTurnedOakWood, 0.34f, 236u);
+    mb.add_rounded_box(8.785f, by, 0.495f, 8.802f, by + 0.046f, 0.558f, 0.006f, 0.0025f, 2, kLinenFabric, 0.76f, 242u);
+    // Two fresh sculpted citrus halves resting near front-left edge of board.
+    mb.add_ellipsoid({8.72f, by + 0.014f, 0.405f}, 0.024f, 0.015f, 0.024f, 6, 12, kTerracottaPot, 0.58f, 242u);
+    mb.add_ellipsoid({8.765f, by + 0.013f, 0.395f}, 0.022f, 0.014f, 0.022f, 6, 12, kTerracottaPot, 0.58f, 242u);
+  }
+
+  // A11. Enriched Porcelain Fruit Bowl (`9.54, 0.50`): additional orchard fruit + woody stems & fresh leaves.
+  {
+    mb.add_ellipsoid({9.585f, cy + 0.065f, 0.455f}, 0.031f, 0.030f, 0.031f, 8, 14, kTerracottaPot, 0.56f, 240u);
+    mb.add_ellipsoid({9.485f, cy + 0.068f, 0.535f}, 0.030f, 0.032f, 0.030f, 8, 14, kBotanicalLeaf, 0.64f, 242u);
+    for (const F3& st_b : std::array<F3, 3>{{{9.50f, cy + 0.098f, 0.47f}, {9.58f, cy + 0.098f, 0.52f}, {9.53f, cy + 0.100f, 0.55f}}}) {
+      mb.add_tapered_tube_path({st_b, {st_b[0] + 0.005f, st_b[1] + 0.018f, st_b[2] - 0.003f}},
+                               {0.0024f, 0.0018f}, 6, kTurnedOakWood, 0.22f, 224u);
+      botanical::add_cupped_organic_leaf(mb, {st_b[0] + 0.004f, st_b[1] + 0.015f, st_b[2] - 0.002f},
+                                         norm3({0.78f, 0.35f, -0.52f}), {0.0f, 1.0f, 0.0f},
+                                         0.026f, 0.015f, 0.005f, 0.14f, botanical::LeafBladeKind::OliveLance,
+                                         kBotanicalLeaf, 0.56f, 242u);
+    }
+  }
+
+  // A12. Espresso Bar Airtight Stoneware Coffee-Bean Canister (`9.70, 1.24`), Brushed-Steel Tamper (`9.68, 1.17`)
+  //      & Turned-Oak Pouring Collar + Chilled Water Meniscus on Glass Water Carafe (`9.52, 1.36`).
+  {
+    const float cx_c = 9.70f, cz_c = 1.24f;
+    mb.add_elliptical_lathe_closed(
+        cx_c, cz_c,
+        {{cy, 0.0f, 0.0f}, {cy, 0.043f, 0.043f}, {cy + 0.012f, 0.045f, 0.045f},
+         {cy + 0.132f, 0.045f, 0.045f}, {cy + 0.136f, 0.042f, 0.042f}, {cy + 0.136f, 0.0f, 0.0f}},
+        22, kGlazedPorcelain, 0.84f, 242u);
+    mb.add_elliptical_lathe_closed(
+        cx_c, cz_c,
+        {{cy + 0.134f, 0.0f, 0.0f}, {cy + 0.134f, 0.044f, 0.044f}, {cy + 0.150f, 0.044f, 0.044f},
+         {cy + 0.153f, 0.040f, 0.040f}, {cy + 0.153f, 0.0f, 0.0f}},
+        22, kTurnedOakWood, 0.44f, 240u);
+    // Weighted brushed-steel & oiled-oak espresso tamper beside espresso machine.
+    const float tx_t = 9.67f, tz_t = 1.17f;
+    mb.add_elliptical_lathe_closed(
+        tx_t, tz_t,
+        {{cy, 0.0f, 0.0f}, {cy, 0.023f, 0.023f}, {cy + 0.014f, 0.023f, 0.023f},
+         {cy + 0.022f, 0.013f, 0.013f}, {cy + 0.022f, 0.0f, 0.0f}},
+        18, kBrushedChromeBrass, 0.78f, 246u);
+    mb.add_elliptical_lathe_closed(
+        tx_t, tz_t,
+        {{cy + 0.021f, 0.0f, 0.0f}, {cy + 0.021f, 0.0115f, 0.0115f}, {cy + 0.044f, 0.0105f, 0.0105f},
+         {cy + 0.072f, 0.0175f, 0.0175f}, {cy + 0.084f, 0.0135f, 0.0135f}, {cy + 0.084f, 0.0f, 0.0f}},
+        18, kTurnedOakWood, 0.34f, 240u);
+    // Turned oiled-oak thermal neck collar & chilled water meniscus inside glass carafe (`9.52, 1.36`).
+    mb.add_oval_ring_oriented({9.52f, cy + 0.198f, 1.36f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                              0.0f, -0.011f, 0.011f, 0.0545f, 0.0545f, 0.0485f, 0.0485f, 22, kTurnedOakWood, 0.44f);
+    mb.add_elliptical_lathe_closed(
+        9.52f, 1.36f,
+        {{cy + 0.016f, 0.0f, 0.0f}, {cy + 0.016f, 0.0465f, 0.0465f}, {cy + 0.110f, 0.0465f, 0.0465f},
+         {cy + 0.145f, 0.0455f, 0.0455f}, {cy + 0.143f, 0.022f, 0.022f}, {cy + 0.143f, 0.0f, 0.0f}},
+        20, kClearArchGlass, 0.50f, 250u);
+  }
 }
 
 /// 4. Two Terracotta Windowsill Herb Pots (Basil & Rosemary), Brushed-Brass
@@ -365,12 +519,12 @@ inline void append_kitchen_countertop_culinary_props(ApartmentMeshBuilder& mb) {
 inline void append_kitchen_windowsill_herbs_and_polish(ApartmentMeshBuilder& mb) {
   using namespace apartment_mat;
 
-  // A6. Two terracotta windowsill herb pots perched cleanly on oak sill (y=1.060, z=0.152).
-  // Pot 1: Miniature sweet basil (x = 8.38, base strictly inside sill z=0.127..0.177).
+  // A6. Two terracotta windowsill herb pots with shallow saucers perched cleanly on oak sill (`y=1.060, z=0.152`).
+  // Pot 1: Miniature sweet basil (`x = 8.38`, base strictly inside sill `z = 0.127..0.177`).
   {
     const float hx = 8.38f, hz = 0.152f, golden = 2.3999632f;
     const float sy = botanical::append_planter_vessel_with_soil(
-        mb, hx, 1.060f, hz, 0.025f, 0.036f, 0.068f, kTerracottaPot, 0.54f, false);
+        mb, hx, 1.060f, hz, 0.025f, 0.036f, 0.068f, kTerracottaPot, 0.54f, true);
     for (int i = 0; i < 9; ++i) {
       const float az = static_cast<float>(i) * golden + 0.32f, ca = std::cos(az), sa = std::sin(az);
       const bool outer = (i >= 3);
@@ -396,7 +550,7 @@ inline void append_kitchen_windowsill_herbs_and_polish(ApartmentMeshBuilder& mb)
   {
     const float rx = 8.60f, rz = 0.152f, golden = 2.3999632f;
     const float sy = botanical::append_planter_vessel_with_soil(
-        mb, rx, 1.060f, rz, 0.025f, 0.035f, 0.064f, kTerracottaPot, 0.50f, false);
+        mb, rx, 1.060f, rz, 0.025f, 0.035f, 0.064f, kTerracottaPot, 0.50f, true);
     for (int st = 0; st < 7; ++st) {
       const float az = static_cast<float>(st) * golden + 0.55f, ca = std::cos(az), sa = std::sin(az);
       const float lean = (st < 2) ? 0.014f : (0.026f + 0.008f * static_cast<float>(st % 3));
@@ -458,42 +612,45 @@ inline void append_kitchen_windowsill_herbs_and_polish(ApartmentMeshBuilder& mb)
 // PART B: Bathroom Spa Craft (Shot 04 & Shot 07)
 // ============================================================================
 
-/// 5. Two Plump Rolled Waffle-Knit Cream/Linen Spa Towels with concentric spiral
-///    ends resting squarely on a folded linen pad atop the oiled-oak stool.
+/// 5. Three Plump Rolled Fluffy Cotton Terry Spa Towels (2 + 1 Luxury Pyramid)
+///    with concentric spiral ends resting squarely on a folded linen pad atop the oiled-oak stool.
 inline void append_bathroom_stool_rolled_towels(ApartmentMeshBuilder& mb,
                                                 float sx, float y_seat, float sz) {
   using namespace apartment_mat;
   const float yaw = 0.56f, cyw = std::cos(yaw), syw = std::sin(yaw);
   const F3 rx_s{cyw, 0.0f, syw}, uy_s{0.0f, 1.0f, 0.0f}, fz_s{-syw, 0.0f, cyw};
   mb.add_oriented_box({sx, y_seat, sz}, rx_s, uy_s, fz_s,
-                      -0.104f, 0.0f, -0.100f, 0.104f, 0.017f, 0.100f, kLinenFabric, 0.48f, 238u);
-  const F3 f0 = add3({sx, y_seat + 0.009f, sz}, add3(mul3(rx_s, -0.102f), mul3(fz_s, 0.098f)));
-  const F3 f1 = add3({sx, y_seat + 0.009f, sz}, add3(mul3(rx_s,  0.102f), mul3(fz_s, 0.098f)));
+                      -0.106f, 0.0f, -0.102f, 0.106f, 0.017f, 0.102f, kLinenFabric, 0.48f, 238u);
+  const F3 f0 = add3({sx, y_seat + 0.009f, sz}, add3(mul3(rx_s, -0.104f), mul3(fz_s, 0.100f)));
+  const F3 f1 = add3({sx, y_seat + 0.009f, sz}, add3(mul3(rx_s,  0.104f), mul3(fz_s, 0.100f)));
   mb.add_tube_path({f0, f1}, 0.009f, 10, kLinenFabric, 0.50f, 240u);
 
-  auto add_roll = [&](float lat_off, float len, float rh, float rv, float u_towel, float dyaw) {
+  auto add_roll = [&](float lat_off, float y_center, float len, float rh, float rv, float u_towel, float dyaw) {
     const float a = yaw + dyaw, ca = std::cos(a), sa = std::sin(a), hl = 0.5f * len;
     const F3 ax_u{ca, 0.0f, sa}, ax_f{0.0f, 1.0f, 0.0f}, ax_r{-sa, 0.0f, ca};
-    const F3 c{sx + (-syw) * lat_off, y_seat + 0.017f + rv, sz + cyw * lat_off};
+    const F3 c{sx + (-syw) * lat_off, y_center, sz + cyw * lat_off};
     const std::vector<F3> prof{
-        {-hl + 0.0055f, 0.0f, 0.0f}, {-hl + 0.0055f, rh * 0.24f, rv * 0.24f}, {-hl + 0.0012f, rh * 0.27f, rv * 0.27f},
-        {-hl + 0.0012f, rh * 0.52f, rv * 0.52f}, {-hl + 0.0050f, rh * 0.56f, rv * 0.56f}, {-hl + 0.0050f, rh * 0.68f, rv * 0.68f},
-        {-hl, rh * 0.72f, rv * 0.72f}, {-hl, rh * 0.92f, rv * 0.92f}, {-hl + 0.008f, rh, rv},
-        {-hl * 0.38f, rh * 1.02f, rv * 1.01f}, {0.0f, rh * 0.985f, rv * 0.985f}, {hl * 0.38f, rh * 1.02f, rv * 1.01f},
-        {hl - 0.008f, rh, rv}, {hl, rh * 0.92f, rv * 0.92f}, {hl, rh * 0.72f, rv * 0.72f},
-        {hl - 0.0050f, rh * 0.68f, rv * 0.68f}, {hl - 0.0050f, rh * 0.56f, rv * 0.56f}, {hl - 0.0012f, rh * 0.52f, rv * 0.52f},
-        {hl - 0.0012f, rh * 0.27f, rv * 0.27f}, {hl - 0.0055f, rh * 0.24f, rv * 0.24f}, {hl - 0.0055f, 0.0f, 0.0f},
+        {-hl + 0.0065f, 0.0f, 0.0f}, {-hl + 0.0065f, rh * 0.22f, rv * 0.22f}, {-hl + 0.0012f, rh * 0.26f, rv * 0.26f},
+        {-hl + 0.0012f, rh * 0.48f, rv * 0.48f}, {-hl + 0.0055f, rh * 0.52f, rv * 0.52f}, {-hl + 0.0055f, rh * 0.68f, rv * 0.68f},
+        {-hl, rh * 0.72f, rv * 0.72f}, {-hl, rh * 0.92f, rv * 0.92f}, {-hl + 0.009f, rh, rv},
+        {-hl * 0.42f, rh * 1.025f, rv * 1.015f}, {0.0f, rh * 0.980f, rv * 0.980f}, {hl * 0.42f, rh * 1.025f, rv * 1.015f},
+        {hl - 0.009f, rh, rv}, {hl, rh * 0.92f, rv * 0.92f}, {hl, rh * 0.72f, rv * 0.72f},
+        {hl - 0.0055f, rh * 0.68f, rv * 0.68f}, {hl - 0.0055f, rh * 0.52f, rv * 0.52f}, {hl - 0.0012f, rh * 0.48f, rv * 0.48f},
+        {hl - 0.0012f, rh * 0.26f, rv * 0.26f}, {hl - 0.0065f, rh * 0.22f, rv * 0.22f}, {hl - 0.0065f, 0.0f, 0.0f},
     };
-    mb.add_lathe_oriented(c, ax_r, ax_u, ax_f, prof, 24, kWovenRugTowel, u_towel, 244u);
+    mb.add_lathe_oriented(c, ax_r, ax_u, ax_f, prof, 26, kWovenRugTowel, u_towel, 244u);
     mb.add_oval_ring_oriented(c, ax_r, ax_u, ax_f, 0.0f, -0.011f, 0.011f,
-                              rh * 1.015f, rv * 1.015f, rh * 0.960f, rv * 0.960f, 22, kLinenFabric, 0.28f);
+                              rh * 1.018f, rv * 1.018f, rh * 0.960f, rv * 0.960f, 22, kLinenFabric, 0.28f);
   };
-  add_roll(-0.047f, 0.215f, 0.0425f, 0.0385f, 0.88f, -0.03f);
-  add_roll( 0.047f, 0.205f, 0.0405f, 0.0370f, 0.76f,  0.04f);
+  const float y_row0 = y_seat + 0.017f;
+  add_roll(-0.047f, y_row0 + 0.0385f, 0.215f, 0.0425f, 0.0385f, 0.88f, -0.03f);
+  add_roll( 0.047f, y_row0 + 0.0370f, 0.205f, 0.0405f, 0.0370f, 0.76f,  0.04f);
+  // Third eucalyptus-sage cotton terry spa towel nestled cleanly atop the twin base rolls.
+  add_roll( 0.000f, y_row0 + 0.0980f, 0.198f, 0.0395f, 0.0355f, 0.28f,  0.01f);
 }
 
 /// 6. Elevated Brushed-Brass Vanity Towel Ring with Organically Gathered Draped
-///    Hand Towel (x=8.98, 100% unobstructed) + Dark-Bronze Shower Mixer Accents.
+///    Hand Towel, Dark-Bronze Shower Mixer Accents & Upgraded Toilet-Paper Roll Micro-Details.
 inline void append_bathroom_towel_ring_and_mixer_accents(ApartmentMeshBuilder& mb) {
   using namespace apartment_mat;
   const float rx = 8.98f, y_mount = 1.18f, y_ring_c = 1.095f, z_ring = 4.626f;
@@ -509,7 +666,7 @@ inline void append_bathroom_towel_ring_and_mixer_accents(ApartmentMeshBuilder& m
     const float dist = std::fabs(v - 0.48f) / 0.52f;
     const float flare = 0.52f + 0.48f * microprops::smoothstep_mp(0.06f, 0.88f, dist);
     const float x = rx + (u - 0.5f) * 2.0f * (0.082f * flare);
-    const float pleat = (0.0068f * std::sin(u * 3.0f * kPi + 0.25f) + 0.0032f * std::cos(u * 5.0f * kPi - 0.4f)) *
+    const float pleat = (0.0072f * std::sin(u * 3.0f * kPi + 0.25f) + 0.0034f * std::cos(u * 5.0f * kPi - 0.4f)) *
                         microprops::smoothstep_mp(0.08f, 0.75f, dist);
     const float hem = 0.010f * (1.0f - 4.0f * (u - 0.5f) * (u - 0.5f)) * dist;
     if (v < 0.40f) {
@@ -523,11 +680,14 @@ inline void append_bathroom_towel_ring_and_mixer_accents(ApartmentMeshBuilder& m
     const float s = (v - 0.56f) / 0.44f;
     return {x, y_bar - (0.355f + hem) * s, (z_ring + r_wrap) + 0.009f * std::sin(s * kHalfPi) + pleat + z_shift};
   };
-  add_draped_towel_shell(mb, 14, 24, [=](float u, float v) -> std::pair<F3, float> {
+  add_draped_towel_shell(mb, 18, 28, [=](float u, float v) -> std::pair<F3, float> {
     return {eval_ring_towel(u, v, 0.0f), (v > 0.56f) ? 0.0092f : 0.0085f};
   }, kWovenRugTowel, 0.86f, 242u);
-  add_draped_towel_shell(mb, 12, 4, [=](float u, float v) -> std::pair<F3, float> {
-    return {eval_ring_towel(u, 0.86f + 0.065f * v, 0.0022f), 0.0046f};
+  add_draped_towel_shell(mb, 14, 4, [=](float u, float v) -> std::pair<F3, float> {
+    return {eval_ring_towel(u, 0.84f + 0.045f * v, 0.0022f), 0.0046f};
+  }, kWovenRugTowel, 0.28f, 238u);
+  add_draped_towel_shell(mb, 14, 4, [=](float u, float v) -> std::pair<F3, float> {
+    return {eval_ring_towel(u, 0.91f + 0.028f * v, 0.0022f), 0.0046f};
   }, kWovenRugTowel, 0.28f, 238u);
 
   // Dark-bronze shower mixer perimeter shadow bezel, knurled grip collars & paddle tabs.
@@ -538,25 +698,91 @@ inline void append_bathroom_towel_ring_and_mixer_accents(ApartmentMeshBuilder& m
                               0.0f, -0.013f, 0.013f, 0.0225f, 0.0225f, 0.0188f, 0.0188f, 16, kDarkAnodizedMetal, 0.28f);
     mb.add_box(9.774f, 1.074f, kz - 0.0045f, 9.792f, 1.091f, kz + 0.0045f, kDarkAnodizedMetal, 0.28f, 236u);
   }
+
+  // B9. Toilet-Paper Roll Micro-Detail Upgrade (`7.26, 0.68, 7.26`, strictly non-Z-fighting!):
+  //     Kraft cardboard inner core rings, concentric wound paper-ply relief rings, softly curving
+  //     2-ply hanging tissue sheet with perforation crease, chrome finial & spare-roll floor spindle.
+  {
+    const float tpx = 7.26f, tpy = 0.68f, tpz = 7.26f, fy = kApartmentFloorSurfaceY;
+    for (float sx_end : {-0.0528f, 0.0528f}) {
+      // Exposed brown kraft cardboard inner core tube lip on both roll ends.
+      mb.add_oval_ring_oriented({tpx + sx_end, tpy, tpz}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                                0.0f, -0.0014f, 0.0014f, 0.0225f, 0.0225f, 0.0185f, 0.0185f, 20, kTurnedOakWood, 0.26f);
+      // Four concentric wound tissue-paper ply step rings revealing layered paper roll depth.
+      for (float pr : {0.0285f, 0.0365f, 0.0445f, 0.0518f}) {
+        mb.add_oval_ring_oriented({tpx + sx_end, tpy, tpz}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                                  0.0f, -0.0009f, 0.0009f, pr, pr, pr - 0.0020f, pr - 0.0020f, 22, kLinenFabric, 0.94f);
+      }
+    }
+    // Crisp brushed-chrome spindle end-stop finial & circular wall rosette escutcheon.
+    mb.add_lathe_oriented({tpx + 0.064f, tpy, tpz}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                          {{0.0f, 0.0f, 0.0f}, {0.0f, 0.010f, 0.010f}, {0.012f, 0.0135f, 0.0135f},
+                           {0.017f, 0.010f, 0.010f}, {0.017f, 0.0f, 0.0f}},
+                          16, kBrushedChromeBrass, 0.84f, 248u);
+    mb.add_rounded_panel_z(tpx - 0.092f, tpy - 0.028f, 7.334f, tpx - 0.044f, tpy + 0.028f, 7.354f,
+                           0.020f, 0.003f, 3, kBrushedChromeBrass, 0.82f, 246u);
+    // Softly billowing 2-ply hanging tissue sheet (`2.6 mm` thickness, strictly `z <= 7.201` -> ZERO Z-fighting!).
+    add_draped_towel_shell(mb, 10, 14, [=](float u, float v) -> std::pair<F3, float> {
+      const float x = (tpx - 0.050f) + 0.100f * u;
+      const float y = (tpy - 0.168f) + 0.172f * v;
+      const float billow = 0.0055f * std::sin((1.0f - v) * kPi) + 0.0020f * std::sin(u * 2.0f * kPi) * (1.0f - v);
+      const float z = (tpz - 0.060f) - billow;
+      return {{x, y, z}, 0.0046f};
+    }, kLinenFabric, 0.94f, 246u);
+    // Subtle embossed horizontal tear-perforation crease across mid-sheet.
+    mb.add_box(tpx - 0.049f, tpy - 0.088f, tpz - 0.067f, tpx + 0.049f, tpy - 0.0855f, tpz - 0.063f,
+               kLinenFabric, 0.92f, 232u);
+
+    // Sleek brushed-chrome freestanding spare toilet-paper spindle (`7.35, fy, 7.22`, strictly `z > 7.12` outside walk zone!).
+    const float spx = 7.35f, spz = 7.22f;
+    mb.add_elliptical_lathe_closed(
+        spx, spz, {{fy, 0.0f, 0.0f}, {fy, 0.072f, 0.072f}, {fy + 0.012f, 0.070f, 0.070f},
+                   {fy + 0.016f, 0.062f, 0.062f}, {fy + 0.016f, 0.0f, 0.0f}},
+        20, kBrushedChromeBrass, 0.82f, 244u);
+    mb.add_vertical_frustum(spx, spz, fy + 0.014f, fy + 0.340f, 0.0085f, 0.0085f, 12, kBrushedChromeBrass, 0.84f, 248u);
+    mb.add_ellipsoid({spx, fy + 0.344f, spz}, 0.012f, 0.012f, 0.012f, 6, 10, kBrushedChromeBrass, 0.84f, 248u);
+    for (int sr = 0; sr < 2; ++sr) {
+      const float ry0 = fy + 0.020f + static_cast<float>(sr) * 0.106f;
+      mb.add_oval_ring_oriented({spx, ry0 + 0.052f, spz}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                                0.0f, -0.051f, 0.051f, 0.054f, 0.054f, 0.020f, 0.020f, 22, kLinenFabric, 0.94f);
+      mb.add_oval_ring_oriented({spx, ry0 + 0.052f, spz}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                                0.0f, -0.052f, 0.052f, 0.021f, 0.021f, 0.0175f, 0.0175f, 18, kTurnedOakWood, 0.26f);
+    }
+  }
 }
 
-/// 7. Refined Vanity Spa Accents: Oiled-oak amenity tray, amber apothecary
-///    hand-soap bottle with brushed-brass pump & glazed ceramic bud vase with
-///    delicate silver-dollar eucalyptus leaf sprigs.
+/// 7. Refined Vanity Spa Accents: Oiled-oak amenity tray, translucent optical glass
+///    hand-soap pump revealing golden liquid soap, stoneware cotton-pad jar & ceramic eucalyptus vase.
 inline void append_bathroom_vanity_spa_accents(ApartmentMeshBuilder& mb) {
   using namespace apartment_mat;
   const float vy = kBathroomSinkHeightM, yt = vy + 0.011f;
 
-  // Beveled oiled-oak amenity tray grounding soap & bud vase (`7.26..7.51, 4.71..5.07`).
+  // Beveled oiled-oak amenity tray grounding soap, cotton jar & bud vase (`7.26..7.51, 4.71..5.07`).
   mb.add_rounded_box(7.26f, vy, 4.71f, 7.51f, yt, 5.07f, 0.024f, 0.003f, 3, kTurnedOakWood, 0.42f, 236u);
   mb.add_box(7.278f, yt, 4.720f, 7.492f, yt + 0.006f, 4.732f, kTurnedOakWood, 0.46f, 238u);
   mb.add_box(7.278f, yt, 5.048f, 7.492f, yt + 0.006f, 5.060f, kTurnedOakWood, 0.46f, 238u);
   mb.add_box(7.268f, yt, 4.732f, 7.280f, yt + 0.006f, 5.048f, kTurnedOakWood, 0.46f, 238u);
   mb.add_box(7.490f, yt, 4.732f, 7.502f, yt + 0.006f, 5.048f, kTurnedOakWood, 0.46f, 238u);
 
-  // Amber apothecary hand-soap bottle with brushed-brass pump (`7.41, 4.79`).
+  // Translucent glass apothecary hand-soap pump bottle revealing golden liquid soap & dip tube (`7.41, 4.79`).
   add_apothecary_pump_bottle(mb, 7.41f, yt, 4.79f, 0.036f, 0.130f, 0.48f,
-                             kAccentCeramic, 0.12f, kBrushedChromeBrass, 0.24f, true);
+                             kClearArchGlass, 0.50f, kBrushedChromeBrass, 0.24f, true, true);
+
+  // Small glazed stoneware cotton-pad jar with recessed turned-oak lid (`7.32, yt, 4.82`, clear of soap & vase).
+  {
+    const float jx = 7.32f, jz = 4.82f;
+    mb.add_elliptical_lathe_closed(
+        jx, jz,
+        {{yt, 0.0f, 0.0f}, {yt, 0.028f, 0.028f}, {yt + 0.010f, 0.030f, 0.030f},
+         {yt + 0.072f, 0.030f, 0.030f}, {yt + 0.075f, 0.028f, 0.028f}, {yt + 0.075f, 0.0f, 0.0f}},
+        20, kGlazedPorcelain, 0.85f, 244u);
+    mb.add_elliptical_lathe_closed(
+        jx, jz,
+        {{yt + 0.073f, 0.0f, 0.0f}, {yt + 0.073f, 0.0295f, 0.0295f}, {yt + 0.085f, 0.0295f, 0.0295f},
+         {yt + 0.088f, 0.026f, 0.026f}, {yt + 0.088f, 0.0f, 0.0f}},
+        20, kTurnedOakWood, 0.46f, 242u);
+    mb.add_ellipsoid({jx, yt + 0.094f, jz}, 0.0085f, 0.0075f, 0.0085f, 5, 10, kBrushedChromeBrass, 0.24f, 246u);
+  }
 
   // Glazed ceramic bud vase & 4 arching silver-dollar eucalyptus leaf sprigs (`7.34, 4.98`).
   const float vx = 7.34f, vz = 4.98f;
@@ -594,42 +820,70 @@ inline void append_bathroom_vanity_spa_accents(ApartmentMeshBuilder& mb) {
   }
 }
 
-/// 8. Refined Stoneware Ceramic Toothbrush Tumbler, Two Sculpted Toothbrushes
-///    & Standing Toothpaste Tube (aligned with `ToothbrushSet` at 8.40, 4.82).
+/// 8. Refined Fluted Stoneware Ceramic Toothbrush Tumbler, Twin Multi-Tuft
+///    Toothbrushes & Crimped Standing Toothpaste Tube (aligned with `ToothbrushSet` at 8.40, 4.82).
 inline void append_bathroom_vanity_toothbrush_set(ApartmentMeshBuilder& mb) {
   using namespace apartment_mat;
   const float vy = kBathroomSinkHeightM, tx = 8.36f, tz = 4.82f;
+  // Raw terracotta foot collar + wheel-thrown fluted speckled stoneware tumbler.
   mb.add_elliptical_lathe_closed(
       tx, tz, {{vy, 0.0f, 0.0f}, {vy, 0.033f, 0.033f}, {vy + 0.015f, 0.0355f, 0.0355f}, {vy + 0.015f, 0.0f, 0.0f}},
-      20, kTerracottaPot, 0.54f, 234u);
+      24, kTerracottaPot, 0.54f, 234u);
   mb.add_elliptical_lathe_closed(
       tx, tz,
-      {{vy + 0.013f, 0.0f, 0.0f}, {vy + 0.013f, 0.0350f, 0.0350f}, {vy + 0.056f, 0.0375f, 0.0375f},
-       {vy + 0.098f, 0.0390f, 0.0390f}, {vy + 0.102f, 0.0365f, 0.0365f}, {vy + 0.099f, 0.0325f, 0.0325f},
+      {{vy + 0.013f, 0.0f, 0.0f}, {vy + 0.013f, 0.0350f, 0.0350f}, {vy + 0.036f, 0.0368f, 0.0368f},
+       {vy + 0.056f, 0.0378f, 0.0378f}, {vy + 0.078f, 0.0384f, 0.0384f}, {vy + 0.098f, 0.0392f, 0.0392f},
+       {vy + 0.103f, 0.0368f, 0.0368f}, {vy + 0.100f, 0.0325f, 0.0325f},
        {vy + 0.016f, 0.0295f, 0.0295f}, {vy + 0.016f, 0.0f, 0.0f}},
-      22, kGlazedPorcelain, 0.86f, 246u);
-  mb.add_tapered_tube_path({{tx - 0.011f, vy + 0.018f, tz + 0.002f}, {tx + 0.004f, vy + 0.105f, tz + 0.006f},
-                            {tx + 0.017f, vy + 0.178f, tz + 0.010f}},
-                           {0.0048f, 0.0042f, 0.0036f}, 8, kTurnedOakWood, 0.68f, 244u);
-  mb.add_rounded_box(tx + 0.012f, vy + 0.160f, tz + 0.005f, tx + 0.026f, vy + 0.186f, tz + 0.015f,
-                     0.003f, 0.0012f, 2, kGlazedPorcelain, 0.94f, 248u);
-  mb.add_tapered_tube_path({{tx + 0.010f, vy + 0.018f, tz - 0.004f}, {tx - 0.004f, vy + 0.100f, tz - 0.009f},
-                            {tx - 0.019f, vy + 0.168f, tz - 0.014f}},
-                           {0.0048f, 0.0042f, 0.0036f}, 8, kAccentCeramic, 0.56f, 244u);
-  mb.add_rounded_box(tx - 0.027f, vy + 0.150f, tz - 0.019f, tx - 0.013f, vy + 0.176f, tz - 0.009f,
-                     0.003f, 0.0012f, 2, kGlazedPorcelain, 0.94f, 248u);
+      26, kGlazedPorcelain, 0.85f, 246u);
+
+  // Toothbrush #1: Ergonomic bamboo handle + tapered neck + 6 sculpted ivory bristle tuft clusters.
+  mb.add_tapered_tube_path({{tx - 0.012f, vy + 0.018f, tz + 0.002f}, {tx + 0.004f, vy + 0.105f, tz + 0.006f},
+                            {tx + 0.016f, vy + 0.155f, tz + 0.009f}, {tx + 0.020f, vy + 0.184f, tz + 0.011f}},
+                           {0.0052f, 0.0044f, 0.0030f, 0.0042f}, 10, kTurnedOakWood, 0.68f, 244u);
+  for (int row = 0; row < 3; ++row) {
+    const float by_t = vy + 0.162f + static_cast<float>(row) * 0.0085f;
+    for (float dz_t : {-0.0028f, 0.0028f}) {
+      mb.add_rounded_box(tx + 0.020f, by_t - 0.0032f, tz + 0.010f + dz_t - 0.0022f,
+                         tx + 0.030f, by_t + 0.0032f, tz + 0.010f + dz_t + 0.0022f,
+                         0.0016f, 0.0008f, 2, kGlazedPorcelain, 0.96f, 248u);
+    }
+  }
+
+  // Toothbrush #2: Matte eucalyptus-sage handle + tapered neck + 6 sculpted white/mint bristle tufts.
+  mb.add_tapered_tube_path({{tx + 0.011f, vy + 0.018f, tz - 0.004f}, {tx - 0.004f, vy + 0.100f, tz - 0.009f},
+                            {tx - 0.016f, vy + 0.146f, tz - 0.013f}, {tx - 0.021f, vy + 0.174f, tz - 0.015f}},
+                           {0.0052f, 0.0044f, 0.0030f, 0.0042f}, 10, kAccentCeramic, 0.56f, 244u);
+  for (int row = 0; row < 3; ++row) {
+    const float by_t = vy + 0.152f + static_cast<float>(row) * 0.0085f;
+    for (float dz_t : {-0.0028f, 0.0028f}) {
+      mb.add_rounded_box(tx - 0.031f, by_t - 0.0032f, tz - 0.015f + dz_t - 0.0022f,
+                         tx - 0.021f, by_t + 0.0032f, tz - 0.015f + dz_t + 0.0022f,
+                         0.0016f, 0.0008f, 2, kGlazedPorcelain, 0.95f, 248u);
+    }
+  }
+
+  // Standing toothpaste tube: octagonal flip-top cap, smooth crimped tube body, graphic stripe & tail fold bar.
   const float px = tx + 0.095f, pz = tz - 0.015f;
-  mb.add_vertical_frustum(px, pz, vy, vy + 0.019f, 0.0135f, 0.0130f, 12, kGlazedPorcelain, 0.94f, 246u);
+  mb.add_vertical_frustum(px, pz, vy, vy + 0.019f, 0.0138f, 0.0132f, 8, kGlazedPorcelain, 0.94f, 246u);
   mb.add_elliptical_lathe_closed(
       px, pz,
-      {{vy + 0.018f, 0.0f, 0.0f}, {vy + 0.018f, 0.018f, 0.016f}, {vy + 0.072f, 0.021f, 0.012f},
-       {vy + 0.118f, 0.024f, 0.0065f}, {vy + 0.130f, 0.025f, 0.0032f}, {vy + 0.130f, 0.0f, 0.0f}},
-      16, kPebbledGymVinyl, 0.72f, 244u);
+      {{vy + 0.018f, 0.0f, 0.0f}, {vy + 0.018f, 0.0185f, 0.0165f}, {vy + 0.068f, 0.0215f, 0.0125f},
+       {vy + 0.118f, 0.0245f, 0.0065f}, {vy + 0.130f, 0.0255f, 0.0030f}, {vy + 0.130f, 0.0f, 0.0f}},
+      18, kGlazedPorcelain, 0.92f, 246u);
+  // Contrasting sage-slate toothpaste label band & flattened metallic top crimp-seal lip.
+  mb.add_elliptical_lathe_closed(
+      px, pz,
+      {{vy + 0.048f, 0.0f, 0.0f}, {vy + 0.048f, 0.0212f, 0.0148f},
+       {vy + 0.088f, 0.0230f, 0.0110f}, {vy + 0.088f, 0.0f, 0.0f}},
+      18, kPebbledGymVinyl, 0.18f, 242u);
+  mb.add_rounded_box(px - 0.026f, vy + 0.128f, pz - 0.0036f, px + 0.026f, vy + 0.135f, pz + 0.0036f,
+                     0.0018f, 0.0008f, 2, kBrushedChromeBrass, 0.72f, 244u);
 }
 
 /// 9. Shower Micro-Details: Sleek Brushed-Chrome Corner Shower Caddy / Shelf Lip
-///    with Amber & Frosted Shampoo/Conditioner Pump Bottles + Teak Soap Dish,
-///    Architectural Brushed-Chrome Glass Door Hinges/Clamps & Vertical Water-Seal Strip.
+///    with Translucent Glass & Amber Pump Bottles, Natural Loofah & Teak Soap Dish,
+///    Chrome Fixture Wall Escutcheons, Rainhead Nozzle Face, Door Hinges & Water-Seal Strip.
 inline void append_bathroom_shower_caddy_and_seals(ApartmentMeshBuilder& mb) {
   using namespace apartment_mat;
 
@@ -645,13 +899,36 @@ inline void append_bathroom_shower_caddy_and_seals(ApartmentMeshBuilder& mb) {
   for (const F2& p : std::array<F2, 4>{{{9.815f, 7.124f}, {9.566f, 7.124f}, {9.566f, 7.225f}, {9.566f, 7.322f}}}) {
     mb.add_vertical_frustum(p[0], p[1], 1.256f, y_rail + 0.004f, 0.0048f, 0.0044f, 10, kBrushedChromeBrass, 0.84f, 246u);
   }
-  add_apothecary_pump_bottle(mb, 9.615f, 1.270f, 7.215f, 0.027f, 0.168f, -2.35f, kAccentCeramic, 0.12f, kBrushedChromeBrass, 0.82f, true);
-  add_apothecary_pump_bottle(mb, 9.705f, 1.270f, 7.255f, 0.027f, 0.156f, -2.55f, kAccentCeramic, 0.12f, kBrushedChromeBrass, 0.82f, true);
-  add_apothecary_pump_bottle(mb, 9.785f, 1.270f, 7.195f, 0.025f, 0.144f, -2.85f, kGlazedPorcelain, 0.90f, kBrushedChromeBrass, 0.82f, true);
+  add_apothecary_pump_bottle(mb, 9.615f, 1.270f, 7.215f, 0.027f, 0.168f, -2.35f, kClearArchGlass, 0.50f, kBrushedChromeBrass, 0.82f, true, true);
+  add_apothecary_pump_bottle(mb, 9.705f, 1.270f, 7.255f, 0.027f, 0.156f, -2.55f, kAccentCeramic, 0.12f, kBrushedChromeBrass, 0.82f, true, false);
+  add_apothecary_pump_bottle(mb, 9.785f, 1.270f, 7.195f, 0.025f, 0.144f, -2.85f, kGlazedPorcelain, 0.88f, kBrushedChromeBrass, 0.82f, true, false);
   mb.add_rounded_box(9.592f, 1.270f, 7.132f, 9.668f, 1.278f, 7.174f, 0.006f, 0.002f, 2, kTurnedOakWood, 0.34f, 234u);
   mb.add_rounded_box(9.600f, 1.278f, 7.138f, 9.660f, 1.298f, 7.168f, 0.009f, 0.004f, 3, kLinenFabric, 0.86f, 244u);
+  // Natural woven bath loofah resting beside the teak soap dish on shower shelf.
+  mb.add_ellipsoid({9.725f, 1.292f, 7.152f}, 0.032f, 0.022f, 0.024f, 7, 12, kWovenRugTowel, 0.54f, 236u);
 
-  // B8. Brushed-chrome glass door hinges (y=0.38, 1.78), curb clamps & vertical water-seal strip.
+  // B8. Crisp brushed-chrome shower wall escutcheons & overhead rainhead micro-nozzle face disc!
+  mb.add_lathe_oriented({9.852f, 2.21f, 6.86f}, {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.032f, 0.032f}, {0.010f, 0.030f, 0.030f},
+                         {0.014f, 0.018f, 0.018f}, {0.014f, 0.0f, 0.0f}},
+                        18, kBrushedChromeBrass, 0.84f, 248u);
+  for (float sy_m : {1.26f, 1.90f}) {
+    mb.add_lathe_oriented({9.852f, sy_m, 6.58f}, {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+                          {{0.0f, 0.0f, 0.0f}, {0.0f, 0.024f, 0.024f}, {0.008f, 0.022f, 0.022f},
+                           {0.012f, 0.014f, 0.014f}, {0.012f, 0.0f, 0.0f}},
+                          16, kBrushedChromeBrass, 0.82f, 246u);
+  }
+  // Underside rain showerhead nozzle plate + 3 concentric micro-jet rings (`9.32, 2.148, 6.86`).
+  mb.add_oval_ring_oriented({9.32f, kShowerRainHeadHeightM - 0.001f, 6.86f},
+                            {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                            0.0f, -0.0025f, 0.0025f, 0.136f, 0.136f, 0.124f, 0.124f, 26, kBrushedChromeBrass, 0.84f);
+  for (float nr : {0.042f, 0.078f, 0.110f}) {
+    mb.add_oval_ring_oriented({9.32f, kShowerRainHeadHeightM - 0.002f, 6.86f},
+                              {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                              0.0f, -0.0018f, 0.0018f, nr, nr, nr - 0.0035f, nr - 0.0035f, 20, kDarkAnodizedMetal, 0.28f);
+  }
+
+  // B9. Brushed-chrome glass door hinges (`y=0.38, 1.78`), curb clamps & vertical water-seal strip.
   for (float hy : {0.38f, 1.78f}) {
     mb.add_rounded_box(8.724f, hy - 0.044f, 7.338f, 8.788f, hy + 0.044f, 7.352f, 0.005f, 0.002f, 2, kBrushedChromeBrass, 0.82f, 244u);
     mb.add_vertical_frustum(8.756f, 7.332f, hy - 0.040f, hy + 0.040f, 0.011f, 0.011f, 14, kBrushedChromeBrass, 0.84f, 248u);

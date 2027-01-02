@@ -224,9 +224,14 @@ function togglePathologyLayer(id) {
 
 function getPathologyImpact() {
   const isFemale = state.sexMorph < 0.5;
-  const age = state.ageYears;
-  const ageTDrop = Math.max(0, Math.min(1.2, (age - 30) / 55)) * (isFemale ? 2.1 : 1.35);
-  let bmdT = 0.35 - ageTDrop;
+  const age = Number.isFinite(state.ageYears) ? state.ageYears : 23.0;
+  const ageClamped = Math.max(18.0, Math.min(95.0, age));
+  const preMenoDrop = Math.max(0.0, Math.min(1.0, (ageClamped - 30.0) / 60.0)) * (isFemale ? 1.55 : 1.75);
+  const postMenoDrop = isFemale ? Math.max(0.0, Math.min(1.0, (ageClamped - 48.0) / 42.0)) * 1.55 : 0.0;
+  const sysOsteo = (state.conditionsSev && state.conditionsSev.osteo) ? state.conditionsSev.osteo : 0.0;
+  const sysMbd = (state.conditionsSev && state.conditionsSev.ckdmbd) ? state.conditionsSev.ckdmbd : 0.0;
+  const col1a1 = (state.gwasSnps && state.gwasSnps.col1a1) ? state.gwasSnps.col1a1 : 0;
+  let bmdT = (isFemale ? 0.35 : 0.45) - preMenoDrop - postMenoDrop - (sysOsteo > 0 ? (0.8 + 1.4 * sysOsteo) : 0.0) - 0.85 * sysMbd - 0.22 * col1a1;
   let l5Str = 1.0, femStr = 1.0, tibStr = 1.0, spinalRom = 1.0, hipKneeRom = 1.0, biteFac = 1.0;
   let mirels = 0, icdasStage = 0, incPerM = 0.0, prevPct = 0.0;
   let plaqueIdx = 0.0, calcGrade = 0, perioMm = 0.0, hallerIdx = 2.52, hvDeg = 9.0, hasCong = false;
@@ -327,13 +332,27 @@ function getPathologyImpact() {
     }
   }
 
+  bmdT = Math.max(-5.2, Math.min(2.0, bmdT));
+  const clampedL5Str = Math.max(0.22, l5Str);
+  const clampedFemStr = Math.max(0.20, femStr);
+  const clampedTibStr = Math.max(0.22, tibStr);
+  const bmdGcm2 = Math.max(0.38, Math.min(1.35, (isFemale ? 0.99 : 1.05) + bmdT * 0.12));
+  const bmdClass = bmdT <= -2.5 ? "Osteoporosis" : (bmdT <= -1.0 ? "Osteopenia" : "Normal");
+  const corticalThicknessMm = Math.max(1.35, ((isFemale ? 5.0 : 5.6) + bmdT * 0.72) * Math.sqrt(Math.max(0.25, clampedFemStr)));
+  const ageRiskExp = Math.exp(0.042 * Math.max(0.0, ageClamped - 38.0));
+  const bmdRiskMult = Math.exp(Math.max(0.0, -bmdT) * 0.42);
+  const pathoRiskBoost = (mirels >= 9 ? 42.0 : (mirels >= 7 ? 22.0 : 0.0)) + Math.max(0.0, (1.0 - Math.min(clampedFemStr, clampedL5Str)) * 28.0);
+  const fractureRisk10yPct = Math.max(0.8, Math.min(88.0, (isFemale ? 1.25 : 0.88) * ageRiskExp * bmdRiskMult + pathoRiskBoost));
+  const kyphosisDeg = Math.min(82.0, 26.0 + Math.max(0.0, ageClamped - 35.0) * (isFemale ? 0.48 : 0.34) + (state.activePathos.has(4) ? 14.0 * state.activePathos.get(4).sev : 0.0));
+
   const focusKind = state.pathoKind;
   const focusCfg = state.activePathos.get(focusKind);
   const sev = focusCfg ? focusCfg.sev : (state.activePathos.size > 0 ? 0.85 : 0.0);
   const meta = PATHO_CATALOG[focusKind] || PATHO_CATALOG[0];
   return {
     kind: focusKind, sev, activeCount: state.activePathos.size,
-    bmdT, l5Str: Math.max(0.22, l5Str), femStr: Math.max(0.20, femStr), tibStr: Math.max(0.22, tibStr),
+    bmdT, bmdGcm2, bmdClass, corticalThicknessMm, fractureRisk10yPct, kyphosisDeg,
+    l5Str: clampedL5Str, femStr: clampedFemStr, tibStr: clampedTibStr,
     spinalRom: Math.max(0.14, spinalRom), hipKneeRom: Math.max(0.36, hipKneeRom), biteFac: Math.max(0.32, biteFac),
     mirels, icdasStage, incPerM, prevPct, worldCases: 5.96e9 * (prevPct * 0.01),
     plaqueIdx, calcGrade, perioMm, hallerIdx, hvDeg, hasCong,
@@ -793,9 +812,7 @@ function getPathologyOverlays(m) {
   return ovs;
 }
 
-function renderPathologyTab() {
-  const el = document.getElementById("tab-patho");
-  const imp = getPathologyImpact();
+function buildPathologyTelemetryHtml(imp) {
   const isMale = state.sexMorph >= 0.5;
   const ageBmd = 1.0 - (isMale ? 0.42 : 0.56) * Math.max(0, Math.min(1.1, (state.ageYears - 32)/58));
   const femLim = Math.max(55, (isMale ? 7200 : 5900) * (state.heightM/1.70) * ageBmd * imp.femStr / 9.80665);
@@ -803,6 +820,41 @@ function renderPathologyTab() {
   const l5Lim = Math.max(85, (isMale ? 7400 : 6100) * (state.heightM/1.70) * ageBmd * imp.l5Str / 9.80665);
   const mirelsCol = imp.mirels >= 9 ? "var(--red)" : (imp.mirels >= 7 ? "var(--amber)" : "var(--green)");
   const tScoreCol = imp.bmdT <= -2.5 ? "var(--red)" : (imp.bmdT <= -1.0 ? "var(--amber)" : "var(--green)");
+  const riskCol = imp.fractureRisk10yPct >= 20 ? "var(--red)" : (imp.fractureRisk10yPct >= 10 ? "var(--amber)" : "var(--green)");
+  const alertHtml = imp.mirels >= 9
+    ? `<div class="alert-box"><b>PATHOLOGIC FRACTURE DANGER (Mirels ${imp.mirels}/12):</b> Cortical destruction slashes bone load tolerance to <b>${Math.min(femLim, tibLim).toFixed(0)} kgf</b>. Prophylactic surgical fixation clinically indicated.</div>`
+    : (imp.bmdT <= -2.5
+      ? `<div class="alert-box" style="border-color:var(--amber);color:#ffe0a8"><b>WHO OSTEOPOROSIS (${imp.bmdT.toFixed(1)} T-Score, ${Math.round(state.ageYears)}y):</b> 10-yr fracture risk <b>${imp.fractureRisk10yPct.toFixed(1)}%</b> &middot; Femoral cortex <b>${imp.corticalThicknessMm.toFixed(1)} mm</b>.</div>`
+      : "");
+  const kvHtml = `
+    <div class="kv"><span>ICD-11 / WHO BMD</span><strong style="color:${tScoreCol}">${imp.meta.icd11} &middot; ${(imp.bmdT >= 0 ? "+" : "") + imp.bmdT.toFixed(1)} (${imp.bmdClass})</strong></div>
+    <div class="kv"><span>10y Fracture Risk</span><strong style="color:${riskCol}">${imp.fractureRisk10yPct.toFixed(1)}% &middot; ${imp.bmdGcm2.toFixed(2)} g/cm&sup2;</strong></div>
+    <div class="kv"><span>Cortex / Kyphosis</span><strong>${imp.corticalThicknessMm.toFixed(1)} mm &middot; ${imp.kyphosisDeg.toFixed(0)}&deg;</strong></div>
+    <div class="kv"><span>Mirels Fracture</span><strong style="color:${mirelsCol}">${imp.mirels > 0 ? imp.mirels + " / 12" : "Baseline"}</strong></div>
+    <div class="kv"><span>Femur Limit</span><strong style="color:${imp.femStr < 0.55 ? "var(--red)" : "var(--text)"}">${femLim.toFixed(0)} kgf (${Math.round(imp.femStr*100)}%)</strong></div>
+    <div class="kv"><span>L5/S1 Limit</span><strong style="color:${imp.l5Str < 0.65 ? "var(--amber)" : "var(--text)"}">${l5Lim.toFixed(0)} kgf (${Math.round(imp.l5Str*100)}%)</strong></div>
+    <div class="kv"><span>${imp.calcGrade > 0 ? "Plaque / Tartar" : (imp.icdasStage > 0 ? "ICDAS Caries" : (state.activePathos.has(17) || state.activePathos.has(18) ? "Haller Index" : (state.activePathos.has(23) ? "Hallux Angle" : "World Cases")))}</span><strong>${imp.calcGrade > 0 ? `PI ${(imp.plaqueIdx*3).toFixed(1)} | Gr ${imp.calcGrade}` : (imp.icdasStage > 0 ? `Stage ${imp.icdasStage}/6` : (state.activePathos.has(17) || state.activePathos.has(18) ? imp.hallerIdx.toFixed(2) : (state.activePathos.has(23) ? `${imp.hvDeg.toFixed(0)}&deg;` : (imp.prevPct > 0 ? fmtPop(imp.worldCases) : "Baseline"))))}</strong></div>
+    <div class="kv"><span>Bite / Spinal ROM</span><strong>${Math.round(imp.biteFac*100)}% &middot; ${Math.round(imp.spinalRom*100)}%</strong></div>
+  `;
+  return { alertHtml, kvHtml };
+}
+
+function updatePathologyTelemetryDom() {
+  if (typeof document === "undefined") return;
+  const kv = document.getElementById("patho-telemetry-kv");
+  const al = document.getElementById("patho-fracture-alert");
+  if (!kv && !al) return;
+  const imp = getPathologyImpact();
+  const built = buildPathologyTelemetryHtml(imp);
+  if (kv) kv.innerHTML = built.kvHtml;
+  if (al) al.innerHTML = built.alertHtml;
+}
+
+function renderPathologyTab() {
+  const el = (typeof document !== "undefined") ? document.getElementById("tab-patho") : null;
+  if (!el) return;
+  const imp = getPathologyImpact();
+  const builtTel = buildPathologyTelemetryHtml(imp);
   const activeIds = Array.from(state.activePathos.keys());
   const visibleCatalog = PATHO_CATALOG.filter(p => p.id !== 0 && (state.pathoCat === "all" || p.cat === state.pathoCat));
   const focusCfg = state.activePathos.get(state.pathoKind);
@@ -882,11 +934,7 @@ function renderPathologyTab() {
         </div>
       ` : ""}
     </div>
-    ${imp.mirels >= 9 ? `
-      <div class="alert-box">
-        <b>PATHOLOGIC FRACTURE DANGER (Mirels ${imp.mirels}/12):</b> Cortical destruction slashes bone load tolerance to <b>${Math.min(femLim, tibLim).toFixed(0)} kgf</b>. Prophylactic surgical fixation clinically indicated.
-      </div>
-    ` : ""}
+    <div id="patho-fracture-alert">${builtTel.alertHtml}</div>
     <div class="card">
       <h3>Smart Anatomical Site Validator</h3>
       <div class="ctrl-row" style="margin-bottom:4px">
@@ -908,14 +956,9 @@ function renderPathologyTab() {
       </div>
     </div>
     <div class="card">
-      <h3>Clinical &amp; Biomechanical Telemetry</h3>
-      <div class="kv-grid">
-        <div class="kv"><span>ICD-11 Code</span><strong>${imp.meta.icd11}</strong></div>
-        <div class="kv"><span>WHO BMD T-Score</span><strong style="color:${tScoreCol}">${(imp.bmdT >= 0 ? "+" : "") + imp.bmdT.toFixed(1)}</strong></div>
-        <div class="kv"><span>Mirels Fracture</span><strong style="color:${mirelsCol}">${imp.mirels > 0 ? imp.mirels + " / 12" : "Baseline"}</strong></div>
-        <div class="kv"><span>Femur Limit</span><strong style="color:${imp.femStr < 0.55 ? "var(--red)" : "var(--text)"}">${femLim.toFixed(0)} kgf (${Math.round(imp.femStr*100)}%)</strong></div>
-        <div class="kv"><span>L5/S1 Limit</span><strong style="color:${imp.l5Str < 0.65 ? "var(--amber)" : "var(--text)"}">${l5Lim.toFixed(0)} kgf (${Math.round(imp.l5Str*100)}%)</strong></div>
-        <div class="kv"><span>${imp.calcGrade > 0 ? "Plaque / Tartar" : (imp.icdasStage > 0 ? "ICDAS Caries" : (state.activePathos.has(17) || state.activePathos.has(18) ? "Haller Index" : (state.activePathos.has(23) ? "Hallux Angle" : "World Cases")))}</span><strong>${imp.calcGrade > 0 ? `PI ${(imp.plaqueIdx*3).toFixed(1)} · Gr ${imp.calcGrade}` : (imp.icdasStage > 0 ? `Stage ${imp.icdasStage}/6` : (state.activePathos.has(17) || state.activePathos.has(18) ? imp.hallerIdx.toFixed(2) : (state.activePathos.has(23) ? `${imp.hvDeg.toFixed(0)}&deg;` : (imp.prevPct > 0 ? fmtPop(imp.worldCases) : "Baseline"))))}</strong></div>
+      <h3>Clinical &amp; Biomechanical Telemetry (${Math.round(state.ageYears)}y)</h3>
+      <div class="kv-grid" id="patho-telemetry-kv">
+        ${builtTel.kvHtml}
       </div>
       <p class="note" style="margin-top:6px"><b>${imp.meta.name}:</b> ${imp.meta.hallmark}</p>
       <div class="tags" style="margin-top:5px">
@@ -939,7 +982,8 @@ function renderPathologyTab() {
     </div>
   `;
 
-  el.querySelector("#btn-patho-clear").addEventListener("click", () => {
+  const onPth = (sel, ev, fn) => { const n = el.querySelector(sel); if (n) n.addEventListener(ev, fn); };
+  onPth("#btn-patho-clear", "click", () => {
     togglePathologyLayer(0);
     if (state.currentMeshKey === "FemurRightOsteosarcoma" || state.currentMeshKey === "MolarCariesSpecimen") {
       selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
@@ -977,15 +1021,18 @@ function renderPathologyTab() {
     const v = parseFloat(e.target.value);
     state.pathoSeverity = v;
     if (state.activePathos.has(state.pathoKind)) state.activePathos.get(state.pathoKind).sev = v;
-    el.querySelector("#patho-sev-v").textContent = `${Math.round(v * 100)}%`;
-    renderPathologyTab();
+    const sv = el.querySelector("#patho-sev-v");
+    if (sv) sv.textContent = `${Math.round(v * 100)}%`;
+    updatePathologyTelemetryDom();
   });
   const cobbSl = el.querySelector("#patho-cobb-sl");
   if (cobbSl) cobbSl.addEventListener("input", e => {
     const v = parseFloat(e.target.value);
     state.pathoCobbDeg = v;
     if (state.activePathos.has(5)) state.activePathos.get(5).cobb = v;
-    el.querySelector("#patho-cobb-v").innerHTML = `${Math.round(v)}&deg;`;
+    const cv = el.querySelector("#patho-cobb-v");
+    if (cv) cv.innerHTML = `${Math.round(v)}&deg;`;
+    updatePathologyTelemetryDom();
   });
   const fdiSel = el.querySelector("#patho-fdi-sel");
   if (fdiSel) fdiSel.addEventListener("change", e => {
@@ -1013,14 +1060,14 @@ function renderPathologyTab() {
   const vSite = el.querySelector("#val-site");
   if (vSite) vSite.addEventListener("change", e => { state.pathoCheckSite = parseInt(e.target.value, 10); renderPathologyTab(); });
 
-  el.querySelector("#btn-p-teeth").addEventListener("click", () => {
+  onPth("#btn-p-teeth", "click", () => {
     if (state.camMode === "fly") setCamMode("orbit");
     selectMeshKey("CraniumMandible", { name: "Cranium & Mandible (32 Permanent Teeth)" });
     state.targetYaw = 0.22; state.targetPitch = -0.04; state.targetDist = 1.05;
     state.targetPanX = 0.0; state.targetPanY = -0.32; state.targetPanZ = 0.25;
     renderPathologyTab();
   });
-  el.querySelector("#btn-p-focus").addEventListener("click", () => {
+  onPth("#btn-p-focus", "click", () => {
     if (state.camMode === "fly") setCamMode("orbit");
     const k = state.pathoKind;
     if (state.currentMeshKey === "FemurRightOsteosarcoma") {
@@ -1051,28 +1098,31 @@ function renderPathologyTab() {
       state.targetYaw = 0.18; state.targetPitch = 0.06; state.targetDist = 1.55; state.targetPanX = 0.0; state.targetPanY = 0.18; state.targetPanZ = 0.0;
     }
   });
-  el.querySelector("#btn-p-xray").addEventListener("click", () => {
+  onPth("#btn-p-xray", "click", () => {
     state.renderMode = (state.renderMode === 1) ? 0 : 1;
     document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", parseInt(b.dataset.mode, 10) === state.renderMode));
   });
-  el.querySelector("#btn-p-slice").addEventListener("click", () => {
+  onPth("#btn-p-slice", "click", () => {
     state.renderMode = 2;
     document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", parseInt(b.dataset.mode, 10) === 2));
     state.sliceAxis = 1;
-    document.getElementById("slice-axis").value = "1";
+    const sa = document.getElementById("slice-axis");
+    const ss = document.getElementById("slice-slider");
+    const sv = document.getElementById("slice-val");
+    if (sa) sa.value = "1";
     const targetNorm = (state.currentMeshKey === "FemurRightOsteosarcoma") ? -0.46 : (state.pathoKind === 2 ? -0.52 : -0.30);
     state.sliceNorm = targetNorm;
-    document.getElementById("slice-slider").value = String(targetNorm);
-    document.getElementById("slice-val").textContent = `${Math.round((targetNorm * 0.5 + 0.5) * 100)}%`;
+    if (ss) ss.value = String(targetNorm);
+    if (sv) sv.textContent = `${Math.round((targetNorm * 0.5 + 0.5) * 100)}%`;
   });
-  el.querySelector("#btn-p-femur-spec").addEventListener("click", () => {
+  onPth("#btn-p-femur-spec", "click", () => {
     if (!state.activePathos.has(1)) togglePathologyLayer(1);
-    selectMeshKey("FemurRightOsteosarcoma", { name: "Right Femur — Osteosarcoma (C++26 Sunburst + Codman)" });
+    selectMeshKey("FemurRightOsteosarcoma", { name: "Right Femur - Osteosarcoma (C++26 Sunburst + Codman)" });
     state.targetYaw = 0.52; state.targetPitch = 0.08; state.targetDist = 1.95;
     state.targetPanX = 0; state.targetPanY = -0.18; state.targetPanZ = 0;
     renderPathologyTab();
   });
-  el.querySelector("#btn-p-molar-spec").addEventListener("click", () => {
+  onPth("#btn-p-molar-spec", "click", () => {
     if (!state.activePathos.has(9)) togglePathologyLayer(9);
     state.selectedBoneId = "molar_caries_fdi46";
     const b = findBone("molar_caries_fdi46");
@@ -1238,10 +1288,22 @@ function computeLoadMetrics(m, rigData, tSec) {
   const cost = 2.4*Math.pow(lum.fComp/2000,2) + 1.8*Math.pow(lum.fSh/500,2) + 2.2*Math.pow(comErrMm/35,2) + cEff;
   const pathoImminent = (pathoImp.mirels >= 9) || (state.activePathos.has(4) && stressFrac > 0.55);
 
+  const l5Mpa = lum.mpa * 1.35;
+  const l5Kpa = l5Mpa * 1000.0;
+  const l5ShearKpa = (lum.fSh / JOINT_AREA_M2[1]) * 1e-3;
+  const vertLimKn = (vertLimKgf * 9.80665) * 1e-3;
+  const femLimKn = (femLimKgf * 9.80665) * 1e-3;
+  const safetyFactor = vertLimKgf / Math.max(1.0, lum.kgf);
+  const lumbarFlexDeg = Math.abs((state.jointEuler && state.jointEuler[1] ? state.jointEuler[1][0] : 0.0));
+
   return {
-    bodyMass, extMass, gAcc, vertLimKgf, femLimKgf, tibLimKgf, pathoImp, pathoImminent, comW, bosMid, comErrMm,
+    bodyMass, extMass, gAcc, vertLimKgf, femLimKgf, tibLimKgf, vertLimKn, femLimKn,
+    pathoImp, pathoImminent, comW, bosMid, comErrMm,
     leftPct: fracL*100, rightPct: fracR*100,
-    l5Kgf: lum.kgf, l5ShearKgf: lum.shearKgf, l5Mpa: lum.mpa * 1.35,
+    l5Kgf: lum.kgf, l5ShearKgf: lum.shearKgf, l5Mpa, l5Kpa, l5ShearKpa,
+    safetyFactor, lumbarFlexDeg,
+    bmdT: pathoImp.bmdT, bmdClass: pathoImp.bmdClass,
+    corticalThicknessMm: pathoImp.corticalThicknessMm, fractureRisk10yPct: pathoImp.fractureRisk10yPct,
     niosh: lum.fComp / 3400.0, wearYrs, cost, joints, stressArr, payloadWorld, pW, maxShNm, maxElNm,
   };
 }
@@ -1401,8 +1463,10 @@ function applyLoadHoldPose(presetKey) {
 }
 
 function renderLoadsTab() {
-  const el = document.getElementById("tab-loads");
+  const el = (typeof document !== "undefined") ? document.getElementById("tab-loads") : null;
+  if (!el) return;
   const rep = state.lastLoadReport;
+  const imp = getPathologyImpact();
   const presets = [
     ["none", "Unloaded", "Body weight only"],
     ["r_bag", "R-Hand Bag", "Asymmetric carry"],
@@ -1411,8 +1475,9 @@ function renderLoadsTab() {
     ["backpack", "Backpack", "Posterior thorax"],
     ["r_strap", "R-Shoulder", "Strap / satchel"],
   ];
-  const fmt = (n, d=1) => (typeof n === "number" ? n.toFixed(d) : "-");
+  const fmt = (n, d=1) => (typeof n === "number" && Number.isFinite(n) ? n.toFixed(d) : "-");
   const nioshCol = !rep ? "var(--green)" : (rep.niosh > 1.0 ? "var(--red)" : (rep.niosh > 0.65 ? "var(--amber)" : "var(--green)"));
+  const bmdCol = imp.bmdT <= -2.5 ? "var(--red)" : (imp.bmdT <= -1.0 ? "var(--amber)" : "var(--green)");
   el.innerHTML = `
     <div class="card">
       <h3>External Load Presets</h3>
@@ -1443,17 +1508,17 @@ function renderLoadsTab() {
       ${state.lastOptSummary ? `<p class="note" style="color:var(--green);margin-top:4px">${state.lastOptSummary}</p>` : `<p class="note">Computes injury-minimizing trunk counterbalance, arm tuck &amp; stance width within physiological ROM.</p>`}
     </div>
     <div class="card">
-      <h3>Live RNEA Joint Pressures</h3>
+      <h3>Live RNEA Joint Pressures (${Math.round(state.ageYears)}y &middot; SI)</h3>
       ${state.loadStrengthWarn ? `<div class="alert-box" style="margin-bottom:6px;border-color:var(--amber);color:#ffd899"><b>Strength Cap:</b> ${state.loadStrengthWarn}</div>` : ""}
       ${rep && rep.pathoImminent ? `<div class="alert-box" style="margin-bottom:6px"><b>${rep.pathoImp.meta.short}:</b> Pathologic fracture risk (Femur limit ${rep.femLimKgf.toFixed(0)} kgf, Mirels ${rep.pathoImp.mirels}/12)</div>` : ""}
       <div class="kv-grid" id="loads-kv">
         <div class="kv"><span>L5/S1 Comp.</span><strong style="color:${nioshCol}">${rep ? fmt(rep.l5Kgf,0)+" kgf" : "-"}</strong></div>
-        <div class="kv"><span>Disc Pressure</span><strong style="color:${nioshCol}">${rep ? fmt(rep.l5Mpa,2)+" MPa" : "-"}</strong></div>
-        <div class="kv"><span>L5/S1 Shear</span><strong>${rep ? fmt(rep.l5ShearKgf,1)+" kgf" : "-"}</strong></div>
-        <div class="kv"><span>Fracture Limit</span><strong>${rep ? fmt(rep.vertLimKgf,0)+" kgf" : "-"}</strong></div>
+        <div class="kv"><span>Disc Pressure</span><strong style="color:${nioshCol}">${rep ? fmt(rep.l5Kpa,0)+" kPa" : "-"}</strong></div>
+        <div class="kv"><span>L5/S1 Shear</span><strong>${rep ? fmt(rep.l5ShearKpa,0)+" kPa ("+fmt(rep.l5ShearKgf,1)+" kgf)" : "-"}</strong></div>
+        <div class="kv"><span>Fracture Limit</span><strong>${rep ? fmt(rep.vertLimKgf,0)+" kgf (SF "+fmt(rep.safetyFactor,1)+"x)" : "-"}</strong></div>
+        <div class="kv"><span>WHO BMD / Risk</span><strong style="color:${bmdCol}">${(imp.bmdT>=0?"+":"")+imp.bmdT.toFixed(1)} &middot; ${imp.fractureRisk10yPct.toFixed(1)}%</strong></div>
+        <div class="kv"><span>CoM / Flexion</span><strong>${rep ? fmt(rep.comErrMm,0)+" mm &middot; "+fmt(rep.lumbarFlexDeg,0)+"&deg;" : "-"}</strong></div>
         <div class="kv"><span>Foot Split L/R</span><strong>${rep ? Math.round(rep.leftPct)+"% / "+Math.round(rep.rightPct)+"%" : "-"}</strong></div>
-        <div class="kv"><span>CoM Offset</span><strong>${rep ? fmt(rep.comErrMm,0)+" mm" : "-"}</strong></div>
-        <div class="kv"><span>R-Shoulder</span><strong>${rep ? fmt(rep.joints[9].kgf,1)+" kgf" : "-"}</strong></div>
         <div class="kv"><span>Disc Life (1k/d)</span><strong>${rep ? (rep.wearYrs >= 79 ? ">80 yrs" : fmt(rep.wearYrs,1)+" yrs") : "-"}</strong></div>
       </div>
       <p class="note" style="margin-top:5px">Switch to <b>Walking Gait</b> or <b>0-G Microgravity</b> with a load to inspect dynamic inertial forces!</p>
@@ -1467,24 +1532,25 @@ function renderLoadsTab() {
     if (state.autoHoldPose) applyLoadHoldPose(state.loadPreset);
     renderLoadsTab();
   }));
-  el.querySelector("#load-mass-sl").addEventListener("input", e => {
+  const onLd = (sel, ev, fn) => { const n = el.querySelector(sel); if (n) n.addEventListener(ev, fn); };
+  onLd("#load-mass-sl", "input", e => {
     state.loadMassKg = parseFloat(e.target.value);
-    el.querySelector("#load-mass-v").textContent = `${state.loadMassKg} kg`;
+    const mv = el.querySelector("#load-mass-v"); if (mv) mv.textContent = `${state.loadMassKg} kg`;
     if (state.autoHoldPose && state.loadPreset !== "none") applyLoadHoldPose(state.loadPreset);
   });
-  el.querySelector("#chk-autohold").addEventListener("change", e => {
+  onLd("#chk-autohold", "change", e => {
     state.autoHoldPose = e.target.checked;
     if (state.autoHoldPose && state.loadPreset !== "none") applyLoadHoldPose(state.loadPreset);
   });
-  el.querySelector("#chk-heat").addEventListener("change", e => { state.showHeatmap = e.target.checked; });
-  el.querySelector("#chk-fvec").addEventListener("change", e => { state.showForceVectors = e.target.checked; });
-  el.querySelector("#btn-opt-pose").addEventListener("click", runOptimizePosture);
-  el.querySelector("#btn-stoop-test").addEventListener("click", () => {
+  onLd("#chk-heat", "change", e => { state.showHeatmap = e.target.checked; });
+  onLd("#chk-fvec", "change", e => { state.showForceVectors = e.target.checked; });
+  onLd("#btn-opt-pose", "click", runOptimizePosture);
+  onLd("#btn-stoop-test", "click", () => {
     applyPosePreset("standing");
     state.loadPreset = "box2h"; state.loadMassKg = 20;
     state.jointEuler[1][0] = 38; state.jointEuler[2][0] = 22;
     state.jointEuler[8][0] = -42; state.jointEuler[9][0] = -42;
-    state.lastOptSummary = "High-stress stooped 20 kg lift active — click <b>Optimize Posture</b>!";
+    state.lastOptSummary = "High-stress stooped 20 kg lift active - click <b>Optimize Posture</b>!";
     renderLoadsTab();
   });
 }

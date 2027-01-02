@@ -76,7 +76,7 @@ inline float safe_hencky_strain(float lam, float& out_d_eta_d_lam) noexcept {
   return std::log(kFloor) + (lam - kFloor) / kFloor;
 }
 
-/// Smooth C1 Holzapfel-Ogden / polynomial J-curve yarn-jamming stress & tangent.
+/// Fast C1 Holzapfel-Ogden / polynomial J-curve yarn-jamming stress & tangent.
 inline void eval_j_curve_axial(
     float lam, float k_axis, float lock_strain, float power, float gain,
     float& out_stress, float& out_tangent) noexcept {
@@ -88,11 +88,66 @@ inline void eval_j_curve_axial(
   const float r = e / lock_strain;
   constexpr float kRatioCap = 1.65f;
   const float r_eval = std::min(r, kRatioCap);
-  const float rp_m1 = std::pow(r_eval, p - 1.0f);
+  float rp_m1 = 0.0f;
+  if (std::fabs(p - 4.0f) < 1.0e-4f) {
+    rp_m1 = r_eval * r_eval * r_eval;
+  } else if (std::fabs(p - 3.5f) < 1.0e-4f) {
+    rp_m1 = r_eval * r_eval * std::sqrt(r_eval);
+  } else if (std::fabs(p - 3.0f) < 1.0e-4f) {
+    rp_m1 = r_eval * r_eval;
+  } else {
+    rp_m1 = std::pow(r_eval, p - 1.0f);
+  }
   const float t_eval = k_axis * gain * p * rp_m1;
   out_stress = k_axis * lock_strain * gain * (rp_m1 * r_eval) +
                ((r > kRatioCap) ? (t_eval * (e - kRatioCap * lock_strain)) : 0.0f);
   out_tangent = t_eval;
+}
+
+/// Calibrated post-buckling retention, bias-shear buckling/locking & viscoelastic hysteresis profile.
+struct FabricHysteresisProfile {
+  float comp_retention = 0.35f;    // Post-buckled compressive tangent retention [0.15..0.65]
+  float shear_lock_cos = 0.68f;    // |cos(shear)| yarn-crossing trellising jam onset
+  float shear_buckle_cos = 0.28f;  // |cos(shear)| diagonal bias-shear buckling onset
+  float bend_bias_soft = 0.14f;    // Fractional bending compliance softness on 45-deg bias
+  float bend_hyst_rad = 0.020f;    // Kawabata KES-FB2 frictional bending hysteresis angle (rad)
+  float bend_rayleigh_s = 0.0014f; // Kelvin-Voigt viscoelastic bending rate damping (s)
+  float tensile_hyst_01 = 0.08f;   // Cyclic unloading hysteresis energy dissipation [0..0.25]
+};
+
+[[nodiscard]] inline FabricHysteresisProfile eval_fabric_hysteresis_profile(
+    AnisotropicFabricPreset preset) noexcept {
+  switch (preset) {
+    case AnisotropicFabricPreset::ElastaneSwimsuit:
+      return {0.38f, 0.72f, 0.34f, 0.08f, 0.008f, 0.0010f, 0.03f};
+    case AnisotropicFabricPreset::GymnasticsLeotard:
+      return {0.40f, 0.70f, 0.32f, 0.08f, 0.010f, 0.0011f, 0.04f};
+    case AnisotropicFabricPreset::CottonJersey:
+      return {0.30f, 0.65f, 0.25f, 0.14f, 0.024f, 0.0018f, 0.11f};
+    case AnisotropicFabricPreset::LinenWoven:
+      return {0.26f, 0.48f, 0.18f, 0.22f, 0.052f, 0.0016f, 0.16f};
+    case AnisotropicFabricPreset::DenimTwill:
+      return {0.46f, 0.50f, 0.21f, 0.20f, 0.072f, 0.0024f, 0.20f};
+    case AnisotropicFabricPreset::SilkSatin:
+      return {0.18f, 0.52f, 0.17f, 0.24f, 0.016f, 0.0009f, 0.07f};
+    case AnisotropicFabricPreset::TerryTowel:  // Thick plush / quilted duvet loft mechanics
+      return {0.62f, 0.58f, 0.28f, 0.12f, 0.044f, 0.0032f, 0.16f};
+  }
+  return {0.38f, 0.72f, 0.34f, 0.08f, 0.008f, 0.0010f, 0.03f};
+}
+
+/// Smooth C1 tension-field post-buckling membrane relaxation (active strictly under net compression).
+inline void apply_compressive_buckling_relaxation(
+    float lam, float threshold, float retention, float& io_stress, float& io_tangent) noexcept {
+  if (io_stress >= 0.0f) return;
+  const float e_comp = 1.0f - lam;
+  if (e_comp <= threshold) return;
+  const float span = std::max(0.015f, threshold * 3.0f);
+  const float t = clampf((e_comp - threshold) / span, 0.0f, 1.0f);
+  const float sm = t * t * (3.0f - 2.0f * t);
+  const float scale = 1.0f - (1.0f - retention) * sm;
+  io_stress *= scale;
+  io_tangent *= std::max(retention, scale);
 }
 
 inline void compute_orthotropic_c(
@@ -114,10 +169,16 @@ inline void eval_buckling_wavelength_and_amp(
   const float b_eff = std::max(1.0e-7f, bend_rigidity_n_m);
   const float l_eff = clampf(char_len_m, 0.08f, 0.60f);
   const float sig = std::max(4.0f, sigma_eff_n_m);
-  const float raw_lam = 2.0f * kPi * std::pow((b_eff * l_eff * l_eff) / sig, 0.25f);
+  const float raw_lam = 2.0f * kPi * std::sqrt(std::sqrt((b_eff * l_eff * l_eff) / sig));
   out_lambda_m = clampf(raw_lam, 0.018f, 0.068f);
   out_amp_m = clampf((out_lambda_m / kPi) * std::sqrt(excess), 0.0f, 0.0085f);
 }
+
+// Adaptive parallel_for thresholds prevent futex contention on small test/patch meshes
+// while scaling deterministically across all cores on high-resolution studio garments.
+constexpr size_t kParVertChunk = 1536u;
+constexpr size_t kParElemChunk = 2560u;
+constexpr size_t kParContactChunk = 1024u;
 
 inline float chebyshev_weight(uint32_t iter, float rho2, float prev_w) noexcept {
   if (iter == 0u) return 1.0f;
@@ -234,32 +295,45 @@ void FabricMechanicsSolver::BodyContactGrid::build(const anatomy::ProceduralBone
     for (size_t i = 0u; i < nv; ++i) v_nrm[i] = norm3(v_nrm[i]);
   }
 
-  tris.reserve(nt);
-  bmin = V3{1.0e9f, 1.0e9f, 1.0e9f}; bmax = V3{-1.0e9f, -1.0e9f, -1.0e9f};
-  for (size_t t = 0u; t < nt; ++t) {
+  auto make_collider_tri = [&](size_t t, BodyColliderTri& tri) noexcept -> bool {
     const uint32_t i0 = body_mesh.indices[t * 3u], i1 = body_mesh.indices[t * 3u + 1u], i2 = body_mesh.indices[t * 3u + 2u];
-    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-    BodyColliderTri tri{};
+    if (i0 >= nv || i1 >= nv || i2 >= nv) return false;
     tri.a = load_v3(body_mesh.positions, i0);
     tri.b = load_v3(body_mesh.positions, i1);
     tri.c = load_v3(body_mesh.positions, i2);
     const V3 raw_n = cross3(tri.b - tri.a, tri.c - tri.a);
     const float raw_l = len3(raw_n);
-    if (raw_l < 1.0e-10f) continue;
+    if (raw_l < 1.0e-10f) return false;
     tri.n = raw_n * (1.0f / raw_l);
     tri.na = v_nrm[i0]; tri.nb = v_nrm[i1]; tri.nc = v_nrm[i2];
     if (has_src_nrm && dot3(tri.n, tri.na + tri.nb + tri.nc) < 0.0f) tri.n = neg3(tri.n);
     tri.ctr = (tri.a + tri.b + tri.c) * (1.0f / 3.0f);
     tri.r = std::sqrt(std::max(0.0f, std::max({len2_3(tri.a - tri.ctr), len2_3(tri.b - tri.ctr), len2_3(tri.c - tri.ctr)})));
+    return true;
+  };
+  tris.reserve(nt);
+  bmin = V3{1.0e9f, 1.0e9f, 1.0e9f}; bmax = V3{-1.0e9f, -1.0e9f, -1.0e9f};
+  auto push_tri = [&](const BodyColliderTri& tri) {
     tris.push_back(tri);
     for (const V3& pt : {tri.a, tri.b, tri.c}) {
       bmin.x = std::min(bmin.x, pt.x); bmin.y = std::min(bmin.y, pt.y); bmin.z = std::min(bmin.z, pt.z);
       bmax.x = std::max(bmax.x, pt.x); bmax.y = std::max(bmax.y, pt.y); bmax.z = std::max(bmax.z, pt.z);
     }
+  };
+  if (nt >= kParElemChunk) {
+    std::vector<BodyColliderTri> cand(nt);
+    std::vector<uint8_t> valid(nt, 0u);
+    bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
+      for (size_t t = b; t < e; ++t) valid[t] = make_collider_tri(t, cand[t]) ? 1u : 0u;
+    }, kParElemChunk);
+    for (size_t t = 0u; t < nt; ++t) if (valid[t] != 0u) push_tri(cand[t]);
+  } else {
+    BodyColliderTri tri{};
+    for (size_t t = 0u; t < nt; ++t) if (make_collider_tri(t, tri)) push_tri(tri);
   }
   if (tris.empty()) return;
 
-  margin = 0.008f;
+  margin = 0.0035f;
   bmin = bmin - V3{margin, margin, margin}; bmax = bmax + V3{margin, margin, margin};
   const V3 ext = bmax - bmin;
   cell_size = std::max(0.012f, std::max({ext.x, ext.y, ext.z, 0.05f}) / 42.0f);
@@ -325,7 +399,8 @@ bool FabricMechanicsSolver::BodyContactGrid::query_closest(
   };
 
   for (uint32_t k = cell_offsets[ci]; k < cell_offsets[ci + 1u]; ++k) test_tri(tris[cell_tris[k]]);
-  if (!found) {
+  // Exact 1-cell certificate: any triangle within `margin` of `p` is guaranteed to lie in cell `ci`.
+  if (!found || best_d > margin) {
     for (int gz = std::max(0, iz - 1); gz <= std::min(nz - 1, iz + 1); ++gz)
       for (int gy = std::max(0, iy - 1); gy <= std::min(ny - 1, iy + 1); ++gy) {
         const size_t base = (static_cast<size_t>(gz) * static_cast<size_t>(ny) + static_cast<size_t>(gy)) * static_cast<size_t>(nx);
@@ -593,7 +668,7 @@ bool FabricMechanicsSolver::bind_rest_body(const anatomy::ProceduralBoneMesh& re
       body_bindings_[i] = att;
       if (att.valid) rest_body_gap_m_[i] = std::max(min_clear, att.normal_offset_m);
     }
-  }, 128u);
+  }, kParContactChunk);
   has_body_binding_ = true;
   return true;
 }
@@ -612,9 +687,15 @@ void FabricMechanicsSolver::compute_membrane_and_bending(
   const float k_shear = std::max(0.5f, spec_.k_shear_n_m);
   const float lock_e = spec_.j_curve_lock_strain, j_pow = spec_.j_curve_power, j_gain = spec_.j_curve_gain;
   const float beta_r = include_damping ? std::max(0.0f, spec_.rayleigh_damping_s) : 0.0f;
+  const float buckle_thr = std::max(0.002f, spec_.buckling_strain_threshold);
+  const FabricHysteresisProfile hp = eval_fabric_hysteresis_profile(spec_.preset);
 
-  bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
-    for (size_t ti = b; ti < e; ++ti) {
+  const bool direct_inline = (nt < kParElemChunk && (!include_bending || nh < kParElemChunk));
+  if (direct_inline) {
+    std::fill(last_elastic_forces_.begin(), last_elastic_forces_.end(), V3{});
+    std::fill(vert_diag_h_.begin(), vert_diag_h_.end(), 0.0f);
+  }
+  auto eval_tri = [&](size_t ti) noexcept {
       const RestTriangle& rt = tris_[ti];
       const V3 x0 = x_cur[rt.i0], x1 = x_cur[rt.i1], x2 = x_cur[rt.i2];
       const V3 e1 = x1 - x0, e2 = x2 - x0;
@@ -630,49 +711,88 @@ void FabricMechanicsSolver::compute_membrane_and_bending(
       eval_j_curve_axial(lam_u, k_warp, lock_e, j_pow, j_gain, sj_u, tj_u);
       eval_j_curve_axial(lam_v, k_weft, lock_e, j_pow, j_gain, sj_v, tj_v);
 
-      const float s_u = (c11 * eta_u + c12 * eta_v) * d_eta_u + sj_u;
-      const float s_v = (c12 * eta_u + c22 * eta_v) * d_eta_v + sj_v;
-      const float guv = dot3(fu, fv);
-      const float cos_sh = guv / std::max(0.05f, lam_u * lam_v);
-      const float k_sh = (std::fabs(cos_sh) > 0.72f)
-                             ? (k_shear * (1.0f + 72.0f * (std::fabs(cos_sh) - 0.72f) * (std::fabs(cos_sh) - 0.72f)))
-                             : k_shear;
+      float s_u = (c11 * eta_u + c12 * eta_v) * d_eta_u + sj_u;
+      float s_v = (c12 * eta_u + c22 * eta_v) * d_eta_v + sj_v;
+      float kt_u = c11 * d_eta_u * d_eta_u + tj_u;
+      float kt_v = c22 * d_eta_v * d_eta_v + tj_v;
+      if (include_bending) {
+        apply_compressive_buckling_relaxation(lam_u, buckle_thr, hp.comp_retention, s_u, kt_u);
+        apply_compressive_buckling_relaxation(lam_v, buckle_thr, hp.comp_retention, s_v, kt_v);
+      }
 
-      V3 pu = u_hat * s_u + fv * (k_sh * guv);
-      V3 pv = v_hat * s_v + fu * (k_sh * guv);
+      const float guv = dot3(fu, fv);
+      const float abs_cos_sh = std::fabs(guv / std::max(0.05f, lam_u * lam_v));
+      float k_sh = k_shear;
+      if (abs_cos_sh > hp.shear_lock_cos) {
+        const float ex = abs_cos_sh - hp.shear_lock_cos;
+        k_sh = k_shear * (1.0f + 72.0f * ex * ex);
+      } else if (abs_cos_sh > hp.shear_buckle_cos && (lam_u < 1.0f || lam_v < 1.0f)) {
+        const float sh_t = clampf((abs_cos_sh - hp.shear_buckle_cos) /
+                                      std::max(0.08f, hp.shear_lock_cos - hp.shear_buckle_cos), 0.0f, 1.0f);
+        k_sh = k_shear * (1.0f - 0.18f * sh_t);
+      }
+
       float damp_scale = 0.0f;
+      V3 pu{}, pv{};
       if (beta_r > 0.0f && inv_dt_s > 0.0f) {
         const V3 de1 = (x1 - x_prev[rt.i1]) - (x0 - x_prev[rt.i0]);
         const V3 de2 = (x2 - x_prev[rt.i2]) - (x0 - x_prev[rt.i0]);
         const V3 dfu = (de1 * rt.b00 + de2 * rt.b10) * inv_dt_s;
         const V3 dfv = (de1 * rt.b01 + de2 * rt.b11) * inv_dt_s;
         const float dlu = dot3(dfu, u_hat), dlv = dot3(dfv, v_hat), dguv = dot3(dfu, fv) + dot3(fu, dfv);
-        pu = pu + u_hat * (beta_r * (c11 * dlu + c12 * dlv) * d_eta_u * d_eta_u) + fv * (beta_r * k_shear * dguv);
-        pv = pv + v_hat * (beta_r * (c12 * dlu + c22 * dlv) * d_eta_v * d_eta_v) + fu * (beta_r * k_shear * dguv);
+        if (s_u > 0.0f && dlu < 0.0f) s_u *= (1.0f - hp.tensile_hyst_01 * clampf((dlu * -0.10f), 0.0f, 1.0f));
+        if (s_v > 0.0f && dlv < 0.0f) s_v *= (1.0f - hp.tensile_hyst_01 * clampf((dlv * -0.10f), 0.0f, 1.0f));
+        pu = u_hat * (s_u + beta_r * (c11 * dlu + c12 * dlv) * d_eta_u * d_eta_u) +
+             fv * (k_sh * guv + beta_r * k_shear * dguv);
+        pv = v_hat * (s_v + beta_r * (c12 * dlu + c22 * dlv) * d_eta_v * d_eta_v) +
+             fu * (k_sh * guv + beta_r * k_shear * dguv);
         damp_scale = beta_r * inv_dt_s;
+      } else {
+        pu = u_hat * s_u + fv * (k_sh * guv);
+        pv = v_hat * s_v + fu * (k_sh * guv);
       }
 
       const float neg_area = rt.rest_area * -1.0f;
       const V3 f1 = (pu * rt.b00 + pv * rt.b01) * neg_area;
       const V3 f2 = (pu * rt.b10 + pv * rt.b11) * neg_area;
-      tri_forces_[ti] = {neg3(f1 + f2), f1, f2};
+      const V3 f0 = neg3(f1 + f2);
 
-      const float ku = (c11 * d_eta_u * d_eta_u) * (1.0f + damp_scale) + tj_u + std::fabs(s_u) / std::max(0.25f, lam_u);
-      const float kv = (c22 * d_eta_v * d_eta_v) * (1.0f + damp_scale) + tj_v + std::fabs(s_v) / std::max(0.25f, lam_v);
+      const float ku = kt_u * (1.0f + damp_scale) + std::fabs(s_u) / std::max(0.25f, lam_u);
+      const float kv = kt_v * (1.0f + damp_scale) + std::fabs(s_v) / std::max(0.25f, lam_v);
       const float ks = k_sh * (lam_u * lam_u + lam_v * lam_v) * (1.0f + damp_scale);
       const float c12e = std::fabs(c12) * d_eta_u * d_eta_v * (1.0f + damp_scale);
       auto vh = [&](float bu, float bv) noexcept {
         return rt.rest_area * (bu * bu * ku + bv * bv * kv + (bu * bu + bv * bv) * ks + 2.0f * std::fabs(bu * bv) * c12e);
       };
-      tri_diag_h_[ti] = {vh((rt.b00 + rt.b10) * -1.0f, (rt.b01 + rt.b11) * -1.0f), vh(rt.b00, rt.b01), vh(rt.b10, rt.b11)};
-    }
-  }, 256u);
+      const float h0 = vh((rt.b00 + rt.b10) * -1.0f, (rt.b01 + rt.b11) * -1.0f);
+      const float h1 = vh(rt.b00, rt.b01), h2 = vh(rt.b10, rt.b11);
+      if (direct_inline) {
+        last_elastic_forces_[rt.i0] = last_elastic_forces_[rt.i0] + f0;
+        last_elastic_forces_[rt.i1] = last_elastic_forces_[rt.i1] + f1;
+        last_elastic_forces_[rt.i2] = last_elastic_forces_[rt.i2] + f2;
+        vert_diag_h_[rt.i0] += h0; vert_diag_h_[rt.i1] += h1; vert_diag_h_[rt.i2] += h2;
+      } else {
+        tri_forces_[ti] = {f0, f1, f2};
+        tri_diag_h_[ti] = {h0, h1, h2};
+      }
+  };
+  if (direct_inline) {
+    for (size_t ti = 0u; ti < nt; ++ti) eval_tri(ti);
+  } else {
+    bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
+      for (size_t ti = b; ti < e; ++ti) eval_tri(ti);
+    }, kParElemChunk);
+  }
 
   if (include_bending && nh > 0u) {
     const float b_base = std::max(0.0f, spec_.bending_rigidity_n_m);
     const float wet_soft = clampf(spec_.wet_bend_softening_01, 0.0f, 0.85f);
-    bs::parallel_for_range(0u, nh, [&](size_t b, size_t e) {
-      for (size_t hi = b; hi < e; ++hi) {
+    const float k_avg = 0.5f * (k_warp + k_weft);
+    const float b_warp_ratio = clampf(std::sqrt(k_warp / std::max(1.0f, k_avg)), 0.72f, 1.32f);
+    const float b_weft_ratio = clampf(std::sqrt(k_weft / std::max(1.0f, k_avg)), 0.72f, 1.32f);
+    const float beta_b = include_damping ? hp.bend_rayleigh_s : 0.0f;
+    const float hyst_b = (include_damping && inv_dt_s > 0.0f) ? hp.bend_hyst_rad : 0.0f;
+    auto eval_hinge = [&](size_t hi) noexcept {
         const BendingHinge& h = hinges_[hi];
         const V3 xa = x_cur[h.a], xb = x_cur[h.b], xc = x_cur[h.c], xd = x_cur[h.d];
         const V3 ev = xb - xa;
@@ -680,7 +800,8 @@ void FabricMechanicsSolver::compute_membrane_and_bending(
         const V3 n1r = cross3(ev, xc - xa), n2r = cross3(xd - xa, ev);
         const float n1l = len3(n1r), n2l = len3(n2r);
         if (elen < 1.0e-6f || n1l < 1.0e-8f || n2l < 1.0e-8f) {
-          hinge_forces_[hi] = {}; hinge_diag_h_[hi] = {}; continue;
+          if (!direct_inline) { hinge_forces_[hi] = {}; hinge_diag_h_[hi] = {}; }
+          return;
         }
         const V3 e_hat = ev * (1.0f / elen), n1 = n1r * (1.0f / n1l), n2 = n2r * (1.0f / n2l);
         const float dtheta = std::atan2(dot3(cross3(n1, n2), e_hat), clampf(dot3(n1, n2), -1.0f, 1.0f)) - h.rest_angle_rad;
@@ -688,14 +809,54 @@ void FabricMechanicsSolver::compute_membrane_and_bending(
         const float p1 = dot3(xc - xa, ev) * inv_e2, p2 = dot3(xd - xa, ev) * inv_e2;
         const V3 g1 = n1 * (elen / n1l), g2 = n2 * (elen / n2l);
         const V3 ga = g1 * (1.0f - p1) + g2 * (1.0f - p2), gb = g1 * p1 + g2 * p2, gc = neg3(g1), gd = neg3(g2);
+
+        float aniso_b = 1.0f;
+        if (vert_tri_offsets_[h.a] < vert_tri_offsets_[h.a + 1u]) {
+          const RestTriangle& ref_rt = tris_[vert_tri_ids_[vert_tri_offsets_[h.a]]];
+          const V3 e0_hat = norm3(rest_pos_[h.b] - rest_pos_[h.a]);
+          const float cu = dot3(e0_hat, ref_rt.rest_u_dir), cv = dot3(e0_hat, ref_rt.rest_v_dir);
+          const float cu2 = cu * cu, cv2 = cv * cv, sum2 = cu2 + cv2;
+          if (sum2 > 1.0e-5f) {
+            const float inv_s2 = 1.0f / sum2;
+            const float wu = cu2 * inv_s2, wv = cv2 * inv_s2;
+            aniso_b = (wv * b_warp_ratio + wu * b_weft_ratio) * (1.0f - hp.bend_bias_soft * (4.0f * wu * wv));
+          }
+        }
         const float w_avg = 0.25f * (wetness_01_[h.a] + wetness_01_[h.b] + wetness_01_[h.c] + wetness_01_[h.d]);
-        const float kb = b_base * (1.0f - wet_soft * w_avg) * h.geom_coeff;
-        const float sc = (kb * dtheta) * -1.0f;
-        hinge_forces_[hi] = {ga * sc, gb * sc, gc * sc, gd * sc};
-        hinge_diag_h_[hi] = {kb * len2_3(ga), kb * len2_3(gb), kb * len2_3(gc), kb * len2_3(gd)};
-      }
-    }, 256u);
+        const float kb = b_base * aniso_b * (1.0f - wet_soft * w_avg) * h.geom_coeff;
+
+        float torque = kb * dtheta;
+        float kb_h = kb;
+        if ((beta_b > 0.0f || hyst_b > 0.0f) && inv_dt_s > 0.0f) {
+          const float dtheta_dt = (dot3(ga, xa - x_prev[h.a]) + dot3(gb, xb - x_prev[h.b]) +
+                                   dot3(gc, xc - x_prev[h.c]) + dot3(gd, xd - x_prev[h.d])) * inv_dt_s;
+          const float th_arg = clampf(dtheta_dt * 0.25f, -6.0f, 6.0f);
+          const float th_val = std::tanh(th_arg);
+          torque += kb * (beta_b * dtheta_dt + hyst_b * th_val);
+          kb_h += kb * (beta_b + hyst_b * 0.25f * (1.0f - th_val * th_val)) * inv_dt_s;
+        }
+        const float sc = torque * -1.0f;
+        if (direct_inline) {
+          last_elastic_forces_[h.a] = last_elastic_forces_[h.a] + ga * sc;
+          last_elastic_forces_[h.b] = last_elastic_forces_[h.b] + gb * sc;
+          last_elastic_forces_[h.c] = last_elastic_forces_[h.c] + gc * sc;
+          last_elastic_forces_[h.d] = last_elastic_forces_[h.d] + gd * sc;
+          vert_diag_h_[h.a] += kb_h * len2_3(ga); vert_diag_h_[h.b] += kb_h * len2_3(gb);
+          vert_diag_h_[h.c] += kb_h * len2_3(gc); vert_diag_h_[h.d] += kb_h * len2_3(gd);
+        } else {
+          hinge_forces_[hi] = {ga * sc, gb * sc, gc * sc, gd * sc};
+          hinge_diag_h_[hi] = {kb_h * len2_3(ga), kb_h * len2_3(gb), kb_h * len2_3(gc), kb_h * len2_3(gd)};
+        }
+    };
+    if (direct_inline) {
+      for (size_t hi = 0u; hi < nh; ++hi) eval_hinge(hi);
+    } else {
+      bs::parallel_for_range(0u, nh, [&](size_t b, size_t e) {
+        for (size_t hi = b; hi < e; ++hi) eval_hinge(hi);
+      }, kParElemChunk);
+    }
   }
+  if (direct_inline) return;
 
   bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
@@ -713,7 +874,7 @@ void FabricMechanicsSolver::compute_membrane_and_bending(
       last_elastic_forces_[i] = fsum;
       vert_diag_h_[i] = hsum;
     }
-  }, 512u);
+  }, kParVertChunk);
 }
 
 void FabricMechanicsSolver::run_implicit_jacobi_iters(
@@ -763,7 +924,7 @@ void FabricMechanicsSolver::run_implicit_jacobi_iters(
         }
         iter_next_pos_[i] = x_jac;
       }
-    }, 512u);
+    }, kParVertChunk);
 
     iter_prev_pos_.swap(pos_);
     pos_.swap(iter_next_pos_);
@@ -777,7 +938,7 @@ void FabricMechanicsSolver::recompute_vertex_normals() {
     for (size_t ti = b; ti < e; ++ti) {
       tri_n[ti] = cross3(pos_[tris_[ti].i1] - pos_[tris_[ti].i0], pos_[tris_[ti].i2] - pos_[tris_[ti].i0]);
     }
-  }, 512u);
+  }, kParElemChunk);
   bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
       V3 acc{};
@@ -785,7 +946,7 @@ void FabricMechanicsSolver::recompute_vertex_normals() {
       const float l = len3(acc);
       normals_[i] = (l > 1.0e-10f && is_finite3(acc)) ? (acc * (1.0f / l)) : V3{0.0f, 1.0f, 0.0f};
     }
-  }, 512u);
+  }, kParVertChunk);
 }
 
 // ============================================================================
@@ -824,7 +985,7 @@ FabricLoadResult FabricMechanicsSolver::step_uniaxial_or_biaxial_load(const Fabr
             pred_pos_[i] = xp; pos_[i] = xp;
           }
         }
-      }, 512u);
+      }, kParVertChunk);
 
       run_implicit_jacobi_iters(
           iters, inv_sub_dt, inv_dt2, has_pins ? &load.pin_mask : nullptr,
@@ -834,7 +995,7 @@ FabricLoadResult FabricMechanicsSolver::step_uniaxial_or_biaxial_load(const Fabr
         for (size_t i = b; i < e; ++i) {
           vel_[i] = (has_pins && load.pin_mask[i] != 0u) ? V3{} : ((pos_[i] - prev_pos_[i]) * (inv_sub_dt * drag));
         }
-      }, 512u);
+      }, kParVertChunk);
     }
   }
 
@@ -931,7 +1092,7 @@ void FabricMechanicsSolver::step_on_body_bend(
         pin_targets[i] = pos_[i];
       }
     }
-  }, 512u);
+  }, kParContactChunk);
 
   const std::vector<V3> pin_start = pos_;
   const uint32_t substeps = std::max<uint32_t>(1u, config_.substeps);
@@ -942,8 +1103,15 @@ void FabricMechanicsSolver::step_on_body_bend(
   const float mu_kin = clampf(spec_.friction_skin_mu, 0.0f, 1.5f);
   const float mu_stat = mu_kin * std::max(1.0f, config_.static_friction_ratio);
 
-  std::vector<float> tri_eps2(tris_.size(), 0.0f), tri_lam_w(tris_.size(), 0.045f);
-  std::vector<V3> tri_comp_r(tris_.size(), V3{0.0f, 1.0f, 0.0f});
+  const bool need_buckle_seed =
+      (mode_ == SimulationFidelityMode::OfflineExact && config_.buckling_seed_mm > 0.0f && has_last_body_grid_);
+  std::vector<float> tri_eps2, tri_lam_w;
+  std::vector<V3> tri_comp_r;
+  if (need_buckle_seed) {
+    tri_eps2.assign(tris_.size(), 0.0f);
+    tri_lam_w.assign(tris_.size(), 0.045f);
+    tri_comp_r.assign(tris_.size(), V3{0.0f, 1.0f, 0.0f});
+  }
 
   for (uint32_t ss = 0u; ss < substeps; ++ss) {
     const float alpha_pin = static_cast<float>(ss + 1u) / static_cast<float>(substeps);
@@ -958,12 +1126,15 @@ void FabricMechanicsSolver::step_on_body_bend(
           pred_pos_[i] = xp; pos_[i] = xp;
         }
       }
-    }, 512u);
+    }, kParVertChunk);
 
-    // OfflineExact: coherent Euler-Koiter snap-through buckling bifurcation seed on compressed regions.
-    if (mode_ == SimulationFidelityMode::OfflineExact && config_.buckling_seed_mm > 0.0f &&
-        has_last_body_grid_ && (ss % 4u == 0u)) {
+    // OfflineExact: orthotropic Euler-Koiter snap-through buckling bifurcation seed on compressed regions.
+    if (need_buckle_seed && (ss % 4u == 0u)) {
       const float wet_soft = clampf(spec_.wet_bend_softening_01, 0.0f, 0.85f);
+      const float k_avg = 0.5f * (std::max(1.0f, spec_.k_warp_n_m) + std::max(1.0f, spec_.k_weft_n_m));
+      const float b_wr = clampf(std::sqrt(std::max(1.0f, spec_.k_warp_n_m) / k_avg), 0.72f, 1.32f);
+      const float b_fr = clampf(std::sqrt(std::max(1.0f, spec_.k_weft_n_m) / k_avg), 0.72f, 1.32f);
+      const FabricHysteresisProfile hp_b = eval_fabric_hysteresis_profile(spec_.preset);
       bs::parallel_for_range(0u, tris_.size(), [&](size_t b, size_t e) {
         for (size_t ti = b; ti < e; ++ti) {
           const RestTriangle& rt = tris_[ti];
@@ -974,16 +1145,21 @@ void FabricMechanicsSolver::step_on_body_bend(
           tri_eps2[ti] = eps2;
           if (eps2 < (spec_.buckling_strain_threshold * -1.0f)) {
             const float ang = 0.5f * std::atan2(2.0f * euv, euu - evv);
-            tri_comp_r[ti] = norm3(rt.rest_u_dir * (std::sin(ang) * -1.0f) + rt.rest_v_dir * std::cos(ang));
+            const float sa = std::sin(ang), ca = std::cos(ang);
+            const float wu = sa * sa, wv = ca * ca;
+            tri_comp_r[ti] = norm3(rt.rest_u_dir * (sa * -1.0f) + rt.rest_v_dir * ca);
             const float wt = (wetness_01_[rt.i0] + wetness_01_[rt.i1] + wetness_01_[rt.i2]) * (1.0f / 3.0f);
+            const float k_dir = wu * spec_.k_warp_n_m + wv * spec_.k_weft_n_m + 2.0f * wu * wv * spec_.k_shear_n_m;
+            const float b_dir = spec_.bending_rigidity_n_m * (wu * b_wr + wv * b_fr) *
+                                (1.0f - hp_b.bend_bias_soft * (4.0f * wu * wv)) * (1.0f - wet_soft * wt);
             float lw = 0.045f, aw = 0.0f;
-            eval_buckling_wavelength_and_amp(spec_.bending_rigidity_n_m * (1.0f - wet_soft * wt), char_length_m_,
-                                             std::max(10.0f, spec_.k_warp_n_m * std::fabs(eps2)),
+            eval_buckling_wavelength_and_amp(b_dir, char_length_m_,
+                                             std::max(10.0f, k_dir * std::fabs(eps2)),
                                              eps2, spec_.buckling_strain_threshold, lw, aw);
             tri_lam_w[ti] = lw;
           }
         }
-      }, 256u);
+      }, kParElemChunk);
 
       const float seed_amp = config_.buckling_seed_mm * 1.0e-3f;
       bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
@@ -1014,7 +1190,7 @@ void FabricMechanicsSolver::step_on_body_bend(
             pred_pos_[i] = pred_pos_[i] + bn * (kick * 0.65f);
           }
         }
-      }, 128u);
+      }, kParContactChunk);
     }
 
     run_implicit_jacobi_iters(
@@ -1031,7 +1207,7 @@ void FabricMechanicsSolver::step_on_body_bend(
             const V3 disp = p_proj - prev_pos_[i];
             const V3 tang = disp - bn * dot3(disp, bn);
             const float tlen = len3(tang);
-            if (tlen > 1.0e-9f && mu_kin > 0.0f) {
+            if (tlen > 1.0e-6f && mu_kin > 0.0f) {
               p_proj = (tlen <= mu_stat * pen)
                            ? (p_proj - tang)
                            : (p_proj - tang * (std::min(tlen, mu_kin * pen) / tlen));
@@ -1041,14 +1217,14 @@ void FabricMechanicsSolver::step_on_body_bend(
             pos_[i] = p_proj;
           }
         }
-      }, 128u);
+      }, kParContactChunk);
     }
 
     bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) {
         vel_[i] = (has_pins && pin_mask[i] != 0u) ? V3{} : ((pos_[i] - prev_pos_[i]) * (inv_sub_dt * drag));
       }
-    }, 512u);
+    }, kParVertChunk);
   }
 
   recompute_vertex_normals();
@@ -1064,7 +1240,7 @@ void FabricMechanicsSolver::step_on_body_bend(
         const float slope = clampf((amp * kw * std::sin(kw * dot3(rest_pos_[i], comp_dir))) * -1.0f, -0.65f, 0.65f);
         normals_[i] = norm3(n - comp_dir * slope);
       }
-    }, 512u);
+    }, kParVertChunk);
   }
 
   last_wall_time_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
@@ -1108,8 +1284,15 @@ void FabricMechanicsSolver::evaluate_strain_wrinkle_and_pressure(const BodyConta
       const float t1 = savg + srad, t2 = savg - srad;
 
       const float wt = (wetness_01_[rt.i0] + wetness_01_[rt.i1] + wetness_01_[rt.i2]) * (1.0f / 3.0f);
+      const float k_avg_b = 0.5f * (k_warp + k_weft);
+      const float b_wr = clampf(std::sqrt(k_warp / k_avg_b), 0.72f, 1.32f);
+      const float b_fr = clampf(std::sqrt(k_weft / k_avg_b), 0.72f, 1.32f);
+      const float wu_c = s1 * s1, wv_c = c1 * c1;
+      const FabricHysteresisProfile hp_d = eval_fabric_hysteresis_profile(spec_.preset);
+      const float b_eff_dir = spec_.bending_rigidity_n_m * (wu_c * b_wr + wv_c * b_fr) *
+                              (1.0f - hp_d.bend_bias_soft * (4.0f * wu_c * wv_c)) * (1.0f - wet_soft * wt);
       float lam_w = 0.0f, amp_w = 0.0f;
-      eval_buckling_wavelength_and_amp(spec_.bending_rigidity_n_m * (1.0f - wet_soft * wt), char_length_m_,
+      eval_buckling_wavelength_and_amp(b_eff_dir, char_length_m_,
                                        std::max({std::fabs(t1), std::fabs(t2), 4.0f}), eps2,
                                        spec_.buckling_strain_threshold, lam_w, amp_w);
 
@@ -1125,7 +1308,7 @@ void FabricMechanicsSolver::evaluate_strain_wrinkle_and_pressure(const BodyConta
       ts.is_buckled = (eps2 < (spec_.buckling_strain_threshold * -1.0f)) ? 1u : 0u;
       field_.triangles[ti] = ts;
     }
-  }, 256u);
+  }, kParElemChunk);
 
   bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
@@ -1206,7 +1389,7 @@ void FabricMechanicsSolver::evaluate_strain_wrinkle_and_pressure(const BodyConta
       field_.vertex_in_contact[i] = in_contact;
       field_.vertex_is_wrinkled[i] = wrk ? 1u : 0u;
     }
-  }, 128u);
+  }, kParContactChunk);
 }
 
 // ============================================================================

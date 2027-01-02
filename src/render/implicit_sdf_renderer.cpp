@@ -561,15 +561,27 @@ inline float smith_g(float ndv, float ndl, float a) noexcept {
 }
 inline float schlick_f(float c, float f0) noexcept { const float m = clamp01(1.0f - c), m2 = m * m; return f0 + (1.0f - f0) * (m2 * m2 * m); }
 
-// Soft shadows trace solid body only so transparent fluids refract light via caustics instead of opaque shadowing!
+// Soft shadows trace solid body only with root-refined crossing confirmation (zero grazing banding!).
 inline float eval_soft_shadow(const ImplicitScene& scene, Vec3 ro, Vec3 rd, float t0, float tmax, float ks, uint64_t& ev) noexcept {
-  float res = 1.0f, t = t0, prev = 1e20f;
-  for (int i = 0; i < 36 && t < tmax; ++i) {
+  float res = 1.0f, t = t0, prev = 1e20f, tp = t0;
+  for (int i = 0; i < 40 && t < tmax; ++i) {
     const float h = eval_solid_dist(scene, v3_add(ro, v3_scale(rd, t)), ev);
-    if (h < 1e-4f) return 0.0f;
+    if (h < 1e-4f) {
+      if (h < 0.0f && i > 0 && prev > 0.0f && tp < t) {
+        float lo = tp, hi = t, dlo = prev, dhi = h;
+        for (int b = 0; b < 4; ++b) {
+          const float alpha = std::clamp(dlo / std::max(1e-8f, dlo - dhi), 0.15f, 0.85f);
+          const float mid = lo + (hi - lo) * alpha;
+          const float dm = eval_solid_dist(scene, v3_add(ro, v3_scale(rd, mid)), ev);
+          if (dm > 0.0f) { lo = mid; dlo = dm; } else { hi = mid; dhi = dm; }
+        }
+        if (0.5f * (lo + hi) <= t0 + 1.5e-4f) { tp = t; prev = 1e-4f; t += 0.002f; continue; }
+      }
+      return 0.0f;
+    }
     const float y = (i == 0) ? 0.0f : (h * h / std::max(1e-6f, 2.0f * prev));
     res = std::min(res, ks * std::sqrt(std::max(0.0f, h * h - y * y)) / std::max(1e-4f, t - y));
-    prev = h; t += std::clamp(h, 0.004f, 0.25f);
+    tp = t; prev = h; t += std::clamp(h, 0.0035f, 0.22f);
     if (res < 0.005f) return 0.0f;
   }
   return clamp01(res);
@@ -710,20 +722,24 @@ inline Vec3 shade_eye(const ImplicitEye& eye, const EyeHit& eh, Vec3 rd, const S
 
 inline Vec3 shade_hair(const ImplicitHairSegment& seg, const HairHit& hh, Vec3 wo, const StudioRig& rig, const ImplicitRenderOptions& opt) noexcept {
   const Vec3 alb = to_v3(seg.albedo_linear); const float ao = mix_f(seg.ao0, seg.ao1, hh.s);
-  const float br = std::clamp(0.17f + 0.18f * seg.roughness, 0.16f, 0.34f), sto = std::clamp(v3_dot(wo, hh.tang), -0.999f, 0.999f);
+  const float br = std::clamp(0.18f + 0.18f * seg.roughness, 0.18f, 0.36f), sto = std::clamp(v3_dot(wo, hh.tang), -0.999f, 0.999f);
   const Vec3 lds[3] = {rig.kd, rig.fd, rig.rd}, lcs[3] = {rig.kc, rig.fc, rig.rc};
+  // Multi-scattering Marschner dual-lobe silk sheen (primary cuticle R + soft colored TRT + TT, variance-clamped!)
+  const Vec3 ms_alb{std::sqrt(std::max(0.01f, alb.x)), std::sqrt(std::max(0.01f, alb.y)), std::sqrt(std::max(0.01f, alb.z))};
   Vec3 rad{};
   for (int k = 0; k < 3; ++k) {
     const float sti = std::clamp(v3_dot(lds[k], hh.tang), -0.999f, 0.999f), th = 0.5f * (std::asin(sti) + std::asin(sto));
     const float rl = std::exp(0.0f - ((th + 0.055f) / br) * ((th + 0.055f) / br));
-    const float trt = std::exp(0.0f - ((th - 0.082f) / (br * 1.55f)) * ((th - 0.082f) / (br * 1.55f)));
-    const float tt = std::exp(0.0f - ((th - 0.025f) / (br * 1.15f)) * ((th - 0.025f) / (br * 1.15f)));
-    const float wr = clamp01((v3_dot(hh.n, lds[k]) + 0.45f) / 1.45f);
-    const Vec3 sum = v3_add(v3_add(v3_scale(alb, kInvPi * 0.55f * wr), v3_scale({0.46f, 0.44f, 0.41f}, 0.42f * rl * wr)),
-                            v3_add(v3_scale(alb, 0.78f * trt * wr), v3_scale(alb, 0.52f * tt * clamp01(0.5f - 0.5f * v3_dot(lds[k], wo)))));
-    rad = v3_add(rad, v3_mul(sum, lcs[k]));
+    const float trt = std::exp(0.0f - ((th - 0.082f) / (br * 1.65f)) * ((th - 0.082f) / (br * 1.65f)));
+    const float tt = std::exp(0.0f - ((th - 0.025f) / (br * 1.25f)) * ((th - 0.025f) / (br * 1.25f)));
+    const float wr = clamp01((v3_dot(hh.n, lds[k]) + 0.52f) / 1.52f);
+    const Vec3 diff_ms = v3_scale(v3_lerp(alb, ms_alb, 0.24f), kInvPi * 0.58f * wr);
+    const Vec3 lobe_r = v3_scale({0.46f, 0.44f, 0.41f}, 0.36f * rl * wr);
+    const Vec3 lobe_trt = v3_scale(v3_lerp(alb, ms_alb, 0.32f), 0.72f * trt * wr);
+    const Vec3 lobe_tt = v3_scale(alb, 0.48f * tt * clamp01(0.5f - 0.5f * v3_dot(lds[k], wo)));
+    rad = v3_add(rad, v3_clamp(v3_mul(v3_add(v3_add(diff_ms, lobe_r), v3_add(lobe_trt, lobe_tt)), lcs[k]), 0.0f, 3.6f));
   }
-  return v3_scale(v3_add(rad, v3_scale(v3_mul(alb, eval_env(hh.n, rig, opt)), 0.25f)), 0.45f + 0.55f * ao);
+  return v3_scale(v3_add(rad, v3_scale(v3_mul(alb, eval_env(hh.n, rig, opt)), 0.28f)), 0.48f + 0.52f * ao);
 }
 
 inline Vec3 tonemap_agx_srgb(Vec3 x) noexcept {
@@ -744,38 +760,54 @@ inline Vec3 tonemap_agx_srgb(Vec3 x) noexcept {
 }
 
 // ---------------------------------------------------------------------------
-// Over-Relaxed Sphere Tracing + 5-Step Bisection + 4-Tap Tetrahedron Normal
+// Over-Relaxed Sphere Tracing + Hybrid Secant-Bisection + Adaptive Tetra Normal
 // ---------------------------------------------------------------------------
 
 struct SphereHit { bool hit = false; float t = 1e30f; Vec3 pos{}; };
 inline SphereHit sphere_trace(const ImplicitScene& sc, Vec3 ro, Vec3 rd, Vec3 invd, float t0, float tmax, const ImplicitRenderOptions& opt, uint64_t& ev) noexcept {
   SphereHit res{}; float ten = t0, tex = tmax;
   if (!hit_aabb(ro, invd, v3_sub(to_v3(sc.bmin), {0.08f, 0.08f, 0.08f}), v3_add(to_v3(sc.bmax), {0.08f, 0.08f, 0.08f}), t0, tmax, ten, tex)) return res;
-  const float omega = std::clamp(opt.over_relaxation, 1.0f, 1.6f), eps = std::max(1e-5f, opt.hit_epsilon);
-  float t = ten, pr = 0.0f, sl = 0.0f, tp = ten;
+  const float omega = std::clamp(opt.over_relaxation, 1.0f, 1.55f), eps = std::max(1e-5f, opt.hit_epsilon);
+  const int bsteps = std::clamp(opt.bisection_steps, 4, 8);
+  float t = ten, pr = 0.0f, sl = 0.0f, tp = ten, dp = 1e6f;
+  auto refine_bracket = [&](float lo, float hi, float dlo, float dhi, int iters) noexcept {
+    for (int b = 0; b < iters; ++b) {
+      const float alpha = (dlo > 0.0f && dhi < 0.0f) ? std::clamp(dlo / std::max(1e-8f, dlo - dhi), 0.15f, 0.85f) : 0.5f;
+      const float mid = lo + (hi - lo) * alpha;
+      const float dm = eval_scene_dist(sc, v3_add(ro, v3_scale(rd, mid)), ev);
+      if (dm > 0.0f) { lo = mid; dlo = dm; } else { hi = mid; dhi = dm; }
+    }
+    return (dlo > 0.0f && dhi < 0.0f) ? (lo + (hi - lo) * std::clamp(dlo / std::max(1e-8f, dlo - dhi), 0.15f, 0.85f)) : (0.5f * (lo + hi));
+  };
   for (int k = 0; k < opt.max_steps && t < tex; ++k) {
     const float sr = eval_scene_dist(sc, v3_add(ro, v3_scale(rd, t)), ev), r = std::fabs(sr);
     if (omega > 1.0f && k > 0 && (pr + r) < sl) { t = tp + pr; sl = 0.0f; pr = 0.0f; continue; }
     if (sr < eps) {
-      if (sr < 0.0f && tp < t) {
-        float lo = tp, hi = t;
-        for (int b = 0; b < opt.bisection_steps; ++b) {
-          const float mid = 0.5f * (lo + hi);
-          if (eval_scene_dist(sc, v3_add(ro, v3_scale(rd, mid)), ev) > 0.0f) lo = mid; else hi = mid;
+      if (sr < 0.0f && tp < t && dp > 0.0f) {
+        t = refine_bracket(tp, t, dp, sr, bsteps);
+      } else if (sr >= 0.0f) {
+        float tc = t, dc = sr;
+        for (int a = 0; a < 4 && dc > 4.0e-6f && tc < tex; ++a) {
+          const float tn = std::min(tex, tc + std::clamp(dc, 2.0e-6f, eps * 2.5f));
+          const float dn = eval_scene_dist(sc, v3_add(ro, v3_scale(rd, tn)), ev);
+          if (dn < 0.0f) { tc = refine_bracket(tc, tn, dc, dn, 4); break; }
+          if (dn > dc * 1.05f) break;
+          tc = tn; dc = dn;
         }
-        t = 0.5f * (lo + hi);
+        t = tc;
       }
       return {true, t, v3_add(ro, v3_scale(rd, t))};
     }
-    tp = t; pr = r; sl = r * omega; t += std::max(eps * 0.5f, sl);
+    tp = t; dp = sr; pr = r; sl = r * omega; t += std::max(eps * 0.5f, sl);
   }
   return res;
 }
 
 inline Vec3 tetra_normal(const ImplicitScene& sc, Vec3 p, float h, uint64_t& ev, bool solid_only = false) noexcept {
   auto f = [&](Vec3 q) noexcept { return solid_only ? eval_solid_dist(sc, q, ev) : eval_scene_dist(sc, q, ev); };
-  const float d0 = f({p.x + h, p.y - h, p.z - h}), d1 = f({p.x - h, p.y - h, p.z + h});
-  const float d2 = f({p.x - h, p.y + h, p.z - h}), d3 = f({p.x + h, p.y + h, p.z + h});
+  const float hs = std::clamp(h, 1.2e-4f, 8.0e-4f);
+  const float d0 = f({p.x + hs, p.y - hs, p.z - hs}), d1 = f({p.x - hs, p.y - hs, p.z + hs});
+  const float d2 = f({p.x - hs, p.y + hs, p.z - hs}), d3 = f({p.x + hs, p.y + hs, p.z + hs});
   return v3_norm({d0 - d1 - d2 + d3, (0.0f - d0) - d1 + d2 + d3, (0.0f - d0) + d1 - d2 + d3}, {0.0f, 1.0f, 0.0f});
 }
 
@@ -917,7 +949,7 @@ ImplicitSparseSdfGrid lift_sparse_sdf(
   grid.bricks.resize(coords.size());
   bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
     constexpr int P = kImplicitBrickPadded, P2 = P * P;
-    std::array<float, kImplicitBrickVoxels> raw{}, scr{}, tgt{};
+    std::array<float, kImplicitBrickVoxels> raw{}, scr{};
     for (size_t bi = bb; bi < be; ++bi) {
       const BCoord bc = coords[bi]; ImplicitSdfBrick& br = grid.bricks[bi];
       const int gx0 = bc.x * 8, gy0 = bc.y * 8, gz0 = bc.z * 8;
@@ -940,20 +972,50 @@ ImplicitSparseSdfGrid lift_sparse_sdf(
         }
         raw = scr;
       }
-      br.coeffs = raw; const int np = std::clamp(pre_iters, 0, 8), strides[3] = {1, P, P2};
-      for (int ax = 0; ax < 3; ++ax) {
-        tgt = br.coeffs; const int st = strides[ax];
-        for (int it = 0; it < np; ++it) {
-          scr = br.coeffs;
-          for (int z = (ax == 2); z < P - (ax == 2); ++z) for (int y = (ax == 1); y < P - (ax == 1); ++y) for (int x = (ax == 0); x < P - (ax == 0); ++x) {
-            const int i = z * P2 + y * P + x;
-            scr[static_cast<size_t>(i)] = 1.5f * tgt[static_cast<size_t>(i)] - 0.25f * (br.coeffs[static_cast<size_t>(i - st)] + br.coeffs[static_cast<size_t>(i + st)]);
-          }
-          br.coeffs = scr;
-        }
-      }
+      br.coeffs = raw;
     }
   });
+  // Cross-brick synchronized separable cubic B-spline prefilter: exact C2 continuity across all 8-voxel brick boundaries!
+  const int np = std::clamp(pre_iters, 0, 8);
+  if (np > 0) {
+    constexpr int P = kImplicitBrickPadded, P2 = P * P;
+    const int strides[3] = {1, P, P2};
+    std::vector<std::array<float, kImplicitBrickVoxels>> tgt_all(coords.size()), nxt_all(coords.size());
+    for (int ax = 0; ax < 3; ++ax) {
+      const int st = strides[ax], dx = (ax == 0) ? 1 : 0, dy = (ax == 1) ? 1 : 0, dz = (ax == 2) ? 1 : 0;
+      bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
+        for (size_t bi = bb; bi < be; ++bi) tgt_all[bi] = grid.bricks[bi].coeffs;
+      });
+      for (int it = 0; it < np; ++it) {
+        bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
+          for (size_t bi = bb; bi < be; ++bi) {
+            const BCoord bc = coords[bi];
+            const int32_t nb_neg = (bc.x - dx >= 0 && bc.y - dy >= 0 && bc.z - dz >= 0)
+                                       ? grid.brick_indices[static_cast<size_t>(((bc.z - dz) * nby + (bc.y - dy)) * nbx + (bc.x - dx))] : -1;
+            const int32_t nb_pos = (bc.x + dx < nbx && bc.y + dy < nby && bc.z + dz < nbz)
+                                       ? grid.brick_indices[static_cast<size_t>(((bc.z + dz) * nby + (bc.y + dy)) * nbx + (bc.x + dx))] : -1;
+            const auto& cur = grid.bricks[bi].coeffs; const auto& tg = tgt_all[bi]; auto& nx = nxt_all[bi];
+            for (int z = 0; z < P; ++z) for (int y = 0; y < P; ++y) {
+              const int yz = z * P2 + y * P;
+              for (int x = 0; x < P; ++x) {
+                const int i = yz + x, c = (ax == 0) ? x : ((ax == 1) ? y : z);
+                const float cm = (c > 0) ? cur[static_cast<size_t>(i - st)]
+                                         : ((nb_neg >= 0) ? grid.bricks[static_cast<size_t>(nb_neg)].coeffs[static_cast<size_t>(i + 7 * st)]
+                                                          : (2.0f * cur[static_cast<size_t>(i)] - cur[static_cast<size_t>(i + st)]));
+                const float cp = (c + 1 < P) ? cur[static_cast<size_t>(i + st)]
+                                             : ((nb_pos >= 0) ? grid.bricks[static_cast<size_t>(nb_pos)].coeffs[static_cast<size_t>(i - 7 * st)]
+                                                              : (2.0f * cur[static_cast<size_t>(i)] - cur[static_cast<size_t>(i - st)]));
+                nx[static_cast<size_t>(i)] = 1.5f * tg[static_cast<size_t>(i)] - 0.25f * (cm + cp);
+              }
+            }
+          }
+        });
+        bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
+          for (size_t bi = bb; bi < be; ++bi) grid.bricks[bi].coeffs = nxt_all[bi];
+        });
+      }
+    }
+  }
   return grid;
 }
 
@@ -1170,7 +1232,8 @@ bool render_cpu_impl(
           else if (eh.hit) { hfg = true; rad = shade_eye(scene.eyes[eh.idx], eh, rd, rig, opt); }
           else if (sh.hit) {
             hfg = true;
-            const Vec3 ng = tetra_normal(scene, sh.pos, 2.5e-4f, lev);
+            const float nh = std::clamp(2.2e-4f + 1.0e-4f * sh.t, 2.2e-4f, 5.5e-4f);
+            const Vec3 ng = tetra_normal(scene, sh.pos, nh, lev);
             ImplicitSdfSample sp{}; BioFluidOpticalKind fk = BioFluidOpticalKind::Water; float fm = 0.0f;
             eval_scene_full(scene, sh.pos, sp, true, &fk, &fm);
             if (sp.fluid_coverage > 0.08f) {

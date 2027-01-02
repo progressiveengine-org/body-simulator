@@ -32,6 +32,7 @@
 
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
+#include "physics/swimsuit_strap_kinematics.h"
 
 namespace bs::physics {
 
@@ -161,6 +162,7 @@ struct GarmentInteractionConfig {
   float pickup_reach_m = 1.15f;            // Default horizontal reach radius to pick up floor garment
 
   // Multi-threaded cloth physics parameters
+  uint32_t num_threads = 0u;               // Worker thread count (0 = automatic, 1 = serial)
   float max_substep_dt_s = 1.0f / 120.0f;  // Internal physics substep cap (s)
   uint32_t jacobi_iterations = 5u;         // Deterministic CSR Jacobi XPBD iterations per substep
   float structural_stiffness = 0.78f;      // 1-ring stretch constraint relaxation weight
@@ -215,7 +217,10 @@ class GarmentInteractionController {
  public:
   explicit GarmentInteractionController(const GarmentInteractionConfig& config = {});
 
-  void set_config(const GarmentInteractionConfig& config) noexcept { config_ = config; }
+  void set_config(const GarmentInteractionConfig& config) noexcept {
+    config_ = config;
+    thread_count_ = config_.num_threads;
+  }
   [[nodiscard]] const GarmentInteractionConfig& config() const noexcept { return config_; }
 
   /// Updates world floor plane height (m).
@@ -303,6 +308,15 @@ class GarmentInteractionController {
   [[nodiscard]] const GarmentActionPoseOverlay& pose_overlay() const noexcept {
     return pose_overlay_;
   }
+  [[nodiscard]] const SwimsuitStrapKinematicsState& strap_kinematics_state() const noexcept {
+    return strap_state_;
+  }
+  [[nodiscard]] const std::vector<uint32_t>& left_strap_edge_indices() const noexcept {
+    return left_strap_edge_indices_;
+  }
+  [[nodiscard]] const std::vector<uint32_t>& right_strap_edge_indices() const noexcept {
+    return right_strap_edge_indices_;
+  }
   [[nodiscard]] const std::vector<GarmentPeelSeparationEvent>& last_step_peel_events() const noexcept {
     return peel_events_;
   }
@@ -346,7 +360,9 @@ class GarmentInteractionController {
       float char_yaw_rad,
       bool strap_mode,
       V3& out_left_world,
-      V3& out_right_world) const noexcept;
+      V3& out_right_world,
+      V3* out_raw_left_strap_world = nullptr,
+      V3* out_raw_right_strap_world = nullptr) const noexcept;
 
   V3 evaluate_undress_local_vertex(size_t idx, float progress_01, float* out_peel_local = nullptr) const noexcept;
   V3 evaluate_crumple_world_target(size_t idx, const V3& pile_center_xz, float pile_yaw_rad) const noexcept;
@@ -438,6 +454,10 @@ class GarmentInteractionController {
   uint32_t right_strap_rep_idx_ = 0u;
   uint32_t left_waist_rep_idx_ = 0u;
   uint32_t right_waist_rep_idx_ = 0u;
+  std::vector<uint32_t> left_strap_edge_indices_;
+  std::vector<uint32_t> right_strap_edge_indices_;
+  StrapManifoldParams strap_params_{};
+  SwimsuitStrapKinematicsState strap_state_{};
 
   // Deterministic CSR topology (structural 1-ring + soft bending 2-ring + vertex-triangles)
   std::vector<uint32_t> adj_offsets_;

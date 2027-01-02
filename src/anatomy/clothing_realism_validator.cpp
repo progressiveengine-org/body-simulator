@@ -9,6 +9,7 @@
  */
 #include "anatomy/anatomy_realism_validator.h"
 #include "anatomy/clothing/cloth_xpbd_internal.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
 #include <array>
@@ -17,7 +18,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace bs::anatomy {
@@ -38,6 +38,22 @@ inline V3 cross3(const V3& a, const V3& b) noexcept {
   return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 inline float len3(const V3& a) noexcept { return std::sqrt(dot3(a, a)); }
+
+template <typename T, typename BlockFn, typename MergeFn>
+T parallel_reduce_blocks(size_t n, size_t bsz, T init, BlockFn&& fn, MergeFn&& merge) {
+  if (n == 0u) return init;
+  const size_t nb = (n + bsz - 1u) / bsz;
+  if (nb <= 1u || bs::default_num_threads() <= 1u) {
+    fn(0u, n, init);
+    return init;
+  }
+  std::vector<T> parts(nb, init);
+  bs::parallel_for(0u, nb, [&](size_t bi) {
+    fn(bi * bsz, std::min(n, (bi + 1u) * bsz), parts[bi]);
+  }, 1u);
+  for (const T& p : parts) merge(init, p);
+  return init;
+}
 
 inline bool is_textile_mat(uint8_t m_raw) noexcept {
   const auto m = static_cast<BoneMaterialKind>(m_raw);
@@ -116,12 +132,16 @@ ClothingRealismReport audit_clothing_realism(
     ++rep.layers_audited;
 
     std::vector<V3> pos(nv);
-    for (size_t i = 0u; i < nv; ++i) {
-      pos[i] = {part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      if (!std::isfinite(pos[i].x) || !std::isfinite(pos[i].y) || !std::isfinite(pos[i].z)) {
-        ++rep.non_finite_verts;
-      }
-    }
+    rep.non_finite_verts += parallel_reduce_blocks(
+        nv, 2048u, size_t{0u},
+        [&](size_t beg, size_t end, size_t& nf) {
+          for (size_t i = beg; i < end; ++i) {
+            const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+            pos[i] = p;
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) ++nf;
+          }
+        },
+        [](size_t& a, size_t b) { a += b; });
 
     const bool has_vm = (part.vertex_material.size() == nv);
     const uint8_t def_m = static_cast<uint8_t>(part.material);
@@ -133,116 +153,195 @@ ClothingRealismReport audit_clothing_realism(
       V3 n{0.0f, 1.0f, 0.0f};
       V3 ctr{};
     };
+    std::vector<ShellTri> raw_tris(nt);
+    std::vector<uint8_t> tri_ok(nt, 0u);
+    bs::parallel_for_range(0u, nt, [&](size_t beg, size_t end) {
+      for (size_t t = beg; t < end; ++t) {
+        const uint32_t a = part.indices[t * 3u];
+        const uint32_t b = part.indices[t * 3u + 1u];
+        const uint32_t c = part.indices[t * 3u + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        if (!part_cls.vert_is_shell[a] || !part_cls.vert_is_shell[b] || !part_cls.vert_is_shell[c]) continue;
+        const uint8_t vm = has_vm ? part.vertex_material[a] : def_m;
+        if (!is_textile_mat(vm)) continue;
+        const V3 fn = cross3(pos[b] - pos[a], pos[c] - pos[a]);
+        const float fl = len3(fn);
+        if (fl < 1e-10f) continue;
+        raw_tris[t] = ShellTri{a, b, c, fn * (1.0f / fl), (pos[a] + pos[b] + pos[c]) * (1.0f / 3.0f)};
+        tri_ok[t] = 1u;
+      }
+    }, 1024u);
+
     std::vector<ShellTri> stris;
     stris.reserve(nt);
     for (size_t t = 0u; t < nt; ++t) {
-      const uint32_t a = part.indices[t * 3u];
-      const uint32_t b = part.indices[t * 3u + 1u];
-      const uint32_t c = part.indices[t * 3u + 2u];
-      if (a >= nv || b >= nv || c >= nv) continue;
-      if (!part_cls.vert_is_shell[a] || !part_cls.vert_is_shell[b] || !part_cls.vert_is_shell[c]) continue;
-      const uint8_t vm = has_vm ? part.vertex_material[a] : def_m;
-      if (!is_textile_mat(vm)) continue;
-      const V3 fn = cross3(pos[b] - pos[a], pos[c] - pos[a]);
-      const float fl = len3(fn);
-      if (fl < 1e-10f) continue;
-      stris.push_back(ShellTri{a, b, c, fn * (1.0f / fl), (pos[a] + pos[b] + pos[c]) * (1.0f / 3.0f)});
+      if (tri_ok[t]) stris.push_back(raw_tris[t]);
     }
     if (stris.size() < 24u) continue;
     (void)min_shell_edge;
 
-    // Build interior manifold edge map over main shell triangles
-    struct EdgeRec {
-      uint32_t t0 = 0xFFFFFFFFu;
-      uint32_t t1 = 0xFFFFFFFFu;
-      uint32_t u = 0u;
-      uint32_t v = 0u;
-      uint8_t cnt = 0u;
-    };
-    std::unordered_map<uint64_t, EdgeRec> emap;
-    emap.reserve(stris.size() * 2u);
-    std::vector<std::vector<uint32_t>> v_adj(nv);
-    for (uint32_t ti = 0u; ti < static_cast<uint32_t>(stris.size()); ++ti) {
-      const uint32_t tv[3] = {stris[ti].a, stris[ti].b, stris[ti].c};
-      v_adj[tv[0]].push_back(tv[1]); v_adj[tv[0]].push_back(tv[2]);
-      v_adj[tv[1]].push_back(tv[0]); v_adj[tv[1]].push_back(tv[2]);
-      v_adj[tv[2]].push_back(tv[0]); v_adj[tv[2]].push_back(tv[1]);
-      for (int e = 0; e < 3; ++e) {
-        const uint32_t u = tv[e], v = tv[(e + 1) % 3];
-        auto& er = emap[make_edge_key(u, v)];
-        if (er.cnt == 0u) { er.t0 = ti; er.u = u; er.v = v; er.cnt = 1u; }
-        else if (er.cnt == 1u) { er.t1 = ti; er.cnt = 2u; }
-        else { er.cnt = 3u; }
+    // Build sorted half-edges in parallel -> deterministic flat manifold edges + deduplicated CSR vertex adjacency.
+    struct HalfEdge { uint64_t ek; uint32_t tri; };
+    struct ManifoldEdge { uint32_t t0, t1, u, v; };
+    const size_t nst = stris.size();
+    std::vector<HalfEdge> hedges(nst * 3u);
+    bs::parallel_for_range(0u, nst, [&](size_t beg, size_t end) {
+      for (size_t ti = beg; ti < end; ++ti) {
+        const auto& st = stris[ti];
+        const uint32_t t32 = static_cast<uint32_t>(ti);
+        hedges[ti * 3u + 0u] = {make_edge_key(st.a, st.b), t32};
+        hedges[ti * 3u + 1u] = {make_edge_key(st.b, st.c), t32};
+        hedges[ti * 3u + 2u] = {make_edge_key(st.c, st.a), t32};
       }
-    }
+    }, 1024u);
+    std::sort(hedges.begin(), hedges.end(), [](const HalfEdge& x, const HalfEdge& y) {
+      return (x.ek != y.ek) ? (x.ek < y.ek) : (x.tri < y.tri);
+    });
 
     std::vector<uint8_t> is_bnd_v(nv, 0u);
-    std::vector<V3> tri_nb_n(stris.size(), {0.0f, 0.0f, 0.0f});
-    std::vector<uint8_t> tri_nb_cnt(stris.size(), 0u);
-    size_t l_edges = 0u, l_c65 = 0u, l_c110 = 0u, l_inv = 0u;
-    float l_spk = 0.0f, l_spk_maxe = 0.0f;
-    V3 l_spk_p{};
+    std::vector<V3> tri_nb_n(nst, {0.0f, 0.0f, 0.0f});
+    std::vector<uint8_t> tri_nb_cnt(nst, 0u);
+    std::vector<ManifoldEdge> medges;
+    medges.reserve(nst * 3u / 2u);
+    std::vector<uint32_t> v_deg(nv + 1u, 0u);
+    std::vector<uint64_t> uniq_ek;
+    uniq_ek.reserve(nst * 3u / 2u);
 
-    for (const auto& [ek, er] : emap) {
-      (void)ek;
-      if (er.cnt == 1u) {
-        is_bnd_v[er.u] = 1u;
-        is_bnd_v[er.v] = 1u;
-        continue;
+    for (size_t i = 0u; i < hedges.size();) {
+      size_t j = i + 1u;
+      while (j < hedges.size() && hedges[j].ek == hedges[i].ek) ++j;
+      const uint64_t ek = hedges[i].ek;
+      const uint32_t u = static_cast<uint32_t>(ek >> 32u);
+      const uint32_t v = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
+      uniq_ek.push_back(ek);
+      ++v_deg[u + 1u];
+      ++v_deg[v + 1u];
+      const size_t cnt = j - i;
+      if (cnt == 1u) {
+        is_bnd_v[u] = 1u;
+        is_bnd_v[v] = 1u;
+      } else if (cnt == 2u) {
+        const uint32_t t0 = hedges[i].tri, t1 = hedges[i + 1u].tri;
+        medges.push_back({t0, t1, u, v});
+        tri_nb_n[t0] = tri_nb_n[t0] + stris[t1].n; ++tri_nb_cnt[t0];
+        tri_nb_n[t1] = tri_nb_n[t1] + stris[t0].n; ++tri_nb_cnt[t1];
       }
-      if (er.cnt != 2u) continue;
-      ++total_shell_edges;
-      ++l_edges;
-      const V3& n0 = stris[er.t0].n;
-      const V3& n1 = stris[er.t1].n;
-      tri_nb_n[er.t0] = tri_nb_n[er.t0] + n1; ++tri_nb_cnt[er.t0];
-      tri_nb_n[er.t1] = tri_nb_n[er.t1] + n0; ++tri_nb_cnt[er.t1];
-
-      const float d = std::clamp(dot3(n0, n1), -1.0f, 1.0f);
-      const float dih_deg = std::acos(d) * kRad2Deg;
-      if (dih_deg > max_dih_deg) {
-        max_dih_deg = dih_deg;
-        worst_crumple_p = (pos[er.u] + pos[er.v]) * 0.5f;
-      }
-      if (dih_deg > 65.0f) {
-        ++total_crumple_65; ++l_c65;
-        if (dih_deg > 110.0f) { ++total_extreme_110; ++l_c110; }
-      }
+      i = j;
     }
 
-    // Detect folded/inverted shell triangles whose normal flips opposite all interior adjacent faces!
-    for (size_t ti = 0u; ti < stris.size(); ++ti) {
-      if (tri_nb_cnt[ti] < 2u) continue;
-      ++total_shell_faces;
-      const float nl = len3(tri_nb_n[ti]);
-      if (nl < 1e-6f) continue;
-      const V3 avg_n = tri_nb_n[ti] * (1.0f / nl);
-      if (dot3(stris[ti].n, avg_n) < -0.25f) {
-        ++rep.inverted_triangles;
-        ++l_inv;
-        worst_inv_p = stris[ti].ctr;
-      }
+    for (size_t i = 0u; i < nv; ++i) v_deg[i + 1u] += v_deg[i];
+    std::vector<uint32_t> v_nbr(v_deg[nv]);
+    std::vector<uint32_t> v_cur(v_deg.begin(), v_deg.begin() + static_cast<ptrdiff_t>(nv));
+    for (uint64_t ek : uniq_ek) {
+      const uint32_t u = static_cast<uint32_t>(ek >> 32u);
+      const uint32_t v = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
+      v_nbr[v_cur[u]++] = v;
+      v_nbr[v_cur[v]++] = u;
     }
 
-    // Detect sharp single-vertex cloth tent-spikes on interior vertices (`deg >= 4`, non-boundary)
-    for (size_t i = 0u; i < nv; ++i) {
-      if (is_bnd_v[i] || v_adj[i].empty()) continue;
-      std::sort(v_adj[i].begin(), v_adj[i].end());
-      v_adj[i].erase(std::unique(v_adj[i].begin(), v_adj[i].end()), v_adj[i].end());
-      if (v_adj[i].size() < 4u) continue;
-      V3 avg{};
-      float max_el = 0.0f;
-      for (uint32_t nb : v_adj[i]) {
-        avg = avg + pos[nb];
-        max_el = std::max(max_el, len3(pos[nb] - pos[i]) * 1000.0f / h_scale);
-      }
-      avg = avg * (1.0f / static_cast<float>(v_adj[i].size()));
-      const float spk_mm = len3(pos[i] - avg) * 1000.0f / h_scale;
-      if (spk_mm > l_spk) { l_spk = spk_mm; l_spk_maxe = max_el; l_spk_p = pos[i]; }
-      if (spk_mm > rep.max_cloth_spike_mm) {
-        rep.max_cloth_spike_mm = spk_mm;
-        worst_spike_p = pos[i];
-      }
+    // Parallel interior dihedral fold scan with exact deterministic reduction
+    struct DihAcc {
+      size_t c65 = 0u, c110 = 0u;
+      float max_dih = 0.0f;
+      V3 worst_p{};
+    };
+    const size_t l_edges = medges.size();
+    total_shell_edges += l_edges;
+    const DihAcc dih_res = parallel_reduce_blocks(
+        l_edges, 2048u, DihAcc{},
+        [&](size_t beg, size_t end, DihAcc& acc) {
+          for (size_t ei = beg; ei < end; ++ei) {
+            const auto& me = medges[ei];
+            const float d = std::clamp(dot3(stris[me.t0].n, stris[me.t1].n), -1.0f, 1.0f);
+            const float dih_deg = std::acos(d) * kRad2Deg;
+            if (dih_deg > acc.max_dih) {
+              acc.max_dih = dih_deg;
+              acc.worst_p = (pos[me.u] + pos[me.v]) * 0.5f;
+            }
+            if (dih_deg > 65.0f) {
+              ++acc.c65;
+              if (dih_deg > 110.0f) ++acc.c110;
+            }
+          }
+        },
+        [](DihAcc& a, const DihAcc& b) {
+          a.c65 += b.c65;
+          a.c110 += b.c110;
+          if (b.max_dih > a.max_dih) { a.max_dih = b.max_dih; a.worst_p = b.worst_p; }
+        });
+    const size_t l_c65 = dih_res.c65, l_c110 = dih_res.c110;
+    total_crumple_65 += l_c65;
+    total_extreme_110 += l_c110;
+    if (dih_res.max_dih > max_dih_deg) {
+      max_dih_deg = dih_res.max_dih;
+      worst_crumple_p = dih_res.worst_p;
+    }
+
+    // Parallel detection of folded/inverted shell triangles whose normal flips opposite all interior adjacent faces!
+    struct InvAcc {
+      size_t faces = 0u, inv = 0u;
+      V3 last_p{};
+    };
+    const InvAcc inv_res = parallel_reduce_blocks(
+        nst, 2048u, InvAcc{},
+        [&](size_t beg, size_t end, InvAcc& acc) {
+          for (size_t ti = beg; ti < end; ++ti) {
+            if (tri_nb_cnt[ti] < 2u) continue;
+            ++acc.faces;
+            const float nl = len3(tri_nb_n[ti]);
+            if (nl < 1e-6f) continue;
+            const V3 avg_n = tri_nb_n[ti] * (1.0f / nl);
+            if (dot3(stris[ti].n, avg_n) < -0.25f) {
+              ++acc.inv;
+              acc.last_p = stris[ti].ctr;
+            }
+          }
+        },
+        [](InvAcc& a, const InvAcc& b) {
+          a.faces += b.faces;
+          if (b.inv > 0u) { a.inv += b.inv; a.last_p = b.last_p; }
+        });
+    total_shell_faces += inv_res.faces;
+    const size_t l_inv = inv_res.inv;
+    if (l_inv > 0u) {
+      rep.inverted_triangles += l_inv;
+      worst_inv_p = inv_res.last_p;
+    }
+
+    // Parallel detection of sharp single-vertex cloth tent-spikes on interior vertices (`deg >= 4`, non-boundary)
+    struct SpkAcc {
+      float spk = 0.0f, maxe = 0.0f;
+      V3 pos{};
+    };
+    const SpkAcc spk_res = parallel_reduce_blocks(
+        nv, 1024u, SpkAcc{},
+        [&](size_t beg, size_t end, SpkAcc& acc) {
+          const float scale_mm = 1000.0f / h_scale;
+          for (size_t i = beg; i < end; ++i) {
+            if (is_bnd_v[i]) continue;
+            const uint32_t nb0 = v_deg[i], nb1 = v_deg[i + 1u];
+            const uint32_t deg = nb1 - nb0;
+            if (deg < 4u) continue;
+            V3 avg{};
+            float max_el = 0.0f;
+            for (uint32_t k = nb0; k < nb1; ++k) {
+              const uint32_t nb = v_nbr[k];
+              avg = avg + pos[nb];
+              max_el = std::max(max_el, len3(pos[nb] - pos[i]) * scale_mm);
+            }
+            avg = avg * (1.0f / static_cast<float>(deg));
+            const float spk_mm = len3(pos[i] - avg) * scale_mm;
+            if (spk_mm > acc.spk) { acc.spk = spk_mm; acc.maxe = max_el; acc.pos = pos[i]; }
+          }
+        },
+        [](SpkAcc& a, const SpkAcc& b) {
+          if (b.spk > a.spk) a = b;
+        });
+    const float l_spk = spk_res.spk, l_spk_maxe = spk_res.maxe;
+    const V3 l_spk_p = spk_res.pos;
+    if (l_spk > rep.max_cloth_spike_mm) {
+      rep.max_cloth_spike_mm = l_spk;
+      worst_spike_p = l_spk_p;
     }
     if (emit_console_report && l_edges > 0u) {
       std::printf("  [LAYER %s] tris=%zu dih>65=%.2f%% dih>110=%.2f%% inv=%zu spike=%.2fmm(maxE=%.1fmm)@[%.3f,%.3f,%.3f]\n",

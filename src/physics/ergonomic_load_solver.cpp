@@ -48,6 +48,20 @@ Vec3 mul(const Mat3& a, const Vec3& v) {
   };
 }
 
+Vec3 mul_t(const Mat3& a, const Vec3& v) {
+  return {
+      a.m[0] * v.x + a.m[3] * v.y + a.m[6] * v.z,
+      a.m[1] * v.x + a.m[4] * v.y + a.m[7] * v.z,
+      a.m[2] * v.x + a.m[5] * v.y + a.m[8] * v.z,
+  };
+}
+
+double smoothstep_d(double e0, double e1, double x) noexcept {
+  const double d = e1 - e0;
+  const double t = (std::fabs(d) < 1e-9) ? ((x >= e1) ? 1.0 : 0.0) : std::clamp((x - e0) / d, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
 Mat3 euler_xyz_deg(const std::array<float, 3>& deg) {
   const double x = static_cast<double>(deg[0]) * kDeg2Rad;
   const double y = static_cast<double>(deg[1]) * kDeg2Rad;
@@ -72,16 +86,22 @@ double estimate_body_mass_kg(const BodyGenome& g) noexcept {
   return bmi * g.height_m * g.height_m;
 }
 
-/// Age- & sex-calibrated vertebral endplate axial fracture tolerance in kgf (Brinckmann / Mosekilde).
+/// Age-, sex-, & senile-osteoporosis-calibrated vertebral endplate axial fracture tolerance in kgf
+/// (Brinckmann et al. 1989; Mosekilde 1989; Riggs & Melton 1995).
 double compute_vertebral_fracture_limit_kgf(const BodyGenome& g) noexcept {
-  const double base_n = (g.sex == BiologicalSex::Male) ? 7400.0 : 6100.0;
+  const bool is_male = (g.sex == BiologicalSex::Male);
+  const double base_n = is_male ? 7400.0 : 6100.0;
   const double frame = std::clamp(g.skeletal_frame_scale * (g.height_m / 1.70), 0.78, 1.32);
-  // Peak BMD ~23-30y; progressive postmenopausal/senile bone loss after 40y
+  // Peak BMD ~23-30y; linear postmenopausal loss + accelerated senescent trabecular thinning after 65y (70-95y).
   const double age_loss = std::clamp((g.age_years - 32.0) / 58.0, 0.0, 1.1);
-  const double sex_loss_rate = (g.sex == BiologicalSex::Female) ? 0.56 : 0.42;
+  const double sex_loss_rate = is_male ? 0.42 : 0.56;
+  const double ger_w = smoothstep_d(65.0, 92.0, g.age_years);
+  const double senile_trab = 1.0 - (is_male ? 0.18 : 0.26) * ger_w;
+  const double ref_smi = is_male ? 9.0 : 7.4;
+  const double frail_fac = 1.0 - ger_w * std::clamp((ref_smi - g.metabolic.skeletal_muscle_mass_index) / ref_smi, 0.0, 0.45) * 0.16;
   const double ecm_fac = std::clamp(g.ecm.collagen_I_factor, 0.25, 1.35);
-  const double limit_n = base_n * frame * (1.0 - sex_loss_rate * age_loss) * ecm_fac;
-  return std::max(140.0, limit_n / kGravityStd);
+  const double limit_n = base_n * frame * (1.0 - sex_loss_rate * age_loss) * senile_trab * frail_fac * ecm_fac;
+  return std::max(125.0, limit_n / kGravityStd);
 }
 
 }  // namespace
@@ -130,11 +150,15 @@ WholeBodyLoadReport evaluate_body_loads(
   const double base_vert_kgf = compute_vertebral_fracture_limit_kgf(genome);
   rep.vertebral_fracture_limit_kgf = std::max(85.0, base_vert_kgf * patho.l5_s1_strength_factor);
   const bool is_male = (genome.sex == BiologicalSex::Male);
+  const double ger_w = smoothstep_d(65.0, 92.0, genome.age_years);
   const double age_bmd = 1.0 - (is_male ? 0.42 : 0.56) * std::clamp((genome.age_years - 32.0) / 58.0, 0.0, 1.1);
-  const double base_fem_kgf = std::max(140.0, ((is_male ? 7200.0 : 5900.0) * (genome.height_m / 1.70) * age_bmd *
-                                               std::clamp(genome.ecm.collagen_I_factor, 0.25, 1.35)) / kGravityStd);
+  const double senile_fem = 1.0 - (is_male ? 0.16 : 0.24) * ger_w;
+  const double senile_tib = 1.0 - (is_male ? 0.12 : 0.18) * ger_w;
+  const double base_fem_kgf = std::max(115.0, ((is_male ? 7200.0 : 5900.0) * (genome.height_m / 1.70) * age_bmd *
+                                               senile_fem * std::clamp(genome.ecm.collagen_I_factor, 0.25, 1.35)) / kGravityStd);
   rep.femur_fracture_limit_kgf = std::max(55.0, base_fem_kgf * patho.femur_strength_factor);
-  rep.tibia_fracture_limit_kgf = std::max(55.0, base_fem_kgf * 0.92 * patho.tibia_strength_factor);
+  rep.tibia_fracture_limit_kgf = std::max(55.0, base_fem_kgf * (0.92 * (senile_tib / std::max(0.5, senile_fem))) *
+                                                patho.tibia_strength_factor);
   rep.mirels_score = patho.mirels_score;
 
   // de Leva (1996) / Dumas (2007) anatomical segment mass fractions summing strictly to 1.000!
@@ -269,7 +293,23 @@ WholeBodyLoadReport evaluate_body_loads(
                                       cross(arm, net_f[static_cast<size_t>(i)]);
   }
 
-  // 4. Lower-body plantar load distribution & ground-up inverse dynamics (Feet -> Knees -> Hips!)
+  // 4. Posture classification (standing vs squat vs seated) + lower-body ground-up inverse dynamics (Feet -> Knees -> Hips!)
+  const double pelvis_pitch_deg = static_cast<double>(pose_deg[0][0]);
+  const double lumbar_flex_deg = static_cast<double>(pose_deg[1][0]);
+  const double thorax_flex_deg = static_cast<double>(pose_deg[2][0]);
+  const double mean_hip_flex_deg =
+      0.5 * (std::max(0.0, -static_cast<double>(pose_deg[14][0])) + std::max(0.0, -static_cast<double>(pose_deg[15][0])));
+  const double mean_knee_flex_deg =
+      0.5 * (std::max(0.0, static_cast<double>(pose_deg[16][0])) + std::max(0.0, static_cast<double>(pose_deg[17][0])));
+  const double mean_ankle_dorsi_deg =
+      0.5 * (std::max(0.0, -static_cast<double>(pose_deg[18][0])) + std::max(0.0, -static_cast<double>(pose_deg[19][0])));
+  // Unsupported seated posture: flexed hips & knees with upright/slumped pelvis and vertical shins (distinct from squats).
+  const double seat_support_01 = smoothstep_d(58.0, 82.0, mean_hip_flex_deg) *
+                                 smoothstep_d(58.0, 82.0, mean_knee_flex_deg) *
+                                 (1.0 - smoothstep_d(4.0, 16.0, pelvis_pitch_deg)) *
+                                 (1.0 - smoothstep_d(7.0, 16.0, mean_ankle_dorsi_deg));
+  const double foot_load_frac = 1.0 - 0.76 * seat_support_01;
+
   const Vec3 foot_l = p_world[static_cast<size_t>(anatomy::RigJointId::FootL)];
   const Vec3 foot_r = p_world[static_cast<size_t>(anatomy::RigJointId::FootR)];
   const Vec3 bos_mid = (foot_l + foot_r) * 0.5;
@@ -281,22 +321,22 @@ WholeBodyLoadReport evaluate_body_loads(
   rep.right_foot_share_pct = frac_r * 100.0;
   rep.com_balance_err_mm = std::hypot(com_w.x - bos_mid.x, com_w.z - bos_mid.z) * 1000.0;
 
-  // Total vertical/3D downward load supported by the ground
+  // Total vertical/3D downward load supported by ground (plus chair ischial support when seated).
   Vec3 total_down{};
   for (uint32_t i = 0; i < anatomy::kRigJointCount; ++i) total_down = total_down + seg_force[i];
   const Vec3 grf_total = total_down * -1.0;
   rep.total_ground_force_n = norm(grf_total);
 
-  // Propagate ground reaction upward through Foot -> LowerLeg -> Thigh on both sides
+  // Propagate plantar ground reaction upward through Foot -> LowerLeg (Knee) -> Thigh (Hip) on both sides.
   const std::array<std::array<uint32_t, 3>, 2> leg_chains = {{{18u, 16u, 14u}, {19u, 17u, 15u}}};
   const std::array<double, 2> leg_frac = {frac_l, frac_r};
   for (int side = 0; side < 2; ++side) {
-    Vec3 f_up = grf_total * leg_frac[side];
+    Vec3 f_up = grf_total * (leg_frac[side] * foot_load_frac);
     Vec3 p_prev = p_world[leg_chains[side][0]] + Vec3{0.0, -0.04, 0.03};
     Vec3 m_up{};
     for (int k = 0; k < 3; ++k) {
       const uint32_t j = leg_chains[side][k];
-      // Joint reaction balances ground reaction minus distal segment weights below it
+      // Joint reaction balances plantar ground reaction minus distal segment weights below it.
       f_up = f_up + seg_force[j];
       m_up = m_up + cross(p_prev - p_world[j], f_up);
       net_f[j] = f_up;
@@ -305,7 +345,22 @@ WholeBodyLoadReport evaluate_body_loads(
     }
   }
 
-  // 5. Compute muscle-amplified joint compression, shear, intradiscal pressure, and stress ratio [0..1]
+  // 5. Compute muscle-amplified joint compression, shear, patellofemoral/acetabular/disc pressure,
+  //    and age-/pathology-calibrated stress ratios [0..2].
+  const double grav_norm = std::clamp(gravity_mps2 / kGravityStd, 0.0, 2.0);
+  const double kyph_eff_deg = std::max(0.0, thorax_flex_deg + 0.5 * std::max(0.0, lumbar_flex_deg));
+  const double trunk_flex_deg = std::max(0.0, pelvis_pitch_deg + lumbar_flex_deg + 0.5 * thorax_flex_deg);
+  // Geriatric kyphotic anterior wedge stress concentration reduces effective vertebral axial tolerance (Bruno et al. 2012).
+  const double kyph_wedge_fac = 1.0 - 0.18 * ger_w * smoothstep_d(22.0, 52.0, kyph_eff_deg);
+  const double eff_vert_lim_kgf = std::max(75.0, rep.vertebral_fracture_limit_kgf * kyph_wedge_fac);
+  // Age-calibrated safety factors tighten from 0.62/0.55 (young adult) to 0.46/0.44 at age 90 (lower microdamage toughness).
+  const double sf_vert = 0.62 - 0.16 * ger_w;
+  const double sf_long = 0.55 - 0.11 * ger_w;
+  const bool bilateral_long_bone =
+      (ger_w > 0.05) || genome.skeletal_pathology.bilateral ||
+      (patho.kind == SkeletalPathologyKind::OsteoporosisSevere) ||
+      (patho.kind == SkeletalPathologyKind::MultipleMyelomaLytic);
+
   for (uint32_t i = 0; i < anatomy::kRigJointCount; ++i) {
     auto& jm = rep.joints[i];
     jm.joint = static_cast<anatomy::RigJointId>(i);
@@ -314,41 +369,111 @@ WholeBodyLoadReport evaluate_body_loads(
     const double f_mag = norm(f);
     const double t_mag = norm(t);
 
-    // Local longitudinal bone axis (+Y of joint frame) splits reaction force into Axial Compression vs Shear!
-    const Vec3 ax_y = mul(r_world[i], Vec3{0.0, 1.0, 0.0});
-    const double f_ax = std::fabs(f.x * ax_y.x + f.y * ax_y.y + f.z * ax_y.z);
-    const double f_sh = std::sqrt(std::max(0.0, f_mag * f_mag - f_ax * f_ax));
-    // Internal agonist muscle tension balancing joint moment adds directly to articular compression!
-    const double f_muscle = t_mag / kMuscleLeverM[i];
-    const double f_comp = f_ax + f_muscle;
+    // Local joint frame decomposition (+Y longitudinal axis, +X mediolateral flexion axis, +Z anterior).
+    const Vec3 f_loc = mul_t(r_world[i], f);
+    const Vec3 t_loc = mul_t(r_world[i], t);
+    double f_ax = std::fabs(f_loc.y);
+    double f_sh = std::hypot(f_loc.x, f_loc.z);
+    double f_comp = f_ax + t_mag / kMuscleLeverM[i];
+    double pressure_mpa = (f_comp / kJointAreaM2[i]) * 1e-6;
+
+    if (i == static_cast<uint32_t>(anatomy::RigJointId::Lumbar)) {
+      // L5/S1 anatomical sacral endplate slope (~30 deg upright, flattening with sitting/retroversion) +
+      // directional erector spinae / quadratus lumborum / oblique abdominal muscle model (Chaffin / McGill / Potvin).
+      const double ss_deg = std::clamp(
+          30.0 - 0.42 * std::max(0.0, -pelvis_pitch_deg) - 6.0 * seat_support_01 - 4.0 * ger_w +
+              0.20 * std::max(0.0, pelvis_pitch_deg),
+          14.0, 42.0);
+      const double ss = ss_deg * static_cast<double>(kDeg2Rad);
+      const double c_ss = std::cos(ss);
+      const double s_ss = std::sin(ss);
+      const double f_disc_comp = std::fabs(f_loc.y * c_ss + f_loc.z * s_ss);
+      const double f_ap_grav = f_loc.z * c_ss - f_loc.y * s_ss;  // Positive = anterior L5-on-S1 shear
+
+      // Flexion-dependent erector spinae lever arm (6.0 cm upright -> 4.9 cm in deep stoop/kyphosis).
+      const double lum_kyph_01 = std::clamp(std::max(0.0, lumbar_flex_deg + 0.35 * thorax_flex_deg) / 45.0, 0.0, 1.0);
+      const double r_es = 0.060 - 0.011 * lum_kyph_01;
+      const double iap_relief = 0.08 * smoothstep_d(22.0, 125.0, std::fabs(t_loc.x));
+      const double f_es = (std::fabs(t_loc.x) * (1.0 - iap_relief)) / r_es;
+      const double f_lat = std::fabs(t_loc.z) / 0.065;
+      const double f_rot = std::fabs(t_loc.y) / 0.075;
+      const double f_coact = 0.10 * (f_es + f_lat + f_rot) + 45.0 * grav_norm;
+
+      // Erector spinae posterior line of action (~11 deg upright -> 3 deg in deep flexion-relaxation) partly
+      // relieves anterior shear when active; passive ligament loading at >38 deg bend raises anterior shear.
+      const double es_shear_ang = (11.0 - 8.0 * smoothstep_d(20.0, 48.0, trunk_flex_deg)) * static_cast<double>(kDeg2Rad);
+      const double f_es_post_shear = (t_loc.x >= 0.0) ? (f_es * std::sin(es_shear_ang)) : (-f_es * std::sin(es_shear_ang));
+      const double f_lig_ant_shear = 0.12 * f_es * smoothstep_d(35.0, 75.0, trunk_flex_deg);
+      const double f_ap_net = f_ap_grav - f_es_post_shear + f_lig_ant_shear;
+      const double f_ml_net = f_loc.x + 0.45 * f_rot;
+
+      f_comp = f_disc_comp + f_es * std::cos(es_shear_ang) + f_lat + f_rot + f_coact;
+      f_sh = std::hypot(f_ap_net, f_ml_net);
+      pressure_mpa = (f_comp / kJointAreaM2[i]) * 1e-6;
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::ThighL) ||
+               i == static_cast<uint32_t>(anatomy::RigJointId::ThighR)) {
+      // Bergmann / Pauwels hip acetabular contact force: gluteus medius abductor + gluteus maximus extensor +
+      // deep-flexion capsular co-contraction across standing, asymmetric carry, bends, and deep squats.
+      const double hip_f_deg = std::clamp(-static_cast<double>(pose_deg[i][0]), 0.0, 135.0);
+      const double r_ext = 0.064 - 0.010 * smoothstep_d(45.0, 110.0, hip_f_deg);
+      const double f_ext = std::fabs(t_loc.x) / r_ext;
+      const double f_abd = std::fabs(t_loc.z) / 0.056;
+      const double f_rot = std::fabs(t_loc.y) / 0.044;
+      const double wb = 1.0 - 0.85 * seat_support_01;
+      const double f_hip_coact = f_ax * wb * (0.14 + 0.14 * smoothstep_d(35.0, 100.0, hip_f_deg));
+      f_comp = f_ax + f_ext + f_abd + f_rot + f_hip_coact;
+      pressure_mpa = (f_comp / kJointAreaM2[i]) * 1e-6;
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::LowerLegL) ||
+               i == static_cast<uint32_t>(anatomy::RigJointId::LowerLegR)) {
+      // Reilly & Martens / Escamilla / Krevolin knee model: flexion-dependent quadriceps lever arm,
+      // patellofemoral joint reaction force (PFJRF = 2 * F_quad * sin(theta/2)), and tibiofemoral co-contraction.
+      const double knee_f_deg = std::clamp(static_cast<double>(pose_deg[i][0]), 0.0, 145.0);
+      const double knee_f_rad = knee_f_deg * static_cast<double>(kDeg2Rad);
+      const double r_quad = 0.048 - 0.012 * smoothstep_d(35.0, 115.0, knee_f_deg);
+      const double f_quad = std::fabs(t_loc.x) / r_quad;
+      const double f_col = std::hypot(t_loc.y, t_loc.z) / 0.044;
+      const double pf_sin = std::sin(std::clamp(0.5 * knee_f_rad, 0.0, 58.0 * static_cast<double>(kDeg2Rad)));
+      const double f_pf = 2.0 * f_quad * pf_sin;
+      const double f_tf = f_ax + f_quad * (0.85 + 0.15 * std::cos(knee_f_rad)) + f_col + 0.16 * f_quad;
+      f_comp = f_tf + 0.55 * f_pf;
+      // Peak knee articular pressure across tibiofemoral plateau and patellofemoral trochlea (Besier et al. 2005).
+      const double pf_area_m2 = 0.00026 + 0.00026 * smoothstep_d(20.0, 95.0, knee_f_deg);
+      const double tf_mpa = (f_tf / kJointAreaM2[i]) * 1e-6;
+      const double pf_mpa = (f_pf / pf_area_m2) * 1e-6;
+      pressure_mpa = std::max(tf_mpa, pf_mpa);
+    }
 
     jm.reaction_force_n = f_mag;
     jm.compression_n = f_comp;
     jm.shear_n = f_sh;
     jm.torque_nm = t_mag;
-    jm.pressure_mpa = (f_comp / kJointAreaM2[i]) * 1e-6;
+    jm.pressure_mpa = pressure_mpa;
 
-    // Age- & pathology-scaled safe limit across spine and weight-bearing diseased long bones!
+    // Age- & pathology-scaled safe limit across spine and weight-bearing diseased / osteoporotic long bones!
     double lim_n = kSafeForceLimitN[i];
     if (i == static_cast<uint32_t>(anatomy::RigJointId::Lumbar)) {
-      lim_n = std::min(3400.0, rep.vertebral_fracture_limit_kgf * kGravityStd * 0.62);
+      lim_n = std::min(3400.0, eff_vert_lim_kgf * kGravityStd * sf_vert);
     } else if (i == static_cast<uint32_t>(anatomy::RigJointId::Thorax)) {
-      lim_n *= patho.l5_s1_strength_factor;
-    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::ThighR)) {
-      lim_n = std::min(lim_n, rep.femur_fracture_limit_kgf * kGravityStd * 0.55);
-    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::ThighL) &&
-               (genome.skeletal_pathology.bilateral || patho.kind == SkeletalPathologyKind::OsteoporosisSevere ||
-                patho.kind == SkeletalPathologyKind::MultipleMyelomaLytic)) {
-      lim_n = std::min(lim_n, rep.femur_fracture_limit_kgf * kGravityStd * 0.55);
-    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::LowerLegR)) {
-      lim_n = std::min(lim_n, rep.tibia_fracture_limit_kgf * kGravityStd * 0.55);
+      lim_n = std::min(lim_n * patho.l5_s1_strength_factor, eff_vert_lim_kgf * kGravityStd * (sf_vert * 0.90));
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::ThighR) ||
+               (i == static_cast<uint32_t>(anatomy::RigJointId::ThighL) && bilateral_long_bone)) {
+      lim_n = std::min(lim_n, rep.femur_fracture_limit_kgf * kGravityStd * sf_long);
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::LowerLegR) ||
+               (i == static_cast<uint32_t>(anatomy::RigJointId::LowerLegL) && bilateral_long_bone)) {
+      lim_n = std::min(lim_n, rep.tibia_fracture_limit_kgf * kGravityStd * sf_long);
     }
     jm.stress_ratio_01 = std::clamp(f_comp / std::max(lim_n, 160.0), 0.0, 2.0);
   }
 
-  // Evaluate peak pathologic fracture risk across diseased femur/tibia/spine
+  // Evaluate peak pathologic & geriatric 90y osteoporotic fracture risk across femur/tibia/spine.
+  const auto& lum = rep.joints[static_cast<size_t>(anatomy::RigJointId::Lumbar)];
   const double fem_r_kgf = rep.joints[static_cast<size_t>(anatomy::RigJointId::ThighR)].compression_n / kGravityStd;
+  const double fem_l_kgf = rep.joints[static_cast<size_t>(anatomy::RigJointId::ThighL)].compression_n / kGravityStd;
   const double tib_r_kgf = rep.joints[static_cast<size_t>(anatomy::RigJointId::LowerLegR)].compression_n / kGravityStd;
+  const double tib_l_kgf = rep.joints[static_cast<size_t>(anatomy::RigJointId::LowerLegL)].compression_n / kGravityStd;
+  const double vert_c_r = (lum.compression_n / kGravityStd) / eff_vert_lim_kgf;
+  const double vert_s_r = (lum.shear_n / kGravityStd) / std::max(24.0, eff_vert_lim_kgf * 0.28);
+  const double vert_comb_r = std::hypot(vert_c_r, vert_s_r);
   double peak_patho = 0.0;
   if (patho.affects_right_femur) {
     peak_patho = std::max(peak_patho, (fem_r_kgf / std::max(45.0, rep.femur_fracture_limit_kgf)) * 1.85);
@@ -357,23 +482,34 @@ WholeBodyLoadReport evaluate_body_loads(
     peak_patho = std::max(peak_patho, (tib_r_kgf / std::max(45.0, rep.tibia_fracture_limit_kgf)) * 1.85);
   }
   if (patho.affects_spine) {
-    peak_patho = std::max(peak_patho, (rep.joints[1].compression_n / kGravityStd) /
-                                          std::max(75.0, rep.vertebral_fracture_limit_kgf));
+    peak_patho = std::max(peak_patho, vert_comb_r);
+  }
+  // Systemic senescent osteoporotic fracture risk active smoothly for geriatric adults (68..95y, peak at 90y).
+  const double senile_risk_w = smoothstep_d(68.0, 86.0, genome.age_years);
+  if (senile_risk_w > 0.0) {
+    const double hip_peak_r = std::max(fem_l_kgf, fem_r_kgf) / std::max(45.0, rep.femur_fracture_limit_kgf);
+    const double tib_peak_r = std::max(tib_l_kgf, tib_r_kgf) / std::max(45.0, rep.tibia_fracture_limit_kgf);
+    peak_patho = std::max({peak_patho,
+                           senile_risk_w * vert_comb_r * 1.15,
+                           senile_risk_w * hip_peak_r * 1.25,
+                           senile_risk_w * tib_peak_r * 1.10});
   }
   rep.pathologic_fracture_risk_01 = std::clamp(peak_patho, 0.0, 2.5);
   rep.pathologic_fracture_imminent = (rep.mirels_score >= 9 || rep.pathologic_fracture_risk_01 >= 0.72);
 
   // Highlight L5/S1 Lumbar summary metrics
-  const auto& lum = rep.joints[static_cast<size_t>(anatomy::RigJointId::Lumbar)];
   rep.l5_s1_compression_n = lum.compression_n;
   rep.l5_s1_compression_kgf = lum.compression_n / kGravityStd;
   rep.l5_s1_shear_kgf = lum.shear_n / kGravityStd;
-  // Nachemson intradiscal pressure factor (~1.35x nominal uniform stress due to nucleus pulposus hydrostatic load)
-  rep.l5_s1_disc_pressure_mpa = lum.pressure_mpa * 1.35;
+  // Nachemson (1966) / Wilke (1999) intradiscal pressure factor (~1.35x standing, rising in unsupported sitting,
+  // deep flexion, and senescent nucleus pulposus desiccation).
+  const double idp_fac = 1.35 + 0.26 * seat_support_01 + 0.18 * smoothstep_d(25.0, 65.0, trunk_flex_deg) +
+                         0.12 * smoothstep_d(45.0, 88.0, genome.age_years);
+  rep.l5_s1_disc_pressure_mpa = lum.pressure_mpa * idp_fac;
   rep.niosh_ratio = rep.l5_s1_compression_n / 3400.0;
 
   // Miner-Palmgren S-N disc fatigue life (years under 1,000 daily lifting/carrying cycles, Brinckmann exponent m=6)
-  const double stress_frac = rep.l5_s1_compression_kgf / std::max(rep.vertebral_fracture_limit_kgf, 150.0);
+  const double stress_frac = rep.l5_s1_compression_kgf / std::max(eff_vert_lim_kgf, 120.0);
   if (stress_frac > 0.12) {
     const double n_fail = std::pow(0.85 / stress_frac, 6.0) * 5000.0;
     rep.estimated_disc_wear_years = std::clamp(n_fail / (1000.0 * 250.0), 0.05, 80.0);
@@ -383,7 +519,8 @@ WholeBodyLoadReport evaluate_body_loads(
 
   // Multi-objective biomechanical injury, muscle-strength & stability cost J(q)
   const double c_comp = std::pow(rep.l5_s1_compression_n / 2000.0, 2.0);
-  const double c_shear = std::pow(lum.shear_n / 500.0, 2.0);
+  const double eff_shear_lim_n = std::min(500.0, eff_vert_lim_kgf * kGravityStd * 0.24);
+  const double c_shear = std::pow(lum.shear_n / std::max(180.0, eff_shear_lim_n), 2.0);
   const double c_bal = std::pow(rep.com_balance_err_mm / 35.0, 2.0);
   // Sex- & age-calibrated adult maximal isometric shoulder (deltoid) & elbow (biceps) torque limits (N*m)
   const double age_musc = 1.0 - 0.34 * std::clamp((genome.age_years - 35.0) / 55.0, 0.0, 1.0);
@@ -446,10 +583,11 @@ PostureOptimizationResult optimize_ergonomic_posture(
       {16u, 0u,   0.0f, 38.0f, 17,  1.0f},  // Bilateral knee flex for heavy load lowering
   };
 
-  // Respect pathology-constrained ROM (e.g., rigid Ankylosing Spondylitis "bamboo spine" or OA hip)!
+  // Respect pathology- & age-constrained ROM (e.g., rigid Ankylosing Spondylitis or geriatric 90y stiffness)!
   const auto patho = anatomy::compute_pathology_biomech_impact(genome);
-  const float sp_rom = static_cast<float>(patho.spinal_rom_factor);
-  const float hip_rom = static_cast<float>(patho.hip_knee_rom_factor);
+  const float age_rom = static_cast<float>(1.0 - 0.22 * smoothstep_d(55.0, 92.0, genome.age_years));
+  const float sp_rom = static_cast<float>(patho.spinal_rom_factor) * age_rom;
+  const float hip_rom = static_cast<float>(patho.hip_knee_rom_factor) * age_rom;
 
   auto run_search = [&](RigPoseDegrees seed, WholeBodyLoadReport& out_rep, uint32_t& out_iters) -> RigPoseDegrees {
     out_rep = evaluate_body_loads(genome, rest_rig, seed, payloads, gravity_mps2);

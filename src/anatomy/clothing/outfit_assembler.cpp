@@ -6,6 +6,7 @@
 #include "anatomy/clothing/cloth_xpbd_solver.h"
 #include "anatomy/clothing/garment_panties.h"
 #include "anatomy/clothing/garment_bralette.h"
+#include "anatomy/clothing/garment_sonnenfest_denim.h"
 #include "anatomy/soft_tissue_biomechanics.h"
 
 namespace bs::anatomy {
@@ -419,13 +420,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.collar_clearance_m = 0.007f;
         break;
       case CharacterOutfitPreset::HannahSonnenfestDenim:
-        // Sonnenfest fitted white scoop-neck ribbed cotton crop tank (shows slim natural waist strip above denim skirt!)
-        gs.sleeve_min_y_h = 2.0f;
-        gs.racerback_tank = true;
-        gs.v_neck = false;
-        gs.y_top_h = 1.445f; gs.y_bottom_h = 1.055f;
-        gs.offset_m = 0.0052f; gs.chest_bridge_01 = 0.42f;
-        gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
+        // Dedicated tailored ribbed white summer crop tank built below via `emit_sonnenfest_ribbed_crop_tank`.
         break;
       case CharacterOutfitPreset::BanditBalaclavaRig:
       case CharacterOutfitPreset::BanditHoodedDuster:
@@ -455,6 +450,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       // 18 mm ribbed underband in IMF, smooth V-scoop cups, 9 mm shoulder straps & double-lined cotton cups!
       base_mesh.material = BoneMaterialKind::ClothLayer0Cotton;
       emit_hannah_white_bralette(base_mesh, skel, sub, na, h_scale);
+    } else if (outfit == CharacterOutfitPreset::HannahSonnenfestDenim) {
+      // Dedicated tailored ribbed white summer scoop-neck crop tank (`garment_sonnenfest_denim.h`):
+      // Mesh-level `ClothLayer1Shirt` gives lightweight summer-cotton XPBD stiffness while per-vertex
+      // `ClothLayer1Knit` preserves knit rib shading and suppresses woven button-placket sculpting!
+      base_mesh.material = BoneMaterialKind::ClothLayer1Shirt;
+      emit_sonnenfest_ribbed_crop_tank(base_mesh, skel, sub, na, h_scale);
     } else {
       append_draped_garment(base_mesh, sub, na, gs, h_scale);
     }
@@ -534,13 +535,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
       emit_draped_skirt(low_mesh, sub, sk, h_scale);
     } else if (outfit == CharacterOutfitPreset::HannahSonnenfestDenim) {
-      // High-waisted fitted dark-indigo raw denim mini skirt (`sonnenfest_baunatal_hannah_lina_2030`)!
-      SkirtSpec sk{};
-      sk.y_waist_h = 1.015f; sk.y_hem_h = 0.655f;
-      sk.offset_m = 0.0088f; sk.hem_flare_m = 0.012f;
-      sk.hang_curtain = 0.994f;
-      sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
-      emit_draped_skirt(low_mesh, sub, sk, h_scale);
+      // Dedicated authentic fitted 5-pocket washed-indigo denim mini-skirt (`garment_sonnenfest_denim.h`):
+      // 38 mm waistband, 5 belt loops, brass top button, J-fly, scoop + watch + rear patch pockets & gold stitch!
+      emit_sonnenfest_denim_skirt(low_mesh, sub, h_scale);
     } else if (outfit == CharacterOutfitPreset::HannahWhitePanties ||
                outfit == CharacterOutfitPreset::HannahWhiteUnderwear) {
       // Dedicated SOTA White Cotton-Elastane European-Cut Briefs/Panties (`garment_panties.h`):
@@ -1185,6 +1182,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
                outfit == CharacterOutfitPreset::HannahSonnenfestDenim) {
       fw_style = FootwearStyle::TrailRunningShoes;
       fw_upper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
+      if (outfit == CharacterOutfitPreset::HannahSonnenfestDenim) {
+        // Keep low-top sneaker laces crisp white while `ClothLayer3Accent` drives warm amber-gold denim topstitching.
+        fw_accent = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
+      }
     }
 
     if (fw_style != FootwearStyle::Barefoot) {
@@ -1308,6 +1309,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       const auto prep = simulate_hannah_panties_xpbd(skel, genome, ns);
       res.xpbd_layers_simulated = brep.layers_simulated + prep.layers_simulated;
       res.xpbd_max_displacement_mm = std::max(brep.max_displacement_mm, prep.max_displacement_mm);
+    } else if (outfit == CharacterOutfitPreset::HannahSonnenfestDenim) {
+      const auto srep = simulate_sonnenfest_denim_xpbd(skel, genome, std::clamp(opt.cloth_xpbd_substeps, 4, 18));
+      res.xpbd_layers_simulated = srep.layers_simulated;
+      res.xpbd_max_displacement_mm = srep.max_displacement_mm;
     } else {
       ClothXpbdOptions xopt{};
       xopt.enable_xpbd_draping = true;

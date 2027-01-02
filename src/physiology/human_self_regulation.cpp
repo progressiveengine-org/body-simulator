@@ -82,6 +82,106 @@ inline float target_venous_pool_ml(PostureMode posture, float height_m, float va
   return 520.0f * h_scale;
 }
 
+/// Conscious voluntary behavioral override coupling for thermoregulation & microclimate.
+struct ConsciousThermalProfile {
+  float overdressed_01 = 0.0f;        // Warm room/exertion with heavy clothing -> shed-layer / window urge
+  float underdressed_01 = 0.0f;       // Cold room/draft with light clothing -> add-layer / close-window urge
+  float facial_splash_w_c = 0.0f;     // Conductive cooling (W/C) from conscious cold-water face splash
+  float warm_shower_relax_01 = 0.0f;  // Thermal myofascial & sympathetic calming during warm water contact
+  float moisture_trap_scale = 1.0f;   // Reduced vapor permeability when heavily clothed during sweating
+  float shade_sleep_vasodil = 0.0f;   // Evening dim-light distal sleep-onset vasodilation cue
+  float age_thermo_sens = 1.0f;       // Adult age-modulated cutaneous thermosensory acuity (blunted at 90y)
+};
+
+[[nodiscard]] inline ConsciousThermalProfile evaluate_conscious_thermal_profile(
+    float ambient_c, float air_speed, float clo, float base_met, float bsa_m2,
+    bool water_contact_active, float water_temp_c, float water_cov,
+    bool cold_water_on_face, float face_water_temp_c,
+    float lux, float tod_hours, bool sleeping, float age_01) noexcept {
+  ConsciousThermalProfile p{};
+  p.age_thermo_sens = lerpf(1.0f, 0.78f, age_01);
+
+  // Clothing mismatch drives proactive conscious layer adjustment & window/ventilation urges.
+  const float warm_load = smoothstep01(23.5f, 34.0f, ambient_c) + 0.55f * clamp01((base_met - 2.0f) / 6.0f);
+  p.overdressed_01 = clamp01(warm_load * smoothstep01(0.30f, 1.35f, clo));
+  const float draft_chill = smoothstep01(19.5f, 8.0f, ambient_c) * (1.0f + 0.40f * smoothstep01(0.35f, 2.5f, air_speed));
+  p.underdressed_01 = clamp01(draft_chill * (1.0f - smoothstep01(0.45f, 1.75f, clo)));
+
+  // Conscious cold-water facial splash cools trigeminal skin (~4% BSA) and eases heat discomfort.
+  if (cold_water_on_face) {
+    const float face_cool_drive = clamp01((28.0f - clampf(face_water_temp_c, 1.0f, 38.0f)) / 18.0f);
+    p.facial_splash_w_c = 0.042f * bsa_m2 * 185.0f * face_cool_drive;
+  }
+
+  // Deliberate warm shower/immersion (35.5..43.0 C) relaxes cold defense, muscle tension & stress.
+  if (water_contact_active && water_temp_c >= 35.5f && water_temp_c <= 43.5f) {
+    const float warmth = smoothstep01(35.5f, 39.0f, water_temp_c) * (1.0f - 0.35f * smoothstep01(41.5f, 43.5f, water_temp_c));
+    p.warm_shower_relax_01 = clamp01(warmth * clamp01(water_cov / 0.45f));
+  }
+
+  // Heavy winter clothing traps vapor during exertion, lowering evaporative permeation slightly.
+  p.moisture_trap_scale = clampf(1.0f - 0.14f * p.overdressed_01, 0.84f, 1.0f);
+
+  // Conscious evening light dimming / curtain shading (20:00..04:30, <= 40 lux) aids distal thermal wind-down.
+  const bool evening_window = (tod_hours >= 20.0f || tod_hours <= 4.5f);
+  if (evening_window && !sleeping) {
+    p.shade_sleep_vasodil = (1.0f - smoothstep01(10.0f, 120.0f, lux)) * smoothstep01(18.0f, 25.0f, ambient_c);
+  }
+  return p;
+}
+
+/// Conscious respiratory override, arterial pH proxy & phase-locked vagal RSA coupling.
+struct ConsciousBreathingProfile {
+  float arterial_ph_proxy = 7.40f;      // Henderson-Hasselbalch CO2 + exertion lactate proxy
+  float acidemic_vent_override = 0.0f;  // Safety chemoreflex boost preventing exertion hypoventilation
+  float rsa_vagal_gain = 1.0f;          // Phase-locked prolonged-exhale RSA vagal resonance multiplier
+  float apnea_o2_conserve = 1.0f;       // Diving-reflex peripheral vasoconstriction O2 sparing factor
+  float stress_sigh_accel = 1.0f;       // Faster alveolar sigh reset under shallow stressed breathing
+};
+
+[[nodiscard]] inline ConsciousBreathingProfile evaluate_conscious_breathing_profile(
+    float paco2_mmhg, float base_met, float paced_phase_01, bool paced_active,
+    float diving_state, float psych_stress, float pain_01, float stationary_s) noexcept {
+  ConsciousBreathingProfile bp{};
+  const float exert_acid = 0.018f * std::max(0.0f, base_met - 5.5f);
+  bp.arterial_ph_proxy = clampf(7.40f - 0.0082f * (paco2_mmhg - 40.0f) - exert_acid, 7.12f, 7.58f);
+  bp.acidemic_vent_override = clamp01((7.34f - bp.arterial_ph_proxy) / 0.14f);
+
+  // During 4-7-8 / box paced breathing, prolonged exhalation (phase > 0.58) peaks vagal RSA outflow.
+  if (paced_active) {
+    const float exhale_wave = smoothstep01(0.48f, 0.72f, paced_phase_01) * (1.0f - 0.35f * smoothstep01(0.92f, 1.0f, paced_phase_01));
+    bp.rsa_vagal_gain = 0.96f + 0.12f * exhale_wave;
+  }
+
+  // Diving reflex bradycardia + peripheral vasoconstriction slows arterial O2 desaturation modestly.
+  bp.apnea_o2_conserve = lerpf(1.0f, 0.84f, clamp01(diving_state));
+
+  // Stress, pain, or prolonged static sitting shallow breathing triggers earlier alveolar sighs.
+  const float shallow_load = clamp01(0.55f * psych_stress + 0.35f * pain_01 + 0.25f * smoothstep01(600.0f, 2400.0f, stationary_s));
+  bp.stress_sigh_accel = 1.0f + 0.38f * shallow_load;
+  return bp;
+}
+
+/// Evaluates conscious prefrontal itch-scratch control modulated by vagal calm vs sleep debt / stress.
+[[nodiscard]] inline float evaluate_prefrontal_scratch_control(
+    float raw_ctrl_01, float paced_vagal_01, float adenosine_01, float psych_stress_01) noexcept {
+  const float vagal_boost = 0.12f * clamp01(paced_vagal_01);
+  const float fatigue_erosion = 0.14f * smoothstep01(0.55f, 0.92f, adenosine_01) +
+                                0.08f * smoothstep01(0.60f, 0.95f, psych_stress_01);
+  // Preserve explicit near-zero/near-one test overrides while modulating realistic mid-range self-control.
+  const float mid_weight = 1.0f - 0.65f * std::fabs(2.0f * clamp01(raw_ctrl_01) - 1.0f);
+  return clamp01(raw_ctrl_01 + (vagal_boost - fatigue_erosion) * mid_weight);
+}
+
+/// Evaluates awake diuresis/bladder-stretch & satiety-hydration behavioral coupling.
+[[nodiscard]] inline float evaluate_diuresis_restlessness_01(
+    float urine_rate_ml_min, float gastric_water_ml, bool sleeping) noexcept {
+  if (sleeping) return 0.0f;
+  const float diuresis_surge = smoothstep01(3.2f, 7.2f, urine_rate_ml_min);
+  const float bolus_fill = smoothstep01(350.0f, 1200.0f, gastric_water_ml);
+  return clamp01(0.65f * diuresis_surge + 0.20f * bolus_fill);
+}
+
 }  // namespace
 
 // --- Standalone Analytical Helpers ---
@@ -427,6 +527,9 @@ void HumanSelfRegulationEngine::step_single(
   const float bmr_kcal_day = 10.0f * mass_kg_ + 625.0f * height_m_ - 5.0f * age_years_ + (is_male_ ? 5.0f : -161.0f);
   const float bmr_w = clampf(bmr_kcal_day * 0.04843f, 45.0f, 135.0f);
   const float bsa_m2 = clampf(0.007184f * std::pow(mass_kg_, 0.425f) * std::pow(height_m_ * 100.0f, 0.725f), 1.30f, 2.60f);
+  const ConsciousThermalProfile thermal_prof = evaluate_conscious_thermal_profile(
+      ambient_c, air_speed, clo, base_met, bsa_m2, in.water_contact_active, water_temp_c, water_cov,
+      in.cold_water_on_face, in.face_water_temp_c, lux, state_.sleep.time_of_day_hours, sleeping, age_01);
 
   state_.thermo.basal_metabolic_w = bmr_w;
   state_.thermo.core_setpoint_c = 36.85f + state_.sleep.circadian_core_temp_offset_c;
@@ -439,8 +542,14 @@ void HumanSelfRegulationEngine::step_single(
 
   // Heat vs cold vasomotor effectors (multiplicative Gagge cutaneous blood flow scaling)
   const float cold_skin_gate = 1.0f - smoothstep01(31.8f, 28.5f, state_.thermo.mean_skin_temp_c);
-  thermo_vasodil_state_ = exp_approach(thermo_vasodil_state_, clamp01(std::max(0.0f, net_err) / 0.72f) * cold_skin_gate, dt_s, 45.0f, 60.0f);
-  thermo_vasoconstr_state_ = exp_approach(thermo_vasoconstr_state_, clamp01(std::max(0.0f, -net_err) / 0.75f), dt_s, 30.0f, 45.0f);
+  const float hyd_vasodil_cap = lerpf(0.84f, 1.0f, smoothstep01(0.10f, 0.45f, state_.osmo.hydration_01));
+  const float vasodil_target = clamp01(
+      (clamp01(std::max(0.0f, net_err) / 0.72f) * hyd_vasodil_cap +
+       0.12f * thermal_prof.warm_shower_relax_01 + 0.06f * thermal_prof.shade_sleep_vasodil) * cold_skin_gate);
+  thermo_vasodil_state_ = exp_approach(thermo_vasodil_state_, vasodil_target, dt_s, 45.0f, 60.0f);
+  const float vasocon_target = clamp01(
+      clamp01(std::max(0.0f, -net_err) / 0.75f) * (1.0f - 0.55f * thermal_prof.warm_shower_relax_01));
+  thermo_vasoconstr_state_ = exp_approach(thermo_vasoconstr_state_, vasocon_target, dt_s, 30.0f, 45.0f);
   state_.thermo.vasodilation_01 = thermo_vasodil_state_;
   state_.thermo.vasoconstriction_01 = thermo_vasoconstr_state_;
   state_.thermo.skin_blood_flow_scale = clampf(
@@ -448,12 +557,14 @@ void HumanSelfRegulationEngine::step_single(
 
   const float hyd_sweat_mod = lerpf(0.68f, 1.0f, smoothstep01(0.05f, 0.40f, state_.osmo.hydration_01));
   const float ex_sweat_ff = 0.24f * clamp01((base_met - 2.0f) / 6.0f) * smoothstep01(18.0f, 32.0f, ambient_c);
-  const float sweat_target = clamp01(clamp01((warm_sig - 0.05f) / 0.82f) + ex_sweat_ff + 0.12f * state_.autonomic.adrenaline_01);
+  const float sweat_target = clamp01(
+      clamp01((warm_sig - 0.05f) / 0.82f) + ex_sweat_ff + 0.12f * state_.autonomic.adrenaline_01 -
+      0.08f * oropharyngeal_relief_01_ * smoothstep01(0.0f, 0.4f, warm_sig));
   thermo_sweat_state_ = exp_approach(thermo_sweat_state_, sweat_target, dt_s, 55.0f, 75.0f);
   state_.thermo.sweat_rate_ml_min = clampf(0.32f + 27.5f * thermo_sweat_state_ * hyd_sweat_mod * (1.0f - 0.20f * age_01), 0.15f, 35.0f);
 
   // Cold defense effectors: piloerection & shivering thermogenesis (up to 3.5x BMR) with POAH warm inhibition
-  const float warm_cold_inhibit = 1.0f - smoothstep01(0.10f, 0.45f, core_err);
+  const float warm_cold_inhibit = (1.0f - smoothstep01(0.10f, 0.45f, core_err)) * (1.0f - 0.70f * thermal_prof.warm_shower_relax_01);
   const float pilo_target = clamp01(
       (0.70f * smoothstep01(0.22f, 1.05f, cold_sig) +
        0.40f * smoothstep01(32.3f, 28.4f, state_.thermo.mean_skin_temp_c) +
@@ -462,7 +573,7 @@ void HumanSelfRegulationEngine::step_single(
   thermo_pilo_state_ = exp_approach(thermo_pilo_state_, pilo_target, dt_s, 18.0f, 35.0f);
   state_.thermo.piloerection_01 = thermo_pilo_state_;
 
-  const float warm_shiver_inhibit = 1.0f - smoothstep01(-0.02f, 0.25f, core_err);
+  const float warm_shiver_inhibit = (1.0f - smoothstep01(-0.02f, 0.25f, core_err)) * (1.0f - 0.75f * thermal_prof.warm_shower_relax_01);
   const float ex_shiver_supp = 1.0f - 0.65f * clamp01((base_met - 2.2f) / 4.0f);
   const float shiver_target = clamp01(
       (0.70f * smoothstep01(0.30f, 1.25f, cold_sig) +
@@ -476,11 +587,13 @@ void HumanSelfRegulationEngine::step_single(
   state_.thermo.shivering_heat_w = shivering_w;
   state_.thermo.metabolic_heat_w = total_heat_prod_w;
 
-  // Heat transfer conductances: convective air, radiation, clothing, water contact, evaporation
+  // Heat transfer conductances: convective air, radiation, clothing, water contact, facial splash & evaporation
   const float h_conv = 3.1f + 8.3f * std::pow(std::max(0.05f, air_speed), 0.60f);
   const float r_cl = 0.155f * clo;
   const float k_air_w_c = (1.0f - water_cov) * bsa_m2 / (r_cl + 1.0f / (h_conv + 4.7f));
   const float k_water_w_c = water_cov * bsa_m2 * 220.0f;
+  const float k_face_w_c = thermal_prof.facial_splash_w_c;
+  const float face_t_c = clampf(in.face_water_temp_c, 1.0f, 38.0f);
 
   const float fat_insul = clampf(1.0f - 0.45f * (fat_frac - 0.22f), 0.72f, 1.18f);
   const float blood_cond = 7.33f * state_.thermo.skin_blood_flow_scale + 48.0f * thermo_vasodil_state_ * thermo_vasodil_state_;
@@ -488,7 +601,7 @@ void HumanSelfRegulationEngine::step_single(
 
   const float p_skin_kpa = sat_vapor_pressure_kpa(state_.thermo.mean_skin_temp_c);
   const float p_air_kpa = humidity_01 * sat_vapor_pressure_kpa(ambient_c);
-  const float f_pcl = 1.0f / (1.0f + 0.92f * h_conv * r_cl);
+  const float f_pcl = thermal_prof.moisture_trap_scale / (1.0f + 0.92f * h_conv * r_cl);
   const float e_max_w = std::max(
       0.0f, (1.0f - water_cov) * bsa_m2 * 16.5f * h_conv * f_pcl * std::max(0.0f, p_skin_kpa - p_air_kpa));
   const float sweat_evap_pot_w = state_.thermo.sweat_rate_ml_min * 40.43f;
@@ -500,6 +613,9 @@ void HumanSelfRegulationEngine::step_single(
       0.92f * e_max_w, std::max({0.06f * e_max_w, eff_sweat_evap_w, ext_wetness * 0.85f * e_max_w}));
   const float q_resp_w = 0.0014f * total_heat_prod_w * (34.0f - ambient_c) +
                          0.0173f * total_heat_prod_w * std::max(0.0f, 5.87f - p_air_kpa);
+  // Cool oral water bolus provides mild internal core heat sink when core exceeds setpoint.
+  const float q_drink_cool_w = (gastric_water_ml_ > 5.0f && core_err > 0.0f)
+      ? clampf(0.018f * gastric_water_ml_ * (0.4f + core_err), 0.0f, 22.0f) : 0.0f;
 
   // Unconditionally stable semi-implicit 2x2 coupled core-skin thermal solver
   if (dt_s > 0.0f) {
@@ -508,10 +624,11 @@ void HumanSelfRegulationEngine::step_single(
     const float a11 = 1.0f + (dt_s / c_core) * k_cs_w_c;
     const float a12 = -(dt_s / c_core) * k_cs_w_c;
     const float a21 = -(dt_s / c_skin) * k_cs_w_c;
-    const float a22 = 1.0f + (dt_s / c_skin) * (k_cs_w_c + k_air_w_c + k_water_w_c);
-    const float rhs1 = state_.thermo.core_temp_c + (dt_s / c_core) * (total_heat_prod_w - q_resp_w);
+    const float a22 = 1.0f + (dt_s / c_skin) * (k_cs_w_c + k_air_w_c + k_water_w_c + k_face_w_c);
+    const float rhs1 = state_.thermo.core_temp_c + (dt_s / c_core) * (total_heat_prod_w - q_resp_w - q_drink_cool_w);
     const float rhs2 = state_.thermo.mean_skin_temp_c +
-                       (dt_s / c_skin) * (k_air_w_c * ambient_c + k_water_w_c * water_temp_c - q_evap_w);
+                       (dt_s / c_skin) * (k_air_w_c * ambient_c + k_water_w_c * water_temp_c +
+                                          k_face_w_c * face_t_c - q_evap_w);
     const float det = std::max(1e-6f, a11 * a22 - a12 * a21);
     state_.thermo.core_temp_c = clampf((rhs1 * a22 - a12 * rhs2) / det, 30.0f, 42.5f);
     state_.thermo.mean_skin_temp_c = clampf((a11 * rhs2 - rhs1 * a21) / det, 12.0f, 43.0f);
@@ -519,12 +636,18 @@ void HumanSelfRegulationEngine::step_single(
   state_.thermo.evaporative_cooling_w = q_evap_w;
   state_.thermo.dry_heat_loss_w =
       k_air_w_c * (state_.thermo.mean_skin_temp_c - ambient_c) +
-      k_water_w_c * (state_.thermo.mean_skin_temp_c - water_temp_c);
+      k_water_w_c * (state_.thermo.mean_skin_temp_c - water_temp_c) +
+      k_face_w_c * (state_.thermo.mean_skin_temp_c - face_t_c);
+  // Conscious behavioral thermal urges couple autonomic effectors with clothing/window/splash overrides.
+  const float face_splash_relief = in.cold_water_on_face ? 0.16f : 0.0f;
   state_.thermo.heat_shed_urge_01 = clamp01(
-      0.55f * thermo_vasodil_state_ + 0.35f * thermo_sweat_state_ +
-      0.20f * clamp01((state_.thermo.mean_skin_temp_c - 34.5f) / 2.5f));
+      (0.55f * thermo_vasodil_state_ + 0.35f * thermo_sweat_state_ +
+       0.20f * clamp01((state_.thermo.mean_skin_temp_c - 34.5f) / 2.5f) +
+       0.22f * thermal_prof.overdressed_01 - face_splash_relief) * thermal_prof.age_thermo_sens);
   state_.thermo.cold_seek_warmth_urge_01 = clamp01(
-      0.45f * thermo_vasoconstr_state_ + 0.45f * thermo_pilo_state_ + 0.35f * thermo_shiver_state_);
+      (0.45f * thermo_vasoconstr_state_ + 0.45f * thermo_pilo_state_ + 0.35f * thermo_shiver_state_ +
+       0.22f * thermal_prof.underdressed_01) * thermal_prof.age_thermo_sens *
+      (1.0f - 0.65f * thermal_prof.warm_shower_relax_01));
 
   // --- Loop 8: Nociception, Pain Withdrawal, Wound Guarding & Itch-Scratch Control ---
   flinch_cooldown_s_ = std::max(0.0f, flinch_cooldown_s_ - dt_s);
@@ -540,12 +663,19 @@ void HumanSelfRegulationEngine::step_single(
 
   state_.nociception.withdrawal_flinch_01 =
       (flinch_active_rem_s_ > 0.0f) ? clamp01((flinch_active_rem_s_ / 0.65f) * (0.45f + 0.55f * pain_in)) : 0.0f;
-  state_.nociception.acute_pain_01 = exp_approach(state_.nociception.acute_pain_01, pain_in, dt_s, 0.40f, 3.0f);
-  state_.nociception.wound_guarding_01 =
-      exp_approach(state_.nociception.wound_guarding_01, clamp01(std::max(wound_in, 0.72f * pain_in)), dt_s, 1.5f, 10.0f);
+  // Conscious vagal paced breathing engages descending pain modulation gently.
+  const float vagal_analgesia = 1.0f - 0.12f * state_.resp.paced_breathing_vagal_boost_01;
+  state_.nociception.acute_pain_01 = exp_approach(state_.nociception.acute_pain_01, pain_in * vagal_analgesia, dt_s, 0.40f, 3.0f);
+  const float stretch_guard_relief = (in.voluntary_stretch_trigger && wound_in < 0.10f) ? 0.45f : 1.0f;
+  const float guard_target = clamp01(std::max(wound_in, 0.72f * pain_in * vagal_analgesia)) *
+                             (1.0f - 0.18f * thermal_prof.warm_shower_relax_01) * stretch_guard_relief;
+  state_.nociception.wound_guarding_01 = exp_approach(state_.nociception.wound_guarding_01, guard_target, dt_s, 1.5f, 10.0f);
   state_.nociception.itch_urge_01 = exp_approach(state_.nociception.itch_urge_01, itch_in, dt_s, 1.8f, 5.0f);
+  const float eff_scratch_ctrl = evaluate_prefrontal_scratch_control(
+      scratch_ctrl, state_.resp.paced_breathing_vagal_boost_01,
+      state_.sleep.adenosine_sleep_pressure_01, psych_stress);
   state_.nociception.scratch_impulse_01 =
-      smoothstep01(0.05f, 0.65f, clamp01(state_.nociception.itch_urge_01 - 0.85f * scratch_ctrl));
+      smoothstep01(0.05f, 0.65f, clamp01(state_.nociception.itch_urge_01 - 0.85f * eff_scratch_ctrl));
   state_.nociception.scratch_suppressed =
       (state_.nociception.itch_urge_01 > 0.25f) && (state_.nociception.scratch_impulse_01 < 0.15f);
 
@@ -557,8 +687,12 @@ void HumanSelfRegulationEngine::step_single(
   const float aa_grad = clampf(4.0f + 0.20f * age_years_, 5.5f, 24.0f);
 
   const bool paced_active = in.conscious_slow_breathing && !in.voluntary_breath_hold && !sleeping;
+  const ConsciousBreathingProfile breath_prof = evaluate_conscious_breathing_profile(
+      state_.resp.paco2_mmhg, base_met, state_.resp.breath_phase_01, paced_active,
+      diving_state_, psych_stress, state_.nociception.acute_pain_01, state_.posture.stationary_duration_s);
+  const float paced_vagal_target = paced_active ? clamp01(0.88f * breath_prof.rsa_vagal_gain) : 0.0f;
   state_.resp.paced_breathing_vagal_boost_01 =
-      exp_approach(state_.resp.paced_breathing_vagal_boost_01, paced_active ? 0.88f : 0.0f, dt_s, 10.0f, 16.0f);
+      exp_approach(state_.resp.paced_breathing_vagal_boost_01, paced_vagal_target, dt_s, 10.0f, 16.0f);
 
   recovery_gasp_rem_s_ = std::max(0.0f, recovery_gasp_rem_s_ - dt_s);
   state_.resp.recovery_gasp_active = (recovery_gasp_rem_s_ > 0.0f);
@@ -579,7 +713,7 @@ void HumanSelfRegulationEngine::step_single(
 
     const float apnea_met = std::max(0.85f, base_met + 1.4f * thermo_shiver_state_);
     state_.resp.paco2_mmhg = clampf(state_.resp.paco2_mmhg + 0.24f * apnea_met * dt_s, 20.0f, 85.0f);
-    state_.resp.pao2_mmhg = clampf(state_.resp.pao2_mmhg - 0.60f * apnea_met * dt_s, 28.0f, 650.0f);
+    state_.resp.pao2_mmhg = clampf(state_.resp.pao2_mmhg - 0.60f * apnea_met * breath_prof.apnea_o2_conserve * dt_s, 28.0f, 650.0f);
     state_.resp.spo2_01 = evaluate_severinghaus_spo2(state_.resp.pao2_mmhg, state_.resp.paco2_mmhg, state_.thermo.core_temp_c);
     state_.resp.breath_hold_urge_01 = clamp01(
         (state_.resp.paco2_mmhg - 41.0f) / 15.0f + 0.50f * clamp01((0.965f - state_.resp.spo2_01) / 0.085f));
@@ -592,7 +726,7 @@ void HumanSelfRegulationEngine::step_single(
   } else {
     sigh_active_rem_s_ = std::max(0.0f, sigh_active_rem_s_ - dt_s);
     if (!paced_active) {
-      sigh_timer_s_ += dt_s;
+      sigh_timer_s_ += dt_s * breath_prof.stress_sigh_accel;
       if (sigh_timer_s_ >= sigh_next_interval_s_) {
         const uint32_t ns = std::max(1u, static_cast<uint32_t>(sigh_timer_s_ / sigh_next_interval_s_));
         sigh_timer_s_ -= static_cast<float>(ns) * sigh_next_interval_s_;
@@ -607,17 +741,21 @@ void HumanSelfRegulationEngine::step_single(
     float rr_target = 13.5f;
     float vt_target = 0.48f;
     if (paced_active && !state_.resp.recovery_gasp_active) {
-      paced_cycle_s_ = std::fmod(paced_cycle_s_ + dt_s, 19.0f);
-      state_.resp.breath_phase_01 = paced_cycle_s_ / 19.0f;
-      rr_target = 60.0f / 19.0f;
+      // Adaptive 4-7-8 / box-breathing cadence; hypercapnic/acidemic chemoreflex safely elevates cadence under heavy exertion.
+      const float cycle_len_s = lerpf(19.0f, 11.5f, breath_prof.acidemic_vent_override);
+      paced_cycle_s_ = std::fmod(paced_cycle_s_ + dt_s, cycle_len_s);
+      state_.resp.breath_phase_01 = paced_cycle_s_ / cycle_len_s;
+      rr_target = 60.0f / cycle_len_s;
       vt_target = clampf(((863.0f * vco2_l_min / 39.5f) / rr_target) + dead_space_l, 1.15f, 2.35f);
     } else {
       const float co2_drive = std::max(0.0f, state_.resp.paco2_mmhg - 35.0f) / 5.0f;
       const float o2_drive = 2.0f * std::pow(clamp01((66.0f - state_.resp.pao2_mmhg) / 34.0f), 2.0f);
       const float ex_drive = 0.72f * std::max(0.0f, base_met - 1.0f) + 1.25f * thermo_shiver_state_;
       const float symp_drive = 0.45f * state_.autonomic.sympathetic_tone_01 + 0.35f * state_.nociception.acute_pain_01;
+      const float acid_drive = 0.90f * breath_prof.acidemic_vent_override;
       const float vent_factor = clampf(
-          (0.60f * co2_drive + 0.40f + o2_drive + ex_drive + symp_drive) * (sleeping ? 0.82f : 1.0f), 0.70f, 9.50f);
+          (0.60f * co2_drive + 0.40f + o2_drive + ex_drive + symp_drive + acid_drive) * (sleeping ? 0.82f : 1.0f),
+          0.70f, 9.50f);
       rr_target = clampf(11.0f + 2.5f * std::pow(vent_factor, 0.88f), 10.0f, 42.0f);
       vt_target = clampf(0.42f + 0.085f * std::pow(vent_factor, 1.15f), 0.42f, 2.65f);
       if (state_.resp.recovery_gasp_active) {
@@ -626,6 +764,9 @@ void HumanSelfRegulationEngine::step_single(
       }
       if (state_.resp.sigh_pulse_01 > 0.05f) {
         vt_target = clampf(vt_target * (1.0f + state_.resp.sigh_pulse_01), 0.42f, 2.80f);
+      }
+      if (in.voluntary_stretch_trigger) {
+        vt_target = clampf(vt_target * 1.35f, 0.42f, 2.80f);
       }
       state_.resp.breath_phase_01 = std::fmod(state_.resp.breath_phase_01 + dt_s * (rr_target / 60.0f), 1.0f);
     }
@@ -653,33 +794,42 @@ void HumanSelfRegulationEngine::step_single(
   diving_state_ = exp_approach(diving_state_, face_cold, dt_s, 1.5f, 4.5f);
   state_.cardio.diving_reflex_01 = diving_state_;
 
+  const float diuresis_restless = evaluate_diuresis_restlessness_01(
+      state_.osmo.urine_production_ml_min, gastric_water_ml_, sleeping);
   const float thermal_stress = clamp01(0.55f * thermo_shiver_state_ + 0.45f * thermo_sweat_state_ + 0.25f * thermo_pilo_state_);
   const float ex_symp = clamp01((base_met - 1.2f) / 9.0f);
   const float hypovol_symp = clamp01(blood_loss_ml / 1500.0f);
+  const float bright_alert_symp = (!sleeping && lux > 1000.0f) ? (0.04f * smoothstep01(1000.0f, 15000.0f, lux)) : 0.0f;
 
   const float symp_target = clamp01(
       (sleeping ? 0.08f : 0.18f) + 0.50f * psych_stress + 0.45f * state_.nociception.acute_pain_01 +
       0.28f * wound_in + 0.55f * ex_symp + 0.32f * thermal_stress + 0.38f * state_.resp.breath_hold_urge_01 +
-      0.35f * hypovol_symp + 0.28f * arousal_in - 0.22f * state_.resp.paced_breathing_vagal_boost_01 - 0.24f * diving_state_);
+      0.35f * hypovol_symp + 0.28f * arousal_in + 0.06f * diuresis_restless + bright_alert_symp -
+      0.22f * state_.resp.paced_breathing_vagal_boost_01 - 0.24f * diving_state_ -
+      0.10f * thermal_prof.warm_shower_relax_01);
   state_.autonomic.sympathetic_tone_01 = exp_approach(state_.autonomic.sympathetic_tone_01, symp_target, dt_s, 2.5f, 7.0f);
 
   const float vagal_target = clamp01(
       lerpf(0.60f, 0.42f, age_01) + (sleeping ? 0.20f : 0.0f) +
-      0.32f * state_.resp.paced_breathing_vagal_boost_01 + 0.30f * diving_state_ -
+      0.32f * state_.resp.paced_breathing_vagal_boost_01 + 0.30f * diving_state_ +
+      0.10f * thermal_prof.warm_shower_relax_01 + 0.05f * thermal_prof.shade_sleep_vasodil -
       0.50f * state_.autonomic.sympathetic_tone_01);
   state_.autonomic.parasympathetic_vagal_tone_01 =
       exp_approach(state_.autonomic.parasympathetic_vagal_tone_01, vagal_target, dt_s, 3.0f, 4.5f);
 
   const float adren_target = clamp01(
       0.65f * std::max(0.0f, state_.autonomic.sympathetic_tone_01 - 0.22f) +
-      0.45f * state_.nociception.acute_pain_01 + 0.30f * psych_stress + 0.35f * hypovol_symp - 0.20f * diving_state_);
-  state_.autonomic.adrenaline_01 = exp_approach(state_.autonomic.adrenaline_01, adren_target, dt_s, 6.0f, 42.0f);
+      0.45f * state_.nociception.acute_pain_01 + 0.30f * psych_stress + 0.35f * hypovol_symp -
+      0.20f * diving_state_ - 0.14f * state_.resp.paced_breathing_vagal_boost_01);
+  const float adren_decay_tau = 42.0f / (1.0f + 0.65f * state_.resp.paced_breathing_vagal_boost_01 + 0.50f * diving_state_);
+  state_.autonomic.adrenaline_01 = exp_approach(state_.autonomic.adrenaline_01, adren_target, dt_s, 6.0f, adren_decay_tau);
 
   const float cort_dh = wrap_hour_delta(state_.sleep.time_of_day_hours, 8.0f);
   const float cort_circ = 0.14f + 0.40f * std::exp(-0.5f * (cort_dh / 4.2f) * (cort_dh / 4.2f));
   const float cort_target = clamp01(
       cort_circ + 0.35f * psych_stress + 0.25f * wound_in + 0.20f * ex_symp +
-      0.15f * state_.nociception.acute_pain_01 - 0.12f * state_.resp.paced_breathing_vagal_boost_01);
+      0.15f * state_.nociception.acute_pain_01 - 0.14f * state_.resp.paced_breathing_vagal_boost_01 -
+      0.06f * thermal_prof.warm_shower_relax_01);
   state_.autonomic.cortisol_01 = exp_approach(state_.autonomic.cortisol_01, cort_target, dt_s, 480.0f, 1800.0f);
   state_.autonomic.autonomic_balance_index =
       clampf(state_.autonomic.parasympathetic_vagal_tone_01 - state_.autonomic.sympathetic_tone_01, -1.0f, 1.0f);
@@ -692,16 +842,22 @@ void HumanSelfRegulationEngine::step_single(
     time_since_posture_change_s_ += dt_s;
   }
 
-  state_.cardio.venous_pooling_ml = exp_approach(
-      state_.cardio.venous_pooling_ml, target_venous_pool_ml(eff_posture, height_m_, thermo_vasodil_state_), dt_s, 1.5f, 1.1f);
+  // Static standing without leg movement slowly increases dependent pooling; stretching/walking pumps veins.
+  const float static_pool_creep = (eff_posture == PostureMode::Standing && !in.moving_or_walking)
+      ? (1.0f + 0.07f * smoothstep01(300.0f, 1800.0f, state_.posture.stationary_duration_s)) : 1.0f;
+  const float stretch_pump_relief = in.voluntary_stretch_trigger ? 0.86f : 1.0f;
+  const float target_pool = target_venous_pool_ml(eff_posture, height_m_, thermo_vasodil_state_) *
+                            static_pool_creep * stretch_pump_relief;
+  state_.cardio.venous_pooling_ml = exp_approach(state_.cardio.venous_pooling_ml, target_pool, dt_s, 1.5f, 1.1f);
 
   const float dehyd_deficit_01 = clamp01((0.45f - state_.osmo.hydration_01) / 0.40f);
   const float hemo_deficit_01 = clamp01((blood_loss_ml - 350.0f) / 650.0f);
   const float hypovol_total_01 = clamp01(dehyd_deficit_01 + hemo_deficit_01);
 
   const float comp_eff = clampf(1.0f - 0.34f * hypovol_total_01 - 0.14f * age_01, 0.50f, 1.0f);
+  const float comp_tau = in.voluntary_stretch_trigger ? 1.8f : lerpf(4.8f, 9.0f, hypovol_total_01);
   venous_pool_comp_ml_ = exp_approach(
-      venous_pool_comp_ml_, state_.cardio.venous_pooling_ml * comp_eff, dt_s, lerpf(4.8f, 9.0f, hypovol_total_01), 2.0f);
+      venous_pool_comp_ml_, state_.cardio.venous_pooling_ml * comp_eff, dt_s, comp_tau, 2.0f);
 
   const float uncomp_pool_ml = std::max(0.0f, state_.cardio.venous_pooling_ml - venous_pool_comp_ml_);
   const float standing_frac = clamp01(state_.cardio.venous_pooling_ml / 520.0f);
@@ -713,7 +869,7 @@ void HumanSelfRegulationEngine::step_single(
       state_.cardio.map_setpoint_mmhg - pool_map_drop + 12.0f * baro_svr_comp_01_ + 0.25f * baro_hr_comp_bpm_;
   const float baro_err = clampf(state_.cardio.map_setpoint_mmhg - pre_comp_map, -15.0f, 35.0f);
 
-  const float baro_gain = lerpf(1.0f, 0.72f, age_01);
+  const float baro_gain = lerpf(1.0f, 0.72f, age_01) * (1.0f + 0.08f * state_.resp.paced_breathing_vagal_boost_01);
   baro_hr_comp_bpm_ = exp_approach(baro_hr_comp_bpm_, clampf(1.55f * baro_err * baro_gain, -12.0f, 36.0f), dt_s, 1.2f, 4.5f);
   baro_svr_comp_01_ = exp_approach(baro_svr_comp_01_, clamp01((baro_err / 15.0f) * baro_gain + 0.14f * standing_frac), dt_s, 3.8f, 5.5f);
   state_.cardio.baroreflex_hr_delta_bpm = baro_hr_comp_bpm_;
@@ -756,13 +912,16 @@ void HumanSelfRegulationEngine::step_single(
   const float map_dip = std::max(0.0f, state_.cardio.map_setpoint_mmhg - state_.cardio.map_mmhg);
   const float dizz_target = clamp01(
       (smoothstep01(7.5f, 22.0f, map_dip) * (0.15f + 1.05f * hypovol_total_01) +
-       0.85f * clamp01(uncomp_pool_ml / 320.0f) * hypovol_total_01) * standing_frac);
+       0.85f * clamp01(uncomp_pool_ml / 320.0f) * hypovol_total_01) * standing_frac *
+      (1.0f + 0.16f * age_01) * (in.voluntary_stretch_trigger ? 0.72f : 1.0f));
   dizziness_state_ = exp_approach(dizziness_state_, dizz_target, dt_s, 1.4f, 4.5f);
   state_.cardio.orthostatic_dizziness_01 = dizziness_state_;
 
   // --- Loop 5: Airway & Oropharyngeal Protective Reflexes (Swallow, Sneeze, Cough) ---
+  // Conscious water sipping & paced nasal breathing relieve dry-mouth xerostomia.
+  const float oral_wet_boost = 1.0f + 0.35f * oropharyngeal_relief_01_ + 0.10f * state_.resp.paced_breathing_vagal_boost_01;
   state_.airway.saliva_rate_ml_min = clampf(
-      (sleeping ? 0.14f : 0.48f) * (0.45f + 0.55f * state_.osmo.hydration_01) *
+      (sleeping ? 0.14f : 0.48f) * (0.45f + 0.55f * state_.osmo.hydration_01) * oral_wet_boost *
           (1.0f - 0.38f * state_.autonomic.sympathetic_tone_01),
       0.08f, 2.20f);
   state_.airway.oral_saliva_pool_ml =
@@ -832,8 +991,11 @@ void HumanSelfRegulationEngine::step_single(
 
   // --- Loop 4: Ocular Tear-Film Evaporation, Blink, Reflex Tearing & PLR ---
   const float evap_um_s = 0.44f * (1.0f + 1.55f * (1.0f - humidity_01) + 0.55f * std::sqrt(air_speed)) *
-                          (1.0f + 0.95f * ocular_irrit);
-  const float blink_thresh_um = in.voluntary_blink_suppression ? 1.40f : 3.25f;
+                          (1.0f + 0.95f * ocular_irrit) * (1.0f + 0.16f * state_.sleep.eyelid_droop_01);
+  // Conscious blink suppression delays blinking until severe tear breakup; fatigue raises urge earlier.
+  const float fatigue_blink_bump = in.voluntary_blink_suppression ? 0.0f : (0.40f * state_.sleep.eyelid_droop_01);
+  const float blink_thresh_um = in.voluntary_blink_suppression ? 1.40f : clampf(3.25f + fatigue_blink_bump, 3.25f, 3.85f);
+  const float blink_dur_s = 0.15f + 0.09f * state_.sleep.eyelid_droop_01;
 
   if (sleeping) {
     state_.ocular.tear_film_thickness_um = 7.0f;
@@ -857,14 +1019,14 @@ void HumanSelfRegulationEngine::step_single(
     time_since_last_blink_s_ += dt_s;
     if (blink_active_rem_s_ > 0.0f) {
       blink_active_rem_s_ = std::max(0.0f, blink_active_rem_s_ - dt_s);
-      state_.ocular.blink_pulse_01 = std::sin(kPi * (blink_active_rem_s_ / 0.15f));
+      state_.ocular.blink_pulse_01 = std::sin(kPi * clamp01(blink_active_rem_s_ / blink_dur_s));
       state_.ocular.tear_film_thickness_um = 7.0f;
     } else {
       state_.ocular.tear_film_thickness_um = clampf(state_.ocular.tear_film_thickness_um - evap_um_s * dt_s, 0.5f, 7.0f);
       state_.ocular.blink_pulse_01 = 0.0f;
       const bool sneeze_close = (state_.airway.sneeze_phase == SneezePhase::ExplosiveExpulsion);
       if ((state_.ocular.tear_film_thickness_um <= blink_thresh_um || sneeze_close) && blink_refractory_s_ <= 0.0f) {
-        blink_active_rem_s_ = 0.15f;
+        blink_active_rem_s_ = blink_dur_s;
         blink_refractory_s_ = 0.40f;
         state_.ocular.blink_pulse_01 = 1.0f;
         state_.ocular.blink_triggered = true;
@@ -902,7 +1064,9 @@ void HumanSelfRegulationEngine::step_single(
   if (dt_s > 0.0f) {
     oropharyngeal_relief_01_ = exp_approach(oropharyngeal_relief_01_, 0.0f, dt_s, 10.0f, 240.0f);
     if (gastric_water_ml_ > 0.001f) {
-      const float absorbed = gastric_water_ml_ * (1.0f - std::exp(-dt_s / 420.0f));
+      // Splanchnic blood diversion during heavy exertion slows gastric water absorption modestly.
+      const float gastric_tau = 420.0f * (1.0f + 0.55f * clamp01((base_met - 3.5f) / 8.0f));
+      const float absorbed = gastric_water_ml_ * (1.0f - std::exp(-dt_s / gastric_tau));
       gastric_water_ml_ = std::max(0.0f, gastric_water_ml_ - absorbed);
       ecf_water_delta_ml_ += absorbed;
     }
@@ -917,22 +1081,30 @@ void HumanSelfRegulationEngine::step_single(
     ecf_water_delta_ml_ = clampf(ecf_water_delta_ml_ - shift_icf, -0.18f * ecf_ref_ml_, 0.14f * ecf_ref_ml_);
     icf_water_delta_ml_ = clampf(icf_water_delta_ml_ + shift_icf, -0.324f * ecf_ref_ml_, 0.252f * ecf_ref_ml_);
   }
-  sync_derived_osmolality_and_renal(age_01, blood_loss_ml, dt_s, false);
+  // Hypotension (MAP < 72 mmHg) reinforces baroreceptor-mediated ADH water conservation.
+  const float hypotensive_raas_ml = std::max(0.0f, 72.0f - state_.cardio.map_mmhg) * 28.0f;
+  sync_derived_osmolality_and_renal(age_01, std::max(blood_loss_ml, hypotensive_raas_ml), dt_s, false);
 
   // --- Loop 7: Postural Micro-Sway, Stance Weight-Shifting & Prolonged-Posture Stiffness ---
   const bool upright_standing = (eff_posture == PostureMode::Standing) && !in.moving_or_walking;
   const bool static_seated = (eff_posture == PostureMode::Sitting) && !in.moving_or_walking;
   if (upright_standing) {
-    const float amp_mod = 1.0f + 1.85f * state_.cardio.orthostatic_dizziness_01 +
-                          0.65f * state_.sleep.adenosine_sleep_pressure_01 +
-                          0.55f * state_.thermo.shiver_intensity_01 + 0.35f * age_01;
+    const float calm_steadiness = 1.0f - 0.16f * state_.resp.paced_breathing_vagal_boost_01;
+    const float amp_mod = (1.0f + 1.85f * state_.cardio.orthostatic_dizziness_01 +
+                           0.65f * state_.sleep.adenosine_sleep_pressure_01 +
+                           0.55f * state_.thermo.shiver_intensity_01 + 0.35f * age_01) * calm_steadiness;
     state_.posture.sway_x_mm =
         (2.1f * std::sin(kTwoPi * 0.21f * elapsed_s_) + 0.9f * std::sin(kTwoPi * 0.53f * elapsed_s_ + 1.1f)) * amp_mod;
     state_.posture.sway_z_mm =
         (3.4f * std::cos(kTwoPi * 0.17f * elapsed_s_ + 0.4f) + 1.3f * std::sin(kTwoPi * 0.43f * elapsed_s_ + 2.3f)) * amp_mod;
-    state_.posture.postural_sway_pause_01 = smoothstep01(0.25f, 0.70f, state_.cardio.orthostatic_dizziness_01);
+    // Older adults (75-95y) engage protective steadying pause slightly earlier on orthostatic dizziness.
+    const float pause_lo = lerpf(0.25f, 0.16f, age_01);
+    const float pause_hi = lerpf(0.70f, 0.54f, age_01);
+    state_.posture.postural_sway_pause_01 = smoothstep01(pause_lo, pause_hi, state_.cardio.orthostatic_dizziness_01);
 
-    stance_shift_timer_s_ += dt_s;
+    // Rising stiffness, pressure ischemia, or awake diuresis accelerates conscious weight-shifting.
+    const float shift_rate = 1.0f + 0.35f * state_.posture.posture_stiffness_01 + 0.28f * diuresis_restless;
+    stance_shift_timer_s_ += dt_s * shift_rate;
     if (stance_shift_timer_s_ >= stance_shift_interval_s_) {
       stance_shift_timer_s_ = std::fmod(stance_shift_timer_s_, stance_shift_interval_s_);
       stance_target_lr_ = (stance_target_lr_ >= 0.0f) ? -0.62f : 0.62f;
@@ -948,10 +1120,11 @@ void HumanSelfRegulationEngine::step_single(
     state_.posture.stance_bias_lr = stance_current_lr_;
   }
 
+  const float gaze_calm = 1.0f - 0.22f * state_.resp.paced_breathing_vagal_boost_01;
   state_.posture.micro_gaze_yaw_deg = sleeping ? 0.0f
-      : (0.95f * std::sin(kTwoPi * 0.31f * elapsed_s_) + 0.45f * std::sin(kTwoPi * 1.13f * elapsed_s_ + 0.7f));
+      : ((0.95f * std::sin(kTwoPi * 0.31f * elapsed_s_) + 0.45f * std::sin(kTwoPi * 1.13f * elapsed_s_ + 0.7f)) * gaze_calm);
   state_.posture.micro_gaze_pitch_deg = sleeping ? 0.0f
-      : (0.65f * std::cos(kTwoPi * 0.27f * elapsed_s_ + 0.5f) + 0.30f * std::sin(kTwoPi * 0.97f * elapsed_s_ + 1.9f));
+      : ((0.65f * std::cos(kTwoPi * 0.27f * elapsed_s_ + 0.5f) + 0.30f * std::sin(kTwoPi * 0.97f * elapsed_s_ + 1.9f)) * gaze_calm);
 
   if (in.voluntary_stretch_trigger) {
     state_.posture.stationary_duration_s = 0.0f;
@@ -963,15 +1136,24 @@ void HumanSelfRegulationEngine::step_single(
     state_.posture.stretch_urge_01 = exp_approach(state_.posture.stretch_urge_01, 0.0f, dt_s, 10.0f, 30.0f);
   } else if (upright_standing || static_seated) {
     state_.posture.stationary_duration_s += dt_s;
-    state_.posture.posture_stiffness_01 =
-        clamp01(smoothstep01(900.0f, 2700.0f, state_.posture.stationary_duration_s) * (1.0f + 0.25f * age_01));
-    state_.posture.stretch_urge_01 = smoothstep01(1200.0f, 2400.0f, state_.posture.stationary_duration_s);
+    const float shower_soften = 1.0f - 0.35f * thermal_prof.warm_shower_relax_01;
+    state_.posture.posture_stiffness_01 = clamp01(
+        smoothstep01(900.0f, 2700.0f, state_.posture.stationary_duration_s) *
+        (1.0f + 0.25f * age_01) * shower_soften);
+    const float ischemia_boost = 0.14f * state_.cardio.orthostatic_dizziness_01 + 0.10f * age_01 * smoothstep01(600.0f, 1800.0f, state_.posture.stationary_duration_s);
+    state_.posture.stretch_urge_01 = clamp01(
+        smoothstep01(1200.0f, 2400.0f, state_.posture.stationary_duration_s) * shower_soften + ischemia_boost);
   }
 
   // --- Loop 10 (Continued): Eyelid Droop & Spontaneous Yawning ---
+  // Conscious anti-drowsiness countermeasures (cold face splash, stretch, bright light) transiently lift alertness.
+  const float conscious_alert_counter =
+      0.18f * diving_state_ + (in.voluntary_stretch_trigger ? 0.16f : 0.0f) +
+      0.08f * smoothstep01(800.0f, 8000.0f, lux);
   const float drowsiness = clamp01(
       0.78f * state_.sleep.adenosine_sleep_pressure_01 + 0.32f * state_.sleep.melatonin_01 -
-      0.24f * state_.autonomic.adrenaline_01 - 0.14f * std::max(0.0f, state_.autonomic.sympathetic_tone_01 - 0.25f));
+      0.24f * state_.autonomic.adrenaline_01 - 0.14f * std::max(0.0f, state_.autonomic.sympathetic_tone_01 - 0.25f) -
+      conscious_alert_counter);
   if (sleeping) {
     state_.sleep.eyelid_droop_01 = 1.0f;
     state_.sleep.yawn_rate_per_hour = 0.0f;
@@ -982,8 +1164,9 @@ void HumanSelfRegulationEngine::step_single(
         exp_approach(state_.sleep.eyelid_droop_01, smoothstep01(0.16f, 0.85f, drowsiness) * 0.88f, dt_s, 8.0f, 6.0f);
     const float brain_warm_cue = smoothstep01(36.85f, 37.65f, state_.thermo.core_temp_c);
     state_.sleep.yawn_rate_per_hour = clampf(
-        0.35f + 7.5f * std::pow(state_.sleep.adenosine_sleep_pressure_01, 1.65f) +
-            2.4f * state_.sleep.melatonin_01 + 1.8f * brain_warm_cue,
+        (0.35f + 7.5f * std::pow(state_.sleep.adenosine_sleep_pressure_01, 1.65f) +
+             2.4f * state_.sleep.melatonin_01 + 1.8f * brain_warm_cue) *
+            (1.0f - 0.25f * clamp01(conscious_alert_counter)),
         0.2f, 16.0f);
     yawn_active_rem_s_ = std::max(0.0f, yawn_active_rem_s_ - dt_s);
     yawn_accum_ += state_.sleep.yawn_rate_per_hour * (dt_s / 3600.0f);
@@ -1007,19 +1190,24 @@ AutonomicArousalInput couple_to_autonomic_arousal_input(
   out.sex = snap.evaluated_sex;
   out.ambient_temp_c = clampf(reg_in.ambient_temp_c, 5.0f, 40.0f);
   out.hydration_01 = clamp01(snap.osmo.hydration_01);
-  out.arousal_01 = clamp01(std::max(base.arousal_01, reg_in.autonomic_arousal_01));
+  // Conscious slow vagal breathing or severe pain/cold dampens acute unmodulated arousal drive slightly.
+  const float calm_mod = 1.0f - 0.15f * snap.resp.paced_breathing_vagal_boost_01 - 0.20f * snap.nociception.acute_pain_01;
+  out.arousal_01 = clamp01(std::max(base.arousal_01, reg_in.autonomic_arousal_01 * clampf(calm_mod, 0.55f, 1.0f)));
   return out;
 }
 
 BioFluidPhysiologyInput couple_to_biofluid_input(
     const SelfRegulationInput& reg_in, const SelfRegulationSnapshot& snap, const BioFluidPhysiologyInput& base) noexcept {
   BioFluidPhysiologyInput out = base;
-  out.exertion_01 = clamp01(std::max(base.exertion_01, (reg_in.metabolic_met - 1.15f) / 10.0f));
+  const float met_ex = (reg_in.metabolic_met - 1.15f) / 10.0f + 0.18f * snap.thermo.shiver_intensity_01;
+  out.exertion_01 = clamp01(std::max(base.exertion_01, met_ex));
   out.hydration_01 = clamp01(snap.osmo.hydration_01);
   out.ambient_temp_c = clampf(reg_in.ambient_temp_c, -30.0f, 55.0f);
-  out.rhinitis_severity_01 = clamp01(std::max(base.rhinitis_severity_01, reg_in.nasal_irritant_01));
+  out.rhinitis_severity_01 = clamp01(std::max({base.rhinitis_severity_01, reg_in.nasal_irritant_01,
+                                               0.65f * snap.airway.sneeze_aerosol_burst_01}));
   out.crying_intensity_01 = clamp01(std::max({base.crying_intensity_01, reg_in.emotional_crying_01, snap.ocular.tear_overflow_01}));
-  out.oral_hydration_01 = clamp01(0.35f + 0.65f * snap.osmo.hydration_01);
+  const float saliva_hyd = clamp01(snap.airway.saliva_rate_ml_min / 0.65f);
+  out.oral_hydration_01 = clamp01(0.25f + 0.50f * snap.osmo.hydration_01 + 0.25f * saliva_hyd);
   out.blood_loss_ml = clampf(std::max(base.blood_loss_ml, reg_in.acute_blood_loss_ml), 0.0f, 3200.0f);
   return out;
 }
@@ -1035,7 +1223,16 @@ void apply_to_systemic_hemodynamics(const SelfRegulationSnapshot& snap, Systemic
   vascular.systemic_vascular_resistance_wood =
       (vascular.map_mmhg - vascular.central_venous_pressure_mmhg) / std::max(0.5f, vascular.cardiac_output_l_min);
 
+  // Redistribute regional vascular beds by thermoregulation, metabolic exertion & diving-reflex conservation.
+  const float met_ratio = clampf(snap.thermo.metabolic_heat_w / std::max(45.0f, snap.thermo.basal_metabolic_w), 1.0f, 12.0f);
+  const float ex_01 = clamp01((met_ratio - 1.2f) / 6.5f);
+  const float dive_conserve = clamp01(snap.cardio.diving_reflex_01);
   vascular.beds.cutaneous_wall_ml_min = std::max(35.0f, 290.0f * clampf(snap.thermo.skin_blood_flow_scale, 0.12f, 6.0f));
+  vascular.beds.lower_limb_ml_min = std::max(180.0f, vascular.beds.lower_limb_ml_min * (1.0f + 2.4f * ex_01) * (1.0f - 0.30f * dive_conserve));
+  vascular.beds.upper_limb_ml_min = std::max(90.0f, vascular.beds.upper_limb_ml_min * (1.0f + 1.6f * ex_01) * (1.0f - 0.25f * dive_conserve));
+  vascular.beds.splanchnic_hepatic_ml_min = std::max(320.0f, vascular.beds.splanchnic_hepatic_ml_min * (1.0f - 0.42f * ex_01) * (1.0f - 0.25f * dive_conserve));
+  vascular.beds.coronary_ml_min = std::max(180.0f, vascular.beds.coronary_ml_min * (1.0f + 1.8f * ex_01));
+
   float* bed_ptrs[8] = {
       &vascular.beds.cerebral_ml_min, &vascular.beds.coronary_ml_min,
       &vascular.beds.splanchnic_hepatic_ml_min, &vascular.beds.renal_ml_min,

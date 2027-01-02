@@ -254,27 +254,40 @@ void append_subregion_to_result(
   const auto f_oct = encode_oct_fiber_i8(fiber_dir.x, fiber_dir.y, fiber_dir.z);
   const bool align_mons_top = (!collapsed && region == PerinealSubRegion::MonsPubis);
   const bool align_maj_skirt = (!collapsed && (region == PerinealSubRegion::LabiaMajoraL || region == PerinealSubRegion::LabiaMajoraR));
-  const size_t mons_half_nv = nv / 2u;
+  const bool align_pbody_top = (!collapsed && region == PerinealSubRegion::PerinealBody);
+  const size_t half_nv = nv / 2u;
   bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
     for (size_t i = b; i < e; ++i) {
       const size_t d = static_cast<size_t>(v_base) + i;
       V3 vn = (!collapsed && len3(nrms[i]) > 1e-10f) ? norm3(nrms[i]) : norm3(sb.out_refs[i]);
-      if (align_mons_top && i < mons_half_nv) {
+      if (align_mons_top && i < half_nv) {
         const float uf = clamp01_f(sb.uvs[i][1]), ax = std::fabs(sb.uvs[i][0] * 2.0f - 1.0f);
         if (uf > 0.01f && uf < 0.99f && ax < 0.99f) {
-          const float inner = smoothstep_f(0.0f, 0.24f, uf) * (1.0f - smoothstep_f(0.68f, 1.0f, uf)) *
-                              (1.0f - smoothstep_f(0.62f, 1.0f, ax));
+          const float inner = perineal_sculpt::smootherstep(0.0f, 0.26f, uf) *
+                              (1.0f - perineal_sculpt::smootherstep(0.66f, 1.0f, uf)) *
+                              (1.0f - perineal_sculpt::smootherstep(0.58f, 1.0f, ax));
           const V3 cand = norm3(lerp3(norm3(sb.out_refs[i]), vn, inner));
           if (dot3(cand, vn) > 0.45f) vn = cand;
         }
       } else if (align_maj_skirt) {
-        const float vf = sb.uvs[i][0];
+        const float vf = sb.uvs[i][0], uf = clamp01_f(sb.uvs[i][1]);
         const float cph = std::cos(2.0f * kPi * vf), sph = std::sin(2.0f * kPi * vf);
-        // Strictly align only exposed outer-top lateral apron normals without opposing adjacent faces!
-        const float skirt_w = smoothstep_f(0.58f, 0.94f, cph) * smoothstep_f(0.24f, 0.58f, sph);
+        const float pole_w = std::max(1.0f - perineal_sculpt::smootherstep(0.0f, 0.22f, uf),
+                                      perineal_sculpt::smootherstep(0.78f, 1.0f, uf));
+        const float lat_w = perineal_sculpt::smootherstep(0.56f, 0.94f, cph);
+        // Smooth C2 normal blend into live pelvic/groin SAT strictly on exposed top apron & poles.
+        const float skirt_w = std::max(lat_w, pole_w * 0.72f) * perineal_sculpt::smootherstep(0.24f, 0.58f, sph);
         if (skirt_w > 0.01f) {
-          const V3 cand = norm3(lerp3(vn, norm3(sb.out_refs[i]), skirt_w * 0.45f));
-          if (dot3(cand, vn) > 0.55f) vn = cand;
+          const V3 cand = norm3(lerp3(vn, norm3(sb.out_refs[i]), skirt_w * 0.44f));
+          if (dot3(cand, vn) > 0.58f) vn = cand;
+        }
+      } else if (align_pbody_top && i < half_nv) {
+        const float uf = clamp01_f(sb.uvs[i][1]), ax = std::fabs(sb.uvs[i][0] * 2.0f - 1.0f);
+        const float edge_w = std::max(perineal_sculpt::smootherstep(0.36f, 0.94f, ax),
+                                      perineal_sculpt::smootherstep(0.50f, 0.96f, uf));
+        if (edge_w > 0.01f) {
+          const V3 cand = norm3(lerp3(vn, norm3(sb.out_refs[i]), edge_w * 0.62f));
+          if (dot3(cand, vn) > 0.50f) vn = cand;
         }
       }
       m.positions[d * 3u] = sb.pts[i].x; m.positions[d * 3u + 1u] = sb.pts[i].y; m.positions[d * 3u + 2u] = sb.pts[i].z;
@@ -308,38 +321,6 @@ void append_subregion_to_result(
       {static_cast<float>(sr * inv), static_cast<float>(sg * inv), static_cast<float>(sb_c * inv)},
       evaluate_perineal_tissue_properties(region, age_y, arousal_01)});
   if (!collapsed) ++out.structures_built;
-}
-
-/// Shared closed watertight annular mucosal papilla/collar builder (UrethralMeatus & VaginalIntroitus).
-template <typename ModFn>
-void emit_mucosal_ring_subregion(
-    FemalePerinealBuildResult& out, PerinealSubRegion region, int kU, int kV,
-    const V3& ctr, const V3& n_ax, const V3& t_ax, float rx_maj, float rt_maj, float r_tube,
-    float n_scale, float lumen_ao_gain, const RGB& rgb, float wet, uint8_t j_pe,
-    float age_y, float arousal, const V3& collapse_ctr, bool f_col, ModFn&& mod_fn) {
-  SubmeshBuffers sb{};
-  sb.init(static_cast<size_t>(kU * kV), 198u, BoneMaterialKind::LipMucosa, rgb, wet);
-  bs::parallel_for(0u, static_cast<size_t>(kU), [&](size_t iu_s) {
-    const int iu = static_cast<int>(iu_s);
-    const float uf = static_cast<float>(iu) / static_cast<float>(kU);
-    const float ang = 2.0f * kPi * uf, ca = std::cos(ang), sa = std::sin(ang);
-    const float mod = mod_fn(ang);
-    const V3 ring_c = ctr + V3{ca * rx_maj, 0.0f, 0.0f} + t_ax * (sa * rt_maj);
-    const V3 e_rad = norm3(V3{ca, 0.0f, 0.0f} + t_ax * sa);
-    for (int iv = 0; iv < kV; ++iv) {
-      const float vf = static_cast<float>(iv) / static_cast<float>(kV);
-      const float ph = 2.0f * kPi * vf, cph = std::cos(ph), sph = std::sin(ph);
-      const V3 off = e_rad * (cph * r_tube * mod) + n_ax * (sph * r_tube * n_scale);
-      const size_t idx = static_cast<size_t>(iu * kV + iv);
-      sb.pts[idx] = f_col ? (collapse_ctr + off * 0.03f) : (ring_c + off);
-      sb.out_refs[idx] = norm3(off);
-      sb.aos[idx] = ao_u8(0.955f - clamp01_f(-cph) * lumen_ao_gain + 0.030f * sph, 226L, 248L);
-      sb.uvs[idx] = {vf, uf};
-    }
-  });
-  sb.tris = build_closed_torus_indices(kU, kV);
-  orient_closed_submesh_outward(sb.pts, sb.out_refs, sb.tris, f_col);
-  append_subregion_to_result(out, region, sb, j_pe, n_ax, BoneMaterialKind::LipMucosa, age_y, arousal, f_col);
 }
 
 struct PerinealArchCurve {
@@ -661,9 +642,11 @@ FemalePerinealBuildResult build_female_external_perineal_anatomy(
                     y_comm_live + 0.055f * st_scale, z_pos - 0.025f * st_scale,
                     z_ant + 0.032f * st_scale, st_scale);
   const bool has_pelvic_sat = sat_sampler.has_pelvic();
-  auto sample_pelvic_sat_along_n = [&](const V3& q, const V3& na_dir, float& out_surf_s) -> bool {
-    return has_pelvic_sat && perineal_sculpt::PelvicSatSampler::sample_cloud(
-        sat_sampler.pelvic, q.x, q.y, q.z, na_dir.x, na_dir.y, na_dir.z, 0.0115f * st_scale, st_scale, out_surf_s);
+  auto sample_pelvic_sat_with_normal = [&](const V3& q, const V3& na_dir, float& out_surf_s, V3& out_n) -> bool {
+    out_n = na_dir;
+    return has_pelvic_sat && perineal_sculpt::PelvicSatSampler::sample_cloud_with_normal(
+        sat_sampler.pelvic, q.x, q.y, q.z, na_dir.x, na_dir.y, na_dir.z,
+        0.0120f * st_scale, st_scale, out_surf_s, out_n.x, out_n.y, out_n.z);
   };
 
   if (!f_col && sat_sampler.has_midline()) {
@@ -792,7 +775,7 @@ FemalePerinealBuildResult build_female_external_perineal_anatomy(
                   mons_proj * dome_u * std::exp(-std::pow(ax / 0.68f, 2.0f)) * feather + ing -
                   0.0024f * (1.0f - feather) * st_scale + crease;
         }
-        const float cth = (0.0022f + 0.0032f * edge_u * ex) * st_scale;
+        const float cth = (0.0017f + 0.0034f * edge_u * ex) * st_scale;
         const size_t it = iu_s * static_cast<size_t>(kV) + static_cast<size_t>(iv), ib = lnv + it;
         sb.pts[it] = f_col ? (collapse_ctr + V3{xp, y_row - y_base, 0.002f} * 0.008f) : V3{xp, y_row, z_out};
         sb.pts[ib] = f_col ? (collapse_ctr + V3{xp, y_row - y_base, -0.002f} * 0.008f) : V3{xp, y_row, z_out - cth};
@@ -837,21 +820,28 @@ FemalePerinealBuildResult build_female_external_perineal_anatomy(
                                 (0.0028f + 0.0016f * maj_f) * fat_mod * maj_rn_age * lon.env_n * st_scale);
       ring_area[iu_s] = kPi * rx * rn;
       const V3 c_ring =
-          pa + V3{s * (cleft_half_gap + rx * 1.03f) + lon.medial_meander_m, -0.0044f * ger_p * lon.env_n * st_scale, 0.0f} +
+          pa + V3{s * (cleft_half_gap + rx * 1.03f) + lon.medial_meander_m + lon.comm_pull_x_m,
+                  -0.0044f * ger_p * lon.env_n * st_scale, 0.0f} +
           na * ((0.0001f + 0.00085f * maj_f * maj_rn_age) * lon.env_n * st_scale + lon.pole_tuck_m);
-      float pole_sat_dn = 0.0f, lat_sat_dn = 0.0f;
-      const bool has_pole_sat = (!f_col && has_pelvic_sat && lon.pole_blend_w > 0.05f &&
-                                 sample_pelvic_sat_along_n(c_ring, na, pole_sat_dn));
-      const V3 q_lat = c_ring + V3{s * rx * 1.15f, 0.0f, 0.0f};
-      const bool has_lat_sat = (!f_col && has_pelvic_sat && sample_pelvic_sat_along_n(q_lat, na, lat_sat_dn));
+      float pole_sat_dn = 0.0f, mid_sat_dn = 0.0f, out_sat_dn = 0.0f;
+      V3 pole_sat_n = na, mid_sat_n = na, out_sat_n = na;
+      const bool has_pole_sat = (!f_col && has_pelvic_sat && lon.pole_blend_w > 0.04f &&
+                                 sample_pelvic_sat_with_normal(c_ring, na, pole_sat_dn, pole_sat_n));
+      const bool has_mid_sat = (!f_col && has_pelvic_sat &&
+                                sample_pelvic_sat_with_normal(c_ring + V3{s * rx * 0.92f, 0.0f, 0.0f}, na, mid_sat_dn, mid_sat_n));
+      const bool has_out_sat = (!f_col && has_pelvic_sat &&
+                                sample_pelvic_sat_with_normal(c_ring + V3{s * rx * 1.65f, 0.0f, 0.0f}, na, out_sat_dn, out_sat_n));
+      const bool has_lat_sat = has_mid_sat || has_out_sat;
       for (int iv = 0; iv < kV; ++iv) {
         const float vf = static_cast<float>(iv) / static_cast<float>(kV);
         const float ph_a = 2.0f * kPi * vf, cph = std::cos(ph_a), sph = std::sin(ph_a);
         const auto cs = perineal_sculpt::eval_majora_cross_section(vf, uf, s, lon.env_n, rx, rn, ger_p, st_scale);
         const size_t idx = iu_s * static_cast<size_t>(kV) + static_cast<size_t>(iv);
         sb.mats[idx] = static_cast<uint8_t>((cs.harts_w > 0.55f) ? BoneMaterialKind::LipMucosa : BoneMaterialKind::SubcutaneousAdipose);
-        sb.rgbs[idx] = lerp_rgb(skin_col, inner_muc, cs.harts_w);
-        sb.wets[idx] = clamp01_f((0.10f + 0.34f * cs.harts_w + 0.24f * cs.harts_w * arousal_eff) * (0.75f + 0.25f * dry_age));
+        const RGB medial_warm = lerp_rgb(skin_col, inner_muc, 0.26f * cs.dermal_warm_w);
+        sb.rgbs[idx] = lerp_rgb(medial_warm, inner_muc, cs.harts_w);
+        sb.wets[idx] = clamp01_f((0.10f + 0.08f * cs.dermal_warm_w + 0.30f * cs.harts_w + 0.24f * cs.harts_w * arousal_eff) *
+                                 (0.75f + 0.25f * dry_age));
         sb.uvs[idx] = {vf, uf};
         if (f_col) {
           sb.pts[idx] = collapse_ctr + V3{cs.lx, cs.ln, (uf - 0.5f) * 0.01f} * 0.012f;
@@ -859,25 +849,36 @@ FemalePerinealBuildResult build_female_external_perineal_anatomy(
           sb.aos[idx] = 200u;
         } else {
           V3 wp = c_ring + V3{cs.lx, 0.0f, 0.0f} + na * cs.ln;
-          // Ring-coherent feathered conformance into live pelvic SAT (preserves cross-section C2 smoothness & 0 inversions!)
+          V3 sat_n_loc = na;
+          // Smooth 3-station ring-coherent C2 conformance into live pelvic & thigh-groin SAT (0 seam, 0 inversions!).
           const float blend_w = clamp01_f(std::max(cs.lat_skirt_w, lon.pole_blend_w * 0.94f));
           if (has_pelvic_sat && blend_w > 0.01f && (has_lat_sat || has_pole_sat)) {
+            const float out_t = perineal_sculpt::smootherstep(0.28f, 0.92f, clamp01_f(cph));
+            const float lat_dn = (has_mid_sat && has_out_sat)
+                                     ? (mid_sat_dn * (1.0f - out_t) + out_sat_dn * out_t)
+                                     : (has_out_sat ? out_sat_dn : mid_sat_dn);
+            const V3 lat_n = (has_mid_sat && has_out_sat)
+                                 ? norm3(lerp3(mid_sat_n, out_sat_n, out_t))
+                                 : (has_out_sat ? out_sat_n : mid_sat_n);
             const float ref_dn = (has_lat_sat && has_pole_sat)
-                                     ? (lat_sat_dn * (1.0f - lon.pole_blend_w) + pole_sat_dn * lon.pole_blend_w)
-                                     : (has_lat_sat ? lat_sat_dn : pole_sat_dn);
-            const float skirt_depth = (0.00055f + 0.00110f * lon.pole_blend_w) * st_scale;
-            const float shift_dn = std::clamp(ref_dn - skirt_depth, -0.012f * st_scale, 0.0045f * st_scale);
+                                     ? (lat_dn * (1.0f - lon.pole_blend_w) + pole_sat_dn * lon.pole_blend_w)
+                                     : (has_lat_sat ? lat_dn : pole_sat_dn);
+            sat_n_loc = (has_lat_sat && has_pole_sat)
+                            ? norm3(lerp3(lat_n, pole_sat_n, lon.pole_blend_w))
+                            : (has_lat_sat ? lat_n : pole_sat_n);
+            const float skirt_depth = (0.00058f + 0.00112f * lon.pole_blend_w) * st_scale;
+            const float shift_dn = std::clamp(ref_dn - skirt_depth, -0.013f * st_scale, 0.0045f * st_scale);
             wp = wp + na * (shift_dn * blend_w);
           }
           if (s > 0.0f && wp.x < 0.0007f * st_scale) wp.x = 0.0007f * st_scale;
           if (s < 0.0f && wp.x > -0.0007f * st_scale) wp.x = -0.0007f * st_scale;
           sb.pts[idx] = wp;
           const V3 raw_ref = norm3(wp - c_ring);
-          const float flat_ref = cs.lat_skirt_w * smoothstep_f(0.18f, 0.55f, sph);
-          sb.out_refs[idx] = norm3(lerp3(raw_ref, na, flat_ref * 0.72f));
-          const float rug_ao = std::clamp(cs.rugae_m / std::max(1e-5f, 0.00028f * st_scale), -1.0f, 1.0f) * 0.014f;
-          const float soft_gc = cs.lat_skirt_w * smoothstep_f(-0.15f, 0.45f, sph) * 0.010f;
-          sb.aos[idx] = ao_u8(0.976f - clamp01_f(-cph) * (0.070f + 0.024f * clamp01_f(clf_d * 0.7f)) - soft_gc - 0.038f * clamp01_f(-sph) + rug_ao, 204L, 250L);
+          const float flat_ref = std::max(cs.lat_skirt_w, lon.pole_blend_w * 0.85f) * smoothstep_f(0.16f, 0.54f, sph);
+          sb.out_refs[idx] = norm3(lerp3(raw_ref, sat_n_loc, flat_ref * 0.78f));
+          const float rug_ao = std::clamp(cs.rugae_m / std::max(1e-5f, 0.00028f * st_scale), -1.0f, 1.0f) * 0.013f;
+          const float soft_gc = cs.lat_skirt_w * smoothstep_f(-0.15f, 0.45f, sph) * 0.009f;
+          sb.aos[idx] = ao_u8(0.978f - clamp01_f(-cph) * (0.056f + 0.020f * clamp01_f(clf_d * 0.7f)) - soft_gc - 0.036f * clamp01_f(-sph) + rug_ao, 212L, 250L);
         }
       }
     });
@@ -938,31 +939,23 @@ FemalePerinealBuildResult build_female_external_perineal_anatomy(
       const float hh = std::max(0.00085f * st_scale, 0.5f * (tout - root_d)), mn = 0.5f * (tout + root_d);
       const V3 cm = pa + V3{ms.x_base_m, 0.0f, 0.0f} + na * mn;
       for (int iv = 0; iv < kV; ++iv) {
-        const float vf = static_cast<float>(iv) / static_cast<float>(kV), ph_a = 2.0f * kPi * vf;
-        const float cph = std::cos(ph_a), sph = std::sin(ph_a), fr = clamp01_f(0.5f * (sph + 1.0f));
-        // Keep visible delicate fold body & free rim seamless LipMucosa; cutaneous root tucked at outer base.
-        const float rim_thin = 1.0f - 0.44f * fr * fr;
-        const float outer_lat_w = smoothstep_f(0.45f, 0.92f, cph * s) * (1.0f - smoothstep_f(0.06f, 0.24f, fr));
-        const float muc_w = clamp01_f(1.0f - outer_lat_w);
-        const float comp = 0.00038f * smoothstep_f(0.25f, 0.75f, muc_w) * clamp01_f(cph * s) * st_scale;
-        const float lx = cph * ms.half_thick_m * rim_thin + s * comp + ms.wave_m * fr * fr +
-                         s * 0.00075f * labial_open * fr * std::sin(kPi * uf) * st_scale;
-        const float ln = sph * hh;
+        const float vf = static_cast<float>(iv) / static_cast<float>(kV);
+        const auto mcs = perineal_sculpt::eval_minora_cross_section(vf, uf, s, ms, hh, labial_open, st_scale);
         const size_t idx = iu_s * static_cast<size_t>(kV) + static_cast<size_t>(iv);
-        sb.mats[idx] = static_cast<uint8_t>((muc_w < 0.45f) ? BoneMaterialKind::SubcutaneousAdipose : BoneMaterialKind::LipMucosa);
-        const RGB fold_rgb = lerp_rgb(base_c, edge_c, 0.45f * fr + 0.25f * clamp01_f(-cph * s));
-        sb.rgbs[idx] = lerp_rgb(outer_skin_blend, fold_rgb, muc_w);
-        sb.wets[idx] = clamp01_f((0.20f + 0.22f * muc_w + 0.24f * clamp01_f(-cph * s) + 0.34f * arousal_eff) * dry_age);
+        sb.mats[idx] = static_cast<uint8_t>((mcs.muc_w < 0.45f) ? BoneMaterialKind::SubcutaneousAdipose : BoneMaterialKind::LipMucosa);
+        const RGB fold_rgb = lerp_rgb(base_c, edge_c, 0.44f * mcs.rim_w + 0.24f * mcs.medial_w);
+        sb.rgbs[idx] = lerp_rgb(outer_skin_blend, fold_rgb, mcs.muc_w);
+        sb.wets[idx] = clamp01_f((0.20f + 0.22f * mcs.muc_w + 0.24f * mcs.medial_w + 0.34f * arousal_eff) * dry_age);
         sb.uvs[idx] = {vf, uf};
         if (f_col) {
-          sb.pts[idx] = collapse_ctr + V3{s * 0.0002f + lx * 0.02f, ln * 0.01f, (uf - 0.5f) * 0.004f};
-          sb.out_refs[idx] = norm3({cph, sph, 0.0f}); sb.aos[idx] = 228u;
+          sb.pts[idx] = collapse_ctr + V3{s * 0.0002f + mcs.lx * 0.02f, mcs.ln * 0.01f, (uf - 0.5f) * 0.004f};
+          sb.out_refs[idx] = norm3({std::cos(2.0f * kPi * vf), std::sin(2.0f * kPi * vf), 0.0f}); sb.aos[idx] = 228u;
         } else {
-          V3 wp = cm + V3{lx, 0.0f, 0.0f} + na * ln;
+          V3 wp = cm + V3{mcs.lx, 0.0f, 0.0f} + na * mcs.ln;
           if (s > 0.0f && wp.x < 0.0003f * st_scale) wp.x = 0.0003f * st_scale;
           if (s < 0.0f && wp.x > -0.0003f * st_scale) wp.x = -0.0003f * st_scale;
           sb.pts[idx] = wp; sb.out_refs[idx] = norm3(wp - cm);
-          sb.aos[idx] = ao_u8(0.905f + 0.065f * fr - 0.015f * clamp01_f(-cph * s), 228L, 248L);
+          sb.aos[idx] = ao_u8(mcs.ao_01, 228L, 248L);
         }
       }
     });
@@ -1114,16 +1107,34 @@ FemalePerinealBuildResult build_female_external_perineal_anatomy(
                                BoneMaterialKind::LipMucosa, age_y, arousal, f_col);
   }
 
-  // 10. UrethralMeatus (28x16 low-profile bilabial periurethral mucosal papillae flush with vestibule)
+  // 10. UrethralMeatus (28x16 low-profile bilabial periurethral mucosal papillae w/ stellate dimple flush on vestibule)
   V3 pm_u{}, nm_u{}, tm_u{};
   arch.eval(u_meatus, pm_u, nm_u, tm_u);
-  const V3 meatus_ctr = pm_u + nm_u * (vest_base_n + 0.00040f * st_scale);
-  emit_mucosal_ring_subregion(
-      out, PerinealSubRegion::UrethralMeatus, 28, 16, meatus_ctr, nm_u, tm_u,
-      0.0022f * st_scale, 0.0029f * st_scale, 0.00080f * (1.0f + 0.08f * arousal_eff) * st_scale,
-      0.58f, 0.045f, eval_mucosa_rgb({0.87f, 0.54f, 0.55f}, {0.70f, 0.19f, 0.24f}, arousal_eff, ger_p),
-      clamp01_f((0.64f + 0.30f * arousal_eff) * dry_age), j_pe, age_y, arousal, collapse_ctr, f_col,
-      [](float ang) { return 1.0f + 0.14f * std::cos(2.0f * ang) + 0.05f * std::sin(3.0f * ang + 0.4f); });
+  const V3 meatus_ctr = pm_u + nm_u * (vest_base_n + 0.00026f * st_scale);
+  {
+    constexpr int kU = 28, kV = 16;
+    SubmeshBuffers sb{};
+    sb.init(static_cast<size_t>(kU * kV), 236u, BoneMaterialKind::LipMucosa,
+            eval_mucosa_rgb({0.87f, 0.54f, 0.55f}, {0.70f, 0.19f, 0.24f}, arousal_eff, ger_p),
+            clamp01_f((0.64f + 0.30f * arousal_eff) * dry_age));
+    bs::parallel_for(0u, static_cast<size_t>(kU), [&](size_t iu_s) {
+      const float uf = static_cast<float>(iu_s) / static_cast<float>(kU);
+      for (int iv = 0; iv < kV; ++iv) {
+        const float vf = static_cast<float>(iv) / static_cast<float>(kV);
+        const auto ms = perineal_sculpt::eval_urethral_meatus_sample(uf, vf, arousal_eff, st_scale);
+        const V3 off = V3{ms.x_off, 0.0f, 0.0f} + tm_u * ms.t_off + nm_u * ms.n_off;
+        const size_t idx = iu_s * static_cast<size_t>(kV) + static_cast<size_t>(iv);
+        sb.pts[idx] = f_col ? (collapse_ctr + off * 0.03f) : (meatus_ctr + off);
+        sb.out_refs[idx] = norm3(V3{ms.ref_x, 0.0f, 0.0f} + tm_u * ms.ref_t + nm_u * ms.ref_n);
+        sb.aos[idx] = ao_u8(ms.ao_01, 228L, 248L);
+        sb.uvs[idx] = {vf, uf};
+      }
+    });
+    sb.tris = build_closed_torus_indices(kU, kV);
+    orient_closed_submesh_outward(sb.pts, sb.out_refs, sb.tris, f_col);
+    append_subregion_to_result(out, PerinealSubRegion::UrethralMeatus, sb, j_pe, nm_u,
+                               BoneMaterialKind::LipMucosa, age_y, arousal, f_col);
+  }
 
   // 11. VaginalIntroitus (64x56 apposed H/crescentic slit, scalloped carunculae & recessed rugated canal)
   {
@@ -1132,75 +1143,68 @@ FemalePerinealBuildResult build_female_external_perineal_anatomy(
                                intro_detail.introitus.primary_material, age_y, arousal, f_col);
   }
 
-  // 12. Fourchette (28x16 delicate tapered crescentic posterior mucosal fold welded flush to vestibule & minora)
+  // 12. Fourchette (28x16 delicate C2-feathered crescentic posterior mucosal web welded to vestibule & minora)
   V3 pf_u{}, nf_u{}, tf_u{};
   arch.eval(u_fourchette, pf_u, nf_u, tf_u);
   {
     constexpr int kU = 28, kV = 16;
     SubmeshBuffers sb{};
-    sb.init(static_cast<size_t>(kU * kV + 2), 234u, BoneMaterialKind::LipMucosa,
+    sb.init(static_cast<size_t>(kU * kV + 2), 236u, BoneMaterialKind::LipMucosa,
             eval_mucosa_rgb(kMinoraRest, kMinoraAr, arousal_eff, ger_p), clamp01_f((0.52f + 0.40f * arousal_eff) * dry_age));
-    const float hspan = (0.0058f + 0.0009f * parity_mod) * st_scale;
-    const float rh = 0.00086f * (1.0f - 0.16f * parity_mod) * (1.0f - 0.20f * ger_p) * st_scale;
     bs::parallel_for(0u, static_cast<size_t>(kU), [&](size_t iu_s) {
-      const float uf = static_cast<float>(iu_s) / static_cast<float>(kU - 1), sl = uf * 2.0f - 1.0f;
-      const float mid_w = 1.0f - sl * sl;
-      const V3 pc = pf_u + V3{sl * hspan, 0.0f, 0.0f} +
-                    tf_u * (mid_w * 0.0018f * st_scale) +
-                    nf_u * (vest_base_n + (0.00015f + 0.00042f * mid_w) * st_scale);
-      const float rt = std::max(0.00032f * st_scale, rh * (0.38f + 0.62f * mid_w));
+      const float uf = static_cast<float>(iu_s) / static_cast<float>(kU - 1);
+      const auto fs = perineal_sculpt::eval_fourchette_station(uf, vest_base_n, parity_mod, ger_p, st_scale);
+      const V3 pc = pf_u + V3{fs.x_off, 0.0f, 0.0f} + tf_u * fs.t_off + nf_u * fs.n_off;
       for (int iv = 0; iv < kV; ++iv) {
         const float vf = static_cast<float>(iv) / static_cast<float>(kV), ph = 2.0f * kPi * vf;
-        const V3 off = tf_u * (std::cos(ph) * rt * 1.15f) + nf_u * (std::sin(ph) * rt * 0.85f);
+        const V3 off = tf_u * (std::cos(ph) * fs.r_t) + nf_u * (std::sin(ph) * fs.r_n);
         const size_t idx = iu_s * static_cast<size_t>(kV) + static_cast<size_t>(iv);
         sb.pts[idx] = f_col ? (collapse_ctr + off * 0.03f) : (pc + off);
         sb.out_refs[idx] = norm3(off);
-        sb.aos[idx] = ao_u8(0.925f + 0.035f * std::sin(ph), 228L, 246L);
+        sb.aos[idx] = ao_u8(0.930f + 0.032f * std::sin(ph), 228L, 246L);
         sb.uvs[idx] = {vf, uf};
       }
     });
-    cap_tube_ends(sb, kU, kV, {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.00028f * st_scale, collapse_ctr, f_col, 230u, 230u);
+    cap_tube_ends(sb, kU, kV, {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.00024f * st_scale, collapse_ctr, f_col, 232u, 232u);
     sb.tris = build_closed_tube_indices(kU, kV);
     orient_closed_submesh_outward(sb.pts, sb.out_refs, sb.tris, f_col);
     append_subregion_to_result(out, PerinealSubRegion::Fourchette, sb, j_pe, {1.0f, 0.0f, 0.0f},
                                BoneMaterialKind::LipMucosa, age_y, arousal, f_col);
   }
 
-  // 13. PerinealBody (20x18 closed watertight fibromuscular-cutaneous bridge conformally feathered into pelvic SAT)
+  // 13. PerinealBody (20x18 closed watertight C2-feathered perineal bridge conformally blended into pelvic SAT)
   V3 drip_ridge_pos{}, drip_ridge_n{0.0f, -1.0f, 0.0f};
   {
     constexpr int kU = 20, kV = 18;
     const size_t lnv = static_cast<size_t>(kU * kV);
     SubmeshBuffers sb{};
-    sb.init(lnv * 2u, 210u, BoneMaterialKind::SubcutaneousAdipose, skin_col,
+    sb.init(lnv * 2u, 224u, BoneMaterialKind::SubcutaneousAdipose, skin_col,
             clamp01_f((0.18f + 0.22f * arousal_eff) * dry_age));
     const float u_pb0 = std::min(0.92f, u_fourchette + 0.008f);
     bs::parallel_for(0u, static_cast<size_t>(kU), [&](size_t iu_s) {
       const float uf = static_cast<float>(iu_s) / static_cast<float>(kU - 1);
       V3 pa{}, na{}, ta{};
       arch.eval(u_pb0 + (1.0f - u_pb0) * uf, pa, na, ta);
-      const float hw = (0.0115f + 0.0055f * std::sin(kPi * uf)) * st_scale;
-      const float lax_y = -0.0022f * (ger_p + 0.35f * parity_mod) * std::sin(kPi * uf) * st_scale;
       for (int iv = 0; iv < kV; ++iv) {
-        const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1), sl = vf * 2.0f - 1.0f, ax = std::fabs(sl);
-        const float raphe = 0.00075f * std::exp(-std::pow(ax / 0.22f, 2.0f)) * std::sin(kPi * uf) * st_scale;
-        const float dome = 0.0014f * (1.0f - ax * ax) * (0.4f + 0.6f * std::sin(kPi * uf)) * st_scale;
-        const float th = (0.0019f + 0.0012f * (1.0f - ax * ax)) * st_scale;
+        const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1), sl = vf * 2.0f - 1.0f;
+        const auto pbs = perineal_sculpt::eval_perineal_body_sample(uf, vf, vest_base_n, parity_mod, ger_p, st_scale);
         const size_t it = iu_s * static_cast<size_t>(kV) + static_cast<size_t>(iv), ib = lnv + it;
-        const float ant_join = vest_base_n * (1.0f - smoothstep_f(0.0f, 0.35f, uf)) * (1.0f - 0.6f * ax * ax);
-        V3 pt = pa + V3{sl * hw, lax_y, 0.0f} + na * (ant_join + dome + raphe - 0.0012f * ax * ax * st_scale);
-        const float edge_b = clamp01_f(std::max(smoothstep_f(0.50f, 1.0f, ax), smoothstep_f(0.65f, 1.0f, uf)));
-        if (!f_col && has_pelvic_sat && edge_b > 0.01f) {
+        V3 pt = pa + V3{pbs.x_off, pbs.y_lax, 0.0f} + na * pbs.n_top;
+        V3 ref_n = na;
+        if (!f_col && has_pelvic_sat && pbs.sat_blend_w > 0.01f) {
           float sat_dn = 0.0f;
-          if (sample_pelvic_sat_along_n(pt, na, sat_dn)) {
-            const float target_dn = sat_dn - (0.0006f + 0.0012f * edge_b) * st_scale;
-            if (target_dn < 0.0f) pt = pt + na * (target_dn * edge_b);
+          V3 sat_n = na;
+          if (sample_pelvic_sat_with_normal(pt, na, sat_dn, sat_n)) {
+            const float target_dn = std::clamp(sat_dn - (0.00060f + 0.00125f * pbs.sat_blend_w) * st_scale,
+                                               -0.012f * st_scale, 0.0025f * st_scale);
+            pt = pt + na * (target_dn * pbs.sat_blend_w);
+            ref_n = norm3(lerp3(na, sat_n, pbs.sat_blend_w * 0.85f));
           }
         }
         sb.pts[it] = f_col ? (collapse_ctr + V3{sl * 0.0003f, (uf - 0.5f) * 0.0003f, 0.0002f}) : pt;
-        sb.pts[ib] = f_col ? (collapse_ctr + V3{sl * 0.0003f, (uf - 0.5f) * 0.0003f, -0.0002f}) : (pt - na * th);
-        sb.out_refs[it] = na; sb.out_refs[ib] = na * -1.0f;
-        sb.aos[it] = ao_u8(0.945f - 0.045f * ax * ax - 0.025f * uf, 214L, 246L); sb.aos[ib] = 176u;
+        sb.pts[ib] = f_col ? (collapse_ctr + V3{sl * 0.0003f, (uf - 0.5f) * 0.0003f, -0.0002f}) : (pt - na * pbs.thick);
+        sb.out_refs[it] = ref_n; sb.out_refs[ib] = na * -1.0f;
+        sb.aos[it] = ao_u8(pbs.ao_01, 218L, 248L); sb.aos[ib] = 176u;
         sb.uvs[it] = {vf, uf}; sb.uvs[ib] = {vf, uf};
       }
     });

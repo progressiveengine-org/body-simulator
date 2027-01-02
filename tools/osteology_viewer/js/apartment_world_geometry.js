@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Photorealistic Scandinavian 1:1 Metric Twin-Apartment Shaders & 3D Geometry Builders
-// Floorplan: Primary 10.0 m x 7.5 m (x in [-5, +5], z in [-3.75, +3.75]) merged via East
-// Wanddurchbruch archway (x = +5.0, 1.60 m x 2.20 m) with adjoining Baunatal Twin Wing
-// (x in [+5.0, +12.2], z in [-3.75, +3.75], Twin Study/Workshop + Lichthof + Twin Suite).
+// Photorealistic Scandinavian 1:1 Metric Twin-Apartment & Shared Stairwell Shaders & 3D Geometry Builders
+// Floorplan: West Apt 3A (10.0 m x 7.5 m, x in [-5, +5]) + Thickened 26 cm Structural Party Wall with
+// framed oak Wanddurchbruch archway (x = 4.90..5.16, z = 1.80..3.40) + East Adjoining Twin Apt 3B
+// (x in [+5.16, +12.2], Twin Study/Workshop + Lichthof + Twin Suite) + South Shared Stairwell
+// (Treppenhaus, x in [2.35, 7.65], z in [3.75, 6.95]) with TWO independent heavy front entrance doors
+// (3A & 3B), 3D brass apartment number plaques, intercom/mailboxes, oak handrails & balusters.
 // Warm honey-blonde wide-plank oak parquet, honed limestone & subway tile,
 // curved multi-leaf Monstera, sofa-facing OLED TV & media console, beveled 3-panel crash mat,
 // frameless clear shower glass, backlit bathroom & full-length gym mirrors, pleated curtains,
@@ -93,11 +95,26 @@
     float rough = clamp(vMat.x, 0.05, 0.98);
     float mk = vMat.y;
 
-    // 1. Floors: Honey-blonde Scandinavian oak parquet & honed limestone tiles (strictly interior!)
-    bool inLichthof = (vLocalPos.x > 5.02 && vLocalPos.x < 7.58 && vLocalPos.z < -0.77);
-    if (mk < 0.12 && vLocalPos.y < 0.022 && n.y > 0.85 &&
-        vLocalPos.x >= -5.02 && vLocalPos.x <= 12.22 && abs(vLocalPos.z) <= 3.77 && !inLichthof) {
-      if (vLocalPos.x >= 0.50 && vLocalPos.x <= 5.02 && vLocalPos.z >= 0.25) {
+    // 1. Floors: Honey-blonde Scandinavian oak parquet, honed limestone & Treppenhaus Jura terrazzo
+    bool inLichthof = (vLocalPos.x > 5.14 && vLocalPos.x < 7.58 && vLocalPos.z < -0.77);
+    bool inStairwell = (vLocalPos.x >= 2.34 && vLocalPos.x <= 7.66 && vLocalPos.z >= 3.74 && vLocalPos.z <= 6.96);
+    if (mk < 0.12 && vLocalPos.y < 0.022 && n.y > 0.85 && !inLichthof &&
+        ((vLocalPos.x >= -5.02 && vLocalPos.x <= 12.22 && abs(vLocalPos.z) <= 3.77) || inStairwell)) {
+      if (inStairwell) {
+        // Shared Treppenhaus honed Jura-limestone / speckled terrazzo landing slabs (50x50 cm)
+        vec2 uv = vLocalPos.xz / 0.50;
+        vec2 g = fract(uv);
+        vec2 tid = floor(uv);
+        vec2 fw = max(vec2(0.015), fwidth(uv) * 1.35);
+        float tileMask = smoothstep(0.0, fw.x, min(g.x, 1.0 - g.x)) * smoothstep(0.0, fw.y, min(g.y, 1.0 - g.y));
+        float tv = aptHash21(tid + vec2(31.0, 13.0));
+        float speck = aptNoise2(vLocalPos.xz * 42.0);
+        float fleck = smoothstep(0.76, 0.92, aptNoise2(vLocalPos.xz * 88.0 + vec2(4.2, 9.1)));
+        vec3 jura = mix(vec3(0.75, 0.74, 0.71), vec3(0.84, 0.83, 0.79), speck * 0.65 + tv * 0.35);
+        jura = mix(jura, vec3(0.56, 0.54, 0.50), fleck * 0.32);
+        base = mix(vec3(0.55, 0.54, 0.52), jura, tileMask);
+        rough = mix(0.74, 0.36, tileMask);
+      } else if (vLocalPos.x >= 0.50 && vLocalPos.x <= 5.02 && vLocalPos.z >= 0.25) {
         // Bathroom 60x60 cm honed warm dove-grey limestone floor
         vec2 uv = vLocalPos.xz / 0.60;
         vec2 g = fract(uv);
@@ -269,8 +286,8 @@
     vec3 v = normalize(uCamPos - vWorldPos);
     vec3 lSun = normalize(vec3(-0.34, 0.82, 0.46));
     vec3 lSky = normalize(vec3(0.52, 0.70, -0.49));
-    bool isOutdoor = (vLocalPos.x < -5.05 || vLocalPos.z < -3.80 || vLocalPos.x > 12.26 ||
-                      (vLocalPos.x > 5.04 && vLocalPos.x < 7.56 && vLocalPos.z < -0.79));
+    bool isOutdoor = (!inStairwell) && (vLocalPos.x < -5.05 || vLocalPos.z < -3.80 || vLocalPos.x > 12.26 ||
+                      vLocalPos.z > 3.80 || inLichthof);
     float ao = mix(0.80, 1.0, smoothstep(0.0, 0.24, vLocalPos.y));
     vec3 hemiIn  = mix(vec3(0.24, 0.20, 0.16), vec3(0.45, 0.46, 0.48), 0.5 + 0.5 * n.y) * ao;
     vec3 hemiOut = mix(vec3(0.32, 0.31, 0.26), vec3(0.54, 0.62, 0.72), 0.5 + 0.5 * n.y) * mix(0.86, 1.0, smoothstep(-0.14, 0.45, vLocalPos.y));
@@ -278,7 +295,7 @@
     vec3 keyLit = vec3(1.00, 0.94, 0.85) * max(dot(n, lSun), 0.0) * (isOutdoor ? 1.06 : 0.78);
     vec3 fillLit = vec3(0.48, 0.54, 0.62) * max(dot(n, lSky), 0.0) * (isOutdoor ? 0.38 : 0.30);
 
-    // Warm 2700K practical interior bounce lights (interior only)
+    // Warm 2700K practical interior bounce lights (interior + Treppenhaus sconce)
     vec3 prac = vec3(0.0);
     if (!isOutdoor) {
       vec3 warmCol = vec3(1.0, 0.82, 0.58);
@@ -288,7 +305,9 @@
            + aptPointLight(vLocalPos, n, vec3(1.25, 1.38, 0.44), warmCol * 0.46, 2.0)
            + aptPointLight(vLocalPos, n, vec3(-4.58, 1.56, -0.08), warmCol * 0.42, 2.4)
            + aptPointLight(vLocalPos, n, vec3(8.55, 1.24, 1.85), warmCol * 0.54, 2.8)
-           + aptPointLight(vLocalPos, n, vec3(11.35, 1.56, 3.12), warmCol * 0.48, 2.6);
+           + aptPointLight(vLocalPos, n, vec3(11.35, 1.56, 3.12), warmCol * 0.48, 2.6)
+           + aptPointLight(vLocalPos, n, vec3(5.00, 1.72, 4.10), warmCol * 0.62, 3.4)
+           + aptPointLight(vLocalPos, n, vec3(5.00, 1.50, 6.10), warmCol * 0.42, 3.2);
     }
     vec3 leafTrans = (mk > 0.49 && mk < 0.55)
                    ? (base * vec3(1.15, 1.08, 0.65) * (0.14 + 0.22 * pow(max(dot(-v, lSun), 0.0), 2.2)))
@@ -711,9 +730,78 @@
       }
     };
 
+    // Sloped architectural bar / handrail / stringer connecting p0 -> p1 (6-quad watertight prism)
+    const slopedBar = (p0, p1, halfW, halfH, c, r, m) => {
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+      const len = Math.hypot(dx, dy, dz) || 1.0;
+      const fx = dx / len, fy = dy / len, fz = dz / len;
+      let sx = -fz, sy = 0.0, sz = fx;
+      let sl = Math.hypot(sx, sz);
+      if (sl < 1e-4) { sx = 1.0; sz = 0.0; sl = 1.0; }
+      sx /= sl; sz /= sl;
+      const ux = fy * sz - fz * sy, uy = fz * sx - fx * sz, uz = fx * sy - fy * sx;
+      const pt = (base, ws, hs) => [
+        base[0] + sx * ws + ux * hs,
+        base[1] + sy * ws + uy * hs,
+        base[2] + sz * ws + uz * hs,
+      ];
+      const a0 = pt(p0, -halfW, -halfH), a1 = pt(p0, halfW, -halfH), a2 = pt(p0, halfW, halfH), a3 = pt(p0, -halfW, halfH);
+      const b0 = pt(p1, -halfW, -halfH), b1 = pt(p1, halfW, -halfH), b2 = pt(p1, halfW, halfH), b3 = pt(p1, -halfW, halfH);
+      quad(a3, a2, b2, b3, [ux, uy, uz], c, r, m);
+      quad(a0, b0, b1, a1, [-ux, -uy, -uz], c, r, m);
+      quad(a1, b1, b2, a2, [sx, sy, sz], c, r, m);
+      quad(a3, b3, b0, a0, [-sx, -sy, -sz], c, r, m);
+      quad(a0, a1, a2, a3, [-fx, -fy, -fz], c, r, m);
+      quad(b1, b0, b3, b2, [fx, fy, fz], c, r, m);
+    };
+
+    // Oriented local box rotated around Y around pivot (px, pz) for swinging apartment entrance doors
+    const yawBox = (px, pz, yawRad, lx0, lx1, y0, y1, lz0, lz1, c, r, m) => {
+      const cy = Math.cos(yawRad), sy = Math.sin(yawRad);
+      const xf = (lx, ly, lz) => [px + lx * cy - lz * sy, ly, pz + lx * sy + lz * cy];
+      const nxP = [cy, 0, sy], nxN = [-cy, 0, -sy], nzP = [-sy, 0, cy], nzN = [sy, 0, -cy];
+      quad(xf(lx0, y0, lz1), xf(lx1, y0, lz1), xf(lx1, y1, lz1), xf(lx0, y1, lz1), nzP, c, r, m);
+      quad(xf(lx1, y0, lz0), xf(lx0, y0, lz0), xf(lx0, y1, lz0), xf(lx1, y1, lz0), nzN, c, r, m);
+      quad(xf(lx1, y0, lz1), xf(lx1, y0, lz0), xf(lx1, y1, lz0), xf(lx1, y1, lz1), nxP, c, r, m);
+      quad(xf(lx0, y0, lz0), xf(lx0, y0, lz1), xf(lx0, y1, lz1), xf(lx0, y1, lz0), nxN, c, r, m);
+      quad(xf(lx0, y1, lz1), xf(lx1, y1, lz1), xf(lx1, y1, lz0), xf(lx0, y1, lz0), [0, 1, 0], c, r, m);
+      quad(xf(lx0, y0, lz0), xf(lx1, y0, lz0), xf(lx1, y0, lz1), xf(lx0, y0, lz1), [0, -1, 0], c, r, m);
+    };
+
+    // Crisp 3D architectural relief glyphs for apartment number plaques ("3A", "3B")
+    const plaqueText = (cx, cy, zFace, signZ, text, chH, col) => {
+      const w = chH * 0.62, t = chH * 0.145, gap = chH * 0.24, dz = 0.008;
+      const z0 = signZ > 0 ? zFace : zFace - dz, z1 = signZ > 0 ? zFace + dz : zFace;
+      const totalW = text.length * w + (text.length - 1) * gap;
+      const startX = cx - totalW * 0.5;
+      const seg = (x0, x1, y0, y1) => box(x0, x1, y0, y1, z0, z1, col, 0.22, 1.0);
+      for (let i = 0; i < text.length; ++i) {
+        const ch = text[i];
+        const ox = startX + i * (w + gap), oy = cy - chH * 0.5;
+        if (ch === "3") {
+          seg(ox, ox + w, oy + chH - t, oy + chH);
+          seg(ox + w * 0.18, ox + w, oy + chH * 0.5 - t * 0.5, oy + chH * 0.5 + t * 0.5);
+          seg(ox, ox + w, oy, oy + t);
+          seg(ox + w - t, ox + w, oy, oy + chH);
+        } else if (ch === "A") {
+          seg(ox, ox + t, oy, oy + chH);
+          seg(ox + w - t, ox + w, oy, oy + chH);
+          seg(ox, ox + w, oy + chH - t, oy + chH);
+          seg(ox, ox + w, oy + chH * 0.44, oy + chH * 0.44 + t);
+        } else if (ch === "B") {
+          seg(ox, ox + t, oy, oy + chH);
+          seg(ox, ox + w * 0.88, oy + chH - t, oy + chH);
+          seg(ox, ox + w * 0.88, oy + chH * 0.5 - t * 0.5, oy + chH * 0.5 + t * 0.5);
+          seg(ox, ox + w * 0.92, oy, oy + t);
+          seg(ox + w * 0.88 - t, ox + w * 0.88, oy + chH * 0.5, oy + chH);
+          seg(ox + w - t, ox + w, oy, oy + chH * 0.5);
+        }
+      }
+    };
+
     return {
       quad, addBox, box, beveledSlab, cyl, ring, ellip, pleatedCurtain, monsteraLeaf, pottedMonstera,
-      leafCluster, herbFrond, birchTree, pitchedRoof,
+      leafCluster, herbFrond, birchTree, pitchedRoof, slopedBar, yawBox, plaqueText,
       finish: () => ({ verts: new Float32Array(verts), indices: new Uint32Array(indices), numIndices: indices.length }),
     };
   }
@@ -788,23 +876,51 @@
     op.pleatedCurtain("z", -4.895, 0.14, 0.56, 0.02, 2.52, 4, 0.020, linenCream);
     op.pleatedCurtain("z", -4.895, 2.24, 2.68, 0.02, 2.52, 4, 0.020, linenCream);
 
-    // East party wall with framed Wanddurchbruch structural archway (x = +5.0, 1.60 m wide x 2.20 m tall)
-    // opening directly into the merged adjoining Baunatal Twin Wing (x = +5.0..+12.2 m).
-    // Positioned at z = 1.80..3.40 m (clear of Bedroom headboard/nightstands & Walk-in Shower z <= 1.65 m).
-    op.box(5.0 - T, 5.0 + T, 0.0, H, -3.75, 1.80, wallPlaster, 0.86, 0.0);
-    op.box(5.0 - T, 5.0 + T, 0.0, fH, 3.40, 3.75, wallPlaster, 0.86, 0.0);
-    if (!cutaway) op.box(5.0 - T, 5.0 + T, 2.20, H, 1.80, 3.40, wallPlaster, 0.86, 0.0);
-    // Turned Scandinavian oak Wanddurchbruch archway casing jambs, structural header lintel & brass threshold
-    const archH = cutaway ? mH : 2.20;
-    op.box(5.0 - T - 0.025, 5.0 + T + 0.025, 0.0, archH, 1.74, 1.82, oakWarm, 0.40, 0.20);
-    op.box(5.0 - T - 0.025, 5.0 + T + 0.025, 0.0, archH, 3.38, 3.46, oakWarm, 0.40, 0.20);
-    if (!cutaway) {
-      op.box(5.0 - T - 0.030, 5.0 + T + 0.030, 2.18, 2.28, 1.73, 3.47, oakWarm, 0.38, 0.20);
-      op.box(5.0 - T - 0.015, 5.0 + T + 0.015, 2.16, 2.20, 1.80, 3.40, oakLight, 0.36, 0.20);
+    // Thickened 26 cm Structural Masonry Party Wall (x = 4.90..5.16) between West Apt 3A & East Apt 3B
+    // with framed oiled-oak Wanddurchbruch structural doorway (z = 1.80..3.40, 1.60 m wide x 2.20 m tall)
+    const PW0 = 4.90, PW1 = 5.16;
+    const cutCap = [0.22, 0.25, 0.29, 1.0];
+    const archH = cutaway ? 1.62 : 2.20;
+    op.box(PW0, PW1, 0.0, H, -3.75, 1.80, wallPlaster, 0.86, 0.0);
+    op.box(PW0, PW1, 0.0, archH, 3.40, 3.75, wallPlaster, 0.86, 0.0);
+    if (cutaway) {
+      // Crisp dark-slate structural masonry section caps highlighting the thickened 26 cm party wall
+      op.box(PW0 - 0.004, PW1 + 0.004, H, H + 0.022, -3.75, 1.80, cutCap, 0.62, 0.0);
+      op.box(PW0 - 0.004, PW1 + 0.004, archH, archH + 0.022, 3.40, 3.75, cutCap, 0.62, 0.0);
+    } else {
+      op.box(PW0, PW1, 2.20, H, 1.80, 3.40, wallPlaster, 0.86, 0.0);
+      op.box(PW0, PW1, archH, H, 3.40, 3.75, wallPlaster, 0.86, 0.0);
     }
-    op.box(4.93, 5.07, 0.0, 0.006, 1.80, 3.40, brass, 0.24, 1.0);
-    // South & North outer walls + North windows (Kitchenette & Bedroom)
-    op.box(-5.0, 5.0, 0.0, fH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    // Deep 32 cm oiled-oak Wanddurchbruch reveal casing jambs, steel gusset brackets, switches & brass threshold
+    op.box(PW0 - 0.032, PW1 + 0.032, 0.0, archH + 0.02, 1.72, 1.81, oakWarm, 0.38, 0.20);
+    op.box(PW0 - 0.032, PW1 + 0.032, 0.0, archH + 0.02, 3.39, 3.48, oakWarm, 0.38, 0.20);
+    // Matte-black structural steel jamb brackets & brushed-brass anchor bolts (visible in both cutaway & full!)
+    for (const bz of [1.765, 3.435]) {
+      for (const [bx0, bx1] of [[PW0 - 0.038, PW0 - 0.030], [PW1 + 0.030, PW1 + 0.038]]) {
+        op.box(bx0, bx1, 0.06, 0.22, bz - 0.034, bz + 0.034, matteBlack, 0.32, 1.0);
+        op.box(bx0, bx1, archH - 0.16, archH - 0.02, bz - 0.034, bz + 0.034, matteBlack, 0.32, 1.0);
+        op.box(bx0 - 0.004, bx1 + 0.004, archH - 0.11, archH - 0.07, bz - 0.012, bz + 0.012, brass, 0.22, 1.0);
+      }
+    }
+    // Architectural white light switches flanking Wanddurchbruch on West (3A) & East (3B) sides
+    op.box(PW0 - 0.012, PW0, 1.06, 1.14, 1.56, 1.64, trimWhite, 0.42, 0.0);
+    op.box(PW1, PW1 + 0.012, 1.06, 1.14, 1.56, 1.64, trimWhite, 0.42, 0.0);
+    if (!cutaway) {
+      op.box(PW0 - 0.042, PW1 + 0.042, 2.18, 2.31, 1.71, 3.49, oakWarm, 0.38, 0.20);
+      op.box(PW0 - 0.020, PW1 + 0.020, 2.16, 2.20, 1.80, 3.40, oakLight, 0.36, 0.20);
+    }
+    op.box(PW0 - 0.02, PW1 + 0.02, 0.0, 0.007, 1.80, 3.40, brass, 0.24, 1.0);
+
+    // South outer wall of Apt 3A: low cutaway along Living (-5.0..2.35), taller Stairwell Entry Facade (2.35..5.00)
+    // pierced by West Independent Front Entrance Door 3A (x = 3.05..4.05, z = 3.75)
+    const stEntryH = cutaway ? 1.92 : H;
+    const doorH = cutaway ? 1.82 : 2.16;
+    op.box(-5.0, 2.35, 0.0, fH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(2.35, 3.05, 0.0, stEntryH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(4.05, PW0, 0.0, stEntryH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(PW0, PW1, 0.0, stEntryH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    if (!cutaway) op.box(3.05, 4.05, 2.16, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    // North outer wall + North windows (Kitchenette & Bedroom)
     op.box(-5.0, -3.50, 0.0, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
     op.box(-1.70, 2.35, 0.0, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
     op.box(4.15, 5.00, 0.0, H, -3.75 - T, -3.75 + T, wallPlaster, 0.86, 0.0);
@@ -839,10 +955,10 @@
     // Bedroom / Bathroom partition wall
     op.box(0.50, 5.00, 0.0, mH, 0.19, 0.31, bathWall, 0.72, 0.0);
     // Crisp white baseboards
-    op.box(-4.94, 4.94, 0.0, 0.10, -3.69, -3.665, trimWhite, 0.52, 0.0);
+    op.box(-4.94, 4.90, 0.0, 0.10, -3.69, -3.665, trimWhite, 0.52, 0.0);
     op.box(-4.94, -4.915, 0.0, 0.10, -3.69, 3.69, trimWhite, 0.52, 0.0);
-    op.box(4.915, 4.94, 0.0, 0.10, -3.69, 1.74, trimWhite, 0.52, 0.0);
-    op.box(4.915, 4.94, 0.0, 0.10, 3.46, 3.69, trimWhite, 0.52, 0.0);
+    op.box(4.875, 4.90, 0.0, 0.10, -3.69, 1.72, trimWhite, 0.52, 0.0);
+    op.box(4.875, 4.90, 0.0, 0.10, 3.48, 3.69, trimWhite, 0.52, 0.0);
     op.box(0.415, 0.44, 0.0, 0.10, -0.65, 1.80, trimWhite, 0.52, 0.0);
     // Ceiling recessed LED downlights when full walls enabled
     if (!cutaway) {
@@ -1051,10 +1167,10 @@
     op.box(1.40, 1.42, 0.92, 1.34, -2.98, -2.95, brass, 0.22, 1.0);
     op.cyl(1.08, 0.0, -0.22, 0.20, 0.23, 0.54, 14, rugJute, 0.90, 0.35);
     op.ring(1.08, 0.52, -0.22, 0.235, 0.235, 0.20, 0.20, 0.03, 14, oakWarm, 0.42, 0.20);
-    // Framed Nordic artwork above headboard on East wall
-    op.box(4.91, 4.94, 1.34, 2.04, -2.42, -1.68, oakWarm, 0.42, 0.20);
-    op.box(4.902, 4.912, 1.39, 1.99, -2.37, -1.73, [0.95, 0.94, 0.91, 1], 0.85, 0.0);
-    op.box(4.896, 4.904, 1.50, 1.88, -2.26, -1.84, [0.56, 0.64, 0.66, 1], 0.82, 0.0);
+    // Framed Nordic artwork above headboard on thickened East party wall (x = 4.90)
+    op.box(4.872, 4.90, 1.34, 2.04, -2.42, -1.68, oakWarm, 0.42, 0.20);
+    op.box(4.864, 4.874, 1.39, 1.99, -2.37, -1.73, [0.95, 0.94, 0.91, 1], 0.85, 0.0);
+    op.box(4.858, 4.866, 1.50, 1.88, -2.26, -1.84, [0.56, 0.64, 0.66, 1], 0.82, 0.0);
 
     // -------------------------------------------------------------------------
     // E. Scandinavian Spa Bathroom (Floating Vanity, Backlit Mirror, Toilet/Bidet, Frameless Shower)
@@ -1146,20 +1262,28 @@
     op.pleatedCurtain("z", 12.08, 0.32, 0.70, 0.02, 2.50, 3, 0.018, linenCream);
     op.pleatedCurtain("z", 12.08, 2.70, 3.08, 0.02, 2.50, 3, 0.018, linenCream);
 
-    // Twin Wing South exterior wall (z = +3.75) with Study daylight window (x = 7.20..9.80)
+    // Twin Wing South exterior wall (z = +3.75): Stairwell Entry Facade (5.16..7.65) pierced by
+    // East Independent Front Entrance Door 3B (x = 5.95..6.95), plus Study South facade (7.65..12.20)
+    op.box(PW1, 5.95, 0.0, stEntryH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    op.box(6.95, 7.65, 0.0, stEntryH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+    if (!cutaway) op.box(5.95, 6.95, 2.16, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
     if (cutaway) {
-      op.box(5.00, 12.20, 0.0, fH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(7.65, 12.20, 0.0, fH, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      // Clean dark-slate section cap along cutaway Stairwell Entry Facade piers
+      op.box(2.35, 3.05, stEntryH, stEntryH + 0.018, 3.75 - T - 0.004, 3.75 + T + 0.004, cutCap, 0.62, 0.0);
+      op.box(4.05, 5.95, stEntryH, stEntryH + 0.018, 3.75 - T - 0.004, 3.75 + T + 0.004, cutCap, 0.62, 0.0);
+      op.box(6.95, 7.65, stEntryH, stEntryH + 0.018, 3.75 - T - 0.004, 3.75 + T + 0.004, cutCap, 0.62, 0.0);
     } else {
-      op.box(5.00, 7.20, 0.0, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
-      op.box(9.80, 12.20, 0.0, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
-      op.box(7.20, 9.80, 0.0, 0.96, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
-      op.box(7.20, 9.80, 2.42, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
-      op.box(7.16, 9.84, 0.93, 0.98, 3.63, 3.81, oakLight, 0.40, 0.20);
-      op.box(7.20, 7.24, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
-      op.box(9.76, 9.80, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
-      op.box(7.20, 9.80, 2.38, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
-      op.box(8.48, 8.52, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
-      tr.box(7.24, 9.76, 0.98, 2.38, 3.745, 3.758, windowGlass, 0.05, 2.50);
+      op.box(7.65, 7.90, 0.0, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(10.30, 12.20, 0.0, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(7.90, 10.30, 0.0, 0.96, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(7.90, 10.30, 2.42, H, 3.75 - T, 3.75 + T, wallPlaster, 0.86, 0.0);
+      op.box(7.86, 10.34, 0.93, 0.98, 3.63, 3.81, oakLight, 0.40, 0.20);
+      op.box(7.90, 7.94, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      op.box(10.26, 10.30, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      op.box(7.90, 10.30, 2.38, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      op.box(9.08, 9.12, 0.96, 2.42, 3.71, 3.78, matteBlack, 0.36, 1.0);
+      tr.box(7.94, 10.26, 0.98, 2.38, 3.745, 3.758, windowGlass, 0.05, 2.50);
     }
 
     // Twin Study North wall facing European Lichthof courtyard (x = 5.0..7.6, z = -0.75) with daylight window
@@ -1209,7 +1333,8 @@
     op.pleatedCurtain("x", -3.62, 10.70, 11.04, 0.02, 2.50, 3, 0.022, linenCream);
 
     // Twin Wing baseboards & ceiling with recessed LED downlights (Lichthof stays open to sky!)
-    op.box(5.06, 5.085, 0.0, 0.10, -0.69, 1.74, trimWhite, 0.52, 0.0);
+    op.box(PW1, PW1 + 0.025, 0.0, 0.10, -0.69, 1.72, trimWhite, 0.52, 0.0);
+    op.box(PW1, PW1 + 0.025, 0.0, 0.10, 3.48, 3.69, trimWhite, 0.52, 0.0);
     op.box(12.115, 12.14, 0.0, 0.10, -3.69, 3.69, trimWhite, 0.52, 0.0);
     op.box(7.66, 12.14, 0.0, 0.10, -3.69, -3.665, trimWhite, 0.52, 0.0);
     if (!cutaway) {
@@ -1287,6 +1412,210 @@
     op.cyl(8.58, 0.69, -3.28, 0.12, 0.10, 0.20, 14, warmLed, 0.60, 2.0, false);
 
     // -------------------------------------------------------------------------
+    // E3. Shared Stairwell (Treppenhaus, x = 2.35..7.65, z = 3.75..6.95),
+    //     TWO Independent Heavy Front Doors (3A West & 3B East), Plaques,
+    //     Intercom, Mailbox Bank, West/East Foyers & Dual-Flight Oak Staircase
+    // -------------------------------------------------------------------------
+    const stWallCol = [0.88, 0.87, 0.84, 1.0];
+    const stDadoCol = [0.76, 0.74, 0.70, 1.0];
+    const doorWood  = [0.34, 0.25, 0.18, 1.0];
+    const doorInlay = [0.22, 0.16, 0.11, 1.0];
+    const slateSign = [0.16, 0.18, 0.21, 1.0];
+    const coirMat   = [0.56, 0.44, 0.29, 1.0];
+    const stairStep = [0.80, 0.79, 0.75, 1.0];
+    const stSideH   = cutaway ? 1.68 : H;
+    const stFrontH  = cutaway ? 0.34 : H;
+
+    // 1. Honed Jura-terrazzo landing slab (z = 3.75..5.65) & stair-well structural apron
+    op.box(2.35, 7.65, -0.06, 0.0, 3.75, 5.65, stairStep, 0.36, 0.0);
+    op.box(2.35, 7.65, -1.46, -1.36, 5.60, 6.95, stairStep, 0.44, 0.0);
+    // Stairwell West (x = 2.35), East (x = 7.65) & South (z = 6.95) enclosure walls + dado band
+    op.box(2.35 - T, 2.35 + T, -1.42, stSideH, 3.75, 6.95, stWallCol, 0.86, 0.0);
+    op.box(7.65 - T, 7.65 + T, -1.42, stSideH, 3.75, 6.95, stWallCol, 0.86, 0.0);
+    op.box(2.41, 2.425, 0.0, 1.04, 3.81, 6.89, stDadoCol, 0.78, 0.0);
+    op.box(7.575, 7.59, 0.0, 1.04, 3.81, 6.89, stDadoCol, 0.78, 0.0);
+    op.box(2.41, 2.43, 1.04, 1.07, 3.81, 6.89, oakWarm, 0.40, 0.20);
+    op.box(7.57, 7.59, 1.04, 1.07, 3.81, 6.89, oakWarm, 0.40, 0.20);
+    if (cutaway) {
+      op.box(2.35 - T, 7.65 + T, -1.42, stFrontH, 6.95 - T, 6.95 + T, stWallCol, 0.86, 0.0);
+      op.box(2.35 - T - 0.004, 2.35 + T + 0.004, stSideH, stSideH + 0.018, 3.75, 6.95, cutCap, 0.62, 0.0);
+      op.box(7.65 - T - 0.004, 7.65 + T + 0.004, stSideH, stSideH + 0.018, 3.75, 6.95, cutCap, 0.62, 0.0);
+      op.box(2.35 - T, 7.65 + T, stFrontH, stFrontH + 0.018, 6.95 - T, 6.95 + T, cutCap, 0.62, 0.0);
+    } else {
+      // Full-wall Treppenhaus South wall with tall frosted stairwell daylight window + ceiling + bulkhead lamp
+      op.box(2.35 - T, 4.20, -1.42, H, 6.95 - T, 6.95 + T, stWallCol, 0.86, 0.0);
+      op.box(5.80, 7.65 + T, -1.42, H, 6.95 - T, 6.95 + T, stWallCol, 0.86, 0.0);
+      op.box(4.20, 5.80, -1.42, 0.88, 6.95 - T, 6.95 + T, stWallCol, 0.86, 0.0);
+      op.box(4.20, 5.80, 2.52, H, 6.95 - T, 6.95 + T, stWallCol, 0.86, 0.0);
+      op.box(4.20, 4.25, 0.88, 2.52, 6.91, 6.98, matteBlack, 0.36, 1.0);
+      op.box(5.75, 5.80, 0.88, 2.52, 6.91, 6.98, matteBlack, 0.36, 1.0);
+      op.box(4.20, 5.80, 0.88, 0.93, 6.91, 6.98, matteBlack, 0.36, 1.0);
+      op.box(4.20, 5.80, 2.47, 2.52, 6.91, 6.98, matteBlack, 0.36, 1.0);
+      tr.box(4.25, 5.75, 0.93, 2.47, 6.942, 6.956, [0.88, 0.93, 0.96, 0.28], 0.14, 2.50);
+      op.box(2.35, 7.65, H, H + 0.04, 3.75, 6.95, [0.93, 0.92, 0.90, 1], 0.90, 0.0);
+      op.cyl(5.00, H - 0.035, 4.75, 0.15, 0.15, 0.035, 16, warmLed, 0.30, 2.0);
+    }
+
+    // 2. Helper to emit TWO independent heavy solid-core apartment entrance doors (3A West & 3B East)
+    const addHeavyFrontDoor = (x0, x1, hingeRight) => {
+      const zW = 3.75;
+      // Deep matte-anthracite acoustic perimeter frame + brushed-brass threshold plate
+      op.box(x0 - 0.04, x0 + 0.025, 0.0, doorH + 0.04, zW - 0.085, zW + 0.085, matteBlack, 0.36, 1.0);
+      op.box(x1 - 0.025, x1 + 0.04, 0.0, doorH + 0.04, zW - 0.085, zW + 0.085, matteBlack, 0.36, 1.0);
+      if (!cutaway) op.box(x0 - 0.04, x1 + 0.04, doorH, doorH + 0.055, zW - 0.085, zW + 0.085, matteBlack, 0.36, 1.0);
+      op.box(x0, x1, 0.0, 0.010, zW - 0.08, zW + 0.08, brass, 0.24, 1.0);
+      // Heavy 5.6 cm solid-core smoked-oak door leaf slightly ajar (14 deg inward into foyer)
+      const leafW = (x1 - x0) - 0.05;
+      const px = hingeRight ? (x1 - 0.025) : (x0 + 0.025);
+      const yaw = hingeRight ? -0.24 : 0.24;
+      const lx0 = hingeRight ? -leafW : 0.0;
+      const lx1 = hingeRight ? 0.0 : leafW;
+      const lxMid = 0.5 * (lx0 + lx1);
+      const lxHandle = hingeRight ? (lx0 + 0.095) : (lx1 - 0.095);
+      const lxTip = hingeRight ? (lxHandle + 0.115) : (lxHandle - 0.115);
+      op.yawBox(px, zW, yaw, lx0, lx1, 0.012, doorH, -0.028, 0.028, doorWood, 0.40, 0.20);
+      // 3 modern horizontal architectural shadow inlays on stairwell (+Z) and foyer (-Z) faces
+      for (const iy of [0.46, 0.98, 1.48]) {
+        if (iy < doorH - 0.10) {
+          op.yawBox(px, zW, yaw, lx0 + 0.06, lx1 - 0.06, iy, iy + 0.016, 0.026, 0.032, doorInlay, 0.46, 0.20);
+          op.yawBox(px, zW, yaw, lx0 + 0.06, lx1 - 0.06, iy, iy + 0.016, -0.032, -0.026, doorInlay, 0.46, 0.20);
+        }
+      }
+      // Brushed stainless-steel bottom kickplate
+      op.yawBox(px, zW, yaw, lx0 + 0.02, lx1 - 0.02, 0.014, 0.16, 0.026, 0.032, stainless, 0.24, 1.0);
+      // Security lock escutcheon, Euro-profile deadbolt & brushed-stainless lever handles (both sides!)
+      op.yawBox(px, zW, yaw, lxHandle - 0.024, lxHandle + 0.024, 0.89, 1.09, 0.028, 0.038, stainless, 0.20, 1.0);
+      op.yawBox(px, zW, yaw, lxHandle - 0.024, lxHandle + 0.024, 0.89, 1.09, -0.038, -0.028, stainless, 0.20, 1.0);
+      op.yawBox(px, zW, yaw, lxHandle - 0.010, lxHandle + 0.010, 1.02, 1.045, 0.038, 0.088, stainless, 0.18, 1.0);
+      op.yawBox(px, zW, yaw, lxHandle - 0.010, lxHandle + 0.010, 1.02, 1.045, -0.088, -0.038, stainless, 0.18, 1.0);
+      op.yawBox(px, zW, yaw, Math.min(lxHandle, lxTip), Math.max(lxHandle, lxTip), 1.02, 1.046, 0.072, 0.090, stainless, 0.18, 1.0);
+      op.yawBox(px, zW, yaw, Math.min(lxHandle, lxTip), Math.max(lxHandle, lxTip), 1.02, 1.046, -0.090, -0.072, stainless, 0.18, 1.0);
+      // Optical brass door peephole & heavy stainless hinge barrels
+      op.yawBox(px, zW, yaw, lxMid - 0.014, lxMid + 0.014, 1.50, 1.528, -0.033, 0.033, brass, 0.20, 1.0);
+      for (const hy of [0.28, 1.02, 1.66]) {
+        if (hy < doorH - 0.06) op.cyl(px, hy, zW - 0.026, 0.011, 0.011, 0.09, 8, stainless, 0.22, 1.0);
+      }
+    };
+    addHeavyFrontDoor(3.05, 4.05, false); // West Apt 3A independent front entrance door
+    addHeavyFrontDoor(5.95, 6.95, true);  // East Apt 3B independent front entrance door
+
+    // 3. Brushed-Slate & Satin-Brass Apartment Number Plaques ("3A" and "3B")
+    const addAptPlaque = (cx, cy, label) => {
+      op.box(cx - 0.145, cx + 0.145, cy - 0.092, cy + 0.092, 3.81, 3.822, brass, 0.24, 1.0);
+      op.box(cx - 0.135, cx + 0.135, cy - 0.082, cy + 0.082, 3.820, 3.830, slateSign, 0.36, 0.0);
+      op.plaqueText(cx, cy, 3.830, 1, label, 0.105, brass);
+    };
+    addAptPlaque(4.36, 1.54, "3A");
+    addAptPlaque(5.64, 1.54, "3B");
+
+    // 4. Central Treppenhaus Video Intercom (Klingeltableau), Hallway Timer Switch & Warm 2700K Sconce
+    op.box(4.84, 5.16, 1.16, 1.48, 3.81, 3.832, stainless, 0.24, 1.0);
+    op.box(4.87, 5.13, 1.38, 1.445, 3.830, 3.838, matteBlack, 0.44, 0.0); // Speaker grille
+    op.cyl(5.00, 1.33, 3.834, 0.012, 0.012, 0.010, 10, matteBlack, 0.15, 0.50, true, 90, 0); // Camera lens
+    for (const [bx0, bx1] of [[4.87, 4.985], [5.015, 5.13]]) {
+      op.box(bx0, bx1, 1.24, 1.285, 3.830, 3.839, warmLed, 0.30, 2.0); // Backlit 3A / 3B call button
+      op.box(bx0, bx1, 1.185, 1.225, 3.830, 3.839, [0.88, 0.90, 0.92, 1], 0.45, 0.0);
+    }
+    // Hallway timer light switch beside door 3A & 3B
+    op.box(4.24, 4.32, 1.06, 1.14, 3.81, 3.826, trimWhite, 0.40, 0.0);
+    op.box(4.272, 4.288, 1.095, 1.110, 3.825, 3.830, warmLed, 0.25, 2.0);
+    op.box(5.68, 5.76, 1.06, 1.14, 3.81, 3.826, trimWhite, 0.40, 0.0);
+    op.box(5.712, 5.728, 1.095, 1.110, 3.825, 3.830, warmLed, 0.25, 2.0);
+    // Warm 2700K architectural brass & opal glass stairwell wall sconce centered on party-wall pier
+    op.box(4.93, 5.07, 1.66, 1.79, 3.81, 3.835, brass, 0.24, 1.0);
+    op.cyl(5.00, 1.67, 3.87, 0.052, 0.052, 0.14, 14, warmLed, 0.35, 2.0);
+
+    // 5. Brushed-Stainless 6-Unit German Apartment Mailbox Bank (Briefkastenanlage) on West Stairwell Wall
+    op.box(2.42, 2.57, 0.94, 1.54, 4.28, 5.42, stainless, 0.26, 1.0);
+    op.box(2.415, 2.575, 1.535, 1.56, 4.27, 5.43, matteBlack, 0.36, 1.0);
+    for (let row = 0; row < 2; ++row) {
+      const my0 = 0.97 + row * 0.285;
+      for (let col = 0; col < 3; ++col) {
+        const mz0 = 4.32 + col * 0.36;
+        op.box(2.565, 2.578, my0 + 0.18, my0 + 0.215, mz0 + 0.03, mz0 + 0.31, matteBlack, 0.40, 1.0); // Mail slot
+        op.box(2.565, 2.578, my0 + 0.11, my0 + 0.145, mz0 + 0.05, mz0 + 0.20, trimWhite, 0.50, 0.0);  // Nameplate
+        op.cyl(2.578, my0 + 0.125, mz0 + 0.27, 0.009, 0.009, 0.012, 8, brass, 0.22, 1.0, true, 0, -90); // Lock
+      }
+    }
+    // Recessed coir stairwell doormats outside Door 3A and Door 3B
+    op.box(3.12, 3.98, 0.0, 0.016, 3.92, 4.46, coirMat, 0.94, 0.35);
+    op.box(6.02, 6.88, 0.0, 0.016, 3.92, 4.46, coirMat, 0.94, 0.35);
+
+    // 6. West Foyer (3A) & East Foyer (3B) Interior Entry Furnishings
+    // Slatted oak privacy screen softly framing West Entry Foyer from Bathroom spa fixtures
+    op.box(2.86, 3.58, 0.0, 0.06, 1.66, 1.72, oakDeep, 0.44, 0.20);
+    op.box(2.86, 3.58, 1.48, 1.54, 1.66, 1.72, oakWarm, 0.40, 0.20);
+    for (let si = 0; si < 7; ++si) {
+      const sx = 2.89 + si * 0.108;
+      op.box(sx, sx + 0.036, 0.06, 1.48, 1.67, 1.71, oakLight, 0.38, 0.20);
+    }
+    // West Foyer welcome mat, compact oak shoe bench & coat-hook rail
+    op.box(3.08, 4.02, 0.0, 0.012, 2.94, 3.56, rugJute, 0.94, 0.35);
+    op.beveledSlab(2.42, 2.98, 0.38, 0.42, 3.34, 3.66, 0.01, oakLight, 0.38, 0.20);
+    for (const lx of [2.48, 2.92]) for (const lz of [3.39, 3.61]) op.cyl(lx, 0.0, lz, 0.015, 0.018, 0.38, 8, oakWarm, 0.42, 0.20);
+    op.box(2.46, 2.94, 1.42, 1.50, 3.65, 3.68, oakWarm, 0.40, 0.20);
+    for (const hx of [2.56, 2.70, 2.84]) op.cyl(hx, 1.46, 3.63, 0.008, 0.011, 0.032, 8, brass, 0.22, 1.0, true, 90, 0);
+    // East Foyer (3B) welcome mat, oak shoe bench & coat-hook rail
+    op.box(5.98, 6.92, 0.0, 0.012, 2.94, 3.56, rugJute, 0.94, 0.35);
+    op.beveledSlab(5.22, 5.84, 0.38, 0.42, 3.34, 3.66, 0.01, oakLight, 0.38, 0.20);
+    for (const lx of [5.28, 5.78]) for (const lz of [3.39, 3.61]) op.cyl(lx, 0.0, lz, 0.015, 0.018, 0.38, 8, oakWarm, 0.42, 0.20);
+    op.box(5.26, 5.80, 1.42, 1.50, 3.65, 3.68, oakWarm, 0.40, 0.20);
+    for (const hx of [5.36, 5.53, 5.70]) op.cyl(hx, 1.46, 3.63, 0.008, 0.011, 0.032, 8, brass, 0.22, 1.0, true, 90, 0);
+
+    // 7. Dual-Flight Treppenhaus Staircase: Oak Treads, Brass Nosings, Sloped Oak Handrails & Steel Balusters
+    // East Descending Flight (8 steps down along +X: x = 5.10 -> 7.38, z = 5.66..6.86, y = 0.0 -> -1.36)
+    const nDown = 8, stepRun = 0.285, stepRise = 0.170;
+    for (let si = 0; si < nDown; ++si) {
+      const sx0 = 5.10 + si * stepRun, sx1 = sx0 + stepRun + 0.025;
+      const syTop = -(si + 1) * stepRise;
+      op.box(sx0, sx1, syTop - 0.17, syTop - 0.032, 5.66, 6.86, stairStep, 0.56, 0.0); // Concrete riser block
+      op.box(sx0 - 0.015, sx1, syTop - 0.032, syTop, 5.65, 6.86, oakWarm, 0.38, 0.20);  // Solid oak tread cap
+      op.box(sx0 - 0.016, sx0 + 0.014, syTop - 0.004, syTop + 0.003, 5.66, 6.85, brass, 0.22, 1.0); // Brass nosing
+      // Vertical matte-black steel balusters along descending flight inner edge (z = 5.68)
+      const bx = sx0 + stepRun * 0.5;
+      op.box(bx - 0.009, bx + 0.009, syTop, syTop + 0.96, 5.67, 5.688, matteBlack, 0.34, 1.0);
+    }
+    // Descending flight sloped concrete stringer & solid oiled-oak handrail
+    op.slopedBar([5.08, -0.14, 5.67], [7.42, -1.50, 5.67], 0.035, 0.11, stairStep, 0.58, 0.0);
+    op.slopedBar([5.08, 0.96, 5.68], [7.42, 0.96 - nDown * stepRise, 5.68], 0.028, 0.022, oakLight, 0.34, 0.20);
+    op.slopedBar([5.08, 0.88, 5.68], [7.42, 0.88 - nDown * stepRise, 5.68], 0.012, 0.010, matteBlack, 0.34, 1.0);
+
+    // West Ascending Flight (7 steps up along -X: x = 4.90 -> 2.90, z = 5.66..6.86, y = 0.0 -> +1.19)
+    const nUp = 7;
+    for (let si = 0; si < nUp; ++si) {
+      const sx1 = 4.90 - si * stepRun, sx0 = sx1 - stepRun - 0.020;
+      const syTop = (si + 1) * stepRise;
+      op.box(sx0, sx1, Math.max(0.0, syTop - 0.22), syTop - 0.032, 5.66, 6.86, stairStep, 0.56, 0.0);
+      op.box(sx0, sx1 + 0.015, syTop - 0.032, syTop, 5.65, 6.86, oakWarm, 0.38, 0.20);
+      op.box(sx1 - 0.014, sx1 + 0.016, syTop - 0.004, syTop + 0.003, 5.66, 6.85, brass, 0.22, 1.0);
+      const bx = sx1 - stepRun * 0.5;
+      const balTop = cutaway ? Math.min(syTop + 0.96, 1.66) : (syTop + 0.96);
+      if (balTop > syTop + 0.12) {
+        op.box(bx - 0.009, bx + 0.009, syTop, balTop, 5.67, 5.688, matteBlack, 0.34, 1.0);
+      }
+    }
+    const upEndX = 4.90 - nUp * stepRun;
+    const upRailY1 = cutaway ? 1.66 : (0.96 + nUp * stepRise);
+    const upRailX1 = cutaway ? (4.90 - ((1.66 - 0.96) / stepRise) * stepRun) : upEndX;
+    op.slopedBar([4.92, -0.04, 5.67], [upEndX, nUp * stepRise - 0.16, 5.67], 0.035, 0.11, stairStep, 0.58, 0.0);
+    op.slopedBar([4.92, 0.96, 5.68], [upRailX1, upRailY1, 5.68], 0.028, 0.022, oakLight, 0.34, 0.20);
+    // Upper half-landing stub at top of West ascending flight
+    op.box(2.42, upEndX + 0.02, nUp * stepRise - 0.16, nUp * stepRise, 5.65, 6.86, stairStep, 0.44, 0.0);
+
+    // Central Oak Newel Posts & Landing Safety Balustrade along Stair-Well Opening (z = 5.62, x = 4.92..7.56)
+    for (const nx of [4.92, 5.08, 7.52]) {
+      op.box(nx - 0.036, nx + 0.036, 0.0, 1.02, 5.58, 5.66, oakDeep, 0.38, 0.20);
+      op.box(nx - 0.044, nx + 0.044, 1.02, 1.045, 5.57, 5.67, brass, 0.22, 1.0);
+    }
+    op.box(5.08, 7.56, 0.94, 0.99, 5.59, 5.65, oakLight, 0.34, 0.20);   // Landing oak handrail
+    op.box(5.08, 7.56, 0.08, 0.105, 5.61, 5.63, matteBlack, 0.34, 1.0); // Bottom steel rail
+    for (let bi = 0; bi < 13; ++bi) {
+      const bx = 5.22 + bi * 0.18;
+      if (bx > 7.46) break;
+      op.box(bx - 0.008, bx + 0.008, 0.10, 0.94, 5.612, 5.628, matteBlack, 0.34, 1.0);
+    }
+
+    // -------------------------------------------------------------------------
     // F. Sunlit Scandinavian West Balcony, European Lichthof, Birch Trees & Courtyard Vistas
     // -------------------------------------------------------------------------
     const slabStone  = [0.80, 0.78, 0.74, 1.0];
@@ -1360,8 +1689,8 @@
     }
     op.cyl(-5.74, 0.528, 0.60, 0.036, 0.040, 0.088, 8, cerWhite, 0.32, 0.50);
 
-    // 1B. European Lichthof Open-Sky Courtyard Setback (x = 5.06..7.54, z = -3.75..-0.81)
-    op.box(5.06, 7.54, -0.14, -0.02, -3.75, -0.81, slabStone, 0.70, 0.86);
+    // 1B. European Lichthof Open-Sky Courtyard Setback (x = 5.16..7.54, z = -3.75..-0.81)
+    op.box(5.16, 7.54, -0.14, -0.02, -3.75, -0.81, slabStone, 0.70, 0.86);
     op.box(5.32, 6.08, -0.02, 0.36, -1.42, -1.04, terraClay, 0.72, 0.86);
     op.box(5.36, 6.04, 0.35, 0.38, -1.38, -1.08, soilDark, 0.92, 0.0);
     for (let li = 0; li < 4; ++li) {

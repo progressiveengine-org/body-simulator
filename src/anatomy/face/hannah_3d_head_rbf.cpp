@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <vector>
 
 namespace bs::anatomy::face_detail {
@@ -238,8 +239,11 @@ inline V3 eval_bilateral_tier(
     if (dyz2 >= r_sup2) continue;
     const float d1_x = qx - a.ax;
     const float d2_x = qx + a.ax;
-    const float k1 = wendland_c2_sq(d1_x * d1_x + dyz2, r_sup2, inv_r_sup);
-    const float k2 = wendland_c2_sq(d2_x * d2_x + dyz2, r_sup2, inv_r_sup);
+    const float d1_sq = d1_x * d1_x + dyz2;
+    const float d2_sq = d2_x * d2_x + dyz2;
+    if (d1_sq >= r_sup2 && d2_sq >= r_sup2) continue;
+    const float k1 = wendland_c2_sq(d1_sq, r_sup2, inv_r_sup);
+    const float k2 = wendland_c2_sq(d2_sq, r_sup2, inv_r_sup);
     const float k_sub = k1 - k2;
     const float k_add = k1 + k2;
     dx += k_sub * a.wx;
@@ -269,9 +273,21 @@ inline float eval_rbf_age_gain(float ax_q, float qy, float age_rel) noexcept {
   return (1.0f - 0.20f * age_rel) * (1.0f - 0.55f * age_rel * soft_t);
 }
 
-inline float eval_collar_fade(const FaceHeadState& st, const V3& p, float qy, float qz) noexcept {
+inline float eval_collar_fade(
+    const FaceHeadState& st,
+    const V3& p,
+    float qy,
+    float qz,
+    const V3& col_bb_min,
+    const V3& col_bb_max) noexcept {
   const float h_scale = st.h_scale;
   if (p.y >= st.eye_y - 0.020f * h_scale || st.collar_rest_pts.empty()) {
+    return 1.0f;
+  }
+  const float bb_pad = st.collar_fade_max + 1e-4f;
+  if (p.x < col_bb_min.x - bb_pad || p.x > col_bb_max.x + bb_pad ||
+      p.y < col_bb_min.y - bb_pad || p.y > col_bb_max.y + bb_pad ||
+      p.z < col_bb_min.z - bb_pad || p.z > col_bb_max.z + bb_pad) {
     return 1.0f;
   }
   float best_c2 = st.collar_fade_max2;
@@ -356,6 +372,18 @@ void apply_hannah_3d_head_rbf_refinement(
   float max_near_stom = 0.0f;
   std::vector<float> stom_near(apply_closed_lip_seal ? nv : 0u, 0.0f);
 
+  V3 col_bb_min{1e9f, 1e9f, 1e9f};
+  V3 col_bb_max{-1e9f, -1e9f, -1e9f};
+  for (const V3& cp : st.collar_rest_pts) {
+    col_bb_min.x = std::min(col_bb_min.x, cp.x);
+    col_bb_min.y = std::min(col_bb_min.y, cp.y);
+    col_bb_min.z = std::min(col_bb_min.z, cp.z);
+    col_bb_max.x = std::max(col_bb_max.x, cp.x);
+    col_bb_max.y = std::max(col_bb_max.y, cp.y);
+    col_bb_max.z = std::max(col_bb_max.z, cp.z);
+  }
+  const float nk_bb_pad = 0.032f * hs + 1e-4f;
+
   // Pass 1: 2-tier bilaterally symmetric Wendland-C2 RBF + spherical-tangent upper-lid drape
   //         + smooth supratarsal crease relief + delicate Cupid's bow & philtrum relief.
   bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
@@ -371,7 +399,7 @@ void apply_hannah_3d_head_rbf_refinement(
       const float ax_q = std::fabs(qx);
       const float sx = (qx >= 0.0f) ? 1.0f : -1.0f;
 
-      const float w_col = eval_collar_fade(st, p, qy, qz);
+      const float w_col = eval_collar_fade(st, p, qy, qz, col_bb_min, col_bb_max);
 
       const float w_ear = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
       const float w_ear_p = 1.0f - smoothstep01(0.005f, 0.140f, w_ear);
@@ -563,7 +591,10 @@ void apply_hannah_3d_head_rbf_refinement(
         const float dz_nk = p.z - (hc_z - 0.015f * hs);
         const float ax_nk = std::fabs(p.x);
         if (dy_nk > 0.086f * hs && dy_nk < 0.152f * hs && dz_nk < 0.058f * hs &&
-            !st.collar_rest_pts.empty()) {
+            !st.collar_rest_pts.empty() &&
+            p.x >= col_bb_min.x - nk_bb_pad && p.x <= col_bb_max.x + nk_bb_pad &&
+            p.y >= col_bb_min.y - nk_bb_pad && p.y <= col_bb_max.y + nk_bb_pad &&
+            p.z >= col_bb_min.z - nk_bb_pad && p.z <= col_bb_max.z + nk_bb_pad) {
           float best_nk2 = 0.032f * 0.032f * hs * hs;
           for (const V3& cp : st.collar_rest_pts) {
             const V3 diff = p - cp;
@@ -617,7 +648,7 @@ void apply_hannah_3d_head_rbf_refinement(
         }
       }
     }
-  }, 256u);
+  }, 512u);
 
   if (apply_closed_lip_seal) {
     for (size_t i = 0u; i < nv; ++i) {
@@ -685,32 +716,52 @@ void apply_hannah_3d_head_rbf_refinement(
         const float lo_seam_atten = 1.0f - 0.32f * smoothstep01(0.0020f, -0.0020f, dq_stom);
         p.z += (0.0024f * lo_seam_atten * near_stom * z_ant_lip * (0.65f + 0.35f * yw)) * hs;
       }
-    }, 256u);
+    }, 32768u);
   }
 
   // Synchronize live craniofacial landmarks (`nose_tip`, `mouth_ctr`, `chin_pt`) directly
   // from their nearest canonical `BFAC0001` vertices in `st.pts` so downstream nasal/oral/audit
   // stages stay locked 0.0 mm onto the actual deformed mesh surface!
-  auto sync_landmark_from_mesh = [&](V3& lm_live, const std::array<float, 3>& lm_ref) noexcept {
-    size_t best_i = nv;
-    float best_d2 = 1e9f;
-    for (size_t i = 0u; i < nv; ++i) {
-      const float dx = atlas->pos_female[i * 3u + 0u] - lm_ref[0];
-      const float dy = atlas->pos_female[i * 3u + 1u] - lm_ref[1];
-      const float dz = atlas->pos_female[i * 3u + 2u] - lm_ref[2];
-      const float d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < best_d2) {
-        best_d2 = d2;
-        best_i = i;
+  // Single fused parallel scan with deterministic lowest-index tie-breaking (bit-exact 1T == 8T).
+  {
+    const std::array<std::array<float, 3>, 3> lm_refs = {
+        atlas->lm_female.nose_tip,
+        atlas->lm_female.mouth_ctr,
+        atlas->lm_female.chin_pt,
+    };
+    std::array<size_t, 3> best_i{nv, nv, nv};
+    std::array<float, 3> best_d2{1e9f, 1e9f, 1e9f};
+    std::mutex lm_mtx;
+    bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+      std::array<size_t, 3> loc_i{nv, nv, nv};
+      std::array<float, 3> loc_d2{1e9f, 1e9f, 1e9f};
+      for (size_t i = beg; i < end; ++i) {
+        const float px = atlas->pos_female[i * 3u + 0u];
+        const float py = atlas->pos_female[i * 3u + 1u];
+        const float pz = atlas->pos_female[i * 3u + 2u];
+        for (size_t k = 0u; k < 3u; ++k) {
+          const float dx = px - lm_refs[k][0];
+          const float dy = py - lm_refs[k][1];
+          const float dz = pz - lm_refs[k][2];
+          const float d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < loc_d2[k]) {
+            loc_d2[k] = d2;
+            loc_i[k] = i;
+          }
+        }
       }
-    }
-    if (best_i < nv) {
-      lm_live = {0.0f, st.pts[best_i].y, st.pts[best_i].z};
-    }
-  };
-  sync_landmark_from_mesh(st.nose_tip, atlas->lm_female.nose_tip);
-  sync_landmark_from_mesh(st.mouth_ctr, atlas->lm_female.mouth_ctr);
-  sync_landmark_from_mesh(st.chin_pt, atlas->lm_female.chin_pt);
+      std::lock_guard<std::mutex> lk(lm_mtx);
+      for (size_t k = 0u; k < 3u; ++k) {
+        if (loc_d2[k] < best_d2[k] || (loc_d2[k] == best_d2[k] && loc_i[k] < best_i[k])) {
+          best_d2[k] = loc_d2[k];
+          best_i[k] = loc_i[k];
+        }
+      }
+    }, 32768u);
+    if (best_i[0] < nv) st.nose_tip = {0.0f, st.pts[best_i[0]].y, st.pts[best_i[0]].z};
+    if (best_i[1] < nv) st.mouth_ctr = {0.0f, st.pts[best_i[1]].y, st.pts[best_i[1]].z};
+    if (best_i[2] < nv) st.chin_pt = {0.0f, st.pts[best_i[2]].y, st.pts[best_i[2]].z};
+  }
   st.res.live_landmarks.nose_tip = to_arr(st.nose_tip);
   st.res.live_landmarks.mouth_ctr = to_arr(st.mouth_ctr);
   st.res.live_landmarks.chin_pt = to_arr(st.chin_pt);

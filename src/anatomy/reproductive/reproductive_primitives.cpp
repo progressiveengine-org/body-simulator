@@ -6,9 +6,183 @@
  */
 #include "anatomy/reproductive/reproductive_common.h"
 
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+#include "core/parallel_for.h"
+#endif
+
 namespace bs::anatomy::repro_detail {
 
-#if BS_EDITION_FULL
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+
+namespace {
+
+inline bool is_finite_v3(const V3& v) noexcept {
+  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+inline V3 safe_v3(const V3& v) noexcept {
+  return is_finite_v3(v) ? v : V3{0.0f, 0.0f, 0.0f};
+}
+
+inline V3 safe_norm3(const V3& v, const V3& fallback = {0.0f, 1.0f, 0.0f}) noexcept {
+  if (!is_finite_v3(v)) return fallback;
+  const float l = len3(v);
+  return (l > 1e-8f && std::isfinite(l)) ? V3{v.x / l, v.y / l, v.z / l} : fallback;
+}
+
+void merge_mesh_local(ProceduralBoneMesh& dst, const ProceduralBoneMesh& src) {
+  if (src.positions.empty() || src.indices.empty()) return;
+  const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  dst.positions.insert(dst.positions.end(), src.positions.begin(), src.positions.end());
+  dst.normals.insert(dst.normals.end(), src.normals.begin(), src.normals.end());
+  dst.vertex_ao.insert(dst.vertex_ao.end(), src.vertex_ao.begin(), src.vertex_ao.end());
+  dst.vertex_material.insert(dst.vertex_material.end(), src.vertex_material.begin(), src.vertex_material.end());
+  dst.vertex_joint_id.insert(dst.vertex_joint_id.end(), src.vertex_joint_id.begin(), src.vertex_joint_id.end());
+  dst.vertex_joint_id_b.insert(dst.vertex_joint_id_b.end(), src.vertex_joint_id_b.begin(), src.vertex_joint_id_b.end());
+  dst.vertex_joint_w_a.insert(dst.vertex_joint_w_a.end(), src.vertex_joint_w_a.begin(), src.vertex_joint_w_a.end());
+  dst.indices.reserve(dst.indices.size() + src.indices.size());
+  for (uint32_t idx : src.indices) {
+    dst.indices.push_back(base + idx);
+  }
+}
+
+// Deterministic area-weighted smooth vertex normals (1T == 8T bit-for-bit identical, zero NaNs).
+std::vector<V3> compute_smooth_normals_det(const std::vector<V3>& pts, const std::vector<uint32_t>& tris) {
+  const size_t nv = pts.size();
+  const size_t nt = tris.size() / 3u;
+  std::vector<V3> nrm(nv, {0.0f, 0.0f, 0.0f});
+  if (nv < 3u || nt == 0u) return nrm;
+
+  if (nt >= 4096u) {
+    std::vector<V3> fcr(nt, {0.0f, 0.0f, 0.0f});
+    bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
+      for (size_t t = b; t < e; ++t) {
+        const uint32_t a = tris[t * 3u + 0u];
+        const uint32_t bb = tris[t * 3u + 1u];
+        const uint32_t c = tris[t * 3u + 2u];
+        if (a < nv && bb < nv && c < nv && a != bb && bb != c && a != c) {
+          const V3 cr = cross3(pts[bb] - pts[a], pts[c] - pts[a]);
+          if (is_finite_v3(cr)) fcr[t] = cr;
+        }
+      }
+    }, 1024u);
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t a = tris[t * 3u + 0u];
+      const uint32_t bb = tris[t * 3u + 1u];
+      const uint32_t c = tris[t * 3u + 2u];
+      if (a >= nv || bb >= nv || c >= nv || a == bb || bb == c || a == c) continue;
+      nrm[a] = nrm[a] + fcr[t];
+      nrm[bb] = nrm[bb] + fcr[t];
+      nrm[c] = nrm[c] + fcr[t];
+    }
+    if (nv >= 4096u) {
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) nrm[i] = safe_norm3(nrm[i]);
+      }, 1024u);
+    } else {
+      for (size_t i = 0u; i < nv; ++i) nrm[i] = safe_norm3(nrm[i]);
+    }
+  } else {
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t a = tris[t * 3u + 0u];
+      const uint32_t bb = tris[t * 3u + 1u];
+      const uint32_t c = tris[t * 3u + 2u];
+      if (a >= nv || bb >= nv || c >= nv || a == bb || bb == c || a == c) continue;
+      const V3 cr = cross3(pts[bb] - pts[a], pts[c] - pts[a]);
+      if (!is_finite_v3(cr)) continue;
+      nrm[a] = nrm[a] + cr;
+      nrm[bb] = nrm[bb] + cr;
+      nrm[c] = nrm[c] + cr;
+    }
+    for (size_t i = 0u; i < nv; ++i) nrm[i] = safe_norm3(nrm[i]);
+  }
+  return nrm;
+}
+
+// Twist-free rotation-minimizing Bishop frames (Rodrigues parallel transport along polyline).
+// Handles zero-length spans and sharp bends cleanly with strictly right-handed orthonormal bases.
+void compute_bishop_frames(
+    const std::vector<V3>& path,
+    std::vector<V3>& t_fr,
+    std::vector<V3>& u_fr,
+    std::vector<V3>& v_fr,
+    const V3* init_u_hint = nullptr) {
+  const int nr = static_cast<int>(path.size());
+  t_fr.resize(static_cast<size_t>(nr));
+  u_fr.resize(static_cast<size_t>(nr));
+  v_fr.resize(static_cast<size_t>(nr));
+  if (nr == 0) return;
+
+  V3 fallback_t{0.0f, 1.0f, 0.0f};
+  for (int i = 0; i + 1 < nr; ++i) {
+    const V3 d = path[static_cast<size_t>(i + 1)] - path[static_cast<size_t>(i)];
+    if (len3(d) > 1e-7f && is_finite_v3(d)) {
+      fallback_t = safe_norm3(d);
+      break;
+    }
+  }
+
+  V3 prev_t = fallback_t;
+  V3 prev_u{1.0f, 0.0f, 0.0f};
+  for (int i = 0; i < nr; ++i) {
+    V3 d{0.0f, 0.0f, 0.0f};
+    if (i == 0 && nr > 1) {
+      d = path[1] - path[0];
+    } else if (i + 1 == nr && nr > 1) {
+      d = path[static_cast<size_t>(nr - 1)] - path[static_cast<size_t>(nr - 2)];
+    } else if (nr > 2) {
+      d = path[static_cast<size_t>(i + 1)] - path[static_cast<size_t>(i - 1)];
+    }
+    if (len3(d) <= 1e-7f || !is_finite_v3(d)) {
+      for (int off = 1; off < nr; ++off) {
+        if (i + off < nr) {
+          const V3 cand = path[static_cast<size_t>(i + off)] - path[static_cast<size_t>(i)];
+          if (len3(cand) > 1e-7f && is_finite_v3(cand)) { d = cand; break; }
+        }
+        if (i - off >= 0) {
+          const V3 cand = path[static_cast<size_t>(i)] - path[static_cast<size_t>(i - off)];
+          if (len3(cand) > 1e-7f && is_finite_v3(cand)) { d = cand; break; }
+        }
+      }
+    }
+    const V3 tang = (len3(d) > 1e-7f && is_finite_v3(d)) ? safe_norm3(d, prev_t) : prev_t;
+
+    V3 u_ax{};
+    if (i == 0) {
+      V3 ref = (std::fabs(tang.x) < 0.85f) ? V3{1.0f, 0.0f, 0.0f} : V3{0.0f, 0.0f, 1.0f};
+      if (init_u_hint != nullptr && is_finite_v3(*init_u_hint) && len3(*init_u_hint) > 1e-6f) {
+        const V3 cand = *init_u_hint - tang * dot3(*init_u_hint, tang);
+        if (len3(cand) > 0.15f) ref = *init_u_hint;
+      }
+      u_ax = safe_norm3(ref - tang * dot3(ref, tang));
+    } else {
+      const V3 b = cross3(prev_t, tang);
+      const float bl = len3(b);
+      if (bl > 1e-6f) {
+        const V3 k = b * (1.0f / bl);
+        const float ca = std::clamp(dot3(prev_t, tang), -1.0f, 1.0f);
+        const float sa = std::sqrt(std::max(0.0f, 1.0f - ca * ca));
+        u_ax = prev_u * ca + cross3(k, prev_u) * sa + k * (dot3(k, prev_u) * (1.0f - ca));
+      } else {
+        u_ax = prev_u;
+      }
+      V3 proj = u_ax - tang * dot3(u_ax, tang);
+      if (len3(proj) < 1e-5f) {
+        const V3 ref = (std::fabs(tang.x) < 0.85f) ? V3{1.0f, 0.0f, 0.0f} : V3{0.0f, 0.0f, 1.0f};
+        proj = ref - tang * dot3(ref, tang);
+      }
+      u_ax = safe_norm3(proj);
+    }
+    const V3 v_ax = safe_norm3(cross3(tang, u_ax));
+    prev_t = tang;
+    prev_u = u_ax;
+    t_fr[static_cast<size_t>(i)] = tang;
+    u_fr[static_cast<size_t>(i)] = u_ax;
+    v_fr[static_cast<size_t>(i)] = v_ax;
+  }
+}
+
+}  // namespace
 
 void append_submesh(
     ProceduralBoneMesh& mesh,
@@ -20,38 +194,44 @@ void append_submesh(
   const size_t nv = pts.size();
   if (nv < 3u || tris.size() < 3u) return;
   const uint32_t base = static_cast<uint32_t>(mesh.positions.size() / 3u);
-  std::vector<V3> nrm(nv, {0.0f, 0.0f, 0.0f});
-  for (size_t i = 0; i + 2u < tris.size(); i += 3u) {
-    const uint32_t a = tris[i], b = tris[i + 1u], c = tris[i + 2u];
-    if (a >= nv || b >= nv || c >= nv) continue;
-    const V3 cr = cross3(pts[b] - pts[a], pts[c] - pts[a]);
-    nrm[a] = nrm[a] + cr;
-    nrm[b] = nrm[b] + cr;
-    nrm[c] = nrm[c] + cr;
+  const std::vector<V3> nrm = compute_smooth_normals_det(pts, tris);
+
+  const size_t total_v = static_cast<size_t>(base) + nv;
+  mesh.positions.resize(total_v * 3u);
+  mesh.normals.resize(total_v * 3u);
+  mesh.vertex_ao.resize(total_v);
+  mesh.vertex_material.resize(total_v);
+  mesh.vertex_joint_id.resize(total_v);
+  mesh.vertex_joint_id_b.resize(total_v);
+  mesh.vertex_joint_w_a.resize(total_v);
+
+  const uint8_t default_mat = static_cast<uint8_t>(mesh.material);
+  auto write_range = [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      const size_t dst = static_cast<size_t>(base) + i;
+      const V3 p = safe_v3(pts[i]);
+      const V3 n = safe_norm3(nrm[i]);
+      mesh.positions[dst * 3u + 0u] = p.x;
+      mesh.positions[dst * 3u + 1u] = p.y;
+      mesh.positions[dst * 3u + 2u] = p.z;
+      mesh.normals[dst * 3u + 0u] = n.x;
+      mesh.normals[dst * 3u + 1u] = n.y;
+      mesh.normals[dst * 3u + 2u] = n.z;
+      mesh.vertex_ao[dst] = (i < ao_v.size()) ? ao_v[i] : static_cast<uint8_t>(224u);
+      mesh.vertex_material[dst] = (i < mat_v.size()) ? mat_v[i] : default_mat;
+      mesh.vertex_joint_id[dst] = j_pelv;
+      mesh.vertex_joint_id_b[dst] = j_pelv;
+      mesh.vertex_joint_w_a[dst] = 1.0f;
+    }
+  };
+  if (nv >= 4096u) {
+    bs::parallel_for_range(0u, nv, write_range, 1024u);
+  } else {
+    write_range(0u, nv);
   }
-  mesh.positions.reserve(mesh.positions.size() + nv * 3u);
-  mesh.normals.reserve(mesh.normals.size() + nv * 3u);
-  mesh.vertex_ao.reserve(mesh.vertex_ao.size() + nv);
-  mesh.vertex_material.reserve(mesh.vertex_material.size() + nv);
-  mesh.vertex_joint_id.reserve(mesh.vertex_joint_id.size() + nv);
-  mesh.vertex_joint_id_b.reserve(mesh.vertex_joint_id_b.size() + nv);
-  mesh.vertex_joint_w_a.reserve(mesh.vertex_joint_w_a.size() + nv);
-  for (size_t i = 0; i < nv; ++i) {
-    const V3 n = norm3(nrm[i]);
-    mesh.positions.push_back(pts[i].x);
-    mesh.positions.push_back(pts[i].y);
-    mesh.positions.push_back(pts[i].z);
-    mesh.normals.push_back(n.x);
-    mesh.normals.push_back(n.y);
-    mesh.normals.push_back(n.z);
-    mesh.vertex_ao.push_back((i < ao_v.size()) ? ao_v[i] : static_cast<uint8_t>(224u));
-    mesh.vertex_material.push_back((i < mat_v.size()) ? mat_v[i] : static_cast<uint8_t>(mesh.material));
-    mesh.vertex_joint_id.push_back(j_pelv);
-    mesh.vertex_joint_id_b.push_back(j_pelv);
-    mesh.vertex_joint_w_a.push_back(1.0f);
-  }
+
   mesh.indices.reserve(mesh.indices.size() + tris.size());
-  for (size_t i = 0; i + 2u < tris.size(); i += 3u) {
+  for (size_t i = 0u; i + 2u < tris.size(); i += 3u) {
     const uint32_t a = tris[i], b = tris[i + 1u], c = tris[i + 2u];
     if (a >= nv || b >= nv || c >= nv || a == b || b == c || a == c) continue;
     mesh.indices.push_back(base + a);
@@ -85,7 +265,7 @@ std::vector<V3> resample_catmull_rom(const std::vector<V3>& ctrl, int out_n) {
   return out;
 }
 
-/// Appends a parallel-transport right-handed elliptical variable-radius tube with watertight end caps.
+/// Appends a rotation-minimizing Bishop-frame elliptical variable-radius tube with smooth domed watertight caps.
 void append_smooth_tube(
     ProceduralBoneMesh& mesh,
     const std::vector<V3>& path,
@@ -99,47 +279,81 @@ void append_smooth_tube(
     float clip_x_plane) {
   const int nr = static_cast<int>(path.size());
   if (nr < 2 || segs < 5 || rx.size() != path.size() || ry.size() != path.size()) return;
-  std::vector<V3> pts;
-  std::vector<uint8_t> ao_v;
-  std::vector<uint32_t> tris;
-  pts.reserve(static_cast<size_t>(nr * segs) + 2u);
-  ao_v.reserve(static_cast<size_t>(nr * segs) + 2u);
 
-  V3 prev_u{1.0f, 0.0f, 0.0f};
-  for (int i = 0; i < nr; ++i) {
-    const V3 tang = (i == 0) ? norm3(path[1] - path[0])
-                             : ((i + 1 == nr) ? norm3(path[nr - 1] - path[nr - 2])
-                                              : norm3(path[i + 1] - path[i - 1]));
-    V3 u_ax = prev_u - tang * dot3(prev_u, tang);
-    if (len3(u_ax) < 0.15f) {
-      const V3 fallback = (std::fabs(tang.z) < 0.85f) ? V3{0.0f, 0.0f, 1.0f} : V3{0.0f, 1.0f, 0.0f};
-      u_ax = cross3(fallback, tang);
-    }
-    u_ax = norm3(u_ax);
-    prev_u = u_ax;
-    const V3 v_ax = norm3(cross3(tang, u_ax));
-    const float rxi = rx[static_cast<size_t>(i)];
-    const float ryi = ry[static_cast<size_t>(i)];
-    for (int s = 0; s < segs; ++s) {
-      const float a = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(segs);
-      pts.push_back(path[static_cast<size_t>(i)] + u_ax * (rxi * std::cos(a)) + v_ax * (ryi * std::sin(a)));
-      ao_v.push_back(ao_val);
-    }
+  std::vector<V3> t_fr, u_fr, v_fr;
+  compute_bishop_frames(path, t_fr, u_fr, v_fr);
+
+  auto safe_rad = [](float r) noexcept -> float {
+    return (std::isfinite(r) && r > 1e-6f) ? r : 1e-6f;
+  };
+  const float rx0 = safe_rad(rx.front()), ry0 = safe_rad(ry.front());
+  const float rx1 = safe_rad(rx.back()),  ry1 = safe_rad(ry.back());
+  const float r0_cap = 0.50f * (rx0 + ry0);
+  const float r1_cap = 0.50f * (rx1 + ry1);
+
+  // Add 1 smooth dome bevel ring before start and 1 after end (open_edges == 0, inv == 0, deg == 0).
+  const int total_r = nr + 2;
+  const size_t n_ring_verts = static_cast<size_t>(total_r * segs);
+  std::vector<V3> pts(n_ring_verts + 2u);
+  std::vector<uint8_t> ao_v(n_ring_verts + 2u, ao_val);
+
+  std::vector<float> cos_s(static_cast<size_t>(segs)), sin_s(static_cast<size_t>(segs));
+  for (int s = 0; s < segs; ++s) {
+    const float a = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(segs);
+    cos_s[static_cast<size_t>(s)] = std::cos(a);
+    sin_s[static_cast<size_t>(s)] = std::sin(a);
   }
-  const V3 t_start = norm3(path[1] - path[0]);
-  const V3 t_end   = norm3(path[nr - 1] - path[nr - 2]);
-  const float r0_cap = 0.275f * (rx.front() + ry.front());
-  const float r1_cap = 0.275f * (rx.back()  + ry.back());
-  const uint32_t c0 = static_cast<uint32_t>(pts.size());
-  pts.push_back(path.front() - t_start * r0_cap); ao_v.push_back(ao_val);
-  const uint32_t c1 = static_cast<uint32_t>(pts.size());
-  pts.push_back(path.back()  + t_end   * r1_cap); ao_v.push_back(ao_val);
 
+  auto build_rings = [&](size_t b, size_t e) {
+    for (size_t ri = b; ri < e; ++ri) {
+      const int r_idx = static_cast<int>(ri);
+      V3 c{}, ua{}, va{};
+      float rxi = 1e-6f, ryi = 1e-6f;
+      if (r_idx == 0) {
+        c = path.front() - t_fr.front() * (r0_cap * 0.45f);
+        ua = u_fr.front();
+        va = v_fr.front();
+        rxi = rx0 * 0.68f;
+        ryi = ry0 * 0.68f;
+      } else if (r_idx == total_r - 1) {
+        c = path.back() + t_fr.back() * (r1_cap * 0.45f);
+        ua = u_fr.back();
+        va = v_fr.back();
+        rxi = rx1 * 0.68f;
+        ryi = ry1 * 0.68f;
+      } else {
+        const size_t pi = static_cast<size_t>(r_idx - 1);
+        c = path[pi];
+        ua = u_fr[pi];
+        va = v_fr[pi];
+        rxi = safe_rad(rx[pi]);
+        ryi = safe_rad(ry[pi]);
+      }
+      const size_t row_off = ri * static_cast<size_t>(segs);
+      for (int s = 0; s < segs; ++s) {
+        pts[row_off + static_cast<size_t>(s)] =
+            c + ua * (rxi * cos_s[static_cast<size_t>(s)]) + va * (ryi * sin_s[static_cast<size_t>(s)]);
+      }
+    }
+  };
+  if (n_ring_verts >= 4096u) {
+    bs::parallel_for_range(0u, static_cast<size_t>(total_r), build_rings, 16u);
+  } else {
+    build_rings(0u, static_cast<size_t>(total_r));
+  }
+
+  const uint32_t c0 = static_cast<uint32_t>(n_ring_verts);
+  const uint32_t c1 = static_cast<uint32_t>(n_ring_verts + 1u);
+  pts[c0] = path.front() - t_fr.front() * (r0_cap * 0.72f);
+  pts[c1] = path.back()  + t_fr.back()  * (r1_cap * 0.72f);
+
+  std::vector<uint32_t> tris;
+  tris.reserve(static_cast<size_t>((total_r - 1) * segs * 6 + segs * 6));
   auto keep = [&](uint32_t a, uint32_t b, uint32_t c) -> bool {
     if (!clip_x_neg) return true;
     return ((pts[a].x + pts[b].x + pts[c].x) / 3.0f) >= clip_x_plane;
   };
-  for (int i = 0; i + 1 < nr; ++i) {
+  for (int i = 0; i + 1 < total_r; ++i) {
     const uint32_t rA = static_cast<uint32_t>(i * segs);
     const uint32_t rB = static_cast<uint32_t>((i + 1) * segs);
     for (int s = 0; s < segs; ++s) {
@@ -152,7 +366,7 @@ void append_smooth_tube(
       }
     }
   }
-  const uint32_t last_r = static_cast<uint32_t>((nr - 1) * segs);
+  const uint32_t last_r = static_cast<uint32_t>((total_r - 1) * segs);
   for (int s = 0; s < segs; ++s) {
     const uint32_t sn = static_cast<uint32_t>((s + 1) % segs);
     if (keep(c0, sn, static_cast<uint32_t>(s))) {
@@ -179,7 +393,7 @@ void append_round_tube(
   append_smooth_tube(mesh, path, r, r, segs, mat, ao_val, j_pelv, clip_x_neg, clip_x_plane);
 }
 
-/// Appends a smooth right-handed UV ellipsoid (guaranteed outward normals even if basis is reflected).
+/// Appends a single-pole watertight right-handed UV ellipsoid (open_edges == 0, deg == 0, inv == 0).
 void append_ellipsoid(
     ProceduralBoneMesh& mesh,
     const V3& ctr,
@@ -191,28 +405,59 @@ void append_ellipsoid(
     BoneMaterialKind mat,
     uint8_t ao_val,
     uint8_t j_pelv) {
+  if (lat < 3 || lon < 4) return;
+  if (!is_finite_v3(ctr) || !is_finite_v3(ex) || !is_finite_v3(ey) || !is_finite_v3(ez)) return;
+  if (len3(ex) < 1e-8f || len3(ey) < 1e-8f || len3(ez) < 1e-8f) return;
   if (dot3(cross3(ex, ey), ez) < 0.0f) ez = ez * -1.0f;
-  std::vector<V3> pts;
-  std::vector<uint32_t> tris;
-  pts.reserve(static_cast<size_t>((lat + 1) * lon));
-  for (int ir = 0; ir <= lat; ++ir) {
-    const float phi = -0.5f * kPi + kPi * (static_cast<float>(ir) / static_cast<float>(lat));
-    const float cp = std::cos(phi), sp = std::sin(phi);
-    for (int is = 0; is < lon; ++is) {
-      const float th = (2.0f * kPi * static_cast<float>(is)) / static_cast<float>(lon);
-      pts.push_back(ctr + ex * (cp * std::cos(th)) + ey * (cp * std::sin(th)) + ez * sp);
+
+  const int n_int = lat - 1;
+  const size_t nv = static_cast<size_t>(n_int * lon + 2);
+  std::vector<V3> pts(nv);
+  const uint32_t p_south = 0u;
+  const uint32_t p_north = static_cast<uint32_t>(nv - 1u);
+  pts[p_south] = ctr - ez;
+  pts[p_north] = ctr + ez;
+
+  auto fill_rings = [&](size_t b, size_t e) {
+    for (size_t ri = b; ri < e; ++ri) {
+      const int ir = static_cast<int>(ri) + 1;
+      const float phi = -0.5f * kPi + kPi * (static_cast<float>(ir) / static_cast<float>(lat));
+      const float cp = std::cos(phi), sp = std::sin(phi);
+      const size_t row_off = 1u + ri * static_cast<size_t>(lon);
+      for (int is = 0; is < lon; ++is) {
+        const float th = (2.0f * kPi * static_cast<float>(is)) / static_cast<float>(lon);
+        pts[row_off + static_cast<size_t>(is)] =
+            ctr + ex * (cp * std::cos(th)) + ey * (cp * std::sin(th)) + ez * sp;
+      }
     }
+  };
+  if (static_cast<size_t>(n_int * lon) >= 4096u) {
+    bs::parallel_for_range(0u, static_cast<size_t>(n_int), fill_rings, 16u);
+  } else {
+    fill_rings(0u, static_cast<size_t>(n_int));
   }
-  for (int ir = 0; ir < lat; ++ir) {
-    const uint32_t rA = static_cast<uint32_t>(ir * lon);
-    const uint32_t rB = static_cast<uint32_t>((ir + 1) * lon);
+
+  std::vector<uint32_t> tris;
+  tris.reserve(static_cast<size_t>((n_int - 1) * lon * 6 + lon * 6));
+  const uint32_t r0 = 1u;
+  for (int is = 0; is < lon; ++is) {
+    const uint32_t sn = static_cast<uint32_t>((is + 1) % lon);
+    tris.push_back(p_south); tris.push_back(r0 + sn); tris.push_back(r0 + static_cast<uint32_t>(is));
+  }
+  for (int ir = 0; ir + 1 < n_int; ++ir) {
+    const uint32_t rA = 1u + static_cast<uint32_t>(ir * lon);
+    const uint32_t rB = 1u + static_cast<uint32_t>((ir + 1) * lon);
     for (int is = 0; is < lon; ++is) {
       const uint32_t sn = static_cast<uint32_t>((is + 1) % lon);
       tris.push_back(rA + static_cast<uint32_t>(is)); tris.push_back(rA + sn); tris.push_back(rB + sn);
       tris.push_back(rA + static_cast<uint32_t>(is)); tris.push_back(rB + sn); tris.push_back(rB + static_cast<uint32_t>(is));
     }
   }
-  const size_t nv = pts.size();
+  const uint32_t r_last = 1u + static_cast<uint32_t>((n_int - 1) * lon);
+  for (int is = 0; is < lon; ++is) {
+    const uint32_t sn = static_cast<uint32_t>((is + 1) % lon);
+    tris.push_back(p_north); tris.push_back(r_last + static_cast<uint32_t>(is)); tris.push_back(r_last + sn);
+  }
   append_submesh(mesh, pts, tris,
                  std::vector<uint8_t>(nv, static_cast<uint8_t>(mat)),
                  std::vector<uint8_t>(nv, ao_val), j_pelv);
@@ -230,24 +475,22 @@ void append_bilaminar_peritoneal_sheet(
     uint8_t j_pelv) {
   if (nu < 2 || nv < 2 || grid.size() != static_cast<size_t>(nu * nv)) return;
   const size_t n = static_cast<size_t>(nu * nv);
-  std::vector<V3> nrm(n, V3{0.0f, 0.0f, 1.0f});
+  const float safe_thick = (std::isfinite(thickness_m) && thickness_m > 1e-5f) ? thickness_m : 1e-5f;
+  const float ht = 0.5f * safe_thick;
+  std::vector<V3> pts(n * 2u);
+  std::vector<uint8_t> ao(n * 2u, ao_val);
   auto at = [&](int iu, int iv) -> const V3& { return grid[static_cast<size_t>(iu * nv + iv)]; };
-  for (int iu = 0; iu < nu; ++iu) {
-    for (int iv = 0; iv < nv; ++iv) {
+
+  auto eval_sheet = [&](size_t b, size_t e) {
+    for (size_t idx = b; idx < e; ++idx) {
+      const int iu = static_cast<int>(idx) / nv;
+      const int iv = static_cast<int>(idx) % nv;
       const V3 du = at(std::min(nu - 1, iu + 1), iv) - at(std::max(0, iu - 1), iv);
       const V3 dv = at(iu, std::min(nv - 1, iv + 1)) - at(iu, std::max(0, iv - 1));
       const V3 c = cross3(du, dv);
-      nrm[static_cast<size_t>(iu * nv + iv)] = (len3(c) > 1e-7f) ? norm3(c) : V3{0.0f, 0.0f, 1.0f};
-    }
-  }
-  const float ht = 0.5f * thickness_m;
-  std::vector<V3> pts(n * 2u);
-  std::vector<uint8_t> ao(n * 2u, ao_val);
-  for (int iu = 0; iu < nu; ++iu) {
-    for (int iv = 0; iv < nv; ++iv) {
-      const size_t idx = static_cast<size_t>(iu * nv + iv);
-      pts[idx] = grid[idx] + nrm[idx] * ht;
-      pts[n + idx] = grid[idx] - nrm[idx] * ht;
+      const V3 vn = (len3(c) > 1e-7f) ? safe_norm3(c, {0.0f, 0.0f, 1.0f}) : V3{0.0f, 0.0f, 1.0f};
+      pts[idx] = grid[idx] + vn * ht;
+      pts[n + idx] = grid[idx] - vn * ht;
       const float tu = static_cast<float>(iu) / static_cast<float>(nu - 1);
       const float tv = static_cast<float>(iv) / static_cast<float>(nv - 1);
       const float shade = 0.88f + 0.12f * std::sin(kPi * tu) * std::sin(kPi * tv);
@@ -255,7 +498,13 @@ void append_bilaminar_peritoneal_sheet(
       ao[idx] = av;
       ao[n + idx] = static_cast<uint8_t>(static_cast<float>(av) * 0.94f);
     }
+  };
+  if (n >= 4096u) {
+    bs::parallel_for_range(0u, n, eval_sheet, 1024u);
+  } else {
+    eval_sheet(0u, n);
   }
+
   std::vector<uint32_t> tris;
   tris.reserve(static_cast<size_t>((nu - 1) * (nv - 1) * 12 + (nu + nv) * 12));
   const uint32_t off = static_cast<uint32_t>(n);
@@ -322,74 +571,127 @@ void append_follicular_ovary(
   const bool is_dom_foll = (cycle_day >= 8.5f && cycle_day < 16.0f) && (repro_active > 0.25f);
   const V3 dom_dir = norm3(V3{0.34f * sgn, 0.48f, 0.81f});
 
-  std::vector<V3> pts;
-  std::vector<uint8_t> mats;
-  std::vector<uint8_t> ao;
-  pts.reserve(static_cast<size_t>((kLat + 1) * kLonUse));
-  mats.reserve(static_cast<size_t>((kLat + 1) * kLonUse));
-  ao.reserve(static_cast<size_t>((kLat + 1) * kLonUse));
+  auto eval_ovary_pt = [&](float ux, float uy, float uz, float th, float phi, uint8_t& out_ao) -> V3 {
+    const V3 udir{ux, uy, uz};
+    float r_mul = 1.0f + 0.022f * std::sin(ux * 8.0f + uy * 5.5f) * std::cos(uz * 6.5f);
+    const float hilum_d = std::max(0.0f, -uy * 0.68f - uz * 0.73f);
+    r_mul -= 0.13f * std::pow(hilum_d, 3.0f);
+    const float farre_line = std::exp(-std::pow((hilum_d - 0.56f) / 0.08f, 2.0f));
+    r_mul += 0.028f * farre_line;
 
-  for (int ir = 0; ir <= kLat; ++ir) {
-    const float v = static_cast<float>(ir) / static_cast<float>(kLat);
-    const float phi = -0.5f * kPi + kPi * v;
-    const float cp = std::cos(phi), sp = std::sin(phi);
-    for (int is = 0; is < kLonUse; ++is) {
-      const float th = hemisect_cutaway
-          ? (kPi * static_cast<float>(is) / static_cast<float>(kLonUse - 1))
-          : (2.0f * kPi * static_cast<float>(is) / static_cast<float>(kLonFull));
-      const float ux = cp * std::cos(th), uy = cp * std::sin(th), uz = sp;
-      const V3 udir{ux, uy, uz};
+    float foll_h = 0.0f;
+    for (const auto& sp_i : spots) {
+      const float ang_d = std::acos(std::clamp(ux * sp_i.dx + uy * sp_i.dy + uz * sp_i.dz, -1.0f, 1.0f));
+      if (ang_d < sp_i.ang_w) {
+        const float q = 1.0f - (ang_d / sp_i.ang_w);
+        foll_h += sp_i.amp * smoothstep01(q) * repro_active;
+      }
+    }
+    r_mul += foll_h;
 
-      float r_mul = 1.0f + 0.022f * std::sin(ux * 8.0f + uy * 5.5f) * std::cos(uz * 6.5f);
-      const float hilum_d = std::max(0.0f, -uy * 0.68f - uz * 0.73f);
-      r_mul -= 0.13f * std::pow(hilum_d, 3.0f);
-      const float farre_line = std::exp(-std::pow((hilum_d - 0.56f) / 0.08f, 2.0f));
-      r_mul += 0.028f * farre_line;
+    const float dom_ang = std::acos(std::clamp(dot3(udir, dom_dir), -1.0f, 1.0f));
+    if (is_dom_foll && dom_ang < 0.54f) {
+      const float q = 1.0f - dom_ang / 0.54f;
+      const float stigma = (dom_ang < 0.16f) ? (0.05f * smoothstep01(1.0f - dom_ang / 0.16f)) : 0.0f;
+      r_mul += (0.24f * smoothstep01(q) + stigma) * repro_active;
+    } else if (is_luteal && dom_ang < 0.56f) {
+      const float q = 1.0f - dom_ang / 0.56f;
+      const float scallop = 0.86f + 0.14f * std::cos(th * 11.0f + phi * 7.0f);
+      const float crater = (dom_ang < 0.14f) ? (-0.08f * smoothstep01(1.0f - dom_ang / 0.14f)) : 0.0f;
+      r_mul += (0.20f * smoothstep01(q) * scallop + crater) * repro_active;
+    }
+    if (age_u > 0.18f) {
+      const float scar = std::sin(ux * 14.0f + uz * 9.5f) * std::sin(uy * 12.0f - ux * 8.0f);
+      r_mul -= 0.085f * age_u * std::max(0.0f, scar);
+    }
 
-      float foll_h = 0.0f;
-      for (const auto& sp_i : spots) {
-        const float ang_d = std::acos(std::clamp(ux * sp_i.dx + uy * sp_i.dy + uz * sp_i.dz, -1.0f, 1.0f));
-        if (ang_d < sp_i.ang_w) {
-          const float q = 1.0f - (ang_d / sp_i.ang_w);
-          foll_h += sp_i.amp * smoothstep01(q) * repro_active;
+    const float ao_f = std::clamp(218.0f + (r_mul - 1.0f) * 145.0f - hilum_d * 38.0f, 152.0f, 248.0f);
+    out_ao = static_cast<uint8_t>(ao_f);
+    return ctr + (ex * ux + ey * uy + ez * uz) * r_mul;
+  };
+
+  if (!hemisect_cutaway) {
+    // Intact watertight single-pole UV sphere (open_edges == 0, deg == 0, inv == 0).
+    const int n_int = kLat - 1;
+    const size_t nv = static_cast<size_t>(n_int * kLonFull + 2);
+    std::vector<V3> pts(nv);
+    std::vector<uint8_t> ao(nv, 220u);
+    const uint32_t p_south = 0u;
+    const uint32_t p_north = static_cast<uint32_t>(nv - 1u);
+    pts[p_south] = eval_ovary_pt(0.0f, 0.0f, -1.0f, 0.0f, -0.5f * kPi, ao[p_south]);
+    pts[p_north] = eval_ovary_pt(0.0f, 0.0f, +1.0f, 0.0f, +0.5f * kPi, ao[p_north]);
+
+    bs::parallel_for_range(0u, static_cast<size_t>(n_int), [&](size_t b, size_t e) {
+      for (size_t ri = b; ri < e; ++ri) {
+        const int ir = static_cast<int>(ri) + 1;
+        const float phi = -0.5f * kPi + kPi * (static_cast<float>(ir) / static_cast<float>(kLat));
+        const float cp = std::cos(phi), sp = std::sin(phi);
+        const size_t row_off = 1u + ri * static_cast<size_t>(kLonFull);
+        for (int is = 0; is < kLonFull; ++is) {
+          const float th = (2.0f * kPi * static_cast<float>(is)) / static_cast<float>(kLonFull);
+          uint8_t aov = 220u;
+          pts[row_off + static_cast<size_t>(is)] = eval_ovary_pt(cp * std::cos(th), cp * std::sin(th), sp, th, phi, aov);
+          ao[row_off + static_cast<size_t>(is)] = aov;
         }
       }
-      r_mul += foll_h;
+    }, 4u);
 
-      const float dom_ang = std::acos(std::clamp(dot3(udir, dom_dir), -1.0f, 1.0f));
-      // Keep intact exterior shell cleanly in ReproductiveGonad (`173`) to eliminate flat-triangle vMat sawtooth!
-      const BoneMaterialKind vmat = BoneMaterialKind::ReproductiveGonad;
-      if (is_dom_foll && dom_ang < 0.54f) {
-        const float q = 1.0f - dom_ang / 0.54f;
-        const float stigma = (dom_ang < 0.16f) ? (0.05f * smoothstep01(1.0f - dom_ang / 0.16f)) : 0.0f;
-        r_mul += (0.24f * smoothstep01(q) + stigma) * repro_active;
-      } else if (is_luteal && dom_ang < 0.56f) {
-        const float q = 1.0f - dom_ang / 0.56f;
-        const float scallop = 0.86f + 0.14f * std::cos(th * 11.0f + phi * 7.0f);
-        const float crater = (dom_ang < 0.14f) ? (-0.08f * smoothstep01(1.0f - dom_ang / 0.14f)) : 0.0f;
-        r_mul += (0.20f * smoothstep01(q) * scallop + crater) * repro_active;
-      }
-      if (age_u > 0.18f) {
-        const float scar = std::sin(ux * 14.0f + uz * 9.5f) * std::sin(uy * 12.0f - ux * 8.0f);
-        r_mul -= 0.085f * age_u * std::max(0.0f, scar);
-      }
-
-      pts.push_back(ctr + (ex * ux + ey * uy + ez * uz) * r_mul);
-      mats.push_back(static_cast<uint8_t>(vmat));
-      const float ao_f = std::clamp(218.0f + (r_mul - 1.0f) * 145.0f - hilum_d * 38.0f, 152.0f, 248.0f);
-      ao.push_back(static_cast<uint8_t>(ao_f));
+    std::vector<uint32_t> tris;
+    tris.reserve(static_cast<size_t>((n_int - 1) * kLonFull * 6 + kLonFull * 6));
+    const uint32_t r0 = 1u;
+    for (int is = 0; is < kLonFull; ++is) {
+      const uint32_t sn = static_cast<uint32_t>((is + 1) % kLonFull);
+      tris.push_back(p_south); tris.push_back(r0 + sn); tris.push_back(r0 + static_cast<uint32_t>(is));
     }
+    for (int ir = 0; ir + 1 < n_int; ++ir) {
+      const uint32_t rA = 1u + static_cast<uint32_t>(ir * kLonFull);
+      const uint32_t rB = 1u + static_cast<uint32_t>((ir + 1) * kLonFull);
+      for (int is = 0; is < kLonFull; ++is) {
+        const uint32_t sn = static_cast<uint32_t>((is + 1) % kLonFull);
+        tris.push_back(rA + static_cast<uint32_t>(is)); tris.push_back(rA + sn); tris.push_back(rB + sn);
+        tris.push_back(rA + static_cast<uint32_t>(is)); tris.push_back(rB + sn); tris.push_back(rB + static_cast<uint32_t>(is));
+      }
+    }
+    const uint32_t r_last = 1u + static_cast<uint32_t>((n_int - 1) * kLonFull);
+    for (int is = 0; is < kLonFull; ++is) {
+      const uint32_t sn = static_cast<uint32_t>((is + 1) % kLonFull);
+      tris.push_back(p_north); tris.push_back(r_last + static_cast<uint32_t>(is)); tris.push_back(r_last + sn);
+    }
+    append_submesh(mesh, pts, tris,
+                   std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveGonad)), ao, j_pelv);
+    return;
   }
 
+  const size_t nv_cut = static_cast<size_t>((kLat + 1) * kLonUse);
+  std::vector<V3> pts(nv_cut);
+  std::vector<uint8_t> mats(nv_cut, static_cast<uint8_t>(BoneMaterialKind::ReproductiveGonad));
+  std::vector<uint8_t> ao(nv_cut, 220u);
+
+  bs::parallel_for_range(0u, static_cast<size_t>(kLat + 1), [&](size_t b, size_t e) {
+    for (size_t ri = b; ri < e; ++ri) {
+      const float v = static_cast<float>(ri) / static_cast<float>(kLat);
+      // Slight pole clamp avoids zero-area meridian triangles along the cutaway rim.
+      const float phi = -0.494f * kPi + 0.988f * kPi * v;
+      const float cp = std::cos(phi), sp = std::sin(phi);
+      const size_t row_off = ri * static_cast<size_t>(kLonUse);
+      for (int is = 0; is < kLonUse; ++is) {
+        const float th = kPi * static_cast<float>(is) / static_cast<float>(kLonUse - 1);
+        uint8_t aov = 220u;
+        pts[row_off + static_cast<size_t>(is)] = eval_ovary_pt(cp * std::cos(th), cp * std::sin(th), sp, th, phi, aov);
+        ao[row_off + static_cast<size_t>(is)] = aov;
+      }
+    }
+  }, 4u);
+
   std::vector<uint32_t> tris;
-  const int segs = hemisect_cutaway ? (kLonUse - 1) : kLonFull;
+  const int segs = kLonUse - 1;
   tris.reserve(static_cast<size_t>(kLat * segs * 6));
   for (int ir = 0; ir < kLat; ++ir) {
     const uint32_t rA = static_cast<uint32_t>(ir * kLonUse);
     const uint32_t rB = static_cast<uint32_t>((ir + 1) * kLonUse);
     for (int is = 0; is < segs; ++is) {
       const uint32_t s0 = static_cast<uint32_t>(is);
-      const uint32_t s1 = static_cast<uint32_t>(hemisect_cutaway ? (is + 1) : ((is + 1) % kLonFull));
+      const uint32_t s1 = static_cast<uint32_t>(is + 1);
       tris.push_back(rA + s0); tris.push_back(rA + s1); tris.push_back(rB + s1);
       tris.push_back(rA + s0); tris.push_back(rB + s1); tris.push_back(rB + s0);
     }
@@ -526,49 +828,65 @@ void append_coiled_seminal_vesicle(
     const float sbend = 0.0012f * std::sin(kPi * 2.0f * t) * h_scale;
     sp_c[static_cast<size_t>(i)] = lerp3(sv_base, v_end, t) + arch + u_lat * sbend;
   }
+  std::vector<V3> t_fr, u_fr, v_fr;
+  compute_bishop_frames(sp_c, t_fr, u_fr, v_fr, &u_lat);
   {
-    std::vector<V3> pts;
-    std::vector<uint8_t> ao_v;
+    const size_t n_ring = static_cast<size_t>(kSvR * kSvS);
+    std::vector<V3> pts(n_ring + 2u);
+    std::vector<uint8_t> ao_v(n_ring + 2u, 220u);
     std::vector<uint32_t> tris;
-    pts.reserve(static_cast<size_t>(kSvR * kSvS) + 2u);
-    ao_v.reserve(static_cast<size_t>(kSvR * kSvS) + 2u);
-    for (int i = 0; i < kSvR; ++i) {
-      const float t = static_cast<float>(i) / static_cast<float>(kSvR - 1);
-      const V3 tang = (i == 0) ? norm3(sp_c[1] - sp_c[0])
-                               : ((i + 1 == kSvR) ? norm3(sp_c[kSvR - 1] - sp_c[kSvR - 2])
-                                                  : norm3(sp_c[i + 1] - sp_c[i - 1]));
-      const V3 loc_u = norm3(u_lat - tang * dot3(u_lat, tang));
-      const V3 loc_v = norm3(cross3(tang, loc_u));
-      const float neck = smoothstep01((t - 0.03f) / 0.18f);
-      const float dome = (t > 0.78f) ? std::sqrt(std::max(0.02f, 1.0f - std::pow(std::max(0.0f, (t - 0.78f) / 0.22f), 2.0f))) : 1.0f;
-      const float base_rx = (0.0019f + 0.0052f * std::pow(neck, 0.78f)) * dome * asym * h_scale;
-      const float base_ry = (0.0018f + 0.0031f * std::pow(neck, 0.82f)) * dome * asym * h_scale;
-      const float gyri_env = neck * smoothstep01((0.90f - t) / 0.22f);
-      // Track exact posterior surface radius (a = +pi/2 -> ca=0, sa=+1) so vesiculodeferential artery hugs flush!
-      const float w1_p = std::sin(t * kPi * 7.0f);
-      const float w2_p = std::cos(t * kPi * 4.5f - kPi + 0.45f);
-      const float w3_p = std::sin(t * kPi * 9.0f + kPi - 0.5f);
-      const float lobe_p = 0.56f * w1_p + 0.32f * w2_p + 0.12f * w3_p;
-      max_ry[static_cast<size_t>(i)] = base_ry * (1.0f + 0.145f * lobe_p * gyri_env);
-      for (int s = 0; s < kSvS; ++s) {
-        const float a = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kSvS);
-        const float ca = std::cos(a), sa = std::sin(a);
-        // Authentic Kim et al. (2009) C2-smooth non-folding saccular Seminal Vesicle lobules (ZERO pinched lip folds!)
-        const float w1 = std::sin(t * kPi * 7.0f + 0.70f * ca);
-        const float w2 = std::cos(t * kPi * 4.5f - 2.0f * a + 0.45f);
-        const float w3 = std::sin(t * kPi * 9.0f + 2.0f * a - 0.5f);
-        const float lobe = 0.56f * w1 + 0.32f * w2 + 0.12f * w3;
-        const float div_bulge = 0.032f * (ca * ca) * std::sin(t * kPi * 6.0f) * smoothstep01((0.84f - t) / 0.20f);
-        const float mul = 1.0f + (0.145f * lobe + div_bulge) * gyri_env;
-        pts.push_back(sp_c[static_cast<size_t>(i)] + loc_u * (base_rx * mul * ca) + loc_v * (base_ry * mul * sa));
-        const float sulc_ao = std::clamp(208.0f + 32.0f * lobe * gyri_env, 170.0f, 244.0f);
-        ao_v.push_back(static_cast<uint8_t>(sulc_ao));
-      }
+    tris.reserve(static_cast<size_t>((kSvR - 1) * kSvS * 6 + kSvS * 6));
+
+    std::vector<float> cos_s(static_cast<size_t>(kSvS)), sin_s(static_cast<size_t>(kSvS)), ang_s(static_cast<size_t>(kSvS));
+    for (int s = 0; s < kSvS; ++s) {
+      const float a = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kSvS);
+      ang_s[static_cast<size_t>(s)] = a;
+      cos_s[static_cast<size_t>(s)] = std::cos(a);
+      sin_s[static_cast<size_t>(s)] = std::sin(a);
     }
-    const uint32_t c0 = static_cast<uint32_t>(pts.size());
-    pts.push_back(sp_c.front()); ao_v.push_back(205u);
-    const uint32_t c1 = static_cast<uint32_t>(pts.size());
-    pts.push_back(sp_c.back());  ao_v.push_back(234u);
+
+    bs::parallel_for_range(0u, static_cast<size_t>(kSvR), [&](size_t b, size_t e) {
+      for (size_t ri = b; ri < e; ++ri) {
+        const float t = static_cast<float>(ri) / static_cast<float>(kSvR - 1);
+        const V3& loc_u = u_fr[ri];
+        const V3& loc_v = v_fr[ri];
+        const float neck = smoothstep01((t - 0.03f) / 0.18f);
+        const float dome = (t > 0.78f) ? std::sqrt(std::max(0.02f, 1.0f - std::pow(std::max(0.0f, (t - 0.78f) / 0.22f), 2.0f))) : 1.0f;
+        const float base_rx = (0.0019f + 0.0052f * std::pow(neck, 0.78f)) * dome * asym * h_scale;
+        const float base_ry = (0.0018f + 0.0031f * std::pow(neck, 0.82f)) * dome * asym * h_scale;
+        const float gyri_env = neck * smoothstep01((0.90f - t) / 0.22f);
+        const float w1_p = std::sin(t * kPi * 7.0f);
+        const float w2_p = std::cos(t * kPi * 4.5f - kPi + 0.45f);
+        const float w3_p = std::sin(t * kPi * 9.0f + kPi - 0.5f);
+        const float lobe_p = 0.56f * w1_p + 0.32f * w2_p + 0.12f * w3_p;
+        max_ry[ri] = base_ry * (1.0f + 0.145f * lobe_p * gyri_env);
+        const size_t row_off = ri * static_cast<size_t>(kSvS);
+        for (int s = 0; s < kSvS; ++s) {
+          const float a = ang_s[static_cast<size_t>(s)];
+          const float ca = cos_s[static_cast<size_t>(s)];
+          const float sa = sin_s[static_cast<size_t>(s)];
+          const float w1 = std::sin(t * kPi * 7.0f + 0.70f * ca);
+          const float w2 = std::cos(t * kPi * 4.5f - 2.0f * a + 0.45f);
+          const float w3 = std::sin(t * kPi * 9.0f + 2.0f * a - 0.5f);
+          const float lobe = 0.56f * w1 + 0.32f * w2 + 0.12f * w3;
+          const float div_bulge = 0.032f * (ca * ca) * std::sin(t * kPi * 6.0f) * smoothstep01((0.84f - t) / 0.20f);
+          const float mul = 1.0f + (0.145f * lobe + div_bulge) * gyri_env;
+          pts[row_off + static_cast<size_t>(s)] = sp_c[ri] + loc_u * (base_rx * mul * ca) + loc_v * (base_ry * mul * sa);
+          const float sulc_ao = std::clamp(208.0f + 32.0f * lobe * gyri_env, 170.0f, 244.0f);
+          ao_v[row_off + static_cast<size_t>(s)] = static_cast<uint8_t>(sulc_ao);
+        }
+      }
+    }, 6u);
+
+    // Gently domed watertight end-cap apexes along the Bishop end tangents (inv == 0, open_edges == 0).
+    const float r0_mean = 0.00185f * asym * h_scale;
+    const float r1_mean = 0.00085f * asym * h_scale;
+    const uint32_t c0 = static_cast<uint32_t>(n_ring);
+    const uint32_t c1 = static_cast<uint32_t>(n_ring + 1u);
+    pts[c0] = sp_c.front() - t_fr.front() * (0.45f * r0_mean);
+    ao_v[c0] = 205u;
+    pts[c1] = sp_c.back() + t_fr.back() * (0.45f * r1_mean);
+    ao_v[c1] = 234u;
     for (int i = 0; i + 1 < kSvR; ++i) {
       const uint32_t rA = static_cast<uint32_t>(i * kSvS);
       const uint32_t rB = static_cast<uint32_t>((i + 1) * kSvS);
@@ -589,7 +907,7 @@ void append_coiled_seminal_vesicle(
                    std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveGonad)), ao_v, j_pelv);
   }
 
-  // Delicate subcapsular vesiculodeferential arterial branch hugging exact posterior SV contour (`+v_ap`, ZERO floating ends!)
+  // Delicate subcapsular vesiculodeferential arterial branch hugging exact posterior SV contour (`+v_fr`, ZERO floating ends!)
   {
     std::vector<V3> art_p(28);
     std::vector<float> art_r(28);
@@ -600,12 +918,13 @@ void append_coiled_seminal_vesicle(
       const float end_tuck = std::sin(kPi * fk);
       const float tap = std::sqrt(std::max(0.14f, end_tuck));
       art_p[static_cast<size_t>(k)] = sp_c[static_cast<size_t>(idx)] +
-                                      u_lat * (sgn * 0.0010f * std::sin(t * kPi * 3.5f) * end_tuck * h_scale) +
-                                      v_ap * (max_ry[static_cast<size_t>(idx)] + (0.00032f * end_tuck - 0.00018f * (1.0f - end_tuck)) * h_scale);
+                                      u_fr[static_cast<size_t>(idx)] * (sgn * 0.0010f * std::sin(t * kPi * 3.5f) * end_tuck * h_scale) +
+                                      v_fr[static_cast<size_t>(idx)] * (max_ry[static_cast<size_t>(idx)] + (0.00032f * end_tuck - 0.00018f * (1.0f - end_tuck)) * h_scale);
       art_r[static_cast<size_t>(k)] = 0.00036f * tap * h_scale;
     }
     append_round_tube(mesh, art_p, art_r, 6, BoneMaterialKind::SystemicArtery, 224u, j_pelv);
   }
+  (void)v_ap;
   (void)show_honeycomb_cut;
 }
 
@@ -636,49 +955,97 @@ CaudaExit append_testis_epididymis_cord(
   V3 ez = t_up  * (0.0218f * h_scale);
   if (dot3(cross3(ex, ey), ez) < 0.0f) ey = ey * -1.0f;
 
-  // 1. Testis Shell (`36x44`) — in cutaway mode, hemisect Left testis along medial sagittal plane (theta in [0, pi])!
+  // 1. Testis Shell (`36x44`) -- intact uses single-pole watertight UV sphere (open_edges == 0, deg == 0, inv == 0).
   constexpr int kLat = 36;
   constexpr int kLonFull = 44;
   const int kLonUse = hemisect_cutaway ? (kLonFull / 2 + 1) : kLonFull;
   {
-    std::vector<V3> pts;
-    std::vector<uint8_t> ao_t;
-    std::vector<uint32_t> tris;
-    pts.reserve(static_cast<size_t>((kLat + 1) * kLonUse));
-    ao_t.reserve(static_cast<size_t>((kLat + 1) * kLonUse));
-    for (int ir = 0; ir <= kLat; ++ir) {
-      const float phi = -0.5f * kPi + kPi * (static_cast<float>(ir) / static_cast<float>(kLat));
-      const float cp = std::cos(phi), sp = std::sin(phi);
-      for (int is = 0; is < kLonUse; ++is) {
-        const float th = hemisect_cutaway
-            ? (kPi * static_cast<float>(is) / static_cast<float>(kLonUse - 1))
-            : (2.0f * kPi * static_cast<float>(is) / static_cast<float>(kLonFull));
-        const float ux = cp * std::cos(th), uy = cp * std::sin(th), uz = sp;
-        // Subtle posterior mediastinal indentation along -t_ant (theta ~ pi)
-        const float med_ind = std::pow(std::max(0.0f, -std::cos(th)), 3.0f) * cp * 0.07f;
-        pts.push_back(testis_ctr + ex * (ux * (1.0f - med_ind)) + ey * uy + ez * uz);
-        ao_t.push_back(static_cast<uint8_t>(std::clamp(234.0f - 28.0f * med_ind * 10.0f, 195.0f, 242.0f)));
-      }
-    }
-    const int segs = hemisect_cutaway ? (kLonUse - 1) : kLonFull;
-    for (int ir = 0; ir < kLat; ++ir) {
-      const uint32_t rA = static_cast<uint32_t>(ir * kLonUse);
-      const uint32_t rB = static_cast<uint32_t>((ir + 1) * kLonUse);
-      for (int is = 0; is < segs; ++is) {
-        const uint32_t s0 = static_cast<uint32_t>(is);
-        const uint32_t s1 = static_cast<uint32_t>(hemisect_cutaway ? (is + 1) : ((is + 1) % kLonFull));
-        tris.push_back(rA + s0); tris.push_back(rA + s1); tris.push_back(rB + s1);
-        tris.push_back(rA + s0); tris.push_back(rB + s1); tris.push_back(rB + s0);
-      }
-    }
-    const size_t nv = pts.size();
-    append_submesh(mesh, pts, tris,
-                   std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveGonad)), ao_t, j_pelv);
+    if (!hemisect_cutaway) {
+      const int n_int = kLat - 1;
+      const size_t nv = static_cast<size_t>(n_int * kLonFull + 2);
+      std::vector<V3> pts(nv);
+      std::vector<uint8_t> ao_t(nv, 234u);
+      const uint32_t p_south = 0u;
+      const uint32_t p_north = static_cast<uint32_t>(nv - 1u);
+      pts[p_south] = testis_ctr - ez;
+      pts[p_north] = testis_ctr + ez;
 
-    // Surgical Hemisected Testicular Histology Cut Face:
-    //   0.8 mm Pearly Tunica Albuginea -> Warm Amber-Salmon Seminiferous Lobules (`178`) ->
-    //   Posterior Wedge-Shaped Mediastinum Testis (`173`) & Rete Testis (`179`) + 14 Radiating Fibrous Septula!
-    if (hemisect_cutaway) {
+      for (size_t ri = 0u; ri < static_cast<size_t>(n_int); ++ri) {
+        const int ir = static_cast<int>(ri) + 1;
+        const float phi = -0.5f * kPi + kPi * (static_cast<float>(ir) / static_cast<float>(kLat));
+        const float cp = std::cos(phi), sp = std::sin(phi);
+        const size_t row_off = 1u + ri * static_cast<size_t>(kLonFull);
+        for (int is = 0; is < kLonFull; ++is) {
+          const float th = (2.0f * kPi * static_cast<float>(is)) / static_cast<float>(kLonFull);
+          const float ux = cp * std::cos(th), uy = cp * std::sin(th), uz = sp;
+          const float med_ind = std::pow(std::max(0.0f, -std::cos(th)), 3.0f) * cp * 0.07f;
+          pts[row_off + static_cast<size_t>(is)] = testis_ctr + ex * (ux * (1.0f - med_ind)) + ey * uy + ez * uz;
+          ao_t[row_off + static_cast<size_t>(is)] =
+              static_cast<uint8_t>(std::clamp(234.0f - 28.0f * med_ind * 10.0f, 195.0f, 242.0f));
+        }
+      }
+
+      std::vector<uint32_t> tris;
+      tris.reserve(static_cast<size_t>((n_int - 1) * kLonFull * 6 + kLonFull * 6));
+      const uint32_t r0 = 1u;
+      for (int is = 0; is < kLonFull; ++is) {
+        const uint32_t sn = static_cast<uint32_t>((is + 1) % kLonFull);
+        tris.push_back(p_south); tris.push_back(r0 + sn); tris.push_back(r0 + static_cast<uint32_t>(is));
+      }
+      for (int ir = 0; ir + 1 < n_int; ++ir) {
+        const uint32_t rA = 1u + static_cast<uint32_t>(ir * kLonFull);
+        const uint32_t rB = 1u + static_cast<uint32_t>((ir + 1) * kLonFull);
+        for (int is = 0; is < kLonFull; ++is) {
+          const uint32_t sn = static_cast<uint32_t>((is + 1) % kLonFull);
+          tris.push_back(rA + static_cast<uint32_t>(is)); tris.push_back(rA + sn); tris.push_back(rB + sn);
+          tris.push_back(rA + static_cast<uint32_t>(is)); tris.push_back(rB + sn); tris.push_back(rB + static_cast<uint32_t>(is));
+        }
+      }
+      const uint32_t r_last = 1u + static_cast<uint32_t>((n_int - 1) * kLonFull);
+      for (int is = 0; is < kLonFull; ++is) {
+        const uint32_t sn = static_cast<uint32_t>((is + 1) % kLonFull);
+        tris.push_back(p_north); tris.push_back(r_last + static_cast<uint32_t>(is)); tris.push_back(r_last + sn);
+      }
+      append_submesh(mesh, pts, tris,
+                     std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveGonad)), ao_t, j_pelv);
+    } else {
+      const size_t nv = static_cast<size_t>((kLat + 1) * kLonUse);
+      std::vector<V3> pts(nv);
+      std::vector<uint8_t> ao_t(nv, 234u);
+      std::vector<uint32_t> tris;
+      tris.reserve(static_cast<size_t>(kLat * (kLonUse - 1) * 6));
+
+      for (size_t ri = 0u; ri <= static_cast<size_t>(kLat); ++ri) {
+        const float v = static_cast<float>(ri) / static_cast<float>(kLat);
+        // Slight pole clamp keeps cutaway meridian endpoints non-degenerate.
+        const float phi = -0.494f * kPi + 0.988f * kPi * v;
+        const float cp = std::cos(phi), sp = std::sin(phi);
+        const size_t row_off = ri * static_cast<size_t>(kLonUse);
+        for (int is = 0; is < kLonUse; ++is) {
+          const float th = kPi * static_cast<float>(is) / static_cast<float>(kLonUse - 1);
+          const float ux = cp * std::cos(th), uy = cp * std::sin(th), uz = sp;
+          const float med_ind = std::pow(std::max(0.0f, -std::cos(th)), 3.0f) * cp * 0.07f;
+          pts[row_off + static_cast<size_t>(is)] = testis_ctr + ex * (ux * (1.0f - med_ind)) + ey * uy + ez * uz;
+          ao_t[row_off + static_cast<size_t>(is)] =
+              static_cast<uint8_t>(std::clamp(234.0f - 28.0f * med_ind * 10.0f, 195.0f, 242.0f));
+        }
+      }
+
+      const int segs = kLonUse - 1;
+      for (int ir = 0; ir < kLat; ++ir) {
+        const uint32_t rA = static_cast<uint32_t>(ir * kLonUse);
+        const uint32_t rB = static_cast<uint32_t>((ir + 1) * kLonUse);
+        for (int is = 0; is < segs; ++is) {
+          const uint32_t s0 = static_cast<uint32_t>(is);
+          const uint32_t s1 = static_cast<uint32_t>(is + 1);
+          tris.push_back(rA + s0); tris.push_back(rA + s1); tris.push_back(rB + s1);
+          tris.push_back(rA + s0); tris.push_back(rB + s1); tris.push_back(rB + s0);
+        }
+      }
+      append_submesh(mesh, pts, tris,
+                     std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveGonad)), ao_t, j_pelv);
+
+      // Surgical Hemisected Testicular Histology Cut Face:
       constexpr int kTCols = 6;
       std::vector<V3> cp;
       std::vector<uint8_t> cm, ca;
@@ -690,7 +1057,6 @@ CaudaExit append_testis_epididymis_cord(
         const float v = static_cast<float>(ir) / static_cast<float>(kLat);
         const V3 p_ant = pts[static_cast<size_t>(ir * kLonUse)];
         const V3 p_post = pts[static_cast<size_t>(ir * kLonUse + (kLonUse - 1))];
-        // Align Mediastinum/Rete Testis strip cleanly to exact root span of the 12 Septula (ZERO hanging white rectangle!)
         const float med_env = smoothstep01((v - 0.36f) / 0.06f) * smoothstep01((0.76f - v) / 0.06f);
         const bool in_med = (med_env > 0.35f);
         const float fr_row[kTCols] = {0.0f, 0.07f, 0.42f, 0.78f, 0.93f - 0.07f * med_env, 1.0f};
@@ -714,8 +1080,7 @@ CaudaExit append_testis_epididymis_cord(
       }
       append_submesh(mesh, cp, ct, cm, ca, j_pelv);
 
-      // 12 Radiating Fibrous Septula Testis fanning gracefully in genuine CONICAL lobule wedges from the
-      // compact posterior-superior Mediastinum Testis (`-0.20..+0.44*ez`, neither a pinpoint nor parallel slats!)
+      // 12 Radiating Fibrous Septula Testis fanning gracefully in genuine CONICAL lobule wedges
       const V3 face_out = norm3(ey) * -0.00020f;
       constexpr int kSepta = 12;
       std::array<V3, kSepta> s_root{}, s_rim{};
@@ -746,32 +1111,35 @@ CaudaExit append_testis_epididymis_cord(
         append_round_tube(mesh, rp, rr, 6, BoneMaterialKind::ReproductiveFollicleFluid, 234u, j_pelv);
       }
 
-      // 22 Densely-Packed Irregular Organic Convoluted Seminiferous Tubules (2 nested meandering strands
-      // per conical lobule wedge -> authentic microscopic histology, ZERO mechanical resistor zigzags!)
-      for (int s = 0; s < kSepta - 1; ++s) {
+      // 22 Convoluted Seminiferous Tubules built in parallel into deterministic per-strand slots (1T == 8T bit-exact).
+      constexpr size_t kTubuleSlots = static_cast<size_t>((kSepta - 1) * 2);
+      std::vector<ProceduralBoneMesh> tub_slots(kTubuleSlots);
+      bs::parallel_for(0u, kTubuleSlots, [&](size_t slot_idx) {
+        const int s = static_cast<int>(slot_idx / 2u);
+        const int strand = static_cast<int>(slot_idx % 2u);
         const V3 r0 = s_root[static_cast<size_t>(s)], r1 = s_root[static_cast<size_t>(s + 1)];
         const V3 t0 = s_rim[static_cast<size_t>(s)],  t1 = s_rim[static_cast<size_t>(s + 1)];
-        for (int strand = 0; strand < 2; ++strand) {
-          constexpr int kLoops = 24;
-          std::vector<V3> st_ctrl(kLoops);
-          const float ph_s = static_cast<float>(s) * 1.37f + static_cast<float>(strand) * 2.41f;
-          for (int k = 0; k < kLoops; ++k) {
-            const float f01 = static_cast<float>(k) / static_cast<float>(kLoops - 1);
-            // Organic non-uniform axial meander along lobule depth
-            const float tk = std::clamp(0.08f + f01 * 0.85f + 0.022f * std::sin(f01 * 17.0f + ph_s), 0.06f, 0.94f);
-            const V3 p_lo = lerp3(r0, t0, tk);
-            const V3 p_hi = lerp3(r1, t1, tk);
-            const float base_lo = (strand == 0) ? 0.16f : 0.44f;
-            const float base_hi = (strand == 0) ? 0.56f : 0.84f;
-            const float osc = 0.5f + 0.5f * std::sin(static_cast<float>(k) * 2.85f + ph_s + 0.45f * std::cos(static_cast<float>(k) * 1.1f));
-            const float frac = base_lo + (base_hi - base_lo) * osc;
-            st_ctrl[static_cast<size_t>(k)] = lerp3(p_lo, p_hi, frac) + face_out * (1.02f + 0.08f * static_cast<float>(strand));
-          }
-          const std::vector<V3> st_p = resample_catmull_rom(st_ctrl, 68);
-          std::vector<float> st_r(68, (strand == 0 ? 0.000175f : 0.000160f) * h_scale);
-          append_round_tube(mesh, st_p, st_r, 6, BoneMaterialKind::ReproductiveGlandularStroma,
-                            static_cast<uint8_t>(strand == 0 ? 232u : 220u), j_pelv);
+        constexpr int kLoops = 24;
+        std::vector<V3> st_ctrl(kLoops);
+        const float ph_s = static_cast<float>(s) * 1.37f + static_cast<float>(strand) * 2.41f;
+        for (int k = 0; k < kLoops; ++k) {
+          const float f01 = static_cast<float>(k) / static_cast<float>(kLoops - 1);
+          const float tk = std::clamp(0.08f + f01 * 0.85f + 0.022f * std::sin(f01 * 17.0f + ph_s), 0.06f, 0.94f);
+          const V3 p_lo = lerp3(r0, t0, tk);
+          const V3 p_hi = lerp3(r1, t1, tk);
+          const float base_lo = (strand == 0) ? 0.16f : 0.44f;
+          const float base_hi = (strand == 0) ? 0.56f : 0.84f;
+          const float osc = 0.5f + 0.5f * std::sin(static_cast<float>(k) * 2.85f + ph_s + 0.45f * std::cos(static_cast<float>(k) * 1.1f));
+          const float frac = base_lo + (base_hi - base_lo) * osc;
+          st_ctrl[static_cast<size_t>(k)] = lerp3(p_lo, p_hi, frac) + face_out * (1.02f + 0.08f * static_cast<float>(strand));
         }
+        const std::vector<V3> st_p = resample_catmull_rom(st_ctrl, 68);
+        std::vector<float> st_r(68, (strand == 0 ? 0.000175f : 0.000160f) * h_scale);
+        append_round_tube(tub_slots[slot_idx], st_p, st_r, 6, BoneMaterialKind::ReproductiveGlandularStroma,
+                          static_cast<uint8_t>(strand == 0 ? 232u : 220u), j_pelv);
+      }, 1u);
+      for (size_t slot_idx = 0u; slot_idx < kTubuleSlots; ++slot_idx) {
+        merge_mesh_local(mesh, tub_slots[slot_idx]);
       }
 
       // 8 delicate Ductuli Efferentes (`0.34 mm`) entering strictly INSIDE inferior concave hilum of Caput Epididymidis!
@@ -847,27 +1215,31 @@ CaudaExit append_testis_epididymis_cord(
 
     const std::array<float, 7> v_twist = {{0.85f, -0.65f, 1.25f, -1.05f, 0.55f, -0.80f, 1.45f}};
     const std::array<float, 7> v_freq  = {{3.2f, 4.1f, 2.8f, 3.7f, 4.5f, 3.0f, 3.9f}};
-    for (int pv = 0; pv < 7; ++pv) {
+    std::array<ProceduralBoneMesh, 7> vein_slots{};
+    bs::parallel_for(0u, 7u, [&](size_t pv) {
       const float ph0 = (2.0f * kPi * static_cast<float>(pv)) / 7.0f + 0.31f * static_cast<float>(pv);
       std::vector<V3> vp(36);
       std::vector<float> vr(36);
       for (int k = 0; k < 36; ++k) {
         const float t = static_cast<float>(k) / 35.0f;
         const float root_in = smoothstep01(t / 0.16f);
-        const float ang = ph0 + t * kPi * v_twist[static_cast<size_t>(pv)] +
-                          0.45f * std::sin(t * kPi * v_freq[static_cast<size_t>(pv)] + ph0);
+        const float ang = ph0 + t * kPi * v_twist[pv] +
+                          0.45f * std::sin(t * kPi * v_freq[pv] + ph0);
         const float spread = ((0.0004f + 0.0024f * root_in) * (1.0f - 0.52f * t)) * h_scale;
         vp[static_cast<size_t>(k)] = cord_sp[static_cast<size_t>(k)] +
                                      (cord_u * std::cos(ang) + cord_v * std::sin(ang)) * spread;
         vr[static_cast<size_t>(k)] = (0.00024f + (0.00042f + 0.00020f * (1.0f - 0.4f * t)) * root_in) * h_scale;
       }
-      append_round_tube(mesh, vp, vr, 7, BoneMaterialKind::SystemicVein, 222u, j_pelv);
+      append_round_tube(vein_slots[pv], vp, vr, 7, BoneMaterialKind::SystemicVein, 222u, j_pelv);
+    }, 1u);
+    for (size_t pv = 0u; pv < 7u; ++pv) {
+      merge_mesh_local(mesh, vein_slots[pv]);
     }
     // Return exact terminal point + C1 tangent so Vas Deferens continues seamlessly with 0.000 mm step!
     return CaudaExit{epi_p.back(), norm3(epi_p.back() - epi_p[static_cast<size_t>(kEpiN - 3)])};
   }
 }
 
-#endif  // BS_EDITION_FULL
+#endif  // defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
 
 }  // namespace bs::anatomy::repro_detail

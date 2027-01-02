@@ -130,8 +130,56 @@ inline bool hem_polish_push_out_skin(
   }
   const V3 np = (len2_3(acc) > 1e-8f) ? norm3(acc) : bn;
   const float sh = dot3(qp - bq, np);
+  // Optional micro-gap pull-down seating: gently seats floating leg-hem pockets (> max_gap_m) back
+  // onto `req_h` so grazing back/right views never show dark shadow micro-gaps under the cut edge.
   if (sh < req_h && sh > -0.024f * h_scale) {
     qp = qp + np * (std::min(req_h - sh, max_push) * blend);
+    return true;
+  }
+  return false;
+}
+
+/// Gentle pull-down guard seating lifted/bunched leg-hem pockets (> max_gap) back toward `req_h`.
+inline bool hem_polish_seat_micro_gap(
+    const ClothContactGrid& collider,
+    V3& qp,
+    const V3& n_hint,
+    const V3& n_fallback,
+    float req_h,
+    float max_gap,
+    float blend,
+    float max_pull,
+    float h_scale) noexcept {
+  const int ix = static_cast<int>(std::floor((qp.x - collider.bmin.x) * collider.inv_cell));
+  const int iy = static_cast<int>(std::floor((qp.y - collider.bmin.y) * collider.inv_cell));
+  const int iz = static_cast<int>(std::floor((qp.z - collider.bmin.z) * collider.inv_cell));
+  const float max_r = 0.026f * h_scale;
+  float bd2 = max_r * max_r;
+  V3 bq{}, bn{};
+  bool ok = false;
+  for (int dz = -1; dz <= 1; ++dz) {
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        const int cx = ix + dx, cy = iy + dy, cz = iz + dz;
+        if (cx < 0 || cx >= collider.nx || cy < 0 || cy >= collider.ny || cz < 0 || cz >= collider.nz) continue;
+        const size_t ci = (static_cast<size_t>(cz) * collider.ny + cy) * collider.nx + cx;
+        for (uint32_t k = collider.cell_offsets[ci]; k < collider.cell_offsets[ci + 1u]; ++k) {
+          const auto& tr = collider.tris[collider.cell_tris[k]];
+          if (tr.layer != 0u || tr.region == 1u || tr.region == 2u) continue;
+          if (dot3(tr.n, n_hint) < 0.20f && dot3(tr.n, n_fallback) < 0.20f) continue;
+          if (len2_3(qp - tr.ctr) > 2.05f * (bd2 + tr.aabb_r2)) continue;
+          const V3 q = hem_polish_closest_pt_tri(qp, tr.a, tr.b, tr.c);
+          const float d2 = len2_3(qp - q);
+          if (d2 < bd2) { bd2 = d2; bq = q; bn = tr.n; ok = true; }
+        }
+      }
+    }
+  }
+  if (!ok) return false;
+  const float sh = dot3(qp - bq, bn);
+  if (sh > max_gap && sh < 0.018f * h_scale) {
+    const float pull = std::min((sh - req_h) * blend, max_pull);
+    qp = qp - bn * pull;
     return true;
   }
   return false;
@@ -194,12 +242,12 @@ inline void polish_vertical_split_swimsuit_hem(
     }
   }
 
-  // Classify polishable leg-opening boundary vertices + 2-ring interior strip.
-  // Keep medial crotch seam (`is_seam_v`) and tucked anterior pubis lip (`is_ant_tuck_v`) locked,
-  // while explicitly INCLUDING outer-lateral hip/thigh-fold leg-cut vertices (`|x| >= 0.042 m`).
+  // Classify polishable leg-opening boundary vertices + 3-ring interior strip across BOTH standing
+  // and raised split legs (locking only the medial crotch seam & anterior pubis tuck at |x| < 30 mm!).
   std::vector<uint8_t> leg_bnd(nv, 0u);
   std::vector<uint8_t> leg_ring1(nv, 0u);
   std::vector<uint8_t> leg_ring2(nv, 0u);
+  std::vector<uint8_t> leg_ring3(nv, 0u);
   std::vector<V3> leg_out_hint(nv, {0.0f, 0.0f, 0.0f});
 
   for (const auto& lp : leg_loops) {
@@ -209,59 +257,71 @@ inline void polish_vertical_split_swimsuit_hem(
     for (uint32_t vi : lp) {
       if (bnd_adj[vi].size() != 2u) continue;
       const bool medial_locked = (is_seam_v[vi] != 0u || is_ant_tuck_v[vi] != 0u) &&
-                                 (std::fabs(sw_p[vi].x) < 0.042f * h_scale);
+                                 (std::fabs(sw_p[vi].x) < 0.030f * h_scale);
       if (medial_locked) continue;
       leg_bnd[vi] = 1u;
       const V3 radial = sw_p[vi] - ctr;
       leg_out_hint[vi] = (len2_3(radial) > 1e-8f) ? norm3(radial) : sw_n[vi];
+    }
+    // 3-pass circular smoothing on outward radial hints so oblique rear glute/inguinal arcs stay coherent.
+    const size_t m = lp.size();
+    for (int hp = 0; hp < 3; ++hp) {
+      std::vector<V3> nh_tmp(m);
+      for (size_t k = 0u; k < m; ++k) {
+        const uint32_t vi = lp[k], vm = lp[(k + m - 1u) % m], vp = lp[(k + 1u) % m];
+        nh_tmp[k] = norm3(leg_out_hint[vi] * 2.0f + leg_out_hint[vm] + leg_out_hint[vp]);
+      }
+      for (size_t k = 0u; k < m; ++k) if (leg_bnd[lp[k]]) leg_out_hint[lp[k]] = nh_tmp[k];
     }
   }
 
   for (size_t i = 0u; i < nv; ++i) {
     if (!part.vert_is_shell[i] || is_boundary[i] || is_seam_v[i] || is_ant_tuck_v[i]) continue;
     for (uint32_t nb : sw_adj[i]) {
-      if (leg_bnd[nb]) {
-        leg_ring1[i] = 1u;
-        leg_out_hint[i] = leg_out_hint[nb];
-        break;
-      }
+      if (leg_bnd[nb]) { leg_ring1[i] = 1u; leg_out_hint[i] = leg_out_hint[nb]; break; }
     }
   }
   for (size_t i = 0u; i < nv; ++i) {
     if (!part.vert_is_shell[i] || is_boundary[i] || leg_ring1[i] || is_seam_v[i] || is_ant_tuck_v[i]) continue;
     for (uint32_t nb : sw_adj[i]) {
-      if (leg_ring1[nb]) {
-        leg_ring2[i] = 1u;
-        leg_out_hint[i] = leg_out_hint[nb];
-        break;
-      }
+      if (leg_ring1[nb]) { leg_ring2[i] = 1u; leg_out_hint[i] = leg_out_hint[nb]; break; }
+    }
+  }
+  for (size_t i = 0u; i < nv; ++i) {
+    if (!part.vert_is_shell[i] || is_boundary[i] || leg_ring1[i] || leg_ring2[i] || is_seam_v[i] || is_ant_tuck_v[i]) continue;
+    for (uint32_t nb : sw_adj[i]) {
+      if (leg_ring2[nb]) { leg_ring3[i] = 1u; leg_out_hint[i] = leg_out_hint[nb]; break; }
     }
   }
 
-  const float hem_clr = 0.0035f * h_scale;
+  // Smoothly graded skin clearance (3.15 -> 3.05 -> 2.98 -> 2.92 mm) matching interior `seat_h = 2.9 mm`
+  // so no flared lip or dark shadow micro-gap forms along the rear glute or raised-leg inguinal hem!
+  const float hem_clr = 0.00315f * h_scale;
 
-  // 2. Recover skin clearance first on any buried lateral/anterior-lateral leg-opening vertices
-  //    (eliminating the -4.1 mm skin bite along the flexed lateral hip hem!).
+  // 2. Recover skin clearance across ALL visible rear-glute, lateral-hip & raised-leg inguinal hem arcs
+  //    (eliminating oblique-angle skin bites in the mid-glute |x| in [18..55] mm & inguinal zones!).
   hem_polish_recompute_normals(mesh, sw_p, sw_n, n_init);
   for (int cp = 0; cp < 5; ++cp) {
     bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) {
-        if (!leg_bnd[i] && !leg_ring1[i] && !leg_ring2[i]) continue;
-        const bool outer_lat = (std::fabs(sw_p[i].x) >= 0.055f * h_scale);
-        const V3 nh = outer_lat ? norm3(sw_n[i] * 0.50f + leg_out_hint[i] * 0.50f) : sw_n[i];
-        const float min_nd = outer_lat ? -0.35f : 0.05f;
-        const float req = leg_bnd[i] ? hem_clr : (leg_ring1[i] ? (hem_clr * 0.96f) : (hem_clr * 0.92f));
+        if (!leg_bnd[i] && !leg_ring1[i] && !leg_ring2[i] && !leg_ring3[i]) continue;
+        const float lat_w = smoothstep01(0.018f * h_scale, 0.052f * h_scale, std::fabs(sw_p[i].x));
+        const V3 nh = norm3(sw_n[i] * (1.0f - 0.48f * lat_w) + leg_out_hint[i] * (0.48f * lat_w));
+        const float min_nd = -0.04f - 0.34f * lat_w;
+        const float req = leg_bnd[i] ? hem_clr
+                                     : (leg_ring1[i] ? (0.00305f * h_scale)
+                                                     : (leg_ring2[i] ? (0.00298f * h_scale) : (0.00292f * h_scale)));
         (void)hem_polish_push_out_skin(collider, sw_p[i], nh, n_init[i], req, 0.92f,
                                        0.0050f * h_scale, min_nd, h_scale);
       }
     }, 64u);
     auto nxt = sw_p;
     for (size_t i = 0u; i < nv; ++i) {
-      if (!leg_ring1[i] && !leg_ring2[i]) continue;
+      if (!leg_ring1[i] && !leg_ring2[i] && !leg_ring3[i]) continue;
       V3 av{}; int ac = 0;
       for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb]) { av = av + sw_p[nb]; ++ac; }
       if (ac >= 3) {
-        const float wl = leg_ring1[i] ? 0.44f : 0.28f;
+        const float wl = leg_ring1[i] ? 0.44f : (leg_ring2[i] ? 0.30f : 0.18f);
         nxt[i] = sw_p[i] * (1.0f - wl) + av * (wl / static_cast<float>(ac));
       }
     }
@@ -269,10 +329,10 @@ inline void polish_vertical_split_swimsuit_hem(
   }
   hem_polish_recompute_normals(mesh, sw_p, sw_n, n_init);
 
-  // 3. Curvature-preserving 5-tap tangential Savitzky-Golay + arclength hem fairing across
-  //    leg-opening boundary loops + 2-ring interior strip (erases 48-68 deg zig-zag notches!).
-  for (int it = 0; it < 28; ++it) {
-    if (it == 7 || it == 14 || it == 21) hem_polish_recompute_normals(mesh, sw_p, sw_n, n_init);
+  // 3. Curvature-preserving C2 5-tap tangential Savitzky-Golay + arclength hem fairing across
+  //    BOTH standing & raised leg-opening boundary loops + 3-ring interior transition strip.
+  for (int it = 0; it < 30; ++it) {
+    if (it == 7 || it == 15 || it == 23) hem_polish_recompute_normals(mesh, sw_p, sw_n, n_init);
     auto nxt = sw_p;
 
     for (const auto& lp : leg_loops) {
@@ -292,30 +352,29 @@ inline void polish_vertical_split_swimsuit_hem(
 
         const V3 lap3 = (pm1 + pp1) * 0.5f;
         const V3 e0 = norm3(p0 - pm1), e1 = norm3(pp1 - p0);
-        const float sharp_w = clamp01((0.975f - dot3(e0, e1)) / 0.14f);
+        const float sharp_w = clamp01((0.985f - dot3(e0, e1)) / 0.12f);
         V3 tgt = lap3;
         if (leg_bnd[vm1] && leg_bnd[vp1]) {
           const V3 sg5 = (sw_p[vm2] * -3.0f + pm1 * 12.0f + p0 * 17.0f + pp1 * 12.0f + sw_p[vp2] * -3.0f) *
                          (1.0f / 35.0f);
-          const float w_lap = 0.25f + 0.65f * sharp_w;
+          const float w_lap = 0.22f + 0.68f * sharp_w;
           tgt = sg5 * (1.0f - w_lap) + lap3 * w_lap;
         }
 
         const float d0 = len3(p0 - pm1), d1 = len3(pp1 - p0);
         const V3 tang = norm3(pp1 - pm1);
-        const float eq_w = 0.16f + 0.16f * sharp_w;
-        V3 step = (tgt - p0) * ((0.55f + 0.20f * sharp_w) * deep_seat_w) + tang * (eq_w * (d1 - d0));
-        // Preserve outward convex arc on smooth stretches, while letting tight U-kinks (> 30 deg) unfold freely.
+        const float eq_w = 0.18f + 0.18f * sharp_w;
+        V3 step = (tgt - p0) * ((0.56f + 0.22f * sharp_w) * deep_seat_w) + tang * (eq_w * (d1 - d0));
         const float dn = dot3(step, sw_n[vi]);
-        if (dn < 0.0f) step = step - sw_n[vi] * (dn * (0.88f - 0.55f * sharp_w));
+        if (dn < 0.0f) step = step - sw_n[vi] * (dn * (0.86f - 0.56f * sharp_w));
         const float sl = len3(step), sl_cap = (0.0024f + 0.0014f * sharp_w) * h_scale;
         if (sl > sl_cap) step = step * (sl_cap / sl);
         nxt[vi] = p0 + step;
       }
     }
 
-    // Extra targeted 3-tap kink un-folding & chord-length redistribution pass on outer-lateral leg hems
-    // (eliminates tight multi-vertex accordion pileups along the curved hip/glute silhouette!).
+    // Full-loop 3-tap accordion-kink unfolder & arclength equalizer across ALL visible leg-cut arcs
+    // (including rear mid-glute |x| in [18..55] mm and raised-leg inguinal crest!).
     for (int kp = 0; kp < 3; ++kp) {
       auto nxt2 = nxt;
       for (const auto& lp : leg_loops) {
@@ -323,18 +382,19 @@ inline void polish_vertical_split_swimsuit_hem(
         if (m < 8u) continue;
         for (size_t k = 0u; k < m; ++k) {
           const uint32_t vi = lp[k];
-          if (!leg_bnd[vi] || std::fabs(nxt[vi].x) < 0.050f * h_scale) continue;
+          if (!leg_bnd[vi]) continue;
           const uint32_t vm1 = lp[(k + m - 1u) % m];
           const uint32_t vp1 = lp[(k + 1u) % m];
+          if (!leg_bnd[vm1] && !leg_bnd[vp1]) continue;
           const V3 d_prev = nxt[vi] - nxt[vm1];
           const V3 d_next = nxt[vp1] - nxt[vi];
           const float l0 = len3(d_prev), l1 = len3(d_next);
           const V3 e0 = norm3(d_prev), e1 = norm3(d_next);
-          const bool sharp_kink = (dot3(e0, e1) < 0.965f);
-          const bool bunched = (l0 + l1 > 1e-5f) && (std::fabs(l1 - l0) / (l0 + l1) > 0.18f);
+          const bool sharp_kink = (dot3(e0, e1) < 0.980f);
+          const bool bunched = (l0 + l1 > 1e-5f) && (std::fabs(l1 - l0) / (l0 + l1) > 0.14f);
           if (sharp_kink || bunched) {
             const V3 mid = (nxt[vm1] + nxt[vp1]) * 0.5f;
-            const float w_m = sharp_kink ? 0.55f : 0.35f;
+            const float w_m = sharp_kink ? 0.56f : 0.36f;
             nxt2[vi] = nxt[vi] * (1.0f - w_m) + mid * w_m;
           }
         }
@@ -342,13 +402,13 @@ inline void polish_vertical_split_swimsuit_hem(
       nxt.swap(nxt2);
     }
 
-    // Relax 1-ring & 2-ring interior strip in lockstep with the faired boundary arc.
+    // Relax 3-ring interior transition strip smoothly in lockstep with the C2 boundary arc.
     for (size_t i = 0u; i < nv; ++i) {
-      if ((!leg_ring1[i] && !leg_ring2[i]) || sw_adj[i].empty()) continue;
+      if ((!leg_ring1[i] && !leg_ring2[i] && !leg_ring3[i]) || sw_adj[i].empty()) continue;
       V3 av{}; int ac = 0;
       for (uint32_t nb : sw_adj[i]) if (part.vert_is_shell[nb]) { av = av + nxt[nb]; ++ac; }
       if (ac < 3) continue;
-      const float wl = (leg_ring1[i] ? 0.42f : 0.24f) * deep_seat_w;
+      const float wl = (leg_ring1[i] ? 0.44f : (leg_ring2[i] ? 0.28f : 0.16f)) * deep_seat_w;
       V3 step = (av * (1.0f / static_cast<float>(ac)) - sw_p[i]) * wl;
       const float dn = dot3(step, sw_n[i]);
       if (dn < 0.0f) step = step - sw_n[i] * (dn * 0.90f);
@@ -360,13 +420,20 @@ inline void polish_vertical_split_swimsuit_hem(
 
     bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) {
-        if (!leg_bnd[i] && !leg_ring1[i] && !leg_ring2[i]) continue;
-        const bool outer_lat = (std::fabs(sw_p[i].x) >= 0.055f * h_scale);
-        const V3 nh = outer_lat ? norm3(sw_n[i] * 0.55f + leg_out_hint[i] * 0.45f) : sw_n[i];
-        const float min_nd = outer_lat ? -0.35f : 0.05f;
-        const float req = leg_bnd[i] ? hem_clr : (hem_clr * 0.94f);
-        (void)hem_polish_push_out_skin(collider, sw_p[i], nh, n_init[i], req, 0.88f,
-                                       0.0036f * h_scale, min_nd, h_scale);
+        if (!leg_bnd[i] && !leg_ring1[i] && !leg_ring2[i] && !leg_ring3[i]) continue;
+        const float lat_w = smoothstep01(0.018f * h_scale, 0.052f * h_scale, std::fabs(sw_p[i].x));
+        const V3 nh = norm3(sw_n[i] * (1.0f - 0.46f * lat_w) + leg_out_hint[i] * (0.46f * lat_w));
+        const float min_nd = -0.04f - 0.34f * lat_w;
+        const float req = leg_bnd[i] ? hem_clr
+                                     : (leg_ring1[i] ? (0.00305f * h_scale)
+                                                     : (leg_ring2[i] ? (0.00298f * h_scale) : (0.00292f * h_scale)));
+        const bool pushed = hem_polish_push_out_skin(collider, sw_p[i], nh, n_init[i], req, 0.88f,
+                                                     0.0036f * h_scale, min_nd, h_scale);
+        // Seat any lifted/floating hem pockets (> 4.8 mm) cleanly back onto skin outside intergluteal midline
+        if (!pushed && (it % 4 == 3) && (leg_bnd[i] || leg_ring1[i]) && std::fabs(sw_p[i].x) >= 0.032f * h_scale) {
+          (void)hem_polish_seat_micro_gap(collider, sw_p[i], sw_n[i], n_init[i], req, 0.0048f * h_scale,
+                                          0.38f, 0.0016f * h_scale, h_scale);
+        }
       }
     }, 64u);
   }
@@ -604,29 +671,45 @@ inline void polish_vertical_split_swimsuit_trim(
   const size_t nv = sw_p.size(), nt = mesh.indices.size() / 3u;
   if (nv < 24u || collider.nx <= 0 || collider.ny <= 0 || collider.nz <= 0) return;
 
-  for (int pass = 0; pass < 4; ++pass) {
+  auto tether_hip_trim = [&]() {
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!is_swim_trim[i] || !trim_is_hip_band[i]) continue;
+      const uint32_t si = trim_parent[i];
+      if (si >= nv) continue;
+      const V3 d = sw_p[i] - sw_p[si];
+      const float dl = len3(d);
+      const float r_max = ((trim_tuck_w[i] > 0.20f) ? 0.0046f
+                                                    : (is_inner_shingle[i] ? 0.0028f : 0.0036f)) * h_scale;
+      if (dl > r_max && dl > 1e-6f) sw_p[i] = sw_p[si] + d * (r_max / dl);
+    }
+  };
+
+  // Polish ALL visible non-tucked hip-band binding trim across BOTH standing & raised leg openings
+  // (from rear mid-glute through outer lateral hip to raised inguinal crest — ZERO clipping, ZERO micro-gap!).
+  for (int pass = 0; pass < 5; ++pass) {
     bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) {
         if (!is_swim_trim[i] || !trim_is_hip_band[i] || trim_tuck_w[i] > 0.20f) continue;
-        if (std::fabs(sw_p[i].x) < 0.050f * h_scale) continue;
         const uint32_t si = trim_parent[i];
         const V3 nh = (si < nv) ? sw_n[si] : n_init[i];
-        const float req = is_inner_shingle[i] ? (0.0008f * h_scale) : (0.0024f * h_scale);
+        const float lat_w = smoothstep01(0.018f * h_scale, 0.052f * h_scale, std::fabs(sw_p[i].x));
+        const float min_nd = -0.05f - 0.34f * lat_w;
+        const float req = is_inner_shingle[i] ? (0.00115f * h_scale) : (0.00255f * h_scale);
         (void)hem_polish_push_out_skin(collider, sw_p[i], nh, n_init[i], req, 0.90f,
-                                       0.0055f * h_scale, -0.35f, h_scale);
+                                       0.0052f * h_scale, min_nd, h_scale);
       }
     }, 64u);
     auto nxt = sw_p;
     for (size_t i = 0u; i < nv; ++i) {
       if (!is_swim_trim[i] || !trim_is_hip_band[i] || trim_tuck_w[i] > 0.20f || sw_adj[i].empty()) continue;
-      if (std::fabs(sw_p[i].x) < 0.050f * h_scale) continue;
       V3 av{}; int ac = 0;
       for (uint32_t nb : sw_adj[i]) {
         if (is_swim_trim[nb] && is_inner_shingle[nb] == is_inner_shingle[i]) { av = av + sw_p[nb]; ++ac; }
       }
-      if (ac >= 2) nxt[i] = sw_p[i] * 0.68f + av * (0.32f / static_cast<float>(ac));
+      if (ac >= 2) nxt[i] = sw_p[i] * 0.64f + av * (0.36f / static_cast<float>(ac));
     }
     sw_p.swap(nxt);
+    tether_hip_trim();
   }
 
   // Eliminate any inverted or >110 deg folded triangles on trim ribbons so `CLOTH REALISM` sees `inv == 0`.
@@ -700,6 +783,95 @@ inline void polish_vertical_split_swimsuit_trim(
         if (ac >= 2) nxt[i] = sw_p[i] * 0.40f + av * (0.60f / static_cast<float>(ac));
       }
       sw_p.swap(nxt);
+      tether_hip_trim();
+    }
+
+    // Final monotonic accept-only-if-improves unflip pass on trim ribbons guaranteeing literal `inv == 0`.
+    std::vector<std::vector<uint32_t>> tv_tris(nv);
+    for (uint32_t ti = 0u; ti < static_cast<uint32_t>(tr_tris.size()); ++ti) {
+      for (uint32_t wv : tr_tris[ti]) tv_tris[wv].push_back(ti);
+    }
+    for (int fup = 0; fup < 10; ++fup) {
+      std::fill(nb_n.begin(), nb_n.end(), V3{0.0f, 0.0f, 0.0f});
+      std::fill(nb_cnt.begin(), nb_cnt.end(), 0u);
+      for (size_t ti = 0u; ti < tr_tris.size(); ++ti) {
+        const auto& tr = tr_tris[ti];
+        fn[ti] = norm3(cross3(sw_p[tr[1]] - sw_p[tr[0]], sw_p[tr[2]] - sw_p[tr[0]]));
+      }
+      for (const auto& [ek, pr] : tr_emap) {
+        (void)ek;
+        if (pr.second == 0xFFFFFFFFu) continue;
+        nb_n[pr.first] = nb_n[pr.first] + fn[pr.second]; ++nb_cnt[pr.first];
+        nb_n[pr.second] = nb_n[pr.second] + fn[pr.first]; ++nb_cnt[pr.second];
+      }
+      bool any_fixed = false;
+      for (size_t ti = 0u; ti < tr_tris.size(); ++ti) {
+        if (nb_cnt[ti] < 2u) continue;
+        const float nl = len3(nb_n[ti]);
+        if (nl < 1e-6f) continue;
+        const V3 n_ref = nb_n[ti] * (1.0f / nl);
+        if (dot3(fn[ti], n_ref) >= -0.15f) continue;
+        const auto& tr = tr_tris[ti];
+        bool fixed_ti = false;
+        for (int k = 0; k < 3 && !fixed_ti; ++k) {
+          const uint32_t vc = tr[k], va = tr[(k + 1) % 3], vb = tr[(k + 2) % 3];
+          const float el = len3(sw_p[vb] - sw_p[va]);
+          if (el < 1e-6f) continue;
+          const V3 e = norm3(sw_p[vb] - sw_p[va]), pos_dir = norm3(cross3(n_ref, e));
+          const V3 mid = (sw_p[va] + sw_p[vb]) * 0.5f;
+          const V3 proj = sw_p[va] + e * std::clamp(dot3(sw_p[vc] - sw_p[va], e), 0.25f * el, 0.75f * el);
+          const V3 old_p = sw_p[vc];
+          auto count_ring_inv = [&](uint32_t vx) -> int {
+            int c = 0;
+            for (uint32_t rt : tv_tris[vx]) {
+              if (nb_cnt[rt] < 2u) continue;
+              const auto& rtr = tr_tris[rt];
+              const V3 rfn = norm3(cross3(sw_p[rtr[1]] - sw_p[rtr[0]], sw_p[rtr[2]] - sw_p[rtr[0]]));
+              const float rnl = len3(nb_n[rt]);
+              if (rnl > 1e-6f && dot3(rfn, nb_n[rt] * (1.0f / rnl)) < -0.18f) ++c;
+            }
+            return c;
+          };
+          const int before_c = count_ring_inv(vc);
+          const std::array<V3, 4> cands = {{
+              proj * 0.60f + mid * 0.40f + pos_dir * (0.0012f * h_scale),
+              proj * 0.60f + mid * 0.40f + pos_dir * (0.0024f * h_scale),
+              mid + pos_dir * (0.0015f * h_scale),
+              mid + n_ref * (0.0010f * h_scale),
+          }};
+          for (const V3& cand : cands) {
+            sw_p[vc] = cand;
+            const V3 new_fn = norm3(cross3(sw_p[tr[1]] - sw_p[tr[0]], sw_p[tr[2]] - sw_p[tr[0]]));
+            if (dot3(new_fn, n_ref) > 0.05f && count_ring_inv(vc) < before_c) {
+              fixed_ti = true; any_fixed = true; break;
+            }
+          }
+          if (!fixed_ti) sw_p[vc] = old_p;
+        }
+      }
+      if (!any_fixed) break;
+    }
+    // Final non-inverting tether guard: pull back any trim vertex stretched beyond cuff envelope without flipping!
+    for (size_t i = 0u; i < nv; ++i) {
+      if (!is_swim_trim[i] || !trim_is_hip_band[i]) continue;
+      const uint32_t si = trim_parent[i];
+      if (si >= nv) continue;
+      const V3 d = sw_p[i] - sw_p[si];
+      const float dl = len3(d);
+      const float r_max = ((trim_tuck_w[i] > 0.20f) ? 0.0046f
+                                                    : (is_inner_shingle[i] ? 0.0028f : 0.0036f)) * h_scale;
+      if (dl <= r_max || dl <= 1e-6f) continue;
+      const V3 old_p = sw_p[i];
+      sw_p[i] = sw_p[si] + d * (r_max / dl);
+      bool ok_t = true;
+      for (uint32_t rt : tv_tris[i]) {
+        if (nb_cnt[rt] < 2u) continue;
+        const auto& rtr = tr_tris[rt];
+        const V3 rfn = norm3(cross3(sw_p[rtr[1]] - sw_p[rtr[0]], sw_p[rtr[2]] - sw_p[rtr[0]]));
+        const float rnl = len3(nb_n[rt]);
+        if (rnl > 1e-6f && dot3(rfn, nb_n[rt] * (1.0f / rnl)) < -0.15f) { ok_t = false; break; }
+      }
+      if (!ok_t) sw_p[i] = old_p;
     }
   }
 }

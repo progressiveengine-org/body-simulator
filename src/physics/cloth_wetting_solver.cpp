@@ -185,7 +185,7 @@ TextileWettingMaterial make_textile_wetting_material(TextilePresetKind preset) n
       {TextilePresetKind::ElastaneSwimsuit, 0.190f, 0.00045f, 0.48f, 0.38f, 2.6e-5f, 54.0f,
        2.2e-11f, 1.6e-11f, 0.70f, 0.85f, 0.32f, 1.54f, 10500.0f, {0.92f, 0.93f, 0.95f}, 0.68f, 0.09f, 0.68f, 0.74f},
       {TextilePresetKind::CottonJersey,     0.180f, 0.00055f, 0.68f, 0.95f, 3.2e-5f, 28.0f,
-       5.4e-11f, 4.5e-11f, 0.78f, 1.35f, 0.55f, 1.55f, 16000.0f, {0.82f, 0.80f, 0.78f}, 0.78f, 0.13f, 0.34f, 0.46f},
+       5.4e-11f, 4.5e-11f, 0.78f, 1.35f, 0.55f, 1.55f, 16000.0f, {0.82f, 0.80f, 0.78f}, 0.78f, 0.13f, 0.50f, 0.46f},
       {TextilePresetKind::LinenWoven,       0.210f, 0.00060f, 0.60f, 0.72f, 3.8e-5f, 32.0f,
        5.6e-11f, 3.5e-11f, 0.74f, 1.15f, 0.42f, 1.55f, 15000.0f, {0.84f, 0.79f, 0.70f}, 0.80f, 0.15f, 0.28f, 0.50f},
       {TextilePresetKind::DenimTwill,       0.410f, 0.00145f, 0.44f, 1.15f, 1.8e-5f, 42.0f,
@@ -243,20 +243,23 @@ ClothWetOpticsSample evaluate_wet_cloth_optics(
   evaluate_km_slab(ss_dry, sigma_k, d, r_dry, t_dry);
   evaluate_km_slab(ss_wet, sigma_k, d, r_wet, t_wet);
 
-  // Twomey total-internal-reflection darkening at wet liquid-air boundary.
+  // Twomey TIR darkening + index-matched white-cotton pearlescent reflectance & optical transmission gain.
   const float r_int = sat * clampf(1.0f - 1.0f / (n_l * n_l), 0.0f, 0.65f);
   const float r_tw = ((1.0f - 0.04f * sat) * (1.0f - r_int) * r_wet) / std::max(0.15f, 1.0f - r_int * r_wet);
   const float raw_sc = clampf(r_tw / std::max(0.05f, r_dry), 0.25f, 1.0f);
   const float sat_dark = std::pow(sat, 0.75f);
-  const float target_dark = std::max(clampf(mat.wet_albedo_darkening_min, 0.30f, 0.95f),
-                                     lerpf(mat.wet_albedo_darkening_min, raw_sc, 0.55f));
+  const float white_w = smoothstep01(0.85f, 0.94f, y_dry);
+  const float clear_w = smoothstep01(0.76f, 0.92f, std::min(liq.tint_rgb[0], std::min(liq.tint_rgb[1], liq.tint_rgb[2])));
+  const float base_dark = std::max(clampf(mat.wet_albedo_darkening_min, 0.30f, 0.95f), lerpf(mat.wet_albedo_darkening_min, raw_sc, 0.55f));
+  const float target_dark = clampf(base_dark + 0.11f * white_w * clear_w, 0.30f, 0.88f);
   out.wet_albedo_scale = lerpf(1.0f, target_dark, sat_dark);
 
   const float tint_blend = 0.92f * sat_dark;
   for (size_t c = 0u; c < 3u; ++c) {
     out.wet_albedo_rgb[c] = clamp01(mat.dry_albedo_rgb[c] * out.wet_albedo_scale * lerpf(1.0f, clampf(liq.tint_rgb[c], 0.02f, 1.0f), tint_blend));
   }
-  out.wet_translucency_01 = clampf(t_wet * lerpf(0.12f, 1.18f, std::pow(sat, 1.20f)), 0.0f, clamp01(mat.translucency_wet_max));
+  const float t_gain = std::max(0.0f, t_wet - t_dry);
+  out.wet_translucency_01 = clampf((t_wet + 0.38f * white_w * t_gain) * lerpf(0.12f, 1.22f, std::pow(sat, 1.15f)), 0.0f, clamp01(mat.translucency_wet_max));
 
   const float ov_film = clamp01(h_ov / 0.00025f);
   const float gloss_t = clamp01(smoothstep01(0.15f, 0.90f, sat) + 0.25f * ov_film);
@@ -1362,65 +1365,71 @@ bool ClothWettingSolver::apply_wet_cloth_visual_attributes(bs::anatomy::Procedur
   if (fill_f) m.vertex_fiber_oct.resize(nv_ * 2u);
 
   auto classify_fluid_tint = [](const ClothLiquidOpticsProps& lopt) noexcept -> float {
-    const float r = clamp01(lopt.tint_rgb[0]);
-    const float g = clamp01(lopt.tint_rgb[1]);
-    const float b = clamp01(lopt.tint_rgb[2]);
+    const float r = clamp01(lopt.tint_rgb[0]), g = clamp01(lopt.tint_rgb[1]), b = clamp01(lopt.tint_rgb[2]);
     if (r > std::max(g, b) * 2.2f && g < 0.24f && b < 0.24f) return 1.0f;
     const float yel = std::min(r, g) - b;
-    if (yel > 0.12f) return -clampf((yel - 0.12f) / 0.42f, 0.25f, 1.0f);
+    if (yel > 0.16f) return -clampf((yel - 0.16f) / 0.40f, 0.25f, 1.0f);
     return 0.0f;
   };
+  const float y_dry_m = clampf(0.2126f * material_.dry_albedo_rgb[0] + 0.7152f * material_.dry_albedo_rgb[1] + 0.0722f * material_.dry_albedo_rgb[2], 0.04f, 0.98f);
+  const float white_m = smoothstep01(0.85f, 0.94f, y_dry_m);
 
   bool any_wet = false;
   std::vector<float> tint_a(nv_, 0.0f);
   std::vector<uint8_t> has_tint(nv_, 0u);
   double tint_wsum = 0.0, tint_vsum = 0.0;
   for (size_t i = 0u; i < nv_; ++i) {
-    m.vertex_ao[i] = to_u8((static_cast<float>(base_vertex_ao_[i]) / 255.0f) * wet_albedo_scale_[i]);
+    const float sat = clamp01(saturation_01_[i]);
+    float tc = 0.0f;
+    if (sat > 1e-4f) {
+      any_wet = true;
+      const uint32_t sp = (absorbed_species_id_[i] != 0u) ? absorbed_species_id_[i] : 1u;
+      tc = classify_fluid_tint(get_liquid_optics(sp));
+      tint_a[i] = tc; has_tint[i] = 1u;
+      tint_vsum += static_cast<double>(tc) * static_cast<double>(sat);
+      tint_wsum += static_cast<double>(sat);
+    }
+    const float ao_sc = (white_m > 0.0f && tc == 0.0f) ? lerpf(wet_albedo_scale_[i], std::max(wet_albedo_scale_[i], 0.86f), white_m) : wet_albedo_scale_[i];
+    m.vertex_ao[i] = to_u8((static_cast<float>(base_vertex_ao_[i]) / 255.0f) * ao_sc);
     if (fill_f) {
       const auto enc = bs::anatomy::encode_oct_fiber_i8(warp_dirs_[i][0], warp_dirs_[i][1], warp_dirs_[i][2]);
       m.vertex_fiber_oct[i * 2u] = enc[0]; m.vertex_fiber_oct[i * 2u + 1u] = enc[1];
     }
-    const float sat = clamp01(saturation_01_[i]);
-    if (sat > 1e-4f) {
-      any_wet = true;
-      const uint32_t sp = (absorbed_species_id_[i] != 0u) ? absorbed_species_id_[i] : 1u;
-      const float tc = classify_fluid_tint(get_liquid_optics(sp));
-      tint_a[i] = tc;
-      has_tint[i] = 1u;
-      tint_vsum += static_cast<double>(tc) * static_cast<double>(sat);
-      tint_wsum += static_cast<double>(sat);
-    }
   }
   if (any_wet) {
-    // Propagate dominant fluid tint across dry border rings so triangle barycentric interpolation
-    // of uv.x = 2.0 + sat never crosses neutral/amber hue artifacts along a blood-stain perimeter.
+    // Propagate dominant fluid tint across dry border rings so barycentric interpolation never spawns false rim hues.
     std::vector<float> tint_b = tint_a;
     std::vector<uint8_t> has_b = has_tint;
     for (int pass = 0; pass < 3; ++pass) {
       for (size_t i = 0u; i < nv_; ++i) {
         if (has_tint[i] != 0u) continue;
-        float acc = 0.0f;
-        uint32_t cnt = 0u;
+        float acc = 0.0f; uint32_t cnt = 0u;
         for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) {
           const uint32_t nb = adj_neighbors_[sl];
           if (has_tint[nb] != 0u) { acc += tint_a[nb]; ++cnt; }
         }
         if (cnt > 0u) { tint_b[i] = acc / static_cast<float>(cnt); has_b[i] = 1u; }
       }
-      tint_a.swap(tint_b);
-      has_tint.swap(has_b);
+      tint_a.swap(tint_b); has_tint.swap(has_b);
     }
     const float dom_tint = (tint_wsum > 1e-9) ? static_cast<float>(tint_vsum / tint_wsum) : 0.0f;
+    // Two-pass soft capillary wicking halo across CSR neighbors so damp edges feather smoothly without hard rings.
+    std::vector<float> sat_opt(nv_, 0.0f), sat_nxt(nv_, 0.0f);
+    for (size_t i = 0u; i < nv_; ++i) sat_opt[i] = clamp01(saturation_01_[i]);
+    for (int fp = 0; fp < 2; ++fp) {
+      sat_nxt = sat_opt;
+      const float bw = (fp == 0) ? 0.34f : 0.24f;
+      for (size_t i = 0u; i < nv_; ++i) {
+        if (sat_opt[i] >= 0.22f) continue;
+        float nbs = 0.0f, nbm = 0.0f; uint32_t nbc = 0u;
+        for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) { const float sn = sat_opt[adj_neighbors_[sl]]; if (sn > 0.06f) { nbs += sn; nbm = std::max(nbm, sn); ++nbc; } }
+        if (nbc > 0u) sat_nxt[i] = std::max(sat_opt[i], clamp01(bw * (nbs / static_cast<float>(nbc)) + 0.06f * nbm));
+      }
+      sat_opt.swap(sat_nxt);
+    }
     m.vertex_uv.resize(nv_ * 2u);
     for (size_t i = 0u; i < nv_; ++i) {
-      float s_opt = clamp01(saturation_01_[i]);
-      if (s_opt < 0.08f) {
-        float nbs = 0.0f, nbm = 0.0f; uint32_t nbc = 0u;
-        for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) { const float sn = clamp01(saturation_01_[adj_neighbors_[sl]]); if (sn > 0.08f) { nbs += sn; nbm = std::max(nbm, sn); ++nbc; } }
-        if (nbc > 0u) s_opt = std::max(s_opt, clamp01(0.22f * (nbs / static_cast<float>(nbc)) + 0.06f * nbm));
-      }
-      m.vertex_uv[i * 2u + 0u] = 2.0f + s_opt; m.vertex_uv[i * 2u + 1u] = (has_tint[i] != 0u) ? tint_a[i] : dom_tint;
+      m.vertex_uv[i * 2u + 0u] = 2.0f + sat_opt[i]; m.vertex_uv[i * 2u + 1u] = (has_tint[i] != 0u) ? tint_a[i] : dom_tint;
     }
   }
   if (m.normals.size() == nv_ * 3u) {

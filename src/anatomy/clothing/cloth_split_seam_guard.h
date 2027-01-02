@@ -339,7 +339,7 @@ inline void run_deep_fold_swim_seam_guard(
   std::vector<uint8_t> is_ant_crease_v(nv, 0u);
   std::vector<float> bridge_w(nv, 0.0f);
   const float seat_h = 0.0029f * h_scale;
-  const float trim_h = 0.0014f * h_scale;
+  const float trim_h = 0.0018f * h_scale;
   const float max_lift = 0.140f * h_scale, max_anchor = 0.056f * h_scale;
 
   struct FlexHipFrame {
@@ -1300,6 +1300,11 @@ inline void run_deep_fold_swim_seam_guard(
     const V3 rel_r = rot_a2b(n_init[si], sw_n[si], p_init[vi] - p_init[si]);
     p_trim_rig[vi] = sw_p[si] + rel_r;
     sw_p[vi] = p_trim_rig[vi];
+    // Tag ALL pelvic/thigh leg-opening trim (both standing & 155..175 deg raised leg!) as hip-band cuff.
+    if (is_boundary[si] && has_j) {
+      const uint8_t j0 = mesh.vertex_joint_id[si], j1 = has_jb ? mesh.vertex_joint_id_b[si] : j0;
+      if (j0 == 0u || j0 == 14u || j0 == 15u || j1 == 0u || j1 == 14u || j1 == 15u) trim_is_hip_band[vi] = 1u;
+    }
   }
   for (const auto& ff : flex_frames) {
     for (size_t i = 0u; i < nv; ++i) {
@@ -1339,14 +1344,14 @@ inline void run_deep_fold_swim_seam_guard(
     if (trim_is_hip_band[i] && is_boundary[si]) {
       // Clamp any LBS/pose-deform detachment past the designed 7-station cuff radius while keeping 3D roll intact!
       const float rlen = len3(rel_r);
-      const float r_cap = is_inner_shingle[i] ? (0.0030f * h_scale) : (0.0038f * h_scale);
+      const float r_cap = is_inner_shingle[i] ? (0.0028f * h_scale) : (0.0035f * h_scale);
       if (rlen > r_cap) rel_r = rel_r * (r_cap / rlen);
       if (len2_3(inw) > 0.25f) {
         const float out_p = -dot3(rel_r, inw);
-        const float out_lim = is_inner_shingle[i] ? (-0.0004f * h_scale) : (0.0012f * h_scale);
+        const float out_lim = is_inner_shingle[i] ? (-0.0005f * h_scale) : (0.0010f * h_scale);
         if (out_p > out_lim) rel_r = rel_r + inw * (out_p - out_lim);
-        if (is_inner_shingle[i]) rel_r = rel_r + inw * (0.0008f * h_scale) - sn * (0.00035f * h_scale);
-        else rel_r = rel_r + inw * (0.0009f * h_scale) + sn * (0.00020f * h_scale * (1.0f - tw));
+        if (is_inner_shingle[i]) rel_r = rel_r + inw * (0.0009f * h_scale) - sn * (0.00030f * h_scale);
+        else rel_r = rel_r + inw * (0.0010f * h_scale) + sn * (0.00022f * h_scale * (1.0f - tw));
       }
     }
     V3 pt = sw_p[si] + rel_r;
@@ -1469,14 +1474,15 @@ inline void run_deep_fold_swim_seam_guard(
     }
   }
 
-  // Harmonize pre-baked standing intergluteal cleft vertex AO across the stretched crotch bridge.
+  // Harmonize pre-baked standing intergluteal & inguinal crease vertex AO across stretched crotch/leg-hem arcs.
   if (mesh.vertex_ao.size() == nv) {
     for (size_t i = 0u; i < nv; ++i) {
       if (!is_active[i]) continue;
       float ao_lift_w = bridge_w[i];
-      if (is_seam_v[i]) ao_lift_w = std::max(ao_lift_w, deep_seat_w);
-      if (is_gusset[i]) ao_lift_w = std::max(ao_lift_w, deep_seat_w);
+      if (is_seam_v[i] || is_gusset[i]) ao_lift_w = std::max(ao_lift_w, deep_seat_w);
       if (is_swim_trim[i] && trim_tuck_w[i] > 0.05f) ao_lift_w = std::max(ao_lift_w, trim_tuck_w[i]);
+      if ((is_boundary[i] && near_bnd_1[i]) || (is_swim_trim[i] && trim_is_hip_band[i]))
+        ao_lift_w = std::max(ao_lift_w, 0.72f * deep_seat_w);
       if (ao_lift_w > 0.02f && mesh.vertex_ao[i] < 238u) {
         const float cur = static_cast<float>(mesh.vertex_ao[i]);
         const float tgt = cur * (1.0f - ao_lift_w) + 238.0f * ao_lift_w;

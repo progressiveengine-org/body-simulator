@@ -544,56 +544,107 @@ void eval_skin_mat_gpu(HitInfo hit, vec3 wo, inout SurfProps sp) {
   sp.cls = 1; bool sa = (uSkinFlags.w >= 0.5);
   float mel = sa ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056, pheo = sa ? clamp(uSkinPigment.y, 0.010, 0.22) : 0.042;
   float hb = sa ? clamp(uSkinPigment.z, 0.100, 1.00) : 0.420, jaund = sa ? clamp(uSkinPigment.w, 0.0, 1.0) : 0.0;
-  float sebum = sa ? clamp(uSkinSurface.y, 0.08, 1.0) : 0.48, cyano = sa ? clamp(uSkinSurface.z, 0.0, 1.0) : 0.0;
+  float freck_g = sa ? clamp01(uSkinSurface.x) : 0.0, sebum = sa ? clamp(uSkinSurface.y, 0.08, 1.0) : 0.48;
+  float cyano = sa ? clamp(uSkinSurface.z, 0.0, 1.0) : 0.0;
   float age_el = sa ? clamp(uSkinSurface.w, 0.0, 1.0) : clamp01((uCamLensFloor.w - 28.0) / 54.0) * 0.72;
   float is_male = sa ? clamp01(uSkinFlags.x) : 0.0, flush_s = sa ? clamp01(uSkinFlags.z) : 0.0;
   float ger = max(ss01(0.50, 1.0, age_el), ss01(55.0, 90.0, uCamLensFloor.w));
+  float fair_north_w = eval_gpu_fair_north_w(is_male, mel, freck_g, ger);
+  vec3 north_dermis = mix(vec3(0.999, 0.562, 0.556), vec3(0.976, 0.626, 0.594), fair_north_w);
   float mmac = fbm3(hit.pos * 19.0 + vec3(4.7, 1.3, 8.2)) - 0.5;
   float mhb = (fbm3(hit.pos * 64.0 + vec3(2.3, 4.1, 1.7)) - 0.5) * 0.72 + mmac * 0.48;
   float mmel = (fbm3(hit.pos * 42.0 + vec3(7.1, 1.9, 5.4)) - 0.5) * 0.68 + mmac * 0.42;
-  vec3 sc; float rough = 0.46, lip_m = 0.0;
-  if (((uFlagsSeed.w & 4u) != 0u) && ((hit.uv.x + hit.uv.y) > 0.002)) {
+  vec3 sc; float rough = 0.46, lip_m = 0.0, ger_uv_exp = 0.0;
+  bool is_body_tile = false;
+  if (((uFlagsSeed.w & 4u) != 0u) && ((hit.uv.x + hit.uv.y) > 0.002) && (hit.uv.x < 1.99)) {
     vec2 fuv = texel_uv(hit.uv, uTexInfo.x, uTexInfo.z);
     vec4 ch = textureLod(uFaceChromo, fuv, 0.0), mi = textureLod(uFaceMicro, fuv, 0.0);
     float md = (ch.x - 0.5) * 2.0, hbm = ch.y, fao = ch.z; lip_m = ch.w;
     float gx = (mi.x - 0.5) * 2.0, gy = (mi.y - 0.5) * 2.0, cav = clamp(mi.z, 0.16, 1.0), mseb = mi.w;
     float ps = ((uFlagsSeed.w & 16u) != 0u) ? ((textureLod(uFacePheo, fuv, 0.0).x - 0.5) * 2.0) : 0.0;
-    float lmel = clamp(mel * (1.0 + md * 0.52) + max(0.0, md) * 0.19 * clamp(1.10 - mel * 2.4, 0.18, 1.0) + min(0.0, md) * 0.055 + mmel * 0.022 * (1.0 - lip_m), 0.006, 0.54);
-    float lph = clamp(pheo * (1.0 + max(0.0, md) * 0.42) + max(0.0, ps) * 0.22, 0.004, 0.36);
-    float hbe = clamp(hb * (0.56 + 0.96 * min(hbm, 0.52)) + max(0.0, hbm - 0.50) * 0.78 + 0.22 * flush_s + mhb * 0.16 * (1.0 - lip_m), 0.10, 1.55);
-    sc = mix(vec3(0.999, 0.562, 0.556), vec3(0.92, 0.81, 0.74), ger * 0.78) * exp(vec3(-3.45, -5.15, -6.95) * lmel + vec3(-0.55, -1.45, -2.65) * lph) * exp(vec3(-0.062, -0.49, -0.49) * hbe);
     float adu = abs(hit.uv.x - 0.50), fair = clamp(1.05 - mel * 2.2, 0.22, 1.0);
-    sc *= mix(vec3(1.0), vec3(1.036, 0.948, 0.942), exp(-sq((hit.uv.y - 0.485) / 0.074)) * (1.0 - ss01(0.10, 0.20, adu)) * (1.0 - lip_m) * 0.72 * fair);
-    sc *= mix(vec3(1.0), vec3(0.94 + 0.06 * cav, 0.89 + 0.11 * cav, 0.87 + 0.13 * cav), 1.0 - lip_m);
-    float bl01 = ss01(0.09, 0.24, luma3(clamp(uHairColor.xyz, 0.015, 0.85)));
-    sc = mix(sc, mix(sc * mix(vec3(0.18, 0.14, 0.12), vec3(0.38, 0.30, 0.27), bl01), sc * vec3(0.28, 0.14, 0.14), clamp01(lip_m * 1.4)), clamp(fao * (0.76 - 0.32 * bl01), 0.0, 0.86));
-    if (lip_m > 0.005) {
-      sc = mix(sc, sc * mix(mix(vec3(0.80, 0.39, 0.60), vec3(0.70, 0.44, 0.55), bl01), vec3(0.58, 0.28, 0.34), is_male) * (0.86 + 0.16 * cav), lip_m * (0.74 - 0.18 * ger));
-      sp.cc_weight = 0.28 * lip_m * (0.5 + 0.5 * cav); sp.cc_rough = 0.15 + 0.09 * (1.0 - cav);
+    float ear_clean = ss01(0.205, 0.242, adu) * ss01(0.38, 0.45, hit.uv.y) * (1.0 - ss01(0.60, 0.66, hit.uv.y));
+    float md_eff = md * (1.0 - 0.85 * ear_clean);
+    float lmel = clamp(mel * (1.0 + md_eff * 0.52) + max(0.0, md_eff) * 0.205 * clamp(1.10 - mel * 2.4, 0.18, 1.0) + min(0.0, md_eff) * 0.055 + mmel * 0.022 * (1.0 - lip_m), 0.006, 0.54);
+    float lph = clamp(pheo * (1.0 + max(0.0, md) * 0.42) + max(0.0, ps) * 0.23, 0.004, 0.36);
+    float l_eryth = max(0.0, hbm - 0.50);
+    float hbe = clamp(hb * (0.56 + 0.96 * min(hbm, 0.52)) + l_eryth * 0.78 + 0.22 * flush_s + mhb * 0.16 * (1.0 - lip_m), 0.10, 1.55);
+    float hb_ger = hbe * (1.0 - 0.24 * ger * (1.0 - ss01(0.10, 0.35, l_eryth)));
+    is_body_tile = is_gpu_body_tile(hit.uv);
+    float uv_exp = is_body_tile ? ((ger > 0.005) ? eval_gpu_body_ger_uv_exp(hit.uv) : 0.0)
+                                : clamp01(ss01(0.18, 0.32, hit.uv.y) * (1.0 - ss01(0.17, 0.23, adu)) * (1.0 - ear_clean));
+    ger_uv_exp = uv_exp;
+    vec3 ger_ref = mix(vec3(0.95, 0.86, 0.82), vec3(0.91, 0.78, 0.68), clamp01(uv_exp * 0.78 + (mmel + 0.5) * 0.10));
+    sc = mix(north_dermis, ger_ref, ger * 0.78) * exp(vec3(-3.45, -5.15, -6.95) * lmel + vec3(-0.55, -1.45, -2.65) * lph) * exp(vec3(-0.062, -0.49, -0.49) * hb_ger);
+    float collar_v = 0.144 + 0.30 * max(0.0, adu - 0.08) + 0.65 * max(0.0, adu - 0.17);
+    float neck_fade = is_body_tile ? 1.0 : ss01(collar_v, collar_v + 0.095, hit.uv.y);
+    float z_up = ss01(0.61, 0.70, hit.uv.y) * (1.0 - ss01(0.80, 0.88, hit.uv.y));
+    float z_up_w = (ger > 0.005 && is_body_tile) ? 0.0 : (z_up * 0.64 * fair);
+    sc *= mix(vec3(1.0), vec3(1.008, 0.990, 0.956), z_up_w);
+    sc *= mix(vec3(1.0), vec3(1.036, 0.948, 0.942), exp(-sq((hit.uv.y - 0.485) / 0.074)) * (1.0 - ss01(0.10, 0.20, adu)) * (1.0 - lip_m) * (0.76 - 0.28 * ger) * (1.0 - 0.28 * fair_north_w) * fair);
+    float ven_extra = clamp01(-ps) * (1.0 - lip_m);
+    float z_tt = exp(-sq((adu - 0.044) / 0.021)) * exp(-sq((hit.uv.y - 0.528) / 0.015)) * (1.0 - lip_m);
+    sc *= mix(vec3(1.0), vec3(0.88, 0.80, 0.87), clamp01(z_tt * (0.28 + 0.16 * fair_north_w + 0.24 * age_el) + ven_extra * (0.28 * (1.0 - 0.45 * fair_north_w))) * fair);
+    if (fair_north_w > 0.01 && ven_extra > 0.01) {
+      sc = mix(sc, sc * vec3(0.83, 0.93, 1.02), clamp01(ven_extra * (is_body_tile ? 0.36 : 0.24) * fair_north_w * fair));
     }
-    vec3 ot, ob; build_onb(hit.n_shade, ot, ob); vec3 tu = cross(vec3(0, 1, 0), hit.n_shade);
+    sc *= mix(vec3(1.0), vec3(0.94 + 0.06 * cav, 0.89 + 0.11 * cav, 0.87 + 0.13 * cav), (1.0 - lip_m) * neck_fade);
+    if (ger > 0.005) {
+      if (is_body_tile) {
+        sc = mix(sc, sc * vec3(0.72, 0.84, 0.96), clamp01(ven_extra * 0.48 * ger * fair));
+        sc *= (0.95 + 0.08 * ss01(-0.32, 0.32, mmac) * ger) * (0.89 + 0.11 * cav);
+      } else {
+        float orb_h = exp(-sq((adu - 0.056) / 0.032)) * exp(-sq((hit.uv.y - 0.560) / 0.028)) * (1.0 - lip_m);
+        sc *= (1.0 - orb_h * 0.12 * ger) * mix(vec3(1.0), vec3(0.89 + 0.11 * cav, 0.87 + 0.13 * cav, 0.85 + 0.15 * cav), ger * (1.0 - lip_m) * neck_fade);
+      }
+    }
+    float bl01 = ss01(0.09, 0.24, luma3(clamp(uHairColor.xyz, 0.015, 0.85)));
+    if (!is_body_tile) {
+      sc = mix(sc, mix(sc * mix(vec3(0.18, 0.14, 0.12), vec3(0.38, 0.30, 0.27), bl01), sc * vec3(0.28, 0.14, 0.14), clamp01(lip_m * 1.4)), clamp(fao * (0.76 - 0.32 * bl01) * neck_fade, 0.0, 0.86));
+      if (lip_m > 0.005) {
+        sc = mix(sc, sc * mix(mix(vec3(0.80, 0.39, 0.60), vec3(0.70, 0.44, 0.55), bl01), vec3(0.58, 0.28, 0.34), is_male) * (0.86 + 0.16 * cav), lip_m * (0.74 - 0.18 * ger));
+        sp.cc_weight = 0.28 * lip_m * (0.5 + 0.5 * cav); sp.cc_rough = 0.15 + 0.09 * (1.0 - cav);
+      }
+    }
+    vec3 ot, ob; build_onb(hit.n_shade, ot, ob); vec3 tu = cross(vec3(0.0, 1.0, 0.0), hit.n_shade);
     vec3 tuv = (dot(tu, tu) > 1e-6) ? safe_norm(tu) : ot, buv = (dot(tu, tu) > 1e-6) ? safe_norm(cross(hit.n_shade, tuv)) : ob;
-    float bamp = 0.145 * (1.0 + 0.40 * lip_m) + 0.10 * ger, oil = clamp01(mseb * sebum * (1.0 - 0.58 * ger));
+    float bamp = (is_body_tile ? 0.148 : (0.145 * (1.0 + 0.40 * lip_m))) + 0.11 * ger;
+    float oil = clamp01(mseb * sebum * (1.0 - 0.58 * ger)), crista_pk = ss01(0.66, 0.96, cav);
+    float tan_vel = ss01(0.055, 0.145, mel) * (1.0 - bl01);
     sp.bump_n = safe_norm(hit.n_shade - tuv * (gx * bamp) - buv * (gy * bamp));
-    rough = clamp(0.47 - 0.10 * oil - 0.12 * lip_m + 0.06 * (1.0 - cav) + 0.10 * ger, 0.22, 0.66);
-    sp.spec_weight = (0.54 + 0.16 * cav) * (1.0 - 0.35 * ger);
-    float occ = clamp01(oil * 0.38 * (0.68 + 0.32 * cav)) * (1.0 - lip_m);
-    if (occ > sp.cc_weight) { sp.cc_weight = occ; sp.cc_rough = clamp(0.27 - 0.05 * oil + 0.06 * (1.0 - cav), 0.20, 0.38); }
+    rough = clamp(0.48 - 0.10 * oil - 0.14 * lip_m + 0.05 * (1.0 - cav) + 0.10 * ger + 0.085 * tan_vel, 0.22, 0.68);
+    sp.spec_weight = (is_body_tile ? 0.52 : 0.58) * (0.68 + 0.32 * cav) * (1.0 - 0.34 * tan_vel);
+    float cc_zm = is_body_tile ? 0.50 : (0.50 + 0.62 * clamp01(exp(-sq(adu / 0.050)) * ss01(0.435, 0.505, hit.uv.y)));
+    float occ = clamp01((oil * 0.42 + (0.10 + 0.05 * bl01) * crista_pk) * cc_zm * (0.66 + 0.34 * cav)) * (1.0 - lip_m) * (1.0 - 0.62 * tan_vel);
+    if (occ > sp.cc_weight) {
+      sp.cc_weight = occ;
+      float toks = clamp((gx * gx + gy * gy) * 0.042, 0.0, 0.065);
+      sp.cc_rough = clamp(0.285 - 0.055 * oil - 0.022 * crista_pk + 0.06 * (1.0 - cav) + toks + 0.065 * tan_vel, 0.240 + 0.065 * tan_vel, 0.39);
+    }
+    if (ger > 0.005) {
+      float ger_r_tgt = is_body_tile ? clamp(0.51 + 0.06 * (1.0 - cav) + 0.02 * mmac, 0.48, 0.58)
+                                     : clamp(0.50 + 0.08 * (1.0 - cav) - 0.02 * uv_exp - 0.02 * lip_m, 0.48, 0.58);
+      rough = mix(rough, ger_r_tgt, ger);
+      sp.spec_weight *= (1.0 - 0.38 * ger);
+      sp.cc_weight *= (1.0 - 0.74 * ger);
+      sp.cc_rough = mix(sp.cc_rough, 0.44, 0.65 * ger);
+    }
   } else {
-    sc = mix(vec3(0.999, 0.562, 0.556), vec3(0.82, 0.76, 0.68), ger * 0.75) *
-         exp(vec3(-3.45, -5.15, -6.95) * clamp(mel + mmel * 0.024, 0.008, 0.52) + vec3(-0.55, -1.45, -2.65) * pheo) *
-         exp(vec3(-0.062, -0.49, -0.49) * clamp(hb * (0.95 + 0.28 * mhb) + 0.20 * flush_s, 0.08, 1.55));
-    vec3 ot, ob; build_onb(hit.n_shade, ot, ob); vec3 p260 = hit.pos * 260.0; float pamp = 0.095 + 0.12 * ger, boil = clamp01(sebum * 0.50 * (1.0 - 0.55 * ger));
-    sp.bump_n = safe_norm(hit.n_shade - ot * ((vnoise3(p260 + ot * 0.18) - vnoise3(p260 - ot * 0.18)) * pamp) - ob * ((vnoise3(p260 + ob * 0.18) - vnoise3(p260 - ob * 0.18)) * pamp));
-    rough = clamp(0.54 - 0.10 * boil + 0.09 * ger, 0.34, 0.70); sp.spec_weight = 0.34; sp.cc_weight = clamp01(boil * 0.16); sp.cc_rough = 0.26;
+    eval_gpu_unmapped_body_skin(hit, north_dermis, mel, pheo, hb, sebum, freck_g, is_male, flush_s, age_el, ger, fair_north_w, mmac, mhb, mmel, sp, sc, rough, ger_uv_exp);
   }
   if (jaund > 0.01) sc = mix(sc, sc * vec3(1.05, 0.94, 0.42), jaund * 0.65);
   if (cyano > 0.01) sc = mix(sc, sc * vec3(0.76, 0.80, 1.12), cyano * 0.50);
   sc *= mix(vec3(1.0), vec3(1.045, 0.985, 0.962), ss01(0.58, 0.14, max(0.0, dot(sp.bump_n, wo))) * 0.52);
   float afl = 0.84 - 0.12 * ger, msc = clamp(1.10 - mel * 1.55, 0.45, 1.12);
   sp.albedo = clamp(sc * (afl + (1.0 - afl) * hit.ao), vec3(0.004), vec3(0.95));
-  sp.sss_mfp = mix(vec3(0.00238, 0.00106, 0.00058) * msc, vec3(0.00320, 0.00095, 0.00085), lip_m);
-  sp.roughness = rough; sp.ior = 1.40; sp.sheen_weight = 0.20 * (1.0 - lip_m) * (1.0 - 0.5 * ger); sp.sheen_tint = mix(sp.albedo, vec3(0.99, 0.92, 0.83), 0.76);
+  vec3 skin_mfp = vec3(0.00238, 0.00106, 0.00058) * msc;
+  if (ger > 0.005) skin_mfp *= mix(vec3(1.0), mix(vec3(0.72, 0.86, 1.04), vec3(0.66, 0.72, 0.78), clamp01(ger_uv_exp)), ger);
+  sp.sss_mfp = mix(skin_mfp, vec3(0.00320, 0.00095, 0.00085), lip_m);
+  sp.roughness = rough;
+  apply_gpu_nac_shading(hit, fair_north_w, sp);
+  apply_gpu_body_pt_micro(hit, fair_north_w, is_body_tile, sp);
+  apply_gpu_body_general_micro(hit, fair_north_w, mel, ger, ger_uv_exp, is_body_tile, sp);
+  sp.ior = 1.40; sp.sheen_weight = 0.20 * (1.0 - lip_m) * (1.0 - 0.5 * ger); sp.sheen_tint = mix(sp.albedo, vec3(0.99, 0.92, 0.83), 0.76);
   float sw_g = sa ? clamp01(uSkinFlags.y) : 0.0;
   if (hit.uv.x >= 2.0) {
     float vcov = clamp01(hit.uv.x - 2.0), sss_w = 1.0;
@@ -658,19 +709,24 @@ SurfProps apt_eval_surface_props(HitInfo hit, vec3 wo) {
     if (sp.cls == 1) {
       g_apt_skin_pos = hit.pos;
       g_apt_skin_wo = wo;
-      // Fair Northern-German porcelain-wheat dermal balance indoors (matches CPU north_dermis parity & trims warm oak chroma).
-      float mel_a = (uSkinFlags.w >= 0.5) ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056;
-      float age_a = (uSkinFlags.w >= 0.5) ? clamp(uSkinSurface.w, 0.0, 1.0) : clamp01((uCamLensFloor.w - 28.0) / 54.0) * 0.72;
-      float fair_apt = (1.0 - ss01(0.068, 0.125, mel_a)) * (1.0 - ss01(0.45, 0.85, age_a));
+      // Indoor porcelain-wheat balance for non-Hannah fair skin (young Hannah already has exact north_dermis parity!).
+      bool sa_a = (uSkinFlags.w >= 0.5);
+      float mel_a = sa_a ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056;
+      float age_a = sa_a ? clamp(uSkinSurface.w, 0.0, 1.0) : clamp01((uCamLensFloor.w - 28.0) / 54.0) * 0.72;
+      float ger_a = max(ss01(0.50, 1.0, age_a), ss01(55.0, 90.0, uCamLensFloor.w));
+      float fn_a = eval_gpu_fair_north_w(sa_a ? clamp01(uSkinFlags.x) : 0.0, mel_a, sa_a ? clamp01(uSkinSurface.x) : 0.0, ger_a);
+      float fair_apt = (1.0 - ss01(0.068, 0.125, mel_a)) * (1.0 - ss01(0.45, 0.85, age_a)) * (1.0 - fn_a);
       sp.albedo = clamp(sp.albedo * mix(vec3(1.0), vec3(1.010, 1.105, 1.065), fair_apt), vec3(0.004), vec3(0.95));
       // Distance-adaptive Toksvig normal AA + indoor skin specular regularization
-      // eliminates sub-pixel pore aliasing and grazing arm/cheek glitter fireflies.
-      float dist_aa = ss01(0.45, 2.10, hit.t);
-      sp.bump_n = safe_norm(mix(hit.n_shade, sp.bump_n, mix(0.55, 0.12, dist_aa)));
-      sp.roughness = max(mix(0.36, 0.48, dist_aa), sp.roughness);
-      sp.cc_rough = max(mix(0.26, 0.34, dist_aa), sp.cc_rough);
-      sp.spec_weight = min(sp.spec_weight, mix(0.44, 0.32, dist_aa));
-      sp.cc_weight = min(sp.cc_weight, mix(0.20, 0.12, dist_aa));
+      // preserves crisp close-up dermal pores, 90y crepe, and Montgomery tubercles while eliminating far aliasing.
+      bool is_nac_pt = (hit.uv.x >= 0.006 && hit.uv.x <= 0.214 && hit.uv.y >= 0.006 && hit.uv.y <= 0.214);
+      float dist_aa = ss01(0.65, 2.60, hit.t);
+      float bump_keep = is_nac_pt ? mix(0.96, 0.68, dist_aa) : mix(0.86, 0.28, dist_aa);
+      sp.bump_n = safe_norm(mix(hit.n_shade, sp.bump_n, bump_keep));
+      sp.roughness = max(mix(0.32, 0.46, dist_aa), sp.roughness);
+      sp.cc_rough = max(mix(0.24, 0.34, dist_aa), sp.cc_rough);
+      sp.spec_weight = min(sp.spec_weight, mix(0.48, 0.34, dist_aa));
+      sp.cc_weight = min(sp.cc_weight, mix(0.24, 0.14, dist_aa));
     }
     if (hit.mat_id != 244u && hit.mat_id != 245u) {
       g_apt_wt.x = g_apt_wt.y;

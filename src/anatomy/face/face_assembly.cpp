@@ -9,8 +9,101 @@
 #include "core/parallel_for.h"
 
 #include <atomic>
+#include <mutex>
 
 namespace bs::anatomy::face_detail {
+
+namespace {
+
+/// Compact contiguous CSR adjacency list preserving exact ascending triangle-order neighbors.
+struct FlatAdjacency {
+  std::vector<uint32_t> off;
+  std::vector<uint32_t> nbrs;
+
+  inline bool empty_at(size_t i) const noexcept { return off[i] == off[i + 1u]; }
+  inline uint32_t degree_at(size_t i) const noexcept { return off[i + 1u] - off[i]; }
+};
+
+inline FlatAdjacency build_masked_flat_adjacency(
+    size_t nv,
+    const std::vector<uint32_t>& indices,
+    const std::vector<uint8_t>& tri_active) {
+  FlatAdjacency g;
+  g.off.assign(nv + 1u, 0u);
+  const size_t n_tri = indices.size() / 3u;
+  for (size_t t = 0u; t < n_tri; ++t) {
+    if (!tri_active[t]) continue;
+    const uint32_t a = indices[t * 3u];
+    const uint32_t b = indices[t * 3u + 1u];
+    const uint32_t c = indices[t * 3u + 2u];
+    g.off[a + 1u] += 2u;
+    g.off[b + 1u] += 2u;
+    g.off[c + 1u] += 2u;
+  }
+  for (size_t i = 0u; i < nv; ++i) g.off[i + 1u] += g.off[i];
+  g.nbrs.resize(g.off[nv]);
+  std::vector<uint32_t> cur(g.off.begin(), g.off.begin() + static_cast<std::ptrdiff_t>(nv));
+  for (size_t t = 0u; t < n_tri; ++t) {
+    if (!tri_active[t]) continue;
+    const uint32_t a = indices[t * 3u];
+    const uint32_t b = indices[t * 3u + 1u];
+    const uint32_t c = indices[t * 3u + 2u];
+    g.nbrs[cur[a]++] = b; g.nbrs[cur[a]++] = c;
+    g.nbrs[cur[b]++] = a; g.nbrs[cur[b]++] = c;
+    g.nbrs[cur[c]++] = a; g.nbrs[cur[c]++] = b;
+  }
+  return g;
+}
+
+/// Recomputes area-weighted smooth normals strictly across vertices with non-empty adjacency,
+/// evaluating triangle cross products in parallel and accumulating in ascending triangle order
+/// for bit-exact 1T == 8T parity.
+inline void recompute_region_normals(
+    ProceduralBoneMesh& mesh,
+    size_t nv,
+    const FlatAdjacency& adj) {
+  const size_t n_tri = mesh.indices.size() / 3u;
+  std::vector<uint8_t> tri_hit(n_tri, 0u);
+  std::vector<V3> tri_fn(n_tri, {0.0f, 0.0f, 0.0f});
+  bs::parallel_for_range(0u, n_tri, [&](size_t beg, size_t end) {
+    for (size_t t = beg; t < end; ++t) {
+      const uint32_t a = mesh.indices[t * 3u];
+      const uint32_t b = mesh.indices[t * 3u + 1u];
+      const uint32_t c = mesh.indices[t * 3u + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      if (adj.empty_at(a) && adj.empty_at(b) && adj.empty_at(c)) continue;
+      const V3 pa{mesh.positions[a * 3u], mesh.positions[a * 3u + 1u], mesh.positions[a * 3u + 2u]};
+      const V3 pb{mesh.positions[b * 3u], mesh.positions[b * 3u + 1u], mesh.positions[b * 3u + 2u]};
+      const V3 pc{mesh.positions[c * 3u], mesh.positions[c * 3u + 1u], mesh.positions[c * 3u + 2u]};
+      tri_fn[t] = cross3(pb - pa, pc - pa);
+      tri_hit[t] = 1u;
+    }
+  }, 65536u);
+
+  std::vector<V3> acc(nv, {0.0f, 0.0f, 0.0f});
+  for (size_t t = 0u; t < n_tri; ++t) {
+    if (!tri_hit[t]) continue;
+    const uint32_t a = mesh.indices[t * 3u];
+    const uint32_t b = mesh.indices[t * 3u + 1u];
+    const uint32_t c = mesh.indices[t * 3u + 2u];
+    const V3& fn = tri_fn[t];
+    acc[a] = acc[a] + fn;
+    acc[b] = acc[b] + fn;
+    acc[c] = acc[c] + fn;
+  }
+
+  bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+    for (size_t i = beg; i < end; ++i) {
+      if (adj.empty_at(i) || len3(acc[i]) <= 1e-10f) continue;
+      const V3 nn = norm3(acc[i]);
+      mesh.normals[i * 3u] = nn.x;
+      mesh.normals[i * 3u + 1u] = nn.y;
+      mesh.normals[i * 3u + 2u] = nn.z;
+    }
+  }, 32768u);
+}
+
+}  // namespace
 
 bool FaceHeadState::prepare() {
   const auto gp = evaluate_human_genotype(genotype);
@@ -145,11 +238,23 @@ bool FaceHeadState::prepare() {
     }
     if (live_head != nullptr) {
       V3 hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
-      for (size_t i = 0; i + 2u < live_head->positions.size(); i += 3u) {
-        hmn.x = std::min(hmn.x, live_head->positions[i]);      hmx.x = std::max(hmx.x, live_head->positions[i]);
-        hmn.y = std::min(hmn.y, live_head->positions[i + 1u]); hmx.y = std::max(hmx.y, live_head->positions[i + 1u]);
-        hmn.z = std::min(hmn.z, live_head->positions[i + 2u]); hmx.z = std::max(hmx.z, live_head->positions[i + 2u]);
-      }
+      const size_t lnv = live_head->positions.size() / 3u;
+      std::mutex bb_mtx;
+      bs::parallel_for_range(0u, lnv, [&](size_t beg, size_t end) {
+        V3 lmn{1e9f, 1e9f, 1e9f}, lmx{-1e9f, -1e9f, -1e9f};
+        for (size_t vi = beg; vi < end; ++vi) {
+          const float px = live_head->positions[vi * 3u];
+          const float py = live_head->positions[vi * 3u + 1u];
+          const float pz = live_head->positions[vi * 3u + 2u];
+          lmn.x = std::min(lmn.x, px); lmx.x = std::max(lmx.x, px);
+          lmn.y = std::min(lmn.y, py); lmx.y = std::max(lmx.y, py);
+          lmn.z = std::min(lmn.z, pz); lmx.z = std::max(lmx.z, pz);
+        }
+        std::lock_guard<std::mutex> lk(bb_mtx);
+        hmn.x = std::min(hmn.x, lmn.x); hmx.x = std::max(hmx.x, lmx.x);
+        hmn.y = std::min(hmn.y, lmn.y); hmx.y = std::max(hmx.y, lmx.y);
+        hmn.z = std::min(hmn.z, lmn.z); hmx.z = std::max(hmx.z, lmx.z);
+      }, 32768u);
       const V3 hc = (hmn + hmx) * 0.5f;
       const float eye_mid_y = 0.5f * (eye_l.y + eye_r.y);
       if (!opt.include_head_skin || std::fabs(hc.y - eye_mid_y) > 0.35f) {
@@ -422,16 +527,28 @@ void FaceHeadState::build_head_skin_layer() {
         head_mesh.positions[i * 3u + 2u] = pts[i].z;
         head_mesh.vertex_joint_w_a[i] = static_cast<float>(atlas->joint_w_a[i]) / 255.0f;
       }
-    }, 512u);
+    }, 32768u);
 
-    // Compute smooth outward normals
+    // Compute smooth outward normals (parallel face cross products + deterministic
+    // ascending-triangle accumulation for bit-exact 1T == 8T parity).
+    const size_t n_tri = head_mesh.indices.size() / 3u;
+    std::vector<V3> tri_fn(n_tri, {0.0f, 0.0f, 0.0f});
+    bs::parallel_for_range(0u, n_tri, [&](size_t beg, size_t end) {
+      for (size_t t = beg; t < end; ++t) {
+        const uint32_t a = head_mesh.indices[t * 3u];
+        const uint32_t b = head_mesh.indices[t * 3u + 1u];
+        const uint32_t c = head_mesh.indices[t * 3u + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        tri_fn[t] = cross3(pts[b] - pts[a], pts[c] - pts[a]);
+      }
+    }, 65536u);
     std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
-    for (size_t t = 0; t + 2u < head_mesh.indices.size(); t += 3u) {
-      const uint32_t a = head_mesh.indices[t];
-      const uint32_t b = head_mesh.indices[t + 1u];
-      const uint32_t c = head_mesh.indices[t + 2u];
+    for (size_t t = 0u; t < n_tri; ++t) {
+      const uint32_t a = head_mesh.indices[t * 3u];
+      const uint32_t b = head_mesh.indices[t * 3u + 1u];
+      const uint32_t c = head_mesh.indices[t * 3u + 2u];
       if (a >= nv || b >= nv || c >= nv) continue;
-      const V3 fn = cross3(pts[b] - pts[a], pts[c] - pts[a]);
+      const V3& fn = tri_fn[t];
       n_acc[a] = n_acc[a] + fn;
       n_acc[b] = n_acc[b] + fn;
       n_acc[c] = n_acc[c] + fn;
@@ -440,10 +557,20 @@ void FaceHeadState::build_head_skin_layer() {
     head_mesh.vertex_ao.resize(nv);
     const float nrm_weld_r = 0.048f * h_scale;
     const float nrm_weld_r2 = nrm_weld_r * nrm_weld_r;
+    V3 cm_min{1e9f, 1e9f, 1e9f}, cm_max{-1e9f, -1e9f, -1e9f};
+    for (const auto& cm : collar_nrm_matches) {
+      cm_min.x = std::min(cm_min.x, cm.pos.x); cm_max.x = std::max(cm_max.x, cm.pos.x);
+      cm_min.y = std::min(cm_min.y, cm.pos.y); cm_max.y = std::max(cm_max.y, cm.pos.y);
+      cm_min.z = std::min(cm_min.z, cm.pos.z); cm_max.z = std::max(cm_max.z, cm.pos.z);
+    }
+    const float cm_pad = nrm_weld_r + 1e-4f;
     bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
       for (size_t i = beg; i < end; ++i) {
         V3 nn = norm3(n_acc[i]);
-        if (!collar_nrm_matches.empty() && pts[i].y < eye_y - 0.045f * h_scale) {
+        if (!collar_nrm_matches.empty() && pts[i].y < eye_y - 0.045f * h_scale &&
+            pts[i].x >= cm_min.x - cm_pad && pts[i].x <= cm_max.x + cm_pad &&
+            pts[i].y >= cm_min.y - cm_pad && pts[i].y <= cm_max.y + cm_pad &&
+            pts[i].z >= cm_min.z - cm_pad && pts[i].z <= cm_max.z + cm_pad) {
           float best_d2 = nrm_weld_r2;
           const CollarNormalMatch* best_cm = nullptr;
           for (const auto& cm : collar_nrm_matches) {
@@ -495,7 +622,7 @@ void FaceHeadState::build_head_skin_layer() {
                                 0.36f * under_nose - 0.09f * stomion_c - 0.05f * under_lip, 0.46f, 0.98f);
         head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
       }
-    }, 256u);
+    }, 2048u);
 
     // Stage 4.13 SOTA External Ear (Auricle / Pinna) 16-Axis Genetic & Clinical Biodiversity Sculpt (morph=1, rig=1!)
     CharacterGenotypePreset skin_cp{};
@@ -523,68 +650,60 @@ void FaceHeadState::build_head_skin_layer() {
     // Strictly HannahMoeller rim-preserving C2 helix-edge fairing (dissolves any residual jagged outer helix
     // vertices while keeping antihelix, scapha, concha, tragus and lobule curvature crisp and smooth).
     if (is_hannah_skin && head_mesh.positions.size() == nv * 3u && head_mesh.normals.size() == nv * 3u) {
-      std::vector<std::vector<uint32_t>> ear_adj(nv);
-      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
-        const uint32_t a = head_mesh.indices[t];
-        const uint32_t b = head_mesh.indices[t + 1u];
-        const uint32_t c = head_mesh.indices[t + 2u];
-        if (a >= nv || b >= nv || c >= nv) continue;
-        const float wa = static_cast<float>(atlas->facs_weights[a * 8u + 7u]) / 255.0f;
-        const float wb = static_cast<float>(atlas->facs_weights[b * 8u + 7u]) / 255.0f;
-        const float wc = static_cast<float>(atlas->facs_weights[c * 8u + 7u]) / 255.0f;
-        if (wa < 0.05f && wb < 0.05f && wc < 0.05f) continue;
-        ear_adj[a].push_back(b); ear_adj[a].push_back(c);
-        ear_adj[b].push_back(a); ear_adj[b].push_back(c);
-        ear_adj[c].push_back(a); ear_adj[c].push_back(b);
+      const size_t n_head_tri = head_mesh.indices.size() / 3u;
+      std::vector<uint8_t> ear_tri_active(n_head_tri, 0u);
+      bs::parallel_for_range(0u, n_head_tri, [&](size_t beg, size_t end) {
+        for (size_t t = beg; t < end; ++t) {
+          const uint32_t a = head_mesh.indices[t * 3u];
+          const uint32_t b = head_mesh.indices[t * 3u + 1u];
+          const uint32_t c = head_mesh.indices[t * 3u + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          const float wa = static_cast<float>(atlas->facs_weights[a * 8u + 7u]) / 255.0f;
+          const float wb = static_cast<float>(atlas->facs_weights[b * 8u + 7u]) / 255.0f;
+          const float wc = static_cast<float>(atlas->facs_weights[c * 8u + 7u]) / 255.0f;
+          if (wa >= 0.05f || wb >= 0.05f || wc >= 0.05f) ear_tri_active[t] = 1u;
+        }
+      }, 65536u);
+      const FlatAdjacency ear_adj = build_masked_flat_adjacency(nv, head_mesh.indices, ear_tri_active);
+
+      std::vector<uint32_t> ear_active;
+      ear_active.reserve(2048u);
+      for (size_t i = 0u; i < nv; ++i) {
+        if (is_collar_v[i] || ear_adj.empty_at(i)) continue;
+        const float we = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+        if (we >= 0.22f) ear_active.push_back(static_cast<uint32_t>(i));
       }
+
       std::vector<float> tmp_p = head_mesh.positions;
       constexpr float kRimTaubin[2] = {0.22f, -0.18f};
       for (int cyc = 0; cyc < 2; ++cyc) {
         for (float lam : kRimTaubin) {
-          tmp_p = head_mesh.positions;
-          for (size_t i = 0u; i < nv; ++i) {
-            if (is_collar_v[i] || ear_adj[i].empty()) continue;
-            const float we = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
-            if (we < 0.22f) continue;
-            const float fw_rim = smoothstep01(0.22f, 0.72f, we);
-            float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
-            for (uint32_t nb : ear_adj[i]) {
-              sx_a += head_mesh.positions[nb * 3u];
-              sy_a += head_mesh.positions[nb * 3u + 1u];
-              sz_a += head_mesh.positions[nb * 3u + 2u];
+          bs::parallel_for_range(0u, ear_active.size(), [&](size_t beg, size_t end) {
+            for (size_t k_idx = beg; k_idx < end; ++k_idx) {
+              const size_t i = ear_active[k_idx];
+              const float we = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+              const float fw_rim = smoothstep01(0.22f, 0.72f, we);
+              float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
+              const uint32_t nb0 = ear_adj.off[i];
+              const uint32_t nb1 = ear_adj.off[i + 1u];
+              for (uint32_t e = nb0; e < nb1; ++e) {
+                const uint32_t nb = ear_adj.nbrs[e];
+                sx_a += head_mesh.positions[nb * 3u];
+                sy_a += head_mesh.positions[nb * 3u + 1u];
+                sz_a += head_mesh.positions[nb * 3u + 2u];
+              }
+              const float inv_n = 1.0f / static_cast<float>(nb1 - nb0);
+              const float k = lam * fw_rim;
+              tmp_p[i * 3u]      = head_mesh.positions[i * 3u]      + (sx_a * inv_n - head_mesh.positions[i * 3u])      * k;
+              tmp_p[i * 3u + 1u] = head_mesh.positions[i * 3u + 1u] + (sy_a * inv_n - head_mesh.positions[i * 3u + 1u]) * k;
+              tmp_p[i * 3u + 2u] = head_mesh.positions[i * 3u + 2u] + (sz_a * inv_n - head_mesh.positions[i * 3u + 2u]) * k;
             }
-            const float inv_n = 1.0f / static_cast<float>(ear_adj[i].size());
-            const float k = lam * fw_rim;
-            tmp_p[i * 3u]      = head_mesh.positions[i * 3u]      + (sx_a * inv_n - head_mesh.positions[i * 3u])      * k;
-            tmp_p[i * 3u + 1u] = head_mesh.positions[i * 3u + 1u] + (sy_a * inv_n - head_mesh.positions[i * 3u + 1u]) * k;
-            tmp_p[i * 3u + 2u] = head_mesh.positions[i * 3u + 2u] + (sz_a * inv_n - head_mesh.positions[i * 3u + 2u]) * k;
-          }
+          }, 4096u);
           head_mesh.positions.swap(tmp_p);
         }
       }
       // Recompute smooth area-weighted normals strictly across faired ear vertices
-      std::vector<V3> ear_n(nv, {0.0f, 0.0f, 0.0f});
-      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
-        const uint32_t a = head_mesh.indices[t];
-        const uint32_t b = head_mesh.indices[t + 1u];
-        const uint32_t c = head_mesh.indices[t + 2u];
-        if (a >= nv || b >= nv || c >= nv) continue;
-        if (ear_adj[a].empty() && ear_adj[b].empty() && ear_adj[c].empty()) continue;
-        const V3 pa{head_mesh.positions[a * 3u], head_mesh.positions[a * 3u + 1u], head_mesh.positions[a * 3u + 2u]};
-        const V3 pb{head_mesh.positions[b * 3u], head_mesh.positions[b * 3u + 1u], head_mesh.positions[b * 3u + 2u]};
-        const V3 pc{head_mesh.positions[c * 3u], head_mesh.positions[c * 3u + 1u], head_mesh.positions[c * 3u + 2u]};
-        const V3 fn = cross3(pb - pa, pc - pa);
-        ear_n[a] = ear_n[a] + fn;
-        ear_n[b] = ear_n[b] + fn;
-        ear_n[c] = ear_n[c] + fn;
-      }
-      for (size_t i = 0u; i < nv; ++i) {
-        if (ear_adj[i].empty() || len3(ear_n[i]) <= 1e-10f) continue;
-        const V3 nn = norm3(ear_n[i]);
-        head_mesh.normals[i * 3u] = nn.x;
-        head_mesh.normals[i * 3u + 1u] = nn.y;
-        head_mesh.normals[i * 3u + 2u] = nn.z;
-      }
+      recompute_region_normals(head_mesh, nv, ear_adj);
 
       // Strictly HannahMoeller C2 sub-lateral-canthal malar transition fairing (dissolves any residual
       // vertical normal step directly below the outer canthus while keeping eyelid rim & globe clearance locked).
@@ -592,94 +711,87 @@ void FaceHeadState::build_head_skin_layer() {
       const float r_globe_min = (0.01245f + 0.00148f) * st_sc;
       std::vector<float> canth_w(nv, 0.0f);
       std::vector<uint8_t> canth_hit(nv, 0u);
-      for (size_t i = 0u; i < nv; ++i) {
-        if (is_collar_v[i]) continue;
-        const V3 p{head_mesh.positions[i * 3u], head_mesh.positions[i * 3u + 1u], head_mesh.positions[i * 3u + 2u]};
-        const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
-        const V3 eye_lm = (sx >= 0.0f) ? eye_l : eye_r;
-        const V3 ec = eye_lm + V3{sx * 0.00035f * st_sc, 0.00035f * st_sc, 0.00385f * st_sc};
-        const float dx_e = (p.x - ec.x) * sx;
-        const float dy_e = p.y - ec.y;
-        const float dz_e = p.z - ec.z;
-        if (dx_e < 0.0085f * st_sc || dx_e > 0.0255f * st_sc ||
-            dy_e < -0.0175f * st_sc || dy_e > 0.0025f * st_sc || dz_e < 0.0005f * st_sc) continue;
-        const float w_lid = std::max(atlas->facs_weights[i * 8u + 1u], atlas->facs_weights[i * 8u + 2u]) / 255.0f;
-        const float rim_safe = 1.0f - smoothstep01(0.66f, 0.84f, w_lid);
-        const float wx = smoothstep01(0.0085f * st_sc, 0.0130f * st_sc, dx_e) *
-                         (1.0f - smoothstep01(0.0185f * st_sc, 0.0255f * st_sc, dx_e));
-        const float wy = smoothstep01(-0.0175f * st_sc, -0.0115f * st_sc, dy_e) *
-                         (1.0f - smoothstep01(-0.0020f * st_sc, 0.0025f * st_sc, dy_e));
-        const float wz = smoothstep01(0.0005f * st_sc, 0.0030f * st_sc, dz_e);
-        const float fw = wx * wy * wz * rim_safe;
-        if (fw > 1e-3f) {
-          canth_w[i] = fw;
-          canth_hit[i] = 1u;
+      bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
+        for (size_t i = beg; i < end; ++i) {
+          if (is_collar_v[i]) continue;
+          const V3 p{head_mesh.positions[i * 3u], head_mesh.positions[i * 3u + 1u], head_mesh.positions[i * 3u + 2u]};
+          const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
+          const V3 eye_lm = (sx >= 0.0f) ? eye_l : eye_r;
+          const V3 ec = eye_lm + V3{sx * 0.00035f * st_sc, 0.00035f * st_sc, 0.00385f * st_sc};
+          const float dx_e = (p.x - ec.x) * sx;
+          const float dy_e = p.y - ec.y;
+          const float dz_e = p.z - ec.z;
+          if (dx_e < 0.0085f * st_sc || dx_e > 0.0255f * st_sc ||
+              dy_e < -0.0175f * st_sc || dy_e > 0.0025f * st_sc || dz_e < 0.0005f * st_sc) continue;
+          const float w_lid = std::max(atlas->facs_weights[i * 8u + 1u], atlas->facs_weights[i * 8u + 2u]) / 255.0f;
+          const float rim_safe = 1.0f - smoothstep01(0.66f, 0.84f, w_lid);
+          const float wx = smoothstep01(0.0085f * st_sc, 0.0130f * st_sc, dx_e) *
+                           (1.0f - smoothstep01(0.0185f * st_sc, 0.0255f * st_sc, dx_e));
+          const float wy = smoothstep01(-0.0175f * st_sc, -0.0115f * st_sc, dy_e) *
+                           (1.0f - smoothstep01(-0.0020f * st_sc, 0.0025f * st_sc, dy_e));
+          const float wz = smoothstep01(0.0005f * st_sc, 0.0030f * st_sc, dz_e);
+          const float fw = wx * wy * wz * rim_safe;
+          if (fw > 1e-3f) {
+            canth_w[i] = fw;
+            canth_hit[i] = 1u;
+          }
         }
+      }, 32768u);
+      std::vector<uint8_t> canth_tri_active(n_head_tri, 0u);
+      bs::parallel_for_range(0u, n_head_tri, [&](size_t beg, size_t end) {
+        for (size_t t = beg; t < end; ++t) {
+          const uint32_t a = head_mesh.indices[t * 3u];
+          const uint32_t b = head_mesh.indices[t * 3u + 1u];
+          const uint32_t c = head_mesh.indices[t * 3u + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          if (canth_hit[a] || canth_hit[b] || canth_hit[c]) canth_tri_active[t] = 1u;
+        }
+      }, 65536u);
+      const FlatAdjacency canth_adj = build_masked_flat_adjacency(nv, head_mesh.indices, canth_tri_active);
+
+      std::vector<uint32_t> canth_active;
+      canth_active.reserve(512u);
+      for (size_t i = 0u; i < nv; ++i) {
+        if (canth_w[i] > 1e-3f && !canth_adj.empty_at(i)) canth_active.push_back(static_cast<uint32_t>(i));
       }
-      std::vector<std::vector<uint32_t>> canth_adj(nv);
-      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
-        const uint32_t a = head_mesh.indices[t];
-        const uint32_t b = head_mesh.indices[t + 1u];
-        const uint32_t c = head_mesh.indices[t + 2u];
-        if (a >= nv || b >= nv || c >= nv) continue;
-        if (!canth_hit[a] && !canth_hit[b] && !canth_hit[c]) continue;
-        canth_adj[a].push_back(b); canth_adj[a].push_back(c);
-        canth_adj[b].push_back(a); canth_adj[b].push_back(c);
-        canth_adj[c].push_back(a); canth_adj[c].push_back(b);
-      }
+
+      tmp_p = head_mesh.positions;
       constexpr float kCanthTaubin[2] = {0.34f, -0.28f};
       for (int cyc = 0; cyc < 3; ++cyc) {
         for (float lam : kCanthTaubin) {
-          tmp_p = head_mesh.positions;
-          for (size_t i = 0u; i < nv; ++i) {
-            if (canth_w[i] <= 1e-3f || canth_adj[i].empty()) continue;
-            float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
-            for (uint32_t nb : canth_adj[i]) {
-              sx_a += head_mesh.positions[nb * 3u];
-              sy_a += head_mesh.positions[nb * 3u + 1u];
-              sz_a += head_mesh.positions[nb * 3u + 2u];
+          bs::parallel_for_range(0u, canth_active.size(), [&](size_t beg, size_t end) {
+            for (size_t k_idx = beg; k_idx < end; ++k_idx) {
+              const size_t i = canth_active[k_idx];
+              float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
+              const uint32_t nb0 = canth_adj.off[i];
+              const uint32_t nb1 = canth_adj.off[i + 1u];
+              for (uint32_t e = nb0; e < nb1; ++e) {
+                const uint32_t nb = canth_adj.nbrs[e];
+                sx_a += head_mesh.positions[nb * 3u];
+                sy_a += head_mesh.positions[nb * 3u + 1u];
+                sz_a += head_mesh.positions[nb * 3u + 2u];
+              }
+              const float inv_n = 1.0f / static_cast<float>(nb1 - nb0);
+              const float k = lam * canth_w[i];
+              V3 np{head_mesh.positions[i * 3u]      + (sx_a * inv_n - head_mesh.positions[i * 3u])      * k,
+                    head_mesh.positions[i * 3u + 1u] + (sy_a * inv_n - head_mesh.positions[i * 3u + 1u]) * k,
+                    head_mesh.positions[i * 3u + 2u] + (sz_a * inv_n - head_mesh.positions[i * 3u + 2u]) * k};
+              // Preserve Gullstrand eyeball non-penetration clearance strictly
+              const float sx = (np.x >= 0.0f) ? 1.0f : -1.0f;
+              const V3 eye_lm = (sx >= 0.0f) ? eye_l : eye_r;
+              const V3 ec = eye_lm + V3{sx * 0.00035f * st_sc, 0.00035f * st_sc, 0.00385f * st_sc};
+              const V3 rel = np - ec;
+              const float rn = len3(rel);
+              if (rn > 1e-5f && rn < r_globe_min) {
+                np = ec + rel * (r_globe_min / rn);
+              }
+              tmp_p[i * 3u] = np.x; tmp_p[i * 3u + 1u] = np.y; tmp_p[i * 3u + 2u] = np.z;
             }
-            const float inv_n = 1.0f / static_cast<float>(canth_adj[i].size());
-            const float k = lam * canth_w[i];
-            V3 np{head_mesh.positions[i * 3u]      + (sx_a * inv_n - head_mesh.positions[i * 3u])      * k,
-                  head_mesh.positions[i * 3u + 1u] + (sy_a * inv_n - head_mesh.positions[i * 3u + 1u]) * k,
-                  head_mesh.positions[i * 3u + 2u] + (sz_a * inv_n - head_mesh.positions[i * 3u + 2u]) * k};
-            // Preserve Gullstrand eyeball non-penetration clearance strictly
-            const float sx = (np.x >= 0.0f) ? 1.0f : -1.0f;
-            const V3 eye_lm = (sx >= 0.0f) ? eye_l : eye_r;
-            const V3 ec = eye_lm + V3{sx * 0.00035f * st_sc, 0.00035f * st_sc, 0.00385f * st_sc};
-            const V3 rel = np - ec;
-            const float rn = len3(rel);
-            if (rn > 1e-5f && rn < r_globe_min) {
-              np = ec + rel * (r_globe_min / rn);
-            }
-            tmp_p[i * 3u] = np.x; tmp_p[i * 3u + 1u] = np.y; tmp_p[i * 3u + 2u] = np.z;
-          }
+          }, 4096u);
           head_mesh.positions.swap(tmp_p);
         }
       }
-      std::vector<V3> canth_n(nv, {0.0f, 0.0f, 0.0f});
-      for (size_t t = 0u; t + 2u < head_mesh.indices.size(); t += 3u) {
-        const uint32_t a = head_mesh.indices[t];
-        const uint32_t b = head_mesh.indices[t + 1u];
-        const uint32_t c = head_mesh.indices[t + 2u];
-        if (a >= nv || b >= nv || c >= nv) continue;
-        if (canth_adj[a].empty() && canth_adj[b].empty() && canth_adj[c].empty()) continue;
-        const V3 pa{head_mesh.positions[a * 3u], head_mesh.positions[a * 3u + 1u], head_mesh.positions[a * 3u + 2u]};
-        const V3 pb{head_mesh.positions[b * 3u], head_mesh.positions[b * 3u + 1u], head_mesh.positions[b * 3u + 2u]};
-        const V3 pc{head_mesh.positions[c * 3u], head_mesh.positions[c * 3u + 1u], head_mesh.positions[c * 3u + 2u]};
-        const V3 fn = cross3(pb - pa, pc - pa);
-        canth_n[a] = canth_n[a] + fn;
-        canth_n[b] = canth_n[b] + fn;
-        canth_n[c] = canth_n[c] + fn;
-      }
-      for (size_t i = 0u; i < nv; ++i) {
-        if (canth_adj[i].empty() || len3(canth_n[i]) <= 1e-10f) continue;
-        const V3 nn = norm3(canth_n[i]);
-        head_mesh.normals[i * 3u] = nn.x;
-        head_mesh.normals[i * 3u + 1u] = nn.y;
-        head_mesh.normals[i * 3u + 2u] = nn.z;
-      }
+      recompute_region_normals(head_mesh, nv, canth_adj);
     }
 
     // Stage 4.14 SOTA 14-Axis GWAS External Nasal Biodiversity Sculpt (morph=1, rig=1, updates live `nose_tip`!)

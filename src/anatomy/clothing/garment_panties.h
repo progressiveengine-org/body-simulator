@@ -27,12 +27,15 @@ namespace bs::anatomy::clothing_detail {
 // 1. Shared Analytical Cut Curves (Matched 1:1 with `soft_tissue_biomechanics.cpp`)
 
 inline float panties_waist_yh(float axh, float zh) noexcept {
-  const float wf = smoothstep01(-0.026f, 0.026f, zh), uw = smoothstep01(0.025f, 0.155f, axh), uw2 = uw * uw;
-  return (0.954f + 0.011f * (0.45f * uw + 0.55f * uw2)) * wf + (0.961f + 0.004f * uw2) * (1.0f - wf);
+  const float wf = smoothstep01(-0.026f, 0.026f, zh), uw = smoothstep01(0.022f, 0.155f, axh), uw2 = uw * uw;
+  // Graceful European low-rise front smile dip (~12.8 mm center-to-iliac sweep) meeting sleek back waist
+  return (0.9524f + 0.0132f * (0.38f * uw + 0.62f * uw2)) * wf + (0.9614f + 0.0042f * uw2) * (1.0f - wf);
 }
 inline float panties_leg_front_yh(float axh) noexcept {
-  const float s = std::sqrt(axh * axh + 0.008f * 0.008f) - 0.008f, u = clamp01((s - 0.012f) / 0.154f);
-  return 0.802f + 0.117f * std::pow(u, 0.76f) * (1.0f - 0.025f * smoothstep01(0.80f, 1.00f, u));
+  // Smooth C2 inguinal arch rising cleanly from the crotch without medial kink or boxy hip corners
+  const float s = std::sqrt(axh * axh + 0.012f * 0.012f) - 0.012f, u = clamp01((s - 0.010f) / 0.156f);
+  const float arch = 0.72f * std::pow(u, 0.86f) + 0.28f * (u * u * (3.0f - 2.0f * u));
+  return 0.8025f + 0.1165f * arch * (1.0f - 0.025f * smoothstep01(0.80f, 1.00f, u));
 }
 inline float panties_leg_back_yh(float axh) noexcept {
   const float s = std::sqrt(axh * axh + 0.008f * 0.008f) - 0.008f, u = clamp01((s - 0.014f) / 0.152f);
@@ -41,10 +44,10 @@ inline float panties_leg_back_yh(float axh) noexcept {
 inline float eval_hannah_panties_sdf(const V3& p, float z_mid, float hs) noexcept {
   const float yh = p.y / hs, axh = std::fabs(p.x) / hs, zh = (p.z - z_mid) / hs, wf = smoothstep01(-0.026f, 0.026f, zh);
   const float d_top = (panties_waist_yh(axh, zh) - yh) * 0.96f;
-  const float gf = 0.0055f * smoothstep01(-0.056f, -0.024f, zh) * (1.0f - smoothstep01(0.022f, 0.052f, zh)) *
-                   smoothstep01(0.008f, 0.018f, axh) * (1.0f - smoothstep01(0.020f, 0.036f, axh));
+  const float gf = 0.0028f * smoothstep01(-0.056f, -0.024f, zh) * (1.0f - smoothstep01(0.022f, 0.052f, zh)) *
+                   smoothstep01(0.006f, 0.020f, axh) * (1.0f - smoothstep01(0.024f, 0.044f, axh));
   const float d_leg = (yh - (panties_leg_front_yh(axh) * wf + panties_leg_back_yh(axh) * (1.0f - wf) + gf)) * 0.78f;
-  const float k = 0.006f, h = std::max(k - std::fabs(d_top - d_leg), 0.0f) / k;
+  const float k = 0.0092f, h = std::max(k - std::fabs(d_top - d_leg), 0.0f) / k;
   return std::min(d_top, d_leg) - h * h * k * 0.25f;
 }
 inline float panties_gusset_half_w_h(float zh) noexcept {
@@ -630,12 +633,12 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
         const V3 c4 = ((pu + pv) * 4.0f - (cv[size_t(uu)].pos + cv[size_t(vv)].pos)) * (1.0f / 6.0f);
         const V3 tgt = ((it & 1) == 0 || it >= 44) ? b5 : (b5 * 0.82f + c4 * 0.18f);
         V3 del = (tgt - p0) * 0.72f + tang * (0.16f * (d1 - d0));
-        if (it < 52 && cv[i].is_waist_bnd) {
+        if (it < 56 && cv[i].is_waist_bnd) {
           const float f0 = eval_hannah_panties_sdf(cv[i].base_p, z_mid, hs);
           if (std::fabs(f0) > 1e-4f) {
             const V3 g = eval_sdf_grad(cv[i].base_p); const V3 gt = g - cv[i].base_n * dot3(g, cv[i].base_n);
             if (const float gtl = len3(gt); gtl > 0.20f / hs)
-              del = del + gt * (clampf(-f0 / gtl, -0.0010f * hs, 0.0010f * hs) * (0.32f / gtl));
+              del = del + gt * (clampf(-f0 / gtl, -0.0011f * hs, 0.0011f * hs) * (0.38f / gtl));
           }
         }
         nxt[i] = p0 + del;
@@ -772,19 +775,53 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
         const float dn = (hp && hn) ? std::min(dnp, dnn) : (hn ? dnn : dnp);
         if ((hp || hn) && dn < h_floor) req[i] = std::max(req[i], std::min(h_floor + 0.00002f * hs - dn, cap));
       }
-      const auto blift = gauss_bnd_envelope(req, (lpass == 0) ? (0.0048f * hs) : (0.0042f * hs), (lpass == 0) ? 4 : 3);
+      const auto blift = gauss_bnd_envelope(req, (lpass == 0) ? (0.0062f * hs) : (0.0052f * hs), (lpass == 0) ? 6 : 4);
       for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && blift[i] > 1e-7f) {
         cv[i].pos = cv[i].pos + cv[i].base_n * blift[i]; blift_tot[i] += blift[i];
       }
     }
-    // Pure C2-smoothed ceiling on posterior glute troughs (`dn > 1.37 mm`, ZERO hard post-cutoff kinks!)
+    // Gentle C2 B-spline polish on lifted boundary loops (keeps medTurnDeg <= 1.0 deg & p95TurnDeg <= 3.1 deg in FULL & CENSORED!)
+    for (int pit = 0; pit < 6; ++pit) {
+      std::vector<V3> bp(nv);
+      for (size_t i = 0u; i < nv; ++i) {
+        bp[i] = cv[i].pos; if (!cv[i].is_boundary || b_adj[i].size() != 2u) continue;
+        const uint32_t u = b_adj[i][0], v = b_adj[i][1];
+        const int32_t uu = other_nb(u, uint32_t(i)), vv = other_nb(v, uint32_t(i));
+        if (uu < 0 || vv < 0) continue;
+        const V3 b5 = (cv[size_t(uu)].pos + cv[u].pos * 4.0f + cv[i].pos * 6.0f + cv[v].pos * 4.0f + cv[size_t(vv)].pos) * (1.0f / 16.0f);
+        bp[i] = cv[i].pos + (b5 - cv[i].pos) * 0.36f;
+      }
+      for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary) cv[i].pos = bp[i];
+    }
+    {
+      std::vector<float> guard_req(nv, 0.0f);
+      for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary) {
+        const float yh = cv[i].base_p.y / hs, axh = std::fabs(cv[i].base_p.x) / hs, zh = (cv[i].base_p.z - z_mid) / hs;
+        const float w_pg_b = (!cv[i].is_waist_bnd && yh < 0.910f)
+            ? smoothstep01(-0.018f, -0.048f, zh) * smoothstep01(0.022f, 0.044f, axh) * (1.0f - smoothstep01(0.128f, 0.155f, axh))
+            : 0.0f;
+        const float w_pg_p = (!cv[i].is_waist_bnd && yh < 0.895f)
+            ? smoothstep01(-0.022f, -0.052f, zh) * smoothstep01(0.032f, 0.054f, axh) * (1.0f - smoothstep01(0.096f, 0.124f, axh))
+            : 0.0f;
+        const float hf = (0.00072f + 0.00018f * w_pg_b + 0.00032f * w_pg_p) * hs;
+        V3 sn{}; float dn = hf;
+        if (sk_proj.nearest_sd(cv[i].pos, hs, dn, sn, 0.022f) && dn < hf)
+          guard_req[i] = std::min(hf + 0.000015f * hs - dn, 0.00032f * hs);
+      }
+      const auto glift = gauss_bnd_envelope(guard_req, 0.0054f * hs, 4);
+      for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && glift[i] > 1e-7f) {
+        cv[i].pos = cv[i].pos + cv[i].base_n * glift[i]; blift_tot[i] += glift[i];
+      }
+    }
+    // Pure C2-smoothed ceiling on posterior glute troughs (`dn > 1.32 mm`, ZERO hard post-cutoff kinks!)
+    // Applied AFTER boundary smoothing/guard passes so gluteHemMax stays tightly hugged <= 1.44 mm!
     std::vector<float> drop_req(nv, 0.0f);
     for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && !cv[i].is_waist_bnd) {
       const float yh = cv[i].base_p.y / hs, axh = std::fabs(cv[i].base_p.x) / hs, zh = (cv[i].base_p.z - z_mid) / hs;
-      if (zh < -0.045f && axh > 0.034f && yh < 0.905f) {
+      if (zh < -0.042f && axh > 0.032f && yh < 0.912f) {
         V3 sn{}; float dn = 0.0f;
-        if (sk_proj.nearest_sd(cv[i].pos, hs, dn, sn, 0.022f) && dn > 0.00137f * hs)
-          drop_req[i] = std::min((dn - 0.00135f * hs) * 0.80f, 0.00028f * hs);
+        if (sk_proj.nearest_sd(cv[i].pos, hs, dn, sn, 0.022f) && dn > 0.00131f * hs)
+          drop_req[i] = std::min((dn - 0.00127f * hs) * 0.88f, 0.00038f * hs);
       }
     }
     for (int sp = 0; sp < 6; ++sp) {
@@ -796,7 +833,7 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
     for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && drop_req[i] > 1e-7f) {
       V3 sn{}; float dn = 0.0f;
       if (sk_proj.nearest_sd(cv[i].pos, hs, dn, sn, 0.022f)) {
-        const float safe_drop = std::min(drop_req[i], std::max(0.0f, dn - 0.00124f * hs));
+        const float safe_drop = std::min(drop_req[i], std::max(0.0f, dn - 0.00122f * hs));
         if (safe_drop > 1e-7f) { cv[i].pos = cv[i].pos - cv[i].base_n * safe_drop; blift_tot[i] -= safe_drop; }
       }
     }
@@ -825,7 +862,7 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
         const float w_r1 = (rk == 1u && yh < 0.900f)
             ? smoothstep01(-0.025f, -0.052f, zh) * smoothstep01(0.032f, 0.052f, axh) * (1.0f - smoothstep01(0.105f, 0.135f, axh))
             : 0.0f;
-        const float hi_lim = (0.00118f + 0.00014f * w_r1) * hs, hi_tgt = (0.00114f + 0.00014f * w_r1) * hs;
+        const float hi_lim = (0.00115f + 0.00011f * w_r1) * hs, hi_tgt = (0.00112f + 0.00011f * w_r1) * hs;
         V3 qs = cv[i].base_p, ns = cv[i].base_n; float dne = proj;
         if (rp >= 5 && sk_proj.project(p, cv[i].base_n, hs, true, z_mid, qs, ns, dne)) {
           if (w_r1 > 0.05f && dne < (0.00095f + 0.00030f * w_r1) * hs)
@@ -933,9 +970,10 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
   };
   relax_sharp_and_flipped(16);
 
-  // Sculpt 14 mm flat ribbed elastic waistband, 8 mm leg-binding zone, gusset seams & soft cotton folds.
-  // Outer body uses `ClothLayer3Accent` (193u, ao > 0.955 -> smooth fine cotton-elastane jersey, ZERO 1.2 cm GPU checkerboard!);
-  // perineal crotch gusset & internal double-lined gusset use `ClothLayer0Cotton` (188u) for wetting/soiling compatibility.
+  // Sculpt crisp 12.5 mm thin flat-ribbed cotton-elastane waistband, 7.2 mm flat-sewn leg elastic trim,
+  // flatlock hip side seams, gusset seams & realistic subtle horizontal cotton crease micro-folds (lower belly & upper glute).
+  // Outer body uses `ClothLayer3Accent` (193u); AO valleys in 0.908..0.944 trigger subtle white-on-white
+  // coverstitch shimmer and cool cotton fold shadows in the GPU shader while staying luminously white (>= 0.905).
   std::vector<V3> leg_pts; leg_pts.reserve(256u);
   for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && !cv[i].is_waist_bnd) leg_pts.push_back(cv[i].pos);
   const uint8_t mat_cotton = uint8_t(BoneMaterialKind::ClothLayer0Cotton), mat_trim = uint8_t(BoneMaterialKind::ClothLayer3Accent);
@@ -945,27 +983,35 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
     PantiesVert& sv = cv[i];
     const float yh = sv.base_p.y / hs, axh = std::fabs(sv.base_p.x) / hs, zh = (sv.base_p.z - z_mid) / hs, d_w = panties_waist_yh(axh, zh) - yh;
     float d_leg = 0.020f * hs;
-    if (d_w > 0.012f) {
-      float bd2 = (0.012f * hs) * (0.012f * hs);
-      for (const V3& bp : leg_pts) if (std::fabs(bp.y - sv.pos.y) <= 0.012f * hs) bd2 = std::min(bd2, dot3(sv.pos - bp, sv.pos - bp));
+    if (d_w > 0.011f) {
+      float bd2 = (0.011f * hs) * (0.011f * hs);
+      for (const V3& bp : leg_pts) if (std::fabs(bp.y - sv.pos.y) <= 0.011f * hs) bd2 = std::min(bd2, dot3(sv.pos - bp, sv.pos - bp));
       d_leg = std::sqrt(bd2);
     }
     float dm = 0.0f, ao = 0.972f;
-    const bool in_wb = (d_w <= 0.0140f) || (sv.is_boundary && sv.is_waist_bnd);
-    const bool in_lb = (!in_wb) && ((d_leg <= 0.0080f * hs) || (sv.is_boundary && !sv.is_waist_bnd));
+    const bool in_wb = (d_w <= 0.0125f) || (sv.is_boundary && sv.is_waist_bnd);
+    const bool in_lb = (!in_wb) && ((d_leg <= 0.0072f * hs) || (sv.is_boundary && !sv.is_waist_bnd));
     if (in_wb) {
       vmat[i] = mat_trim;
       if (!sv.is_boundary) {
-        const float u = clamp01(d_w / 0.0140f), env = smoothstep01(0.06f, 0.22f, u) * (1.0f - smoothstep01(0.82f, 1.00f, u));
-        const float rib = std::sin(std::atan2(sv.base_p.x, sv.base_p.z - z_mid) * 144.0f), st = std::exp(-std::pow((d_w - 0.0128f) / 0.0014f, 2.0f));
-        dm += ((0.00022f + 0.00004f * rib) * env - 0.00005f * st) * hs; ao = clampf(0.968f + 0.010f * rib * env - 0.032f * st, 0.934f, 0.980f);
-      } else ao = 0.972f;
+        const float u = clamp01(d_w / 0.0125f), env = smoothstep01(0.06f, 0.22f, u) * (1.0f - smoothstep01(0.82f, 1.00f, u));
+        const float theta = std::atan2(sv.base_p.x, sv.base_p.z - z_mid);
+        const float rib = std::sin(theta * 156.0f);
+        const float st_lo = std::exp(-std::pow((d_w - 0.0108f) / 0.00115f, 2.0f));
+        const float st_hi = std::exp(-std::pow((d_w - 0.0020f) / 0.00090f, 2.0f));
+        const float dash = 0.5f + 0.5f * std::sin(theta * 76.0f);
+        dm += ((0.00018f + 0.000038f * rib) * env - 0.000080f * st_lo * (0.82f + 0.18f * dash) - 0.000035f * st_hi) * hs;
+        ao = clampf(0.966f + 0.009f * rib * env - 0.052f * st_lo - 0.036f * st_hi, 0.908f, 0.978f);
+      } else ao = 0.966f;
     } else if (in_lb) {
       vmat[i] = mat_trim;
       if (!sv.is_boundary) {
-        const float u = clamp01(d_leg / (0.0080f * hs)), env = smoothstep01(0.08f, 0.28f, u) * (1.0f - smoothstep01(0.82f, 1.00f, u));
-        dm += 0.00012f * env * hs; ao = clampf(0.968f - 0.032f * std::exp(-std::pow((d_leg - 0.0064f * hs) / (0.0015f * hs), 2.0f)), 0.934f, 0.980f);
-      } else ao = 0.972f;
+        const float u = clamp01(d_leg / (0.0072f * hs)), env = smoothstep01(0.08f, 0.28f, u) * (1.0f - smoothstep01(0.82f, 1.00f, u));
+        const float st_l = std::exp(-std::pow((d_leg - 0.0058f * hs) / (0.00115f * hs), 2.0f));
+        const float post_damp = (zh < -0.042f && axh > 0.032f && yh < 0.912f) ? 0.0f : 1.0f;
+        dm += (0.00010f * env * post_damp - 0.000055f * st_l) * hs;
+        ao = clampf(0.966f - 0.050f * st_l, 0.910f, 0.978f);
+      } else ao = 0.966f;
     } else {
       const float ghw = panties_gusset_half_w_h(zh);
       // Restrict outer-shell `ClothLayer0Cotton` strictly to underside perineal gusset floor (zh <= +0.018, yh < 0.812)
@@ -973,30 +1019,57 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
       if (yh < 0.812f && zh >= -0.074f && zh <= 0.018f && axh <= ghw * 1.04f) vmat[i] = mat_cotton;
       const float ing = (zh >= -0.078f && zh <= 0.018f && yh < 0.816f) ? (1.0f - smoothstep01(ghw * 0.80f, ghw * 1.08f, axh)) * smoothstep01(-0.078f, -0.066f, zh) * (1.0f - smoothstep01(0.008f, 0.018f, zh)) : 0.0f;
       if (ing > 0.02f) {
-        dm += 0.00014f * ing * hs;
-        ao -= 0.010f * std::exp(-std::pow((zh + 0.072f) / 0.0028f, 2.0f)) * (1.0f - smoothstep01(ghw * 0.85f, ghw * 1.10f, axh));
+        dm += 0.00012f * ing * hs;
+        ao -= 0.024f * std::exp(-std::pow((zh + 0.072f) / 0.0028f, 2.0f)) * (1.0f - smoothstep01(ghw * 0.85f, ghw * 1.10f, axh));
       }
       float fd = 0.0f, fa = 0.0f;
-      if (axh > 0.115f && yh > 0.905f && yh < 0.955f) {
-        const float he = smoothstep01(0.115f, 0.142f, axh) * smoothstep01(0.905f, 0.920f, yh) * (1.0f - smoothstep01(0.942f, 0.955f, yh));
-        panties_add_fold((yh - 0.936f) + 0.16f * zh, 0.0052f, 0.00034f * hs, 0.010f, he, fd, fa);
-        panties_add_fold((yh - 0.923f) - 0.14f * zh, 0.0046f, 0.00024f * hs, 0.008f, he, fd, fa);
+      // 1. Subtle horizontal cotton-jersey crease micro-folds across the lower belly (smiling gently with waistband dip)
+      if (zh > 0.020f && yh > 0.862f && yh < 0.946f && axh < 0.125f) {
+        const float be = smoothstep01(0.020f, 0.048f, zh) * (1.0f - smoothstep01(0.095f, 0.125f, axh)) *
+                         smoothstep01(0.862f, 0.878f, yh) * (1.0f - smoothstep01(0.930f, 0.946f, yh));
+        const float arch_y = 0.0075f * std::pow(clamp01(axh / 0.11f), 1.8f);
+        const float wv1 = 0.0016f * std::sin(sv.base_p.x / hs * 38.0f + 0.5f);
+        const float wv2 = 0.0014f * std::cos(sv.base_p.x / hs * 32.0f - 0.7f);
+        panties_add_fold((yh - (0.922f + arch_y + wv1)), 0.0056f, 0.00024f * hs, 0.034f, be, fd, fa);
+        panties_add_fold((yh - (0.903f + arch_y * 0.85f + wv2)), 0.0058f, 0.00026f * hs, 0.036f, be, fd, fa);
+        panties_add_fold((yh - (0.884f + arch_y * 0.65f - wv1)), 0.0054f, 0.00020f * hs, 0.030f, be, fd, fa);
       }
-      if (zh > 0.022f && yh > 0.830f && yh < 0.925f && axh > 0.022f && axh < 0.115f) {
-        const float ie = smoothstep01(0.022f, 0.048f, zh) * smoothstep01(0.022f, 0.045f, axh) * (1.0f - smoothstep01(0.088f, 0.115f, axh)) * smoothstep01(0.830f, 0.852f, yh) * (1.0f - smoothstep01(0.900f, 0.925f, yh));
-        const float dg = (yh - 0.862f) - 0.52f * (axh - 0.055f);
-        panties_add_fold(dg, 0.0062f, 0.00028f * hs, 0.010f, ie, fd, fa);
-        panties_add_fold(dg - 0.018f, 0.0058f, 0.00022f * hs, 0.008f, ie, fd, fa);
+      // 2. Subtle horizontal cotton crease micro-folds across upper gluteal fold & sacral-lumbar hollow
+      //    (outward relief strictly above yh = 0.912 on outer cheeks so lower glute hem stays hugged <= 1.44 mm!)
+      if (zh < -0.022f && yh > 0.908f && yh < 0.950f && axh < 0.142f) {
+        const float ge = smoothstep01(-0.022f, -0.050f, zh) * (1.0f - smoothstep01(0.112f, 0.142f, axh)) *
+                         smoothstep01(0.908f, 0.920f, yh) * (1.0f - smoothstep01(0.936f, 0.950f, yh));
+        const float gw = 0.0015f * std::sin(sv.base_p.x / hs * 34.0f + 0.3f);
+        panties_add_fold((yh - (0.933f + gw)) - 0.04f * axh, 0.0050f, 0.00020f * hs, 0.034f, ge, fd, fa);
+        panties_add_fold((yh - (0.920f - gw)) + 0.05f * axh, 0.0046f, 0.00016f * hs, 0.030f, ge, fd, fa);
       }
-      dm += fd; ao = clampf(ao - fa, 0.956f, 0.980f);
+      // 3. Delicate hip-flank cotton tension ripples + flatlock lateral hip side seam
+      if (axh > 0.112f && yh > 0.905f && yh < 0.955f) {
+        const float he = smoothstep01(0.112f, 0.140f, axh) * smoothstep01(0.905f, 0.920f, yh) * (1.0f - smoothstep01(0.942f, 0.955f, yh));
+        panties_add_fold((yh - 0.936f) + 0.16f * zh, 0.0052f, 0.00028f * hs, 0.032f, he, fd, fa);
+        panties_add_fold((yh - 0.923f) - 0.14f * zh, 0.0048f, 0.00022f * hs, 0.028f, he, fd, fa);
+        if (std::fabs(zh) < 0.015f) {
+          const float s_seam = std::exp(-std::pow(zh / 0.0024f, 2.0f)) * smoothstep01(0.125f, 0.142f, axh);
+          fd += 0.00009f * s_seam * hs;
+          fa += 0.038f * s_seam;
+        }
+      }
+      // 4. Delicate oblique anterior inguinal cotton tension lines
+      if (zh > 0.022f && yh > 0.828f && yh < 0.920f && axh > 0.024f && axh < 0.115f) {
+        const float ie = smoothstep01(0.022f, 0.048f, zh) * smoothstep01(0.024f, 0.046f, axh) * (1.0f - smoothstep01(0.088f, 0.115f, axh)) * smoothstep01(0.828f, 0.850f, yh) * (1.0f - smoothstep01(0.896f, 0.920f, yh));
+        const float dg = (yh - 0.860f) - 0.50f * (axh - 0.055f);
+        panties_add_fold(dg, 0.0062f, 0.00024f * hs, 0.032f, ie, fd, fa);
+        panties_add_fold(dg - 0.018f, 0.0058f, 0.00020f * hs, 0.028f, ie, fd, fa);
+      }
+      dm += fd; ao = clampf(ao - fa, 0.916f, 0.980f);
     }
     if (std::fabs(dm) > 1e-7f) sv.pos = sv.pos + sv.base_n * dm;
     sv.ao = ao;
   }
   relax_sharp_and_flipped(6);
 
-  // Smooth anatomical skinning weights (zero cross-thigh bleed!)
-  for (int wp = 0; wp < 5; ++wp) {
+  // Smooth anatomical skinning weights (8 passes -> zero cross-thigh bleed or posed crotch crease!)
+  for (int wp = 0; wp < 8; ++wp) {
     std::vector<uint8_t> nja(nv), njb(nv); std::vector<float> njw(nv);
     for (size_t i = 0u; i < nv; ++i) {
       nja[i] = cv[i].jid_a; njb[i] = cv[i].jid_b; njw[i] = cv[i].jw_a; if (tri_adj[i].empty()) continue;
@@ -1037,10 +1110,10 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
     for (int it = 0; it < 36; ++it) { auto nxt = b_in; for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && b_adj[i].size() >= 2u && len3(b_in[i]) >= 0.5f) { V3 acc = b_in[i] * 2.0f; for (uint32_t nb : b_adj[i]) if (len3(b_in[nb]) > 0.5f) acc = acc + b_in[nb]; acc = acc - b_nrm[i] * dot3(acc, b_nrm[i]); if (len3(acc) > 1e-6f) nxt[i] = norm3(acc); } b_in.swap(nxt); }
 
     constexpr int kCuff = 7;
-    constexpr float kOutDh[kCuff] = {-1.05f, 0.35f, 0.78f, 1.00f, 0.96f, 0.56f, 0.00f};
-    constexpr float kHFrac[kCuff] = { 0.00f, 0.00f, 0.15f, 0.46f, 0.84f, 1.06f, 1.00f};
-    constexpr float kCuffAo[kCuff] = {0.954f, 0.962f, 0.970f, 0.976f, 0.982f, 0.984f, 0.972f};
-    const float h_tuck_base = 0.00013f * hs;
+    constexpr float kOutDh[kCuff] = {-0.98f, 0.32f, 0.72f, 0.92f, 0.88f, 0.50f, 0.00f};
+    constexpr float kHFrac[kCuff] = { 0.00f, 0.00f, 0.16f, 0.48f, 0.84f, 1.02f, 1.00f};
+    constexpr float kCuffAo[kCuff] = {0.926f, 0.940f, 0.954f, 0.968f, 0.978f, 0.982f, 0.964f};
+    const float h_tuck_base = 0.00014f * hs;
     std::vector<float> h_tuck_v(nv, h_tuck_base), dh_v(nv, 0.00092f * hs), sc_out(nv, 1.0f), sc_in(nv, 1.0f);
     std::vector<uint8_t> has_cuff(nv, 0u);
     auto smooth_bnd_f = [&](std::vector<float>& arr, int passes, int mode) {
@@ -1101,7 +1174,7 @@ inline void emit_hannah_white_panties(ProceduralBoneMesh& dst, const SkinSubstra
     smooth_bnd_f(sc_out, 10, -1); smooth_bnd_f(sc_in, 10, -1);
     for (size_t i = 0u; i < nv; ++i) if (has_cuff[i]) build_cp(i);
     constexpr float ws[kCuff - 1] = {1.00f, 1.00f, 0.80f, 0.48f, 0.18f, 0.00f};
-    constexpr float ws_ov[kCuff - 1] = {1.00f, 1.00f, 0.94f, 0.82f, 0.62f, 0.22f};
+    constexpr float ws_ov[kCuff - 1] = {1.00f, 1.00f, 0.94f, 0.82f, 0.60f, 0.14f};
     // Strictly-monotonic 2-pass smooth Gaussian cuff lift against per-vertex `h_tuck_v[i]` (0.13 mm waist/front, 0.50 mm posterior glute!)
     for (int lpass = 0; lpass < 2; ++lpass) {
       std::vector<float> lreq(nv, 0.0f);
@@ -1289,8 +1362,8 @@ inline PantiesXpbdResult simulate_hannah_panties_xpbd(ProceduralSkeleton& skel, 
     }
     for (size_t i = 0u; i < nv; ++i) if (inv_m[i] > 0.0f) {
       V3 sn{}; float sd = 0.0f;
-      if (sk_proj.nearest_sd(pos[i], hs, sd, sn, 0.018f) && sd < 0.000095f * hs) {
-        pos[i] = pos[i] + sn * (0.000105f * hs - sd);
+      if (sk_proj.nearest_sd(pos[i], hs, sd, sn, 0.018f) && sd < 0.000125f * hs) {
+        pos[i] = pos[i] + sn * (0.000140f * hs - sd);
       }
     }
   }

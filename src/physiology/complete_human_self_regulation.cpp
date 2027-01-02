@@ -81,6 +81,64 @@ void push_allostatic_action(
       AllostaticActionItem{kind, std::clamp(priority_01, 0.0f, 1.0f), target_value};
 }
 
+/// Adult age-adaptive compensatory pacing & balance caution profile (prominent at 75..95y).
+struct AgePacingProfile {
+  float bladder_pre_iap_ml = 140.0f;     // Preventive toilet threshold before high-IAP activity
+  float bladder_pre_transit_ml = 165.0f; // Preventive toilet threshold before workout/commute
+  float bladder_pre_sleep_ml = 100.0f;   // Preventive nocturia void threshold before sleep
+  float brac_break_thresh_01 = 0.60f;    // Earlier ultradian pacing/balance break urge threshold
+  float focus_cap_min = 80.0f;           // Shorter sustained focus ceiling for 90y pacing safety
+  float cold_clo_margin = 0.0f;          // Extra protective layering margin for elderly cold defense
+  float bedroom_target_c = 18.5f;        // Slightly warmer sleep floor for older adults
+  float hydration_trigger_01 = 0.78f;    // Compensates blunted geriatric thirst perception
+  float sleep_ischemia_tau_s = 2350.0f;  // Faster capillary pressure-relief turning on fragile skin
+  float cramp_age_risk = 0.0f;           // Elevated nocturnal/fatigue calf-cramp susceptibility
+  float valsalva_strain_cap = 0.85f;     // Gentle pelvic-floor release cap protecting 90y MAP
+};
+
+[[nodiscard]] inline AgePacingProfile evaluate_age_pacing_profile(float age_01) noexcept {
+  const float a = std::clamp(age_01, 0.0f, 1.0f);
+  const float elder = std::clamp((a - 0.55f) / 0.45f, 0.0f, 1.0f);  // Ramps smoothly 60..95y
+  AgePacingProfile p{};
+  p.bladder_pre_iap_ml = 140.0f - 24.0f * a;
+  p.bladder_pre_transit_ml = 165.0f - 26.0f * a;
+  p.bladder_pre_sleep_ml = 100.0f - 22.0f * elder;
+  p.brac_break_thresh_01 = 0.60f - 0.14f * elder;
+  p.focus_cap_min = 80.0f - 18.0f * elder;
+  p.cold_clo_margin = 0.20f * elder;
+  p.bedroom_target_c = 18.5f + 1.2f * elder;
+  p.hydration_trigger_01 = 0.78f + 0.05f * elder;
+  p.sleep_ischemia_tau_s = 2350.0f - 420.0f * a;
+  p.cramp_age_risk = 0.12f * elder;
+  p.valsalva_strain_cap = 0.85f - 0.14f * elder;
+  return p;
+}
+
+/// Voluntary pelvic-floor Kegel holding vs seated Valsalva coordination during elimination/flatus.
+struct PelvicFloorCoordination {
+  float kegel_hold_tone_01 = 0.0f;     // Conscious external sphincter / puborectalis hold in public
+  float iap_reflux_coupling = 0.0f;    // Abdominal tension spillover into supine acid reflux
+  float private_release_frac = 0.80f;  // Coordinated seated/upright release efficiency
+  bool should_hold_public = false;
+  bool should_release_private = false;
+};
+
+[[nodiscard]] inline PelvicFloorCoordination evaluate_pelvic_floor_control(
+    float flatus_urge_01, float privacy_01, bool allow_auto_private,
+    GiPostureKind posture, const AgePacingProfile& age_p) noexcept {
+  PelvicFloorCoordination pf{};
+  if (privacy_01 < 0.55f) {
+    pf.should_hold_public = true;
+    pf.kegel_hold_tone_01 = std::clamp(flatus_urge_01 * (1.0f - privacy_01) * 1.45f, 0.0f, 1.0f);
+    pf.iap_reflux_coupling = 0.10f * std::clamp((pf.kegel_hold_tone_01 - 0.45f) / 0.55f, 0.0f, 1.0f);
+  } else if (allow_auto_private && privacy_01 >= 0.70f && flatus_urge_01 >= 0.45f) {
+    pf.should_release_private = true;
+    const bool seated_or_upright = (posture == GiPostureKind::Sitting || posture == GiPostureKind::Upright);
+    pf.private_release_frac = std::clamp(seated_or_upright ? age_p.valsalva_strain_cap : 0.74f, 0.55f, 0.88f);
+  }
+  return pf;
+}
+
 }  // namespace
 
 bool AllostasisPlan::has_action(AllostaticActionKind kind) const noexcept {
@@ -170,14 +228,12 @@ OrganAutoregulationState evaluate_organ_autoregulation(
       std::clamp((u_r_max - u_r_clamped) / std::max(1e-4f, u_r_max - u_r_min), 0.0f, 1.0f);
   out.renal_autoreg_intact = (map >= 80.0f && map <= 180.0f);
 
-  // -------------------------------------------------------------------------
-  // 3. Active Skeletal Muscle Functional Hyperemia vs GI Splanchnic Shunt
-  // -------------------------------------------------------------------------
-  const float muscle_mult = 1.0f + 15.0f * std::pow(ex, 1.12f);
+  // 3. Active Skeletal Muscle Functional Hyperemia (warm-up efficiency + peak) vs GI Splanchnic Shunt
+  const float warmup_eff = (ex >= 0.12f && ex <= 0.48f) ? (1.0f + 0.06f * std::clamp((hydration - 0.65f) / 0.35f, 0.0f, 1.0f)) : 1.0f;
+  const float muscle_mult = (1.0f + 15.0f * std::pow(ex, 1.12f)) * warmup_eff;
   const float sex_muscle_scale = (in.sex == BiologicalSex::Male) ? 1.12f : 1.00f;
   const float age_muscle_scale = 1.0f - 0.18f * age_01;
   const float resting_muscle_flow = 820.0f * sex_muscle_scale * age_muscle_scale;
-  // Severe hypotension (< 65 mmHg) limits maximal muscle delivery
   const float pressure_delivery = std::clamp(map / 70.0f, 0.45f, 1.05f);
 
   out.muscle_flow_multiplier = std::clamp(muscle_mult, 1.0f, 16.0f);
@@ -226,9 +282,9 @@ OrganAutoregulationState evaluate_organ_autoregulation(
 
 AllostasisPlan evaluate_allostatic_actions(const AllostasisPlanInput& in) noexcept {
   AllostasisPlan plan{};
-
   const float age = clamp_adult_age(in.age_years);
   const float age_01 = adult_age_norm_01(age);
+  const AgePacingProfile age_p = evaluate_age_pacing_profile(age_01);
   const float lead_min = sanitize_clamp(in.minutes_until_activity, 0.0f, 180.0f, 15.0f);
   const float bladder_ml = sanitize_clamp(in.bladder_volume_ml, 0.0f, 700.0f, 80.0f);
   const float hydration = sanitize_clamp(in.hydration_01, 0.0f, 1.0f, 0.72f);
@@ -239,58 +295,55 @@ AllostasisPlan evaluate_allostatic_actions(const AllostasisPlanInput& in) noexce
   const float clo = sanitize_clamp(in.clothing_clo, 0.0f, 3.5f, 0.65f);
   const float bedroom_temp = sanitize_clamp(in.bedroom_temp_c, 10.0f, 35.0f, 19.0f);
   const float duvet_tog = sanitize_clamp(in.duvet_tog, 1.0f, 15.0f, 7.5f);
+  const float tod_h = sanitize_clamp(in.time_of_day_hours, 0.0f, 24.0f, 14.0f);
   const float brac_urge = sanitize_clamp(in.ultradian_micro_break_urge_01, 0.0f, 1.0f, 0.0f);
 
   plan.recommended_target_clo = clo;
-  plan.recommended_bedroom_temp_c = 18.5f;
+  plan.recommended_bedroom_temp_c = age_p.bedroom_target_c;
 
-  // 1. Pre-activity preventive toilet voiding (gymnastics/splits/inversions, workout, commute)
-  const bool high_iap_activity =
-      (in.upcoming_activity == UpcomingActivityKind::GymnasticsOrSplitsInversion);
-  const bool active_or_transit =
-      high_iap_activity ||
-      (in.upcoming_activity == UpcomingActivityKind::IntenseWorkout) ||
-      (in.upcoming_activity == UpcomingActivityKind::LongCommuteOrMeeting);
-  // Older adults benefit from a slightly lower preventive void threshold
-  const float pre_act_bladder_thresh = high_iap_activity ? (140.0f - 15.0f * age_01) : 165.0f;
-  if (active_or_transit && lead_min <= 45.0f && bladder_ml > pre_act_bladder_thresh) {
+  // 1. Pre-activity preventive toilet voiding (age-adaptive 90y reserve & high-IAP gymnastics protection)
+  const bool high_iap_activity = (in.upcoming_activity == UpcomingActivityKind::GymnasticsOrSplitsInversion);
+  const bool athletic_activity = high_iap_activity || (in.upcoming_activity == UpcomingActivityKind::IntenseWorkout);
+  const bool active_or_transit = athletic_activity || (in.upcoming_activity == UpcomingActivityKind::LongCommuteOrMeeting);
+  const float pre_act_thresh = high_iap_activity ? age_p.bladder_pre_iap_ml : age_p.bladder_pre_transit_ml;
+  if (active_or_transit && lead_min <= 45.0f && bladder_ml > pre_act_thresh) {
     plan.pre_activity_toilet_void = true;
-    const float prio = high_iap_activity ? 0.94f : 0.82f;
-    push_allostatic_action(plan, AllostaticActionKind::PreActivityToiletVoid, prio, bladder_ml);
+    push_allostatic_action(plan, AllostaticActionKind::PreActivityToiletVoid, high_iap_activity ? 0.94f : 0.82f, bladder_ml);
   }
 
-  // 2. Pre-workout / pre-gymnastics proactive hydration
-  if ((in.upcoming_activity == UpcomingActivityKind::IntenseWorkout || high_iap_activity) &&
-      lead_min <= 60.0f && hydration < 0.78f) {
+  // 2. Conscious pre-workout / electrolyte hydration (scales with warm ambient sweat loss & elderly thirst)
+  if (athletic_activity && lead_min <= 60.0f && hydration < age_p.hydration_trigger_01) {
     plan.pre_workout_hydration = true;
-    plan.recommended_prehydrate_ml = std::clamp((0.84f - hydration) * 950.0f, 180.0f, 500.0f);
+    const float warm_sweat_bonus_ml = std::max(0.0f, amb_temp - 23.0f) * 14.0f;
+    plan.recommended_prehydrate_ml = std::clamp((0.84f - hydration) * 950.0f + warm_sweat_bonus_ml, 180.0f, 550.0f);
     push_allostatic_action(plan, AllostaticActionKind::PreWorkoutHydration, 0.84f, plan.recommended_prehydrate_ml);
   }
 
-  // 3. Pre-sleep preventive routine: toilet void, teeth brushing, bedroom/duvet thermal setup
+  // 3. Pre-sleep & late-evening circadian wind-down (nocturia void, oral hygiene, thermal room setup)
+  const bool late_evening = (tod_h >= 21.0f || tod_h <= 2.0f);
   if (in.upcoming_activity == UpcomingActivityKind::GoingToSleep && lead_min <= 45.0f) {
-    if (bladder_ml > 100.0f) {
+    if (bladder_ml > age_p.bladder_pre_sleep_ml) {
       plan.pre_sleep_preventive_toilet = true;
-      push_allostatic_action(plan, AllostaticActionKind::PreSleepPreventiveToilet, 0.88f, bladder_ml);
+      push_allostatic_action(plan, AllostaticActionKind::PreSleepPreventiveToilet, late_evening ? 0.91f : 0.88f, bladder_ml);
     }
     if (hours_brush >= 4.0f || oral_ph < 6.60f) {
       plan.pre_sleep_brush_teeth = true;
-      push_allostatic_action(plan, AllostaticActionKind::PreSleepBrushTeeth, 0.80f, hours_brush);
+      const float oral_prio = (oral_ph < 6.20f) ? 0.86f : 0.80f;
+      push_allostatic_action(plan, AllostaticActionKind::PreSleepBrushTeeth, oral_prio, hours_brush);
     }
-    const bool bedroom_too_warm = (bedroom_temp > 20.5f) || (bedroom_temp > 19.2f && duvet_tog > 9.5f);
-    const bool bedroom_too_cold = (bedroom_temp < 16.5f) && (duvet_tog < 7.0f);
+    const bool bedroom_too_warm = (bedroom_temp > age_p.bedroom_target_c + 2.0f) || (bedroom_temp > 19.2f && duvet_tog > 9.5f);
+    const bool bedroom_too_cold = (bedroom_temp < age_p.bedroom_target_c - 2.0f) && (duvet_tog < 7.0f);
     if (bedroom_too_warm || bedroom_too_cold) {
       plan.pre_sleep_thermal_adjustment = true;
-      plan.recommended_bedroom_temp_c = 18.5f;
-      push_allostatic_action(plan, AllostaticActionKind::PreSleepThermalRoomAdjustment, 0.74f, 18.5f);
+      plan.recommended_bedroom_temp_c = age_p.bedroom_target_c;
+      push_allostatic_action(plan, AllostaticActionKind::PreSleepThermalRoomAdjustment, 0.74f, age_p.bedroom_target_c);
     }
   }
 
-  // 4. Pre-cold proactive layering (put on hoodie/coat BEFORE shivering starts)
+  // 4. Pre-cold proactive layering (adds elderly 90y cold-defense margin BEFORE shivering starts)
   const float expected_cold_temp =
-      (in.upcoming_activity == UpcomingActivityKind::OutdoorColdExposure)
-          ? std::min(amb_temp, forecast_temp) : forecast_temp;
-  const float required_clo = std::clamp(0.55f + (21.0f - expected_cold_temp) * 0.068f, 0.35f, 2.75f);
+      (in.upcoming_activity == UpcomingActivityKind::OutdoorColdExposure) ? std::min(amb_temp, forecast_temp) : forecast_temp;
+  const float required_clo = std::clamp(0.55f + (21.0f - expected_cold_temp) * 0.068f + age_p.cold_clo_margin, 0.35f, 2.85f);
   const bool cold_upcoming =
       (in.upcoming_activity == UpcomingActivityKind::OutdoorColdExposure && lead_min <= 60.0f) ||
       (forecast_temp < 17.5f && forecast_temp <= amb_temp - 2.0f) || (expected_cold_temp < 16.5f);
@@ -301,16 +354,24 @@ AllostasisPlan evaluate_allostatic_actions(const AllostasisPlanInput& in) noexce
     push_allostatic_action(plan, AllostaticActionKind::PutOnHoodieOrLayer, 0.72f + 0.22f * cold_gap, required_clo);
   }
 
-  // 5. Ultradian BRAC proactive micro-break / stretch / hydrate
+  // 5. Ultradian BRAC pacing micro-break & intentional athletic dynamic warm-up mobility
   const bool study_break = (in.upcoming_activity == UpcomingActivityKind::StudyFocusBlock && brac_urge >= 0.50f);
-  if (brac_urge >= 0.60f || study_break) {
+  const bool athletic_warmup = athletic_activity && lead_min <= 25.0f && (brac_urge >= 0.38f || amb_temp < 18.5f);
+  if (brac_urge >= age_p.brac_break_thresh_01 || study_break || athletic_warmup) {
     plan.ultradian_micro_break = true;
-    push_allostatic_action(plan, AllostaticActionKind::UltradianMicroBreakStretch, 0.55f + 0.30f * brac_urge, 10.0f);
+    const float brk_prio = athletic_warmup ? 0.76f : (0.55f + 0.30f * brac_urge);
+    push_allostatic_action(plan, AllostaticActionKind::UltradianMicroBreakStretch, brk_prio, 10.0f);
   }
 
-  if (plan.action_count > 1u) {
-    std::sort(plan.actions.begin(), plan.actions.begin() + plan.action_count,
-              [](const AllostaticActionItem& a, const AllostaticActionItem& b) { return a.priority_01 > b.priority_01; });
+  const size_t n_act = std::min<size_t>(plan.action_count, plan.actions.size());
+  for (size_t i = 1u; i < n_act; ++i) {
+    const AllostaticActionItem key = plan.actions[i];
+    size_t j = i;
+    while (j > 0u && plan.actions[j - 1u].priority_01 < key.priority_01) {
+      plan.actions[j] = plan.actions[j - 1u];
+      --j;
+    }
+    plan.actions[j] = key;
   }
   plan.allostatic_readiness_01 = std::clamp(1.0f - 0.18f * static_cast<float>(plan.action_count), 0.15f, 1.0f);
   return plan;
@@ -568,6 +629,10 @@ void CompleteHumanSelfRegulation::apply_ultradian_micro_break(float duration_min
   u.recommended_action = UltradianAction::None;
   u.cognitive_alertness_01 = std::min(0.95f, u.cognitive_alertness_01 + 0.25f);
   ++u.micro_breaks_completed;
+  // Deliberate cognitive pause & stretch also down-regulates accumulated emotional distress.
+  state_.lacrimation.emotional_distress_accum_01 *= std::clamp(1.0f - 0.035f * dur, 0.45f, 0.92f);
+  state_.lacrimation.net_emotional_relief_01 =
+      std::min(1.0f, state_.lacrimation.net_emotional_relief_01 + 0.16f * std::clamp(dur / 10.0f, 0.3f, 1.2f));
 }
 
 void CompleteHumanSelfRegulation::apply_vaginal_ph_perturbation(float delta_ph) noexcept {
@@ -681,6 +746,7 @@ const CompleteSelfRegulationSnapshot& CompleteHumanSelfRegulation::step(
 void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput& in, float dt_s) noexcept {
   const float age = clamp_adult_age(in.age_years);
   const float age_01 = adult_age_norm_01(age);
+  const AgePacingProfile age_p = evaluate_age_pacing_profile(age_01);
   const float hydration = sanitize_clamp(in.organ.hydration_01, 0.0f, 1.0f, 0.70f);
   const float privacy = sanitize_clamp(in.privacy_01, 0.0f, 1.0f, 0.50f);
 
@@ -691,8 +757,11 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     org_in.sex = sex_;
     state_.organ = evaluate_organ_autoregulation(org_in);
   }
+  // Hypoperfusion / hemorrhagic hypotension amplifies somatic nerve & dermal ischemia vulnerability.
+  const float hypoperfusion_vuln = 1.0f + 0.35f * std::clamp((68.0f - sanitize_clamp(in.organ.map_mmhg, 35.0f, 220.0f, 90.0f)) / 22.0f, 0.0f, 1.0f) +
+                                   0.15f * std::clamp((0.40f - hydration) / 0.35f, 0.0f, 1.0f);
 
-  // Loops 23-25: Somatic Nerve/Tissue Pressure Defense, AVA Cooling & Cramp
+  // Loops 23-25: Somatic Nerve/Tissue Pressure Defense, AVA Cooling, Pain-Guarding & Cramp
   {
     auto& som = state_.somatic;
     som.recommended_action = SomaticReliefAction::None;
@@ -715,11 +784,10 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
 
       som.nerve_compression_duration_s += dt_s;
       som.local_nerve_perfusion_01 =
-          exp_approach(som.local_nerve_perfusion_01, 0.22f, dt_s, 520.0f / sev);
+          exp_approach(som.local_nerve_perfusion_01, 0.22f, dt_s, 520.0f / (sev * hypoperfusion_vuln));
 
       const float prev_p = som.paresthesia_01;
-      const float p_target =
-          std::clamp((0.72f - som.local_nerve_perfusion_01) / 0.46f, 0.0f, 1.0f);
+      const float p_target = std::clamp((0.72f - som.local_nerve_perfusion_01) / 0.46f, 0.0f, 1.0f);
       som.paresthesia_01 = exp_approach(som.paresthesia_01, p_target, dt_s, 230.0f);
 
       if (som.paresthesia_01 >= 0.58f) {
@@ -732,10 +800,8 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     } else {
       som.nerve_compression_duration_s = 0.0f;
       const bool active_pump = (uncross_shake_rem_s_ > 0.0f || calf_pump_rem_s_ > 0.0f);
-      const float perf_tau = active_pump ? 9.5f : 42.0f;
-      const float par_tau = active_pump ? 13.0f : 62.0f;
-      som.local_nerve_perfusion_01 = exp_approach(som.local_nerve_perfusion_01, 1.0f, dt_s, perf_tau);
-      som.paresthesia_01 = exp_approach(som.paresthesia_01, 0.0f, dt_s, par_tau);
+      som.local_nerve_perfusion_01 = exp_approach(som.local_nerve_perfusion_01, 1.0f, dt_s, active_pump ? 9.5f : 42.0f);
+      som.paresthesia_01 = exp_approach(som.paresthesia_01, 0.0f, dt_s, active_pump ? 13.0f : 62.0f);
     }
 
     uncross_shake_rem_s_ = std::max(0.0f, uncross_shake_rem_s_ - dt_s);
@@ -745,12 +811,11 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     som.calf_venous_return_boost_ml_min =
         som.calf_venous_pump_active ? (280.0f * std::clamp(calf_pump_rem_s_ / 25.0f, 0.25f, 1.0f)) : 0.0f;
 
-    // 2b. Nocturnal/static capillary pressure relief turning (20..40 min)
+    // 2b. Nocturnal/static capillary pressure relief turning (faster on 90y fragile dermal perfusion)
     if (in.is_sleeping) {
       som.static_sleep_posture_s += dt_s;
-      const float ischemia_tau_s = 2350.0f - 260.0f * age_01;
-      som.skin_capillary_ischemia_01 =
-          std::min(1.0f, som.skin_capillary_ischemia_01 + dt_s / ischemia_tau_s);
+      const float ischemia_tau_s = age_p.sleep_ischemia_tau_s / hypoperfusion_vuln;
+      som.skin_capillary_ischemia_01 = std::min(1.0f, som.skin_capillary_ischemia_01 + dt_s / ischemia_tau_s);
       if (som.skin_capillary_ischemia_01 >= 0.65f ||
           in.active_somatic_relief == SomaticReliefAction::RollOverInSleep) {
         som.sleep_side = next_sleep_side(som.sleep_side);
@@ -775,8 +840,7 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
       const float target_foot_out = std::clamp(0.82f * duvet_excess + 0.45f * core_excess, 0.0f, 1.0f);
       som.foot_out_ava_cooling_01 = exp_approach(som.foot_out_ava_cooling_01, target_foot_out, dt_s, 40.0f);
       som.foot_out_cooling_active = (som.foot_out_ava_cooling_01 >= 0.30f);
-      som.ava_heat_dump_w =
-          som.foot_out_ava_cooling_01 * (14.0f + 19.0f * std::max(duvet_excess, core_excess));
+      som.ava_heat_dump_w = som.foot_out_ava_cooling_01 * (14.0f + 19.0f * std::max(duvet_excess, core_excess));
       if (som.foot_out_cooling_active && som.recommended_action == SomaticReliefAction::None) {
         som.recommended_action = SomaticReliefAction::KickFootOutForCooling;
       }
@@ -786,15 +850,15 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
       som.ava_heat_dump_w = 0.0f;
     }
 
-    // 2d. Exercise/electrolyte muscle cramp & Golgi tendon counter-stretch inhibition
+    // 2d. Exercise/electrolyte muscle cramp, cool-down calf pump & Golgi tendon counter-stretch inhibition
     const float elec = sanitize_clamp(in.electrolyte_balance_01, 0.0f, 1.0f, 0.85f);
     const float fatigue = sanitize_clamp(in.muscle_fatigue_01, 0.0f, 1.0f, 0.10f);
     const float pointe = sanitize_clamp(in.extreme_plantar_pointe_01, 0.0f, 1.0f, 0.0f);
+    const float cooldown_protect = som.calf_venous_pump_active ? 0.14f : 0.0f;
     auto& cramp = som.cramp;
     cramp.risk_01 = std::clamp(
-        0.30f * (1.0f - hydration) + 0.32f * (1.0f - elec) + 0.24f * fatigue + 0.46f * pointe,
-        0.0f,
-        1.0f);
+        0.30f * (1.0f - hydration) + 0.32f * (1.0f - elec) + 0.24f * fatigue + 0.46f * pointe +
+        age_p.cramp_age_risk * (1.0f - 0.5f * elec) - cooldown_protect, 0.0f, 1.0f);
 
     if (!cramp.active && pointe >= 0.65f && cramp.risk_01 >= 0.72f) {
       cramp.active = true;
@@ -812,19 +876,19 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
       cramp.recommended_action = SomaticReliefAction::DorsiflexCounterStretchAndMassage;
       som.recommended_action = SomaticReliefAction::DorsiflexCounterStretchAndMassage;
       if (stretching) {
-        cramp.golgi_tendon_inhibition_01 =
-            exp_approach(cramp.golgi_tendon_inhibition_01, 0.96f, dt_s, 3.8f);
-        cramp.intensity_01 = exp_approach(cramp.intensity_01, 0.0f, dt_s, 6.2f);
+        cramp.golgi_tendon_inhibition_01 = exp_approach(cramp.golgi_tendon_inhibition_01, 0.96f, dt_s, 3.8f);
+        const float stretch_tau = 6.2f / (0.85f + 0.30f * std::min(hydration, elec));
+        cramp.intensity_01 = exp_approach(cramp.intensity_01, 0.0f, dt_s, stretch_tau);
         if (cramp.intensity_01 < 0.06f) {
           cramp.active = false;
           cramp.intensity_01 = 0.0f;
           cramp.recommended_action = SomaticReliefAction::None;
         }
       } else {
-        cramp.golgi_tendon_inhibition_01 =
-            exp_approach(cramp.golgi_tendon_inhibition_01, 0.0f, dt_s, 12.0f);
+        cramp.golgi_tendon_inhibition_01 = exp_approach(cramp.golgi_tendon_inhibition_01, 0.0f, dt_s, 12.0f);
         if (pointe < 0.30f) {
-          cramp.intensity_01 = exp_approach(cramp.intensity_01, 0.0f, dt_s, 85.0f);
+          const float spont_tau = som.calf_venous_pump_active ? 42.0f : 85.0f;
+          cramp.intensity_01 = exp_approach(cramp.intensity_01, 0.0f, dt_s, spont_tau);
           if (cramp.intensity_01 < 0.06f) {
             cramp.active = false;
             cramp.intensity_01 = 0.0f;
@@ -833,8 +897,7 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
         }
       }
     } else {
-      cramp.golgi_tendon_inhibition_01 =
-          exp_approach(cramp.golgi_tendon_inhibition_01, 0.0f, dt_s, 15.0f);
+      cramp.golgi_tendon_inhibition_01 = exp_approach(cramp.golgi_tendon_inhibition_01, 0.0f, dt_s, 15.0f);
       cramp.recommended_action = SomaticReliefAction::None;
     }
   }
@@ -886,12 +949,14 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     sync_nasal_resistance(clr);
 
     if (!in.is_sleeping) {
+      // Social-privacy etiquette raises the mild nose-blow threshold slightly in crowded spaces.
+      const float blow_vol_thresh = (privacy < 0.35f && rhinitis < 0.65f) ? 1.05f : 0.85f;
       const bool needs_blow =
-          (clr.nasal_mucus_volume_ml >= 0.85f) ||
+          (clr.nasal_mucus_volume_ml >= blow_vol_thresh) ||
           (clr.nasal_mucus_volume_ml >= 0.65f && clr.nasal_mucus_viscosity_01 >= 0.45f);
       const bool mild_watery_sniff =
           (clr.nasal_mucus_volume_ml >= 0.50f && clr.nasal_mucus_viscosity_01 < 0.50f) &&
-          (!in.tissue_available || rhinitis < 0.45f);
+          (!in.tissue_available || rhinitis < 0.45f || privacy < 0.35f);
       if (needs_blow && in.tissue_available) {
         clr.nasal_mucus_volume_ml *= 0.16f;
         sync_nasal_resistance(clr);
@@ -960,34 +1025,30 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     }
   }
 
-  // Loop 28: Colonic Flatus Pressure & Post-Meal Acid-Reflux Posture Control
+  // Loop 28: Colonic Flatus (Kegel Hold vs Private Valsalva) & Post-Meal Acid-Reflux Posture Control
   {
     auto& gi = state_.gi;
     gi.recommended_action = GiComfortAction::None;
 
     const float ferm = sanitize_clamp(in.fermentable_meal_load_01, 0.0f, 1.0f, 0.20f);
     gi.flatus_production_ml_min = 0.40f + 1.15f * ferm;
-    gi.flatus_volume_ml = std::clamp(
-        gi.flatus_volume_ml + gi.flatus_production_ml_min * (dt_s / 60.0f), 0.0f, 450.0f);
+    gi.flatus_volume_ml = std::clamp(gi.flatus_volume_ml + gi.flatus_production_ml_min * (dt_s / 60.0f), 0.0f, 450.0f);
     gi.colonic_gas_pressure_mmhg = 3.5f + 0.075f * gi.flatus_volume_ml;
     gi.flatus_urge_01 = std::clamp((gi.flatus_volume_ml - 95.0f) / 185.0f, 0.0f, 1.0f);
-    gi.abdominal_bloat_discomfort_01 =
-        std::clamp((gi.flatus_volume_ml - 120.0f) / 240.0f, 0.0f, 1.0f);
+    gi.abdominal_bloat_discomfort_01 = std::clamp((gi.flatus_volume_ml - 120.0f) / 240.0f, 0.0f, 1.0f);
 
-    if (privacy < 0.55f) {
-      gi.eas_conscious_suppression_01 =
-          std::clamp(gi.flatus_urge_01 * (1.0f - privacy) * 1.45f, 0.0f, 1.0f);
-      if (gi.flatus_urge_01 >= 0.40f) {
-        gi.recommended_action = GiComfortAction::ConsciousSphincterHold;
-      }
-    } else if (in.allow_auto_private_flatus && privacy >= 0.70f && gi.flatus_urge_01 >= 0.45f) {
-      (void)release_flatus_private(0.80f);
+    const PelvicFloorCoordination pf = evaluate_pelvic_floor_control(
+        gi.flatus_urge_01, privacy, in.allow_auto_private_flatus, in.gi_posture, age_p);
+    if (pf.should_hold_public) {
+      gi.eas_conscious_suppression_01 = pf.kegel_hold_tone_01;
+      if (gi.flatus_urge_01 >= 0.40f) gi.recommended_action = GiComfortAction::ConsciousSphincterHold;
+    } else if (pf.should_release_private) {
+      (void)release_flatus_private(pf.private_release_frac);
     } else {
-      gi.eas_conscious_suppression_01 =
-          exp_approach(gi.eas_conscious_suppression_01, 0.0f, dt_s, 15.0f);
+      gi.eas_conscious_suppression_01 = exp_approach(gi.eas_conscious_suppression_01, 0.0f, dt_s, 15.0f);
     }
 
-    // Post-meal GEJ acid reflux mechanics (left lateral / propped-up vs flat supine)
+    // Post-meal GEJ acid reflux mechanics (left lateral / propped-up vs flat supine + pelvic-hold IAP)
     const float fullness = sanitize_clamp(in.post_meal_fullness_01, 0.0f, 1.0f, 0.20f);
     const float mins_meal = sanitize_clamp(in.minutes_since_meal, 0.0f, 600.0f, 120.0f);
     const float meal_recency = std::exp(-mins_meal / 95.0f);
@@ -1005,8 +1066,8 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     }
 
     const float prev_reflux = gi.reflux_risk_01;
-    const float reflux_target =
-        std::clamp(fullness * meal_recency * posture_vuln * (1.0f + 0.16f * age_01), 0.0f, 1.0f);
+    const float reflux_target = std::clamp(
+        fullness * meal_recency * (posture_vuln + pf.iap_reflux_coupling) * (1.0f + 0.16f * age_01), 0.0f, 1.0f);
     gi.reflux_risk_01 = exp_approach(gi.reflux_risk_01, reflux_target, dt_s, 18.0f);
     gi.les_barrier_pressure_mmhg = std::clamp(24.0f - 14.5f * gi.reflux_risk_01, 6.0f, 30.0f);
     gi.heartburn_discomfort_01 = std::clamp((gi.reflux_risk_01 - 0.35f) / 0.65f, 0.0f, 1.0f);
@@ -1014,9 +1075,7 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     if (reflux_prone_posture && gi.reflux_risk_01 >= 0.48f) {
       gi.recommended_action = GiComfortAction::TurnLeftLateralOrPropUp;
       gi.reflux_correction_triggered = true;
-      if (prev_reflux < 0.48f) {
-        ++gi.reflux_correction_count;
-      }
+      if (prev_reflux < 0.48f) ++gi.reflux_correction_count;
     }
   }
 
@@ -1128,18 +1187,18 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
         std::clamp(1.0f - std::fabs(bb.skin_surface_ph - bb.skin_target_ph) / 2.2f, 0.20f, 1.0f);
     bb.transepidermal_water_loss_scale = 1.0f + 0.35f * (1.0f - bb.acid_mantle_integrity_01);
 
-    // 6b. Oral salivary bicarbonate buffer (6.5..7.2 baseline; 30..45 min Stephan recovery)
+    // 6b. Oral salivary bicarbonate buffer (6.5..7.2 baseline; active supine reflux modestly slows recovery)
     bb.oral_target_ph = 6.95f - 0.08f * age_01;
-    const float tau_oral = 960.0f / (0.60f + 0.55f * hydration);
+    const float reflux_drag = 1.0f + 0.25f * std::clamp((state_.gi.reflux_risk_01 - 0.50f) / 0.50f, 0.0f, 1.0f);
+    const float tau_oral = (960.0f * reflux_drag) / (0.60f + 0.55f * hydration);
     bb.oral_ph = exp_approach(bb.oral_ph, bb.oral_target_ph, dt_s, tau_oral);
     const float acid_drop = std::max(0.0f, bb.oral_target_ph - bb.oral_ph);
     bb.salivary_bicarbonate_mmol_l =
         std::clamp((6.0f + 22.0f * acid_drop) * (0.65f + 0.45f * hydration), 4.0f, 48.0f);
-    bb.salivary_buffer_activity_01 =
-        std::clamp((bb.salivary_bicarbonate_mmol_l - 4.0f) / 40.0f, 0.0f, 1.0f);
+    bb.salivary_buffer_activity_01 = std::clamp((bb.salivary_bicarbonate_mmol_l - 4.0f) / 40.0f, 0.0f, 1.0f);
     bb.enamel_demineralization_risk_01 = std::clamp((5.50f - bb.oral_ph) / 0.80f, 0.0f, 1.0f);
 
-    // 6c. Strictly FULL-edition guarded adult vaginal pH & autonomic resolution
+    // 6c. Strictly FULL-edition guarded adult vaginal pH & social-privacy-gated autonomic resolution
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
     const float est = resolve_adult_estrogen_01(age, sex_, in.estrogen_level_01);
     if (sex_ == BiologicalSex::Female) {
@@ -1150,14 +1209,11 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
       vb.lactobacillus_dominance_01 = std::clamp(0.28f + 0.67f * est, 0.15f, 0.96f);
       vb.target_baseline_ph = std::clamp(
           4.10f + 0.95f * (1.0f - vb.lactobacillus_dominance_01) - 0.12f * est, 3.85f, 5.20f);
-      if (!was_active || vb.vaginal_ph <= 0.1f) {
-        vb.vaginal_ph = vb.target_baseline_ph;
-      }
+      if (!was_active || vb.vaginal_ph <= 0.1f) vb.vaginal_ph = vb.target_baseline_ph;
       const float tau_vag = 14400.0f / (0.45f + 0.85f * vb.lactobacillus_dominance_01);
       vb.vaginal_ph = exp_approach(vb.vaginal_ph, vb.target_baseline_ph, dt_s, tau_vag);
       const float ph_err = std::clamp(std::fabs(vb.vaginal_ph - vb.target_baseline_ph), 0.0f, 1.5f);
-      vb.lactic_acid_buffering_01 =
-          std::clamp(vb.lactobacillus_dominance_01 * (0.50f + 0.35f * ph_err), 0.0f, 1.0f);
+      vb.lactic_acid_buffering_01 = std::clamp(vb.lactobacillus_dominance_01 * (0.50f + 0.35f * ph_err), 0.0f, 1.0f);
     } else {
       bb.vaginal_barrier = VaginalMicrobiomeBarrierState{};
     }
@@ -1166,9 +1222,10 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
       auto& ar = bb.autonomic_resolution;
       ar.active = true;
       const float tension_in = sanitize_clamp(in.autonomic_arousal_tension_01, 0.0f, 1.0f, 0.0f);
-
-      if (in.requested_resolution_mode == AdultResolutionMode::PrivateAutonomicResolution &&
-          privacy >= 0.70f) {
+      // Social-privacy gate: requesting private resolution without privacy redirects to discreet cognitive breath-down.
+      const bool private_ok = (in.requested_resolution_mode == AdultResolutionMode::PrivateAutonomicResolution && privacy >= 0.70f);
+      const bool privacy_redirect = (in.requested_resolution_mode == AdultResolutionMode::PrivateAutonomicResolution && privacy < 0.70f);
+      if (private_ok) {
         if (ar.mode != AdultResolutionMode::PrivateAutonomicResolution) {
           ar.mode = AdultResolutionMode::PrivateAutonomicResolution;
           ar.oxytocin_01 = std::max(ar.oxytocin_01, 0.86f);
@@ -1179,7 +1236,7 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
         ar.autonomic_tension_01 = exp_approach(ar.autonomic_tension_01, 0.0f, dt_s, 65.0f);
         ar.vasocongestion_01 = exp_approach(ar.vasocongestion_01, 0.0f, dt_s, 80.0f);
         ar.detumescence_progress_01 = std::clamp(1.0f - ar.vasocongestion_01, 0.0f, 1.0f);
-      } else if (in.requested_resolution_mode == AdultResolutionMode::CognitiveBreathDownDistraction) {
+      } else if (in.requested_resolution_mode == AdultResolutionMode::CognitiveBreathDownDistraction || privacy_redirect) {
         ar.mode = AdultResolutionMode::CognitiveBreathDownDistraction;
         ar.autonomic_tension_01 = exp_approach(ar.autonomic_tension_01, 0.05f, dt_s, 360.0f);
         ar.vasocongestion_01 = exp_approach(ar.vasocongestion_01, 0.05f, dt_s, 420.0f);
@@ -1194,15 +1251,13 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
         ar.detumescence_progress_01 = std::clamp(1.0f - ar.vasocongestion_01, 0.0f, 1.0f);
       }
 
-      // Natural post-surge endocrine decay
       if (ar.mode != AdultResolutionMode::PrivateAutonomicResolution || dt_s > 0.0f) {
         ar.oxytocin_01 = exp_approach(ar.oxytocin_01, 0.0f, dt_s, 1600.0f);
         ar.prolactin_01 = exp_approach(ar.prolactin_01, 0.0f, dt_s, 2600.0f);
         ar.endorphin_01 = exp_approach(ar.endorphin_01, 0.0f, dt_s, 1900.0f);
       }
 
-      const float breath_calm =
-          (ar.mode == AdultResolutionMode::CognitiveBreathDownDistraction) ? 0.24f : 0.0f;
+      const float breath_calm = (ar.mode == AdultResolutionMode::CognitiveBreathDownDistraction) ? 0.24f : 0.0f;
       ar.parasympathetic_rebound_01 = std::clamp(
           breath_calm + 0.42f * ar.oxytocin_01 + 0.35f * ar.prolactin_01 + 0.25f * ar.endorphin_01, 0.0f, 1.0f);
       ar.cortisol_reduction_01 = std::clamp(
@@ -1216,22 +1271,21 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
 #endif
   }
 
-  // Loop 32: Emotional Lacrimation, Ultradian 90-Min BRAC & Allostasis
+  // Loop 32: Emotional Lacrimation, Cognitive Stress Down-Regulation, Ultradian BRAC & Allostasis
   {
-    // 7a. Emotional crying vs reflex corneal tearing & post-cry vagal rebound
     auto& lac = state_.lacrimation;
     const float corneal_irr = sanitize_clamp(in.corneal_irritant_01, 0.0f, 1.0f, 0.0f);
     const float emo_stress = sanitize_clamp(in.emotional_stress_01, 0.0f, 1.0f, 0.15f);
     const float sadness = sanitize_clamp(in.sadness_distress_01, 0.0f, 1.0f, 0.0f);
     const float cry_supp = sanitize_clamp(in.crying_suppression_01, 0.0f, 1.0f, 0.25f);
-
     lac.reflex_tear_rate_ml_min = 0.0024f + 0.38f * corneal_irr;
 
     const float emo_drive = std::clamp(0.56f * sadness + 0.44f * emo_stress, 0.0f, 1.0f);
-    const float net_emo = std::max(0.0f, emo_drive - 0.28f * cry_supp);
-    const float accum_tau = (net_emo > lac.emotional_distress_accum_01) ? 140.0f : 240.0f;
-    lac.emotional_distress_accum_01 =
-        exp_approach(lac.emotional_distress_accum_01, net_emo, dt_s, accum_tau);
+    const float break_calm = in.taking_micro_break ? 0.22f : 0.0f;
+    const float net_emo = std::max(0.0f, emo_drive - 0.28f * cry_supp - break_calm);
+    const float accum_tau = (net_emo > lac.emotional_distress_accum_01)
+        ? 140.0f : (in.taking_micro_break ? 110.0f : 240.0f);
+    lac.emotional_distress_accum_01 = exp_approach(lac.emotional_distress_accum_01, net_emo, dt_s, accum_tau);
 
     if (!in.is_sleeping && lac.emotional_distress_accum_01 >= 0.50f) {
       if (!lac.emotional_crying_active) {
@@ -1239,46 +1293,39 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
         ++lac.crying_episode_count;
       }
       crying_duration_s_ += dt_s;
-      lac.emotional_tear_rate_ml_min =
-          std::clamp(0.12f + 0.42f * lac.emotional_distress_accum_01, 0.0f, 0.60f);
+      lac.emotional_tear_rate_ml_min = std::clamp(0.12f + 0.42f * lac.emotional_distress_accum_01, 0.0f, 0.60f);
       lac.tear_protein_enrichment_factor =
           1.0f + 0.28f * std::clamp(lac.emotional_tear_rate_ml_min / 0.40f, 0.0f, 1.0f);
-      if (crying_duration_s_ >= 45.0f) {
-        post_cry_rebound_rem_s_ = 600.0f;
-      }
+      if (crying_duration_s_ >= 45.0f) post_cry_rebound_rem_s_ = 600.0f;
     } else {
       if (lac.emotional_crying_active && crying_duration_s_ >= 20.0f) {
         post_cry_rebound_rem_s_ = std::max(post_cry_rebound_rem_s_, 600.0f);
       }
       lac.emotional_crying_active = false;
       crying_duration_s_ = std::max(0.0f, crying_duration_s_ - dt_s);
-      lac.emotional_tear_rate_ml_min =
-          exp_approach(lac.emotional_tear_rate_ml_min, 0.0f, dt_s, 18.0f);
-      lac.tear_protein_enrichment_factor =
-          exp_approach(lac.tear_protein_enrichment_factor, 1.0f, dt_s, 25.0f);
+      lac.emotional_tear_rate_ml_min = exp_approach(lac.emotional_tear_rate_ml_min, 0.0f, dt_s, 18.0f);
+      lac.tear_protein_enrichment_factor = exp_approach(lac.tear_protein_enrichment_factor, 1.0f, dt_s, 25.0f);
     }
 
+    float vagal_calm_floor = in.taking_micro_break ? 0.22f : 0.0f;
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+    vagal_calm_floor = std::max(vagal_calm_floor, 0.35f * state_.bio_barriers.autonomic_resolution.parasympathetic_rebound_01);
+#endif
     if (post_cry_rebound_rem_s_ > 0.0f) {
       post_cry_rebound_rem_s_ = std::max(0.0f, post_cry_rebound_rem_s_ - dt_s);
-      const float target_rebound = lac.emotional_crying_active ? 0.50f : 0.68f;
-      lac.post_cry_vagal_rebound_01 =
-          exp_approach(lac.post_cry_vagal_rebound_01, target_rebound, dt_s, 45.0f);
-      lac.net_emotional_relief_01 =
-          exp_approach(lac.net_emotional_relief_01, 0.58f, dt_s, 60.0f);
+      const float target_rebound = std::max(vagal_calm_floor, lac.emotional_crying_active ? 0.50f : 0.68f);
+      lac.post_cry_vagal_rebound_01 = exp_approach(lac.post_cry_vagal_rebound_01, target_rebound, dt_s, 45.0f);
+      lac.net_emotional_relief_01 = exp_approach(lac.net_emotional_relief_01, std::max(0.58f, vagal_calm_floor), dt_s, 60.0f);
     } else {
-      lac.post_cry_vagal_rebound_01 =
-          exp_approach(lac.post_cry_vagal_rebound_01, 0.0f, dt_s, 240.0f);
-      lac.net_emotional_relief_01 =
-          exp_approach(lac.net_emotional_relief_01, 0.0f, dt_s, 300.0f);
+      lac.post_cry_vagal_rebound_01 = exp_approach(lac.post_cry_vagal_rebound_01, vagal_calm_floor, dt_s, 240.0f);
+      lac.net_emotional_relief_01 = exp_approach(lac.net_emotional_relief_01, 0.85f * vagal_calm_floor, dt_s, 300.0f);
     }
 
-    // 7b. Ultradian 90-minute focus rhythm (Kleitman BRAC)
+    // 7b. Ultradian 90-minute focus rhythm (Kleitman BRAC) + age-adaptive 90y pacing & stress load
     auto& u = state_.ultradian;
     const float dt_min = dt_s / 60.0f;
     u.brac_cycle_phase_min = std::fmod(u.brac_cycle_phase_min + dt_min, 90.0f);
-    if (u.brac_cycle_phase_min < 0.0f) {
-      u.brac_cycle_phase_min += 90.0f;
-    }
+    if (u.brac_cycle_phase_min < 0.0f) u.brac_cycle_phase_min += 90.0f;
     const float wave = 0.5f + 0.5f * std::sin(2.0f * kPi * (u.brac_cycle_phase_min - 12.5f) / 90.0f);
 
     if (in.taking_micro_break || in.is_sleeping) {
@@ -1288,18 +1335,20 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
         ++u.micro_breaks_completed;
       }
     } else if (in.active_cognitive_focus) {
-      u.sustained_focus_duration_min += dt_min;
+      const float stress_focus_mult = 1.0f + 0.25f * std::max(0.0f, emo_stress - 0.35f);
+      u.sustained_focus_duration_min += dt_min * stress_focus_mult;
     } else {
       u.sustained_focus_duration_min = std::max(0.0f, u.sustained_focus_duration_min - 1.5f * dt_min);
     }
 
+    const float supp_load = 0.10f * cry_supp * std::clamp((emo_drive - 0.45f) / 0.55f, 0.0f, 1.0f);
     const float focus_fatigue = std::clamp((u.sustained_focus_duration_min - 45.0f) / 60.0f, 0.0f, 0.40f);
-    u.cognitive_alertness_01 = std::clamp(0.48f + 0.48f * wave - focus_fatigue, 0.25f, 1.0f);
+    u.cognitive_alertness_01 = std::clamp(0.48f + 0.48f * wave - focus_fatigue - supp_load, 0.25f, 1.0f);
     const float focus_drive = std::clamp((u.sustained_focus_duration_min - 50.0f) / 35.0f, 0.0f, 1.0f);
-    u.micro_break_urge_01 = std::clamp(0.50f * (1.0f - wave) + 0.65f * focus_drive, 0.0f, 1.0f);
+    u.micro_break_urge_01 = std::clamp(0.50f * (1.0f - wave) + 0.65f * focus_drive + supp_load, 0.0f, 1.0f);
     u.micro_break_recommended =
         (!in.is_sleeping && !in.taking_micro_break &&
-         (u.micro_break_urge_01 >= 0.60f || u.sustained_focus_duration_min >= 80.0f));
+         (u.micro_break_urge_01 >= age_p.brac_break_thresh_01 || u.sustained_focus_duration_min >= age_p.focus_cap_min));
     u.recommended_action =
         u.micro_break_recommended ? UltradianAction::TakeMicroBreakStretchHydrate : UltradianAction::None;
 
@@ -1307,8 +1356,7 @@ void CompleteHumanSelfRegulation::step_single(const CompleteSelfRegulationInput&
     AllostasisPlanInput allo_in = in.allostasis;
     allo_in.age_years = age;
     allo_in.oral_ph = state_.bio_barriers.oral_ph;
-    allo_in.ultradian_micro_break_urge_01 =
-        std::max(allo_in.ultradian_micro_break_urge_01, u.micro_break_urge_01);
+    allo_in.ultradian_micro_break_urge_01 = std::max(allo_in.ultradian_micro_break_urge_01, u.micro_break_urge_01);
     state_.allostasis = evaluate_allostatic_actions(allo_in);
   }
 

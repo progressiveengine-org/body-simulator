@@ -3,9 +3,11 @@
  * Hannah's 3D Modern Daylight Apartment World (`bs::scene`, C++20/C++23).
  *
  * Synthesizes a complete 1:1 real-world metric Baunatal Union merged twin
- * apartment (primary 10.0 m x 7.5 m = 75.0 m^2 Unit A + framed Wanddurchbruch
- * structural archway on East party wall x = 10.0 m into adjoining 7.2 m x 7.5 m
- * Unit B with open-sky European Lichthof courtyard setback, floor y = 0.0 m,
+ * apartment (primary 10.0 m x 7.5 m = 75.0 m^2 Unit 3A + 28 cm structural
+ * masonry party wall with framed Wanddurchbruch archway into adjoining
+ * 7.2 m x 7.5 m Unit 3B with open-sky European Lichthof courtyard setback,
+ * plus shared North German stairwell Treppenhaus / Podest with independent
+ * security entrance doors for Whg. 3A and Whg. 3B, floor y = 0.0 m,
  * 1.0 unit == 1.0 real meter) across six connected walkable spaces:
  *   1. LivingStudio      (x:  0.0..6.6,  z: 0.0..4.5, >= 4.5 m x 4.0 m clear gym studio)
  *   2. Kitchenette       (x:  6.6..10.0, z: 0.0..4.5, 0.90 m x 0.62 m counters)
@@ -63,12 +65,30 @@ inline constexpr float kApartmentDefaultCharRadiusM = 0.24f;
 // Canonical Baunatal Union merged Twin Apartment (Wanddurchbruch) constants.
 inline constexpr float kTwinApartmentMinX = 10.0f;
 inline constexpr float kTwinApartmentMaxX = 17.2f;
+inline constexpr float kPartyWallMinX = 9.86f;
+inline constexpr float kPartyWallMaxX = 10.14f;
+inline constexpr float kPartyWallThickM = 0.28f;
 inline constexpr float kWanddurchbruchZMin = 2.80f;
 inline constexpr float kWanddurchbruchZMax = 4.40f;
 inline constexpr float kWanddurchbruchHeightY = 2.20f;
 inline constexpr float kTwinLichthofMaxX = 12.60f;
 inline constexpr float kTwinSouthDoorMinX = 12.90f;
 inline constexpr float kTwinSouthDoorMaxX = 13.85f;
+
+// Independent Apartment Front Entrance Doors (Wohnungseingangstueren) on North z = 0 facade.
+inline constexpr float kWestEntryDoorMinX = 5.68f;
+inline constexpr float kWestEntryDoorMaxX = 6.54f;
+inline constexpr float kEastEntryDoorMinX = 10.28f;
+inline constexpr float kEastEntryDoorMaxX = 11.14f;
+
+// Shared German Apartment Stairwell & Landing (Treppenhaus / Podest) outside North wall (z < 0).
+inline constexpr float kStairwellMinX = 5.35f;
+inline constexpr float kStairwellMaxX = 11.45f;
+inline constexpr float kStairwellMinZ = -2.85f;
+inline constexpr float kStairwellMaxZ = 0.00f;
+inline constexpr float kStairwellLandingMinZ = -1.35f;
+inline constexpr float kStairwellWallThickM = 0.18f;
+inline constexpr float kStairwellPitMinY = -1.55f;
 
 inline constexpr float kToiletSeatHeightM = 0.42f;
 inline constexpr float kToiletRimHeightM = 0.405f;
@@ -271,6 +291,9 @@ struct ApartmentWorld {
   std::vector<ApartmentSmartObject> smart_objects;
   std::vector<bs::anatomy::ProceduralBoneMesh> meshes;
   std::vector<ApartmentMaterialStyle> materials;
+  /// Standalone strictly watertight Shared German Stairwell (`Treppenhaus` / Podest)
+  /// outside the North entry facade (`z in [-2.85..0.00]`, serving Whg. 3A & Whg. 3B).
+  bs::anatomy::ProceduralBoneMesh stairwell_mesh{};
 
   /// Updates the dynamic tilting liquid mesh (`Apt_DynamicWaterGlassFluid`) and
   /// glass pose/fill state (clamps inputs against NaN/Inf).
@@ -329,6 +352,14 @@ struct ApartmentWorld {
 [[nodiscard]] std::vector<bs::anatomy::ProceduralBoneMesh> build_apartment_world_meshes(
     const ApartmentDynamicState& state = ApartmentDynamicState{},
     std::vector<ApartmentMaterialStyle>* out_materials = nullptr);
+
+/// Synthesizes the standalone strictly watertight (`open_edges == 0`) Shared German
+/// Apartment Stairwell & Landing (`Treppenhaus` / Podest) outside the North entry
+/// facade (`x in [5.35..11.45], y in [-1.55..2.80], z in [-2.85..0.00]`) serving both
+/// independent apartment doors (`Whg. 3A` & `Whg. 3B`). Set `cutaway_ceiling = true`
+/// to omit the stairwell ceiling slab for unobstructed overhead architectural views.
+[[nodiscard]] bs::anatomy::ProceduralBoneMesh build_shared_stairwell_mesh(
+    bool cutaway_ceiling = false);
 
 /// Synthesizes the standalone dynamic tilting liquid mesh for the 300 mL glass.
 [[nodiscard]] bs::anatomy::ProceduralBoneMesh build_water_glass_fluid_mesh(

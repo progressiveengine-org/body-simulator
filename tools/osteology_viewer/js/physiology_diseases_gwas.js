@@ -54,7 +54,7 @@ function updateContainmentPill() {
 }
 
 function focusContainmentPoint(pos3, partName) {
-  const m = state.gpuMeshes.get(state.currentMeshKey);
+  const m = state.gpuMeshes ? state.gpuMeshes.get(state.currentMeshKey) : state.activeMesh;
   if (!m || !pos3 || pos3.length < 3) return;
   if (!state.showSkin) {
     state.showSkin = true;
@@ -73,9 +73,258 @@ function focusContainmentPoint(pos3, partName) {
   }
 }
 
+if (typeof state !== "undefined") {
+  if (!Number.isFinite(state.physCycleDay)) state.physCycleDay = 12;
+  if (!Number.isFinite(state.physHydration01)) state.physHydration01 = 0.74;
+  if (!Number.isFinite(state.physStomachWaterMl)) state.physStomachWaterMl = 60.0;
+  if (!Number.isFinite(state.physBladderMl)) state.physBladderMl = 240.0;
+  if (typeof state.physRoutineLabel !== "string") state.physRoutineLabel = "Baseline Resting";
+}
+
+// Unified Age-Coupled & Living-Routine Physiology Telemetry Evaluator (SI: mm, kPa, mL, deg)
+function evalAgePhysiologyTelemetry(opts = {}) {
+  const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
+  const age = clamp(Number.isFinite(opts.ageYears) ? opts.ageYears : (Number.isFinite(state.ageYears) ? state.ageYears : 23.0), 18.0, 95.0);
+  const sexMorphVal = Number.isFinite(opts.sexMorph) ? opts.sexMorph : (Number.isFinite(state.sexMorph) ? state.sexMorph : 0.0);
+  const isMale = sexMorphVal >= 0.5;
+  const heightM = clamp(Number.isFinite(state.heightM) ? state.heightM : (isMale ? 1.78 : 1.69), 1.40, 2.15);
+  const massKg = (isMale ? 23.2 : 21.6) * heightM * heightM;
+  const ageT = clamp((age - 22.0) / 68.0, 0.0, 1.0);
+  const ex01 = clamp(((Number.isFinite(state.physMets) ? state.physMets : 1.2) - 1.0) / 9.0, 0.0, 1.0);
+  const stress01 = clamp(Number.isFinite(state.physStress) ? state.physStress : 0.15, 0.0, 1.0);
+  const hour = Number.isFinite(state.physHour) ? state.physHour : 9.0;
+
+  // 1. Bone Mineral Density & Fracture Risk (synchronized with getPathologyImpact when loaded)
+  const prevAge = state.ageYears;
+  const prevSex = state.sexMorph;
+  let pathoImp = null;
+  if (typeof getPathologyImpact === "function") {
+    state.ageYears = age;
+    state.sexMorph = sexMorphVal;
+    try { pathoImp = getPathologyImpact(); } finally {
+      state.ageYears = prevAge;
+      state.sexMorph = prevSex;
+    }
+  }
+  const bmdT = pathoImp && Number.isFinite(pathoImp.bmdT)
+    ? pathoImp.bmdT
+    : ((isMale ? 0.45 : 0.35) - clamp((age - 30.0) / 60.0, 0.0, 1.0) * (isMale ? 1.75 : 1.55) - (!isMale ? clamp((age - 48.0) / 42.0, 0.0, 1.0) * 1.55 : 0.0));
+  const bmdGcm2 = pathoImp && Number.isFinite(pathoImp.bmdGcm2)
+    ? pathoImp.bmdGcm2
+    : clamp((isMale ? 1.05 : 0.99) + bmdT * 0.12, 0.38, 1.35);
+  const bmdClass = bmdT <= -2.5 ? "Osteoporosis" : (bmdT <= -1.0 ? "Osteopenia" : "Normal");
+  const corticalThicknessMm = pathoImp && Number.isFinite(pathoImp.corticalThicknessMm)
+    ? pathoImp.corticalThicknessMm
+    : Math.max(1.35, (isMale ? 5.6 : 5.0) + bmdT * 0.72);
+  const fractureRisk10yPct = pathoImp && Number.isFinite(pathoImp.fractureRisk10yPct)
+    ? pathoImp.fractureRisk10yPct
+    : clamp((isMale ? 0.88 : 1.25) * Math.exp(0.042 * Math.max(0.0, age - 38.0)) * Math.exp(Math.max(0.0, -bmdT) * 0.42), 0.8, 88.0);
+  const thoracicKyphosisDeg = pathoImp && Number.isFinite(pathoImp.kyphosisDeg)
+    ? pathoImp.kyphosisDeg
+    : Math.min(82.0, 26.0 + Math.max(0.0, age - 35.0) * (isMale ? 0.34 : 0.48));
+  const ageBmdScale = 1.0 - (isMale ? 0.42 : 0.56) * clamp((age - 32.0) / 58.0, 0.0, 1.1);
+  const femurYieldKgf = Math.max(55.0, (isMale ? 7200.0 : 5900.0) * (heightM / 1.70) * ageBmdScale * (pathoImp ? pathoImp.femStr : 1.0) / 9.80665);
+  const spineYieldKgf = Math.max(85.0, (isMale ? 7400.0 : 6100.0) * (heightM / 1.70) * ageBmdScale * (pathoImp ? pathoImp.l5Str : 1.0) / 9.80665);
+
+  // 2. Cardiac & Vascular Compliance (SI: kPa, mL/kPa, mL, m/s)
+  let dp = null;
+  if (typeof evalViewerDiseasePanel === "function") {
+    state.ageYears = age;
+    state.sexMorph = sexMorphVal;
+    try { dp = evalViewerDiseasePanel(); } finally {
+      state.ageYears = prevAge;
+      state.sexMorph = prevSex;
+    }
+  }
+  const sHtn = (state.conditionsSev && state.conditionsSev.htn) ? clamp(state.conditionsSev.htn, 0.0, 1.0) : 0.0;
+  const sPco = (!isMale && state.conditionsSev && state.conditionsSev.pcos) ? clamp(state.conditionsSev.pcos, 0.0, 1.0) : 0.0;
+  const baseSbp = dp ? dp.sbp : ((isMale ? 118 : 112) + 0.30 * Math.max(0, age - 25));
+  const baseDbp = dp ? dp.dbp : ((isMale ? 74 : 70) + 0.10 * Math.max(0, age - 25));
+  const baseHr = dp ? dp.hr : (isMale ? 65 : 68);
+  const efPct = dp ? dp.ef : 64.5;
+  const egfrMlMin = dp ? dp.egfr : Math.max(15.0, 142.0 * Math.pow(0.9938, age) * (isMale ? 1.0 : 1.012));
+
+  // Arterial elastin fragmentation elevates systolic & pulse pressure while reducing compliance
+  const stiffFactor = 1.0 + 0.65 * ageT * ageT;
+  const sbpMmHg = clamp(baseSbp + 16.0 * (stiffFactor - 1.0) + 46.0 * ex01 + 18.0 * stress01, 55.0, 250.0);
+  const dbpMmHg = clamp(baseDbp - 3.5 * ageT * ageT + 5.0 * ex01 + 10.0 * stress01, 30.0, sbpMmHg - 14.0);
+  const mapMmHg = dbpMmHg + (sbpMmHg - dbpMmHg) / 3.0;
+  const MMHG_TO_KPA = 0.133322;
+  const sbpKpa = sbpMmHg * MMHG_TO_KPA;
+  const dbpKpa = dbpMmHg * MMHG_TO_KPA;
+  const mapKpa = mapMmHg * MMHG_TO_KPA;
+  const pulsePressureKpa = (sbpMmHg - dbpMmHg) * MMHG_TO_KPA;
+  const hrMaxBpm = Math.max(115.0, 208.0 - 0.7 * age);
+  const hrBpm = clamp(baseHr + (hrMaxBpm - baseHr) * (0.72 * ex01 + 0.22 * stress01), 38.0, hrMaxBpm);
+  const arterialComplianceMlPerKpa = clamp((isMale ? 16.8 : 15.6) * Math.exp(-1.04 * ageT) * (1.0 - 0.22 * sHtn), 2.8, 22.0);
+  const aorticPwvMs = clamp(5.5 + 8.4 * Math.pow(ageT, 1.35) + 1.8 * sHtn, 4.5, 22.0);
+  const strokeVolumeMl = clamp((isMale ? 78.0 : 66.0) * (1.0 - 0.16 * ageT) * (efPct / 64.5) * (1.0 + 0.24 * ex01), 22.0, 130.0);
+  const cardiacOutputLMin = (strokeVolumeMl * hrBpm) / 1000.0;
+
+  // 3. Metabolic, Hormonal & Menstrual Cycle State
+  const bmrKcalDay = Math.max(920.0, 10.0 * massKg + 625.0 * heightM - 5.0 * age + (isMale ? 5.0 : -161.0));
+  const bmrW = bmrKcalDay * 0.04843;
+  const menopause01 = isMale ? 0.0 : clamp((age - 48.0) / 8.0, 0.0, 1.0);
+  const cycleDay = clamp(Math.round(Number.isFinite(opts.cycleDay) ? opts.cycleDay : (state.physCycleDay || 12)), 1, 28);
+  const gfn = (x, s) => Math.exp(-0.5 * (x / s) * (x / s));
+  const cdist = (a, b) => { const d = Math.abs(a - b); return Math.min(d, 24.0 - d); };
+  const cortisolNmolL = (95.0 + 375.0 * Math.min(1.15, gfn(cdist(hour, 8.2), 2.7) + 0.35 * gfn(cdist(hour, 13.5), 4.2))) * (1.0 + 1.15 * stress01 + 0.30 * ex01);
+  const melatoninPgMl = (4.0 + 78.0 * gfn(cdist(hour, 2.5), 2.6)) * (1.0 - 0.45 * ageT);
+
+  let cyclePhaseLabel = "Male HPG Axis";
+  let estradiolPmolL = 105.0 * (1.0 - 0.12 * ageT);
+  let progesteroneNmolL = 1.2;
+  let lhIuL = 4.6 + 3.2 * ageT;
+  let fshIuL = 4.2 + 4.8 * ageT;
+  let testosteroneNmolL = isMale
+    ? (21.5 * (1.0 - 0.38 * clamp((age - 30.0) / 60.0, 0.0, 1.0)))
+    : (1.45 * (1.0 - 0.34 * ageT));
+
+  if (!isMale) {
+    if (menopause01 >= 0.85) {
+      cyclePhaseLabel = "Postmenopausal (Low E2/P4)";
+      estradiolPmolL = 42.0;
+      progesteroneNmolL = 0.8;
+      lhIuL = 34.0;
+      fshIuL = 68.0;
+    } else {
+      const basePhase = cycleDay <= 5 ? "Menstrual" : (cycleDay <= 12 ? "Follicular" : (cycleDay <= 15 ? "Ovulatory Surge" : "Luteal"));
+      cyclePhaseLabel = menopause01 > 0.15
+        ? `Perimenopause (${basePhase} D${cycleDay})`
+        : `${basePhase} (Day ${cycleDay}/28)`;
+      const ovGain = (1.0 - 0.55 * sPco) * (1.0 - 0.72 * menopause01);
+      estradiolPmolL = 42.0 + (1.0 - 0.78 * menopause01) * (120.0 + 820.0 * gfn(cycleDay - 13.0, 2.3) * ovGain + 410.0 * gfn(cycleDay - 21.5, 3.6) * (1.0 - 0.65 * sPco));
+      progesteroneNmolL = 0.8 + (1.0 - 0.85 * menopause01) * (1.0 - 0.80 * sPco) * (0.9 + 44.0 * gfn(cycleDay - 21.5, 3.3));
+      lhIuL = (5.8 + 9.0 * sPco + 26.0 * menopause01) + 52.0 * gfn(cycleDay - 14.0, 1.05) * (1.0 - 0.72 * sPco) * (1.0 - 0.70 * menopause01);
+      fshIuL = (5.6 + 54.0 * menopause01) + 8.5 * gfn(cycleDay - 14.0, 1.4) * (1.0 - 0.60 * menopause01);
+    }
+  }
+
+  // 4. Skin Elastosis, Dermal Mechanics & Hydration / Bladder Urge (Living-Routine Coupled)
+  const tan = clamp(Number.isFinite(state.genotypeTan) ? state.genotypeTan : 0.14, 0.0, 1.0);
+  const skinElastosis01 = clamp(0.0102 * Math.max(0.0, age - 20.0) + 0.075 * tan, 0.0, 1.0);
+  const skinElastosisPct = skinElastosis01 * 100.0;
+  const sebumPct = clamp((isMale ? 58.0 : 44.0) * (1.0 - 0.56 * ageT), 8.0, 90.0);
+  const dermalThicknessMm = clamp((isMale ? 2.25 : 2.10) * (1.0 - 0.39 * ageT), 0.95, 2.50);
+  const skinModulusKpa = clamp(42.0 + 106.0 * Math.pow(ageT, 1.35) + 12.0 * tan, 35.0, 185.0);
+  const wrinkleDepthMm = clamp(0.03 + 0.78 * Math.pow(ageT, 1.45) + 0.08 * tan, 0.02, 1.15);
+
+  const aptWorld = (typeof window !== "undefined" && window.bsApartmentWorld) ? window.bsApartmentWorld : null;
+  const aptLive = Boolean(aptWorld && typeof aptWorld.isEnabled === "function" && aptWorld.isEnabled() && typeof aptWorld.getPhysiologyState === "function");
+  const aptState = aptLive ? aptWorld.getPhysiologyState() : null;
+  const hydration01 = clamp(aptState ? aptState.hydration : (Number.isFinite(state.physHydration01) ? state.physHydration01 : 0.74), 0.10, 1.0);
+  const stomachWaterMl = Math.max(0.0, aptState ? aptState.stomachWaterMl : (Number.isFinite(state.physStomachWaterMl) ? state.physStomachWaterMl : 60.0));
+  const bladderMl = Math.max(0.0, aptState ? aptState.bladderMl : (Number.isFinite(state.physBladderMl) ? state.physBladderMl : 240.0));
+  const baseCapMl = (aptState && Number.isFinite(aptState.bladderCapacityMl)) ? aptState.bladderCapacityMl : 500.0;
+  // Functional bladder capacity declines ~32% across 22y -> 90y due to detrusor collagen stiffening
+  const bladderCapacityMl = Math.round(clamp(baseCapMl * (1.0 - 0.32 * ageT), 240.0, 600.0));
+  const bladderFill01 = clamp(bladderMl / Math.max(150.0, bladderCapacityMl), 0.0, 1.25);
+  const bladderUrge01 = clamp(
+    bladderFill01 < 0.24 ? bladderFill01 * 0.45 : (0.108 + Math.pow((Math.min(1.0, bladderFill01) - 0.24) / 0.76, 1.25) * 0.892),
+    0.0, 1.0
+  );
+  const detrusorPressureKpa = 0.75 + 3.45 * Math.pow(Math.min(1.15, bladderFill01), 1.8) * (1.0 + 0.38 * ageT);
+  const urineOsmMosm = aptState && Number.isFinite(aptState.urineOsmolarityMosm)
+    ? Math.round(aptState.urineOsmolarityMosm * (1.0 - 0.18 * ageT))
+    : Math.round((980.0 - 240.0 * ageT) * (1.0 - hydration01) + 220.0 * hydration01);
+  const livingRoutineLabel = aptState
+    ? (aptState.activeAction ? `${aptState.activeAction} (${aptState.roomLabel || "Home"})` : `Apartment: ${aptState.roomLabel || "Living"}`)
+    : (state.physRoutineLabel || "Baseline Resting");
+
+  return {
+    ageYears: age, isMale, heightM, massKg,
+    // Bone & Fracture
+    bmdT, bmdGcm2, bmdClass, corticalThicknessMm, fractureRisk10yPct, thoracicKyphosisDeg, femurYieldKgf, spineYieldKgf,
+    // Cardio & Vascular Compliance
+    sbpMmHg, dbpMmHg, mapMmHg, sbpKpa, dbpKpa, mapKpa, pulsePressureKpa,
+    hrBpm, hrMaxBpm, efPct, strokeVolumeMl, cardiacOutputLMin, arterialComplianceMlPerKpa, aorticPwvMs,
+    // Metabolic, Endocrine & Menstrual Cycle
+    bmrW, bmrKcalDay, egfrMlMin, menopause01, cycleDay, cyclePhaseLabel,
+    estradiolPmolL, progesteroneNmolL, lhIuL, fshIuL, testosteroneNmolL, cortisolNmolL, melatoninPgMl,
+    // Skin Elastosis & Hydration / Bladder
+    skinElastosis01, skinElastosisPct, sebumPct, dermalThicknessMm, skinModulusKpa, wrinkleDepthMm,
+    hydration01, hydrationPct: hydration01 * 100.0, stomachWaterMl, bladderMl, bladderCapacityMl,
+    bladderUrge01, bladderUrgePct: bladderUrge01 * 100.0, detrusorPressureKpa, urineOsmMosm,
+    livingRoutineLabel, aptLive,
+  };
+}
+
+function triggerPhysiologyRoutine(action) {
+  const aptWorld = (typeof window !== "undefined" && window.bsApartmentWorld) ? window.bsApartmentWorld : null;
+  const aptLive = Boolean(aptWorld && typeof aptWorld.isEnabled === "function" && aptWorld.isEnabled());
+  if (action === "drink_250") {
+    if (aptLive) {
+      if (typeof aptWorld.refillWaterGlass === "function") aptWorld.refillWaterGlass();
+      if (typeof aptWorld.triggerContextAction === "function") aptWorld.triggerContextAction("water_glass");
+    }
+    state.physStomachWaterMl = Math.min(800.0, (state.physStomachWaterMl || 0) + 250.0);
+    state.physHydration01 = Math.min(1.0, (state.physHydration01 || 0.74) + 0.06);
+    state.physRoutineLabel = "Drank 250 mL Water";
+  } else if (action === "filter_30m") {
+    if (aptLive && typeof aptWorld.fastForwardMinutes === "function") {
+      aptWorld.fastForwardMinutes(30);
+    }
+    const telPre = evalAgePhysiologyTelemetry();
+    const absMl = Math.min(state.physStomachWaterMl || 0, 165.0);
+    state.physStomachWaterMl = Math.max(0.0, (state.physStomachWaterMl || 0) - absMl);
+    state.physHydration01 = Math.max(0.12, Math.min(1.0, (state.physHydration01 || 0.74) + absMl / 1450.0 - 0.022));
+    const gfrScale = Math.max(0.45, Math.min(1.15, telPre.egfrMlMin / 100.0));
+    const prodMl = (28.0 + Math.max(0.0, state.physHydration01 - 0.5) * 95.0) * gfrScale + absMl * 0.58;
+    state.physBladderMl = Math.min(580.0, (state.physBladderMl || 0) + prodMl);
+    state.physRoutineLabel = "+30m Renal Filtration";
+  } else if (action === "void_bladder") {
+    if (aptLive && typeof aptWorld.setStrain === "function") {
+      aptWorld.setStrain("urinate", true);
+    }
+    state.physBladderMl = 0.0;
+    state.physRoutineLabel = "Bladder Emptied (0 mL)";
+  }
+  updateLiveAgePhysiologyDom();
+  return evalAgePhysiologyTelemetry();
+}
+
+function buildAgePhysiologyGridHtml(tel) {
+  const bmdCol = tel.bmdT <= -2.5 ? "var(--red)" : (tel.bmdT <= -1.0 ? "var(--amber)" : "var(--green)");
+  const urgeCol = tel.bladderUrgePct >= 70 ? "var(--red)" : (tel.bladderUrgePct >= 45 ? "var(--amber)" : "var(--green)");
+  const compCol = tel.arterialComplianceMlPerKpa < 7.5 ? "var(--amber)" : "var(--green)";
+  const elCol = tel.skinElastosisPct >= 45 ? "var(--amber)" : "var(--text)";
+  return `
+    <div class="kv"><span>WHO BMD / Risk</span><strong style="color:${bmdCol}">${(tel.bmdT>=0?"+":"")+tel.bmdT.toFixed(1)} (${tel.bmdClass}) &middot; ${tel.fractureRisk10yPct.toFixed(1)}%</strong></div>
+    <div class="kv"><span>Cortex / Kyphosis</span><strong>${tel.corticalThicknessMm.toFixed(1)} mm &middot; ${tel.thoracicKyphosisDeg.toFixed(0)}&deg;</strong></div>
+    <div class="kv"><span>BP / Pulse Press.</span><strong>${tel.sbpKpa.toFixed(1)}/${tel.dbpKpa.toFixed(1)} kPa (PP ${tel.pulsePressureKpa.toFixed(1)} kPa)</strong></div>
+    <div class="kv"><span>Vasc. Compliance</span><strong style="color:${compCol}">${tel.arterialComplianceMlPerKpa.toFixed(1)} mL/kPa &middot; PWV ${tel.aorticPwvMs.toFixed(1)} m/s</strong></div>
+    <div class="kv"><span>Cardiac / Stroke</span><strong>${Math.round(tel.hrBpm)} bpm &middot; SV ${tel.strokeVolumeMl.toFixed(0)} mL &middot; CO ${tel.cardiacOutputLMin.toFixed(1)} L/m</strong></div>
+    <div class="kv"><span>BMR / Renal eGFR</span><strong>${tel.bmrW.toFixed(0)} W (${Math.round(tel.bmrKcalDay)} kcal) &middot; eGFR ${tel.egfrMlMin.toFixed(0)}</strong></div>
+    <div class="kv"><span>Cycle / Endocrine</span><strong>${tel.cyclePhaseLabel}</strong></div>
+    <div class="kv"><span>E2 / P4 / FSH</span><strong>${tel.estradiolPmolL.toFixed(0)} pmol &middot; ${tel.progesteroneNmolL.toFixed(1)} nmol &middot; ${tel.fshIuL.toFixed(0)} IU</strong></div>
+    <div class="kv"><span>Skin Elastosis</span><strong style="color:${elCol}">${tel.skinElastosisPct.toFixed(0)}% &middot; Dermis ${tel.dermalThicknessMm.toFixed(2)} mm</strong></div>
+    <div class="kv"><span>Dermal Stiffness</span><strong>${tel.skinModulusKpa.toFixed(0)} kPa &middot; Wrinkle ${tel.wrinkleDepthMm.toFixed(2)} mm</strong></div>
+    <div class="kv"><span>Hydration / Gut</span><strong>${tel.hydrationPct.toFixed(0)}% &middot; Stomach ${tel.stomachWaterMl.toFixed(0)} mL</strong></div>
+    <div class="kv"><span>Bladder / Urge</span><strong style="color:${urgeCol}">${tel.bladderMl.toFixed(0)}/${tel.bladderCapacityMl} mL (${tel.bladderUrgePct.toFixed(0)}%) &middot; ${tel.detrusorPressureKpa.toFixed(1)} kPa</strong></div>
+  `;
+}
+
+function updateLiveAgePhysiologyDom() {
+  if (typeof document === "undefined") return;
+  const grid = document.getElementById("age-phys-live-grid");
+  const hdr = document.getElementById("age-phys-live-hdr");
+  if (!grid && !hdr) return;
+  const tel = evalAgePhysiologyTelemetry();
+  if (grid) grid.innerHTML = buildAgePhysiologyGridHtml(tel);
+  if (hdr) hdr.textContent = `${Math.round(tel.ageYears)}y ${tel.isMale ? "M" : "F"} | ${tel.livingRoutineLabel}`;
+}
+
+if (typeof window !== "undefined") {
+  window.bsEvalAgePhysiologyTelemetry = evalAgePhysiologyTelemetry;
+  window.bsTriggerPhysiologyRoutine = triggerPhysiologyRoutine;
+  window.bsUpdateLiveAgePhysiologyDom = updateLiveAgePhysiologyDom;
+}
+
 function renderStatsTab() {
-  const el = document.getElementById("tab-stats");
+  const el = (typeof document !== "undefined") ? document.getElementById("tab-stats") : null;
+  if (!el) return;
   const isMale = state.sexMorph >= 0.5;
+  const ageTel = evalAgePhysiologyTelemetry();
   const clusters = {
     north_eu: { nm: "Northern/NE European", hf: 1.675, hm: 1.805, sd: 0.065, pBlue: 0.58, pGr: 0.24 },
     west_eu:  { nm: "Central/West European", hf: 1.660, hm: 1.790, sd: 0.066, pBlue: 0.34, pGr: 0.28 },
@@ -191,6 +440,28 @@ function renderStatsTab() {
         <select id="st-anc">
           ${Object.entries(clusters).map(([k, v]) => `<option value="${k}" ${state.ancestry===k?"selected":""}>${v.nm}</option>`).join("")}
         </select>
+      </div>
+    </div>
+    <div class="card" id="age-phys-live-card">
+      <h3>Age-Coupled &amp; Living Telemetry <span id="age-phys-live-hdr" style="font-size:9.5px;text-transform:none;color:var(--accent)">${Math.round(ageTel.ageYears)}y ${ageTel.isMale ? "M" : "F"} | ${ageTel.livingRoutineLabel}</span></h3>
+      <div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
+        <button class="mini-btn ${Math.abs(state.ageYears - 22) <= 1 ? "active" : ""}" data-age-snap="22" style="flex:1;font-size:9.5px">22y Young</button>
+        <button class="mini-btn ${Math.abs(state.ageYears - 55) <= 2 ? "active" : ""}" data-age-snap="55" style="flex:1;font-size:9.5px">55y Mid</button>
+        <button class="mini-btn ${Math.abs(state.ageYears - 90) <= 2 ? "active" : ""}" data-age-snap="90" style="flex:1;font-size:9.5px">90y Elder</button>
+      </div>
+      ${!isMale && ageTel.menopause01 < 0.85 ? `
+      <div class="j-row">
+        <label>Cycle Day</label>
+        <input type="range" id="ph-cyc-day" min="1" max="28" step="1" value="${ageTel.cycleDay}"/>
+        <span id="ph-cyc-day-v">D${ageTel.cycleDay}</span>
+      </div>` : ""}
+      <div style="display:flex;gap:4px;margin-bottom:6px">
+        <button class="mini-btn" data-phys-act="drink_250" style="flex:1;font-size:9.5px">Drink +250 mL</button>
+        <button class="mini-btn" data-phys-act="filter_30m" style="flex:1;font-size:9.5px">+30m Filter</button>
+        <button class="mini-btn" data-phys-act="void_bladder" style="flex:1;font-size:9.5px">Void Bladder</button>
+      </div>
+      <div class="kv-grid" id="age-phys-live-grid">
+        ${buildAgePhysiologyGridHtml(ageTel)}
       </div>
     </div>
     <div class="card">
@@ -383,8 +654,10 @@ function renderStatsTab() {
             const pE2 = mkF(d => (1 - meno * 0.75) * (0.15 + 0.72 * gC(d, 13.0, 2.3) * (1 - 0.55 * sPco) + 0.36 * gC(d, 21.5, 3.6) * (1 - 0.65 * sPco) + 0.20 * sPco));
             const pPrg = mkF(d => (1 - meno * 0.85) * (1 - 0.82 * sPco) * (0.04 + 0.82 * gC(d, 21.5, 3.3)));
             const pLh = mkF(d => (0.14 + 0.32 * sPco) + 0.84 * gC(d, 14.0, 1.05) * (1 - 0.75 * sPco));
+            const curDayX = 24 + ((ageTel.cycleDay - 1) / 27) * 254;
             svgHtml = `<svg viewBox="0 0 290 118" style="width:100%;height:118px;background:#0a111a;border:1px solid #1f3348;border-radius:6px">
               <line x1="146" y1="10" x2="146" y2="104" stroke="#334155" stroke-dasharray="2,2"/>
+              <line x1="${curDayX.toFixed(1)}" y1="10" x2="${curDayX.toFixed(1)}" y2="104" stroke="#45d483" stroke-width="1.2"/>
               <path d="${pE2}" fill="none" stroke="#f472b6" stroke-width="1.6"/>
               <path d="${pPrg}" fill="none" stroke="#38bdf8" stroke-width="1.6"/>
               <path d="${pLh}" fill="none" stroke="#facc15" stroke-width="1.5"/>
@@ -392,7 +665,7 @@ function renderStatsTab() {
               <text x="132" y="114" fill="#facc15" font-size="7.5" font-family="monospace">Ov D14</text>
               <text x="246" y="114" fill="#94a3b8" font-size="7.5" font-family="monospace">Day 28</text>
             </svg>`;
-            monCaption = `<span style="color:#f472b6">E2</span> &middot; <span style="color:#38bdf8">Progesterone</span> &middot; <span style="color:#facc15">LH</span> ${sPco>0.2?"(PCOS Anovulatory LH:FSH>2.5!)":"(28-Day Cycle)"}`;
+            monCaption = `<span style="color:#f472b6">E2 ${ageTel.estradiolPmolL.toFixed(0)}</span> &middot; <span style="color:#38bdf8">P4 ${ageTel.progesteroneNmolL.toFixed(1)}</span> &middot; <span style="color:#facc15">LH ${ageTel.lhIuL.toFixed(0)}</span> ${sPco>0.2?"(PCOS Anovulatory LH:FSH>2.5!)":`(${ageTel.cyclePhaseLabel})`}`;
           } else {
             const mkH = fn => Array.from({length: 49}, (_, i) => {
               const h = (i / 48) * 24;
@@ -411,7 +684,7 @@ function renderStatsTab() {
               <text x="106" y="114" fill="#fb923c" font-size="7.5" font-family="monospace">08:00 CAR</text>
               <text x="248" y="114" fill="#94a3b8" font-size="7.5" font-family="monospace">24:00</text>
             </svg>`;
-            monCaption = `<span style="color:#fb923c">Cortisol ${dp.cortisol.toFixed(0)}</span> &middot; <span style="color:#4ade80">Testo</span> &middot; <span style="color:#a78bfa">Melatonin</span> ${sCsh>0.2?"(Cushing's High)":(sAdd>0.2?"(Addison's Low)":"(24h Axis)")}`;
+            monCaption = `<span style="color:#fb923c">Cortisol ${dp.cortisol.toFixed(0)}</span> &middot; <span style="color:#4ade80">Testo ${ageTel.testosteroneNmolL.toFixed(1)}</span> &middot; <span style="color:#a78bfa">Melatonin ${ageTel.melatoninPgMl.toFixed(0)}</span> ${sCsh>0.2?"(Cushing's High)":(sAdd>0.2?"(Addison's Low)":(!isMale?"(Postmenopausal FSH "+ageTel.fshIuL.toFixed(0)+")":"(24h Axis)"))}`;
           }
         }
 
@@ -578,19 +851,38 @@ function renderStatsTab() {
     const iss = list[parseInt(b.dataset.cidx, 10)];
     if (iss && iss.pos) focusContainmentPoint(iss.pos, iss.part);
   }));
-  el.querySelector("#st-height").addEventListener("input", e => {
-    state.heightM = parseFloat(e.target.value);
-    renderStatsTab();
+  el.querySelectorAll("[data-age-snap]").forEach(b => b.addEventListener("click", () => {
+    const yrs = parseFloat(b.getAttribute("data-age-snap"));
+    if (!Number.isFinite(yrs)) return;
+    state.ageYears = yrs;
+    const ageSl = document.getElementById("age-slider");
+    const ageVal = document.getElementById("age-val");
+    if (ageSl) ageSl.value = String(Math.round(yrs));
+    if (ageVal) ageVal.textContent = `${Math.round(yrs)} y`;
+    if (typeof notifySubjectParamsChanged === "function") notifySubjectParamsChanged();
+    else renderStatsTab();
+  }));
+  const cycSl = el.querySelector("#ph-cyc-day");
+  if (cycSl) cycSl.addEventListener("input", e => {
+    state.physCycleDay = Math.max(1, Math.min(28, Math.round(parseFloat(e.target.value) || 12)));
+    const cv = el.querySelector("#ph-cyc-day-v");
+    if (cv) cv.textContent = `D${state.physCycleDay}`;
+    updateLiveAgePhysiologyDom();
   });
-  el.querySelector("#st-eyes").addEventListener("change", e => { state.eyeColor = e.target.value; renderStatsTab(); });
-  el.querySelector("#st-anc").addEventListener("change", e => { state.ancestry = e.target.value; renderStatsTab(); });
-  el.querySelector("#ph-amb").addEventListener("input", e => { state.physAmbC = parseFloat(e.target.value); renderStatsTab(); });
-  el.querySelector("#ph-met").addEventListener("input", e => { state.physMets = parseFloat(e.target.value); renderStatsTab(); });
-  el.querySelector("#ph-bl").addEventListener("input", e => { state.physBloodLossMl = parseFloat(e.target.value); renderStatsTab(); });
-  el.querySelector("#ph-hr").addEventListener("input", e => { state.physHour = parseFloat(e.target.value); renderStatsTab(); });
-  el.querySelector("#ph-tox").addEventListener("change", e => { state.physToxin = e.target.value; renderStatsTab(); });
-  el.querySelector("#ph-strk").addEventListener("input", e => { state.physStrokeCms = parseFloat(e.target.value); renderStatsTab(); });
-  el.querySelector("#ph-ct").addEventListener("input", e => { state.physContactC = parseFloat(e.target.value); renderStatsTab(); });
+  el.querySelectorAll("[data-phys-act]").forEach(b => b.addEventListener("click", () => {
+    triggerPhysiologyRoutine(b.getAttribute("data-phys-act"));
+  }));
+  const onSt = (sel, ev, fn) => { const n = el.querySelector(sel); if (n) n.addEventListener(ev, fn); };
+  onSt("#st-height", "input", e => { state.heightM = parseFloat(e.target.value); renderStatsTab(); });
+  onSt("#st-eyes", "change", e => { state.eyeColor = e.target.value; renderStatsTab(); });
+  onSt("#st-anc", "change", e => { state.ancestry = e.target.value; renderStatsTab(); });
+  onSt("#ph-amb", "input", e => { state.physAmbC = parseFloat(e.target.value); renderStatsTab(); });
+  onSt("#ph-met", "input", e => { state.physMets = parseFloat(e.target.value); renderStatsTab(); });
+  onSt("#ph-bl", "input", e => { state.physBloodLossMl = parseFloat(e.target.value); renderStatsTab(); });
+  onSt("#ph-hr", "input", e => { state.physHour = parseFloat(e.target.value); renderStatsTab(); });
+  onSt("#ph-tox", "change", e => { state.physToxin = e.target.value; renderStatsTab(); });
+  onSt("#ph-strk", "input", e => { state.physStrokeCms = parseFloat(e.target.value); renderStatsTab(); });
+  onSt("#ph-ct", "input", e => { state.physContactC = parseFloat(e.target.value); renderStatsTab(); });
   el.querySelectorAll("[data-pmon]").forEach(b => b.addEventListener("click", () => {
     state.physMonTab = b.dataset.pmon;
     renderStatsTab();
@@ -610,30 +902,36 @@ function renderStatsTab() {
     if (mode === "reset") {
       setSlice(1, 1.05);
       state.showMuscles = true;
-      const bm = document.getElementById("btn-muscles"); if (bm) bm.classList.add("active");
-      resetCamera();
+      if (typeof syncAllLayerButtons === "function") syncAllLayerButtons();
+      else { const bm = document.getElementById("btn-muscles"); if (bm) bm.classList.add("active"); }
+      if (typeof resetCamera === "function") resetCamera();
       return;
     }
-    if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+    if (state.currentMeshKey !== "FullSkeleton206" && typeof selectMeshKey === "function") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
     state.showMuscles = false; state.showSkin = false; state.showAdipose = false; state.showFascia = false;
+    state.showHair = false; state.showClothing = false; state.showBones = true;
     state.showOrgans = true; state.showLungs = true; state.showHepatobiliary = true; state.showGI = true; state.showRenal = true; state.showCns = true;
-    const bm = document.getElementById("btn-muscles"); if (bm) bm.classList.remove("active");
-    const bs = document.getElementById("btn-skin"); if (bs) bs.classList.remove("active");
+    if (typeof syncAllLayerButtons === "function") syncAllLayerButtons();
+    else {
+      const bm = document.getElementById("btn-muscles"); if (bm) bm.classList.remove("active");
+      const bs = document.getElementById("btn-skin"); if (bs) bs.classList.remove("active");
+    }
+    const wrapY = (t) => (typeof wrapAngleNear === "function" ? wrapAngleNear(state.yaw, t) : t);
     if (mode === "heart") {
       setSlice(2, 0.08);
-      state.targetYaw = 0.22; state.targetPitch = 0.06; state.targetDist = 0.62;
+      state.targetYaw = wrapY(0.22); state.targetPitch = 0.06; state.targetDist = 0.62;
       state.targetPanX = 0.02; state.targetPanY = 0.34; state.targetPanZ = 0.02;
     } else if (mode === "lungs") {
       setSlice(0, 0.04);
-      state.targetYaw = 0.82; state.targetPitch = 0.10; state.targetDist = 0.72;
+      state.targetYaw = wrapY(0.82); state.targetPitch = 0.10; state.targetDist = 0.72;
       state.targetPanX = 0.0; state.targetPanY = 0.36; state.targetPanZ = 0.0;
     } else if (mode === "abdomen") {
       setSlice(1, 0.24);
-      state.targetYaw = 0.32; state.targetPitch = 0.52; state.targetDist = 0.74;
+      state.targetYaw = wrapY(0.32); state.targetPitch = 0.52; state.targetDist = 0.74;
       state.targetPanX = 0.0; state.targetPanY = 0.14; state.targetPanZ = 0.0;
     } else if (mode === "brain") {
       setSlice(0, 0.00);
-      state.targetYaw = 1.48; state.targetPitch = 0.08; state.targetDist = 0.48;
+      state.targetYaw = wrapY(1.48); state.targetPitch = 0.08; state.targetDist = 0.48;
       state.targetPanX = 0.0; state.targetPanY = 0.68; state.targetPanZ = 0.0;
     }
   }));
@@ -938,8 +1236,10 @@ function renderConditionsTab() {
     <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${catBtns}</div>
     <div style="overflow-y:auto;max-height:430px;padding-right:2px">${rows}</div>
   `;
-  el.querySelector("#cond-sample").addEventListener("click", sampleViewerConditions);
-  el.querySelector("#cond-clear").addEventListener("click", () => { state.conditionsSev = {}; renderConditionsTab(); });
+  const cSamp = el.querySelector("#cond-sample");
+  if (cSamp) cSamp.addEventListener("click", sampleViewerConditions);
+  const cClr = el.querySelector("#cond-clear");
+  if (cClr) cClr.addEventListener("click", () => { state.conditionsSev = {}; renderConditionsTab(); });
   el.querySelectorAll("[data-ccat]").forEach(b => b.addEventListener("click", () => {
     state.conditionsCat = b.dataset.ccat; renderConditionsTab();
   }));
@@ -1360,17 +1660,29 @@ function applyGenotypePreset(id) {
   state.genotypeMtHap = p.mtHap;
 
   state.ageYears = p.age;
-  document.getElementById("age-slider").value = String(p.age);
-  document.getElementById("age-val").textContent = `${p.age} y`;
+  const ageSl = (typeof document !== "undefined") ? document.getElementById("age-slider") : null;
+  const ageVal = (typeof document !== "undefined") ? document.getElementById("age-val") : null;
+  if (ageSl) ageSl.value = String(p.age);
+  if (ageVal) ageVal.textContent = `${p.age} y`;
 
   state.sexMode = p.sex ? "male" : "female";
   state.sexMorph = p.sex ? 1.0 : 0.0;
-  document.getElementById("sex-slider").value = state.sexMorph.toFixed(1);
-  document.getElementById("sex-val").textContent = p.sex ? "100% M" : "0% F";
-  document.querySelectorAll("#sex-toggle button").forEach(b => b.classList.toggle("active", b.dataset.sex === state.sexMode));
+  const sexSl = (typeof document !== "undefined") ? document.getElementById("sex-slider") : null;
+  const sexVal = (typeof document !== "undefined") ? document.getElementById("sex-val") : null;
+  if (sexSl) sexSl.value = state.sexMorph.toFixed(1);
+  if (sexVal) sexVal.textContent = p.sex ? "100% M" : "0% F";
+  if (typeof document !== "undefined") {
+    document.querySelectorAll("#sex-toggle button").forEach(b => b.classList.toggle("active", b.dataset.sex === state.sexMode));
+  }
   state._lastCmpSig = "";
   renderGenotypeTab();
-  if (state.activeTab === "conditions") renderConditionsTab();
+  if (typeof notifySubjectParamsChanged === "function") notifySubjectParamsChanged();
+  else {
+    if (state.activeTab === "conditions") renderConditionsTab();
+    if (state.activeTab === "stats") renderStatsTab();
+    if (state.activeTab === "patho" && typeof renderPathologyTab === "function") renderPathologyTab();
+    if (state.activeTab === "loads" && typeof renderLoadsTab === "function") renderLoadsTab();
+  }
 }
 
 function renderGenotypeTab() {
@@ -1623,16 +1935,22 @@ function renderGenotypeTab() {
     <div style="font-size:10.5px;color:#8bb4ff;margin-bottom:4px;font-weight:600">Live Diploid SNP Loci (0 / 1 / 2 Effect Alleles):</div>
     <div style="overflow-y:auto;max-height:260px;padding-right:2px">${snpRows}</div>
   `;
-  el.querySelector("#gt-toggle-skin").addEventListener("click", () => {
+  const gtSk = el.querySelector("#gt-toggle-skin");
+  if (gtSk) gtSk.addEventListener("click", () => {
     state.showSkin = !state.showSkin;
-    const topBtn = document.getElementById("btn-skin");
-    if (topBtn) topBtn.classList.toggle("active", state.showSkin);
-    if (typeof updateContainmentPill === "function") updateContainmentPill();
+    if (typeof syncAllLayerButtons === "function") syncAllLayerButtons();
+    else {
+      const topBtn = document.getElementById("btn-skin");
+      if (topBtn) topBtn.classList.toggle("active", state.showSkin);
+      if (typeof updateContainmentPill === "function") updateContainmentPill();
+    }
     renderGenotypeTab();
   });
   el.querySelectorAll("[data-gp]").forEach(b => b.addEventListener("click", () => applyGenotypePreset(b.dataset.gp)));
-  el.querySelector("#gt-tan").addEventListener("input", e => { state.genotypeTan = parseFloat(e.target.value); renderGenotypeTab(); });
-  el.querySelector("#gt-freck").addEventListener("input", e => { state.genotypeFreckExpr = parseFloat(e.target.value); renderGenotypeTab(); });
+  const gtTan = el.querySelector("#gt-tan");
+  if (gtTan) gtTan.addEventListener("input", e => { state.genotypeTan = parseFloat(e.target.value); renderGenotypeTab(); });
+  const gtFr = el.querySelector("#gt-freck");
+  if (gtFr) gtFr.addEventListener("input", e => { state.genotypeFreckExpr = parseFloat(e.target.value); renderGenotypeTab(); });
   el.querySelectorAll("[data-sota-sub]").forEach(b => b.addEventListener("click", () => {
     state.sotaSubTab = b.dataset.sotaSub;
     renderGenotypeTab();
@@ -1716,6 +2034,8 @@ function renderGenotypeTab() {
       }
     }
     if (state.activeTab === "conditions") renderConditionsTab();
+    updateLiveAgePhysiologyDom();
+    if (typeof updatePathologyTelemetryDom === "function") updatePathologyTelemetryDom();
     renderGenotypeTab();
   });
   el.querySelectorAll("[data-snp]").forEach(b => b.addEventListener("click", () => {
@@ -1727,33 +2047,29 @@ function renderGenotypeTab() {
 
 function switchTab(t) {
   state.activeTab = t;
-  document.querySelectorAll("#right-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
-  document.getElementById("tab-pose").style.display = t === "pose" ? "flex" : "none";
-  document.getElementById("tab-loads").style.display = t === "loads" ? "flex" : "none";
-  document.getElementById("tab-patho").style.display = t === "patho" ? "flex" : "none";
-  document.getElementById("tab-conditions").style.display = t === "conditions" ? "flex" : "none";
-  document.getElementById("tab-genotype").style.display = t === "genotype" ? "flex" : "none";
-  document.getElementById("tab-fracture").style.display = t === "fracture" ? "flex" : "none";
-  document.getElementById("tab-surgery").style.display = t === "surgery" ? "flex" : "none";
-  document.getElementById("tab-enthesis").style.display = t === "enthesis" ? "flex" : "none";
-  document.getElementById("tab-stats").style.display = t === "stats" ? "flex" : "none";
-  document.getElementById("tab-cam").style.display = t === "cam" ? "flex" : "none";
-  document.getElementById("tab-atlas").style.display = t === "atlas" ? "flex" : "none";
-  if (t === "cam") renderCamTab();
+  if (typeof document !== "undefined") {
+    document.querySelectorAll("#right-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+    const tabIds = ["pose", "loads", "patho", "conditions", "genotype", "fracture", "surgery", "enthesis", "stats", "cam", "atlas"];
+    for (let i = 0; i < tabIds.length; ++i) {
+      const el = document.getElementById("tab-" + tabIds[i]);
+      if (el) el.style.display = (t === tabIds[i]) ? "flex" : "none";
+    }
+  }
+  if (t === "cam" && typeof renderCamTab === "function") renderCamTab();
   if (t === "loads") {
     if (state.autoHoldPose) {
       if (state.loadPreset === "none") { state.loadPreset = "box2h"; if (state.loadMassKg < 1) state.loadMassKg = 15; }
-      if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
-      applyLoadHoldPose(state.loadPreset);
+      if (state.currentMeshKey !== "FullSkeleton206" && typeof selectMeshKey === "function") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+      if (typeof applyLoadHoldPose === "function") applyLoadHoldPose(state.loadPreset);
     }
-    renderLoadsTab();
+    if (typeof renderLoadsTab === "function") renderLoadsTab();
   }
-  if (t === "patho") renderPathologyTab();
+  if (t === "patho" && typeof renderPathologyTab === "function") renderPathologyTab();
   if (t === "conditions") renderConditionsTab();
   if (t === "genotype") renderGenotypeTab();
-  if (t === "fracture") renderFractureTab();
-  if (t === "surgery") renderSurgeryTab();
-  if (t === "enthesis") { state.showEnthesisPins = true; renderEnthesisTab(); }
+  if (t === "fracture" && typeof renderFractureTab === "function") renderFractureTab();
+  if (t === "surgery" && typeof renderSurgeryTab === "function") renderSurgeryTab();
+  if (t === "enthesis") { state.showEnthesisPins = true; if (typeof renderEnthesisTab === "function") renderEnthesisTab(); }
   if (t === "stats") renderStatsTab();
 }
 

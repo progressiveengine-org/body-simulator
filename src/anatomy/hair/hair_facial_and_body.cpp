@@ -5,6 +5,7 @@
  */
 #include "anatomy/hair/hair_build_state.h"
 #include "anatomy/hair/hair_body_parametric.h"
+#include "anatomy/hair/hair_follicle_bulb_macro.h"
 
 namespace bs::anatomy::hair_detail {
 
@@ -206,8 +207,9 @@ void HairBuildState::build_eyebrows_layer() {
           const float u_t = (ax_01 - 0.68f) / 0.32f;
           y_ang = (is_hannah_brows ? -0.14f : -0.20f) - (is_male ? 0.32f : (is_hannah_brows ? 0.34f : 0.42f)) * u_t - 0.18f * v_rel;
         }
-        const float han_jit_x = is_hannah_brows ? (0.17f - 0.06f * han_young_brow) : 0.14f;
-        const float han_jit_y = is_hannah_brows ? (0.24f - 0.09f * han_young_brow) : 0.24f;
+        const float ger_brow_jit = (!opt.preserve_morph_topology && age_f >= 65.0f) ? (0.12f * ger_thin) : 0.0f;
+        const float han_jit_x = (is_hannah_brows ? (0.17f - 0.06f * han_young_brow) : 0.14f) + ger_brow_jit;
+        const float han_jit_y = (is_hannah_brows ? (0.24f - 0.09f * han_young_brow) : 0.24f) + ger_brow_jit;
         const V3 raw_dir{x_ang + rand_signed(seed + 19u) * han_jit_x, y_ang + rand_signed(seed + 3u) * han_jit_y, -0.22f * ax_01};
         const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * (is_male ? 0.026f : 0.022f));
         const V3 curve_drop = norm3(V3{sx * 0.32f, -0.82f - 0.16f * v_rel, -0.18f});
@@ -226,18 +228,18 @@ void HairBuildState::build_eyebrows_layer() {
         }
         uint8_t b_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrand);
         // 65..90y senile eyebrow achromotrichia: fully silver-white sparse brows at 90y
-        // (strictly 0.0 for age < 65y so 22y Hannah stays bit-identical ash-blonde; 0 RNG change when off).
+        // (strictly 0.0 for age < 65y so 22y Hannah stays bit-identical ash-blonde; explicit override always wins).
         const float ger_brow_silver = (!opt.preserve_morph_topology && age_f >= 65.0f)
                                           ? smoothstep01(65.0f, 88.0f, age_f)
                                           : 0.0f;
-        if (ger_brow_silver > 0.0f && rand01(seed ^ 0x7A3C91u) < clamp01(ger_brow_silver)) {
-          b_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
-          ++res.gray_strands;
-        } else if (!opt.preserve_morph_topology && bp.graying_override_01 >= 0.0f) {
+        if (!opt.preserve_morph_topology && bp.graying_override_01 >= 0.0f) {
           if (rand01(seed ^ 0x9E3779B9u) < clamp01(bp.graying_override_01)) {
             b_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
             ++res.gray_strands;
           }
+        } else if (ger_brow_silver > 0.0f && rand01(seed ^ 0x7A3C91u) < clamp01(ger_brow_silver)) {
+          b_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
+          ++res.gray_strands;
         } else {
           b_mat = pick_strand_mat(seed, r0, false);
         }
@@ -398,7 +400,8 @@ void HairBuildState::build_eyelashes_layer() {
         }
         sm_pts.swap(tmp);
       }
-      const float lash_row_mul = opt.preserve_morph_topology ? 1.0f : (lash_dens_mul * (is_upper ? 1.0f : lower_lash_mul));
+      const float ger_lo_thin = (!opt.preserve_morph_topology && age_f >= 65.0f) ? (1.0f - 0.30f * ger_thin) : 1.0f;
+      const float lash_row_mul = opt.preserve_morph_topology ? 1.0f : (lash_dens_mul * (is_upper ? 1.0f : (lower_lash_mul * ger_lo_thin)));
       const float lash_base_n = opt.preserve_morph_topology
                                     ? (is_upper ? 64.0f : 28.0f)
                                     : (is_upper ? (is_male ? 132.0f : (is_kira_lashes ? 204.0f : (is_hannah_lashes ? 240.0f : 174.0f)))
@@ -435,9 +438,10 @@ void HairBuildState::build_eyelashes_layer() {
                                       : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : (is_hannah_lashes ? 0.0046f : 0.0054f)))) *
                             len_env * wisp_mul * (0.76f + 0.40f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * lash_len_mul * h_scale;
         const float han_outer_curl = is_hannah_lashes ? (1.0f + 0.14f * smoothstep01(0.38f, 0.82f, lat_01)) : 1.0f;
+        const float ger_curl_relax = (!opt.preserve_morph_topology && age_f >= 65.0f) ? (1.0f - 0.22f * ger_thin) : 1.0f;
         const float curl_y = (is_upper ? (is_kira_lashes ? 0.86f : (is_male ? 0.54f : (is_hannah_lashes ? 0.44f : 0.78f)))
                                        : (is_hannah_lashes ? -0.44f : -0.64f)) *
-                             han_outer_curl *
+                             han_outer_curl * ger_curl_relax *
                              ((is_kira_lashes ? 0.86f : 0.84f) + (is_kira_lashes ? 0.28f : 0.30f) * rand01(seed + 3u)) * lash_curl_mul;
         // Delicate wispy micro-grouping on Hannah (crisp individual dark-ash-brown lash fibers, zero blocky clumps!)
         const int cl_mod = is_hannah_lashes ? (is_upper ? 3 : 2) : (is_upper ? 4 : 3);
@@ -468,11 +472,12 @@ void HairBuildState::build_eyelashes_layer() {
                                           : 0.0f;
         const float lash_gray_p = (!opt.preserve_morph_topology && lp.graying_override_01 >= 0.0f)
                                       ? clamp01(lp.graying_override_01)
-                                      : ((ger_lash_silver > 0.01f) ? (0.88f * ger_lash_silver)
+                                      : ((ger_lash_silver > 0.01f) ? (0.92f * ger_lash_silver)
                                                                    : ((ger_thin > 0.20f) ? (0.72f * ger_thin) : 0.0f));
         const uint8_t lash_mat = (lash_gray_p > 0.0f && rand01(seed + 9u) < lash_gray_p)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+        if (lash_mat == static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)) ++res.gray_strands;
         // Crisp tapered dark-ash-brown Hannah eyelashes (cleanly resolved at macro & portrait distance, zero denoiser mist!)
         const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000060f : 0.000080f)
                                                   : (is_kira_lashes ? (is_wispy_fill ? 0.000066f : 0.000090f)
@@ -670,6 +675,8 @@ void HairBuildState::build_vellus_layer() {
   // ============================================================================================
   if (opt.include_vellus_peach_fuzz && !opt.preserve_morph_topology) {
     const BodyHairGeometryParams body_p = resolve_body_hair_params(genome, genotype, gp);
+    const ScalpMacroHygieneParams hygiene_v = resolve_scalp_hygiene_params(genome, genotype, gp);
+    const float vel_pilo = clamp01(std::max(hygiene_v.piloerection_01, body_p.vellus.piloerection_01));
     const float vel_dens_mul = clampf(body_p.vellus.facial_density_scale, 0.0f, 2.0f);
     if (vel_dens_mul <= 0.01f) return;
     const float vel_len_mul = clampf(body_p.vellus.facial_length_scale, 0.30f, 2.0f);
@@ -737,7 +744,10 @@ void HairBuildState::build_vellus_layer() {
       const bool jaw_rim_v = (p.y < mouth_r.y - 0.018f * h_scale &&
                               std::fabs(p.x) > (young_fair_f ? 0.046f : 0.022f) * h_scale &&
                               f_nrm[i].z < 0.72f);
-      if (std::fabs(p.x) < 0.048f * h_scale && !jaw_rim_v) continue;
+      // Smooth grazing cheekbone backlit rim fuzz (`ax > 38 mm`, normal angled away from front camera) without front dots!
+      const bool cheek_rim_v = (p.y >= mouth_r.y - 0.014f * h_scale && p.y <= eye_l_r.y + 0.006f * h_scale &&
+                                std::fabs(p.x) > 0.038f * h_scale && f_nrm[i].z < 0.68f);
+      if (std::fabs(p.x) < 0.048f * h_scale && !jaw_rim_v && !cheek_rim_v) continue;
       // Strict orbital/eyelid exclusion (zero vellus poking near cornea or lids!)
       if (len3(p - eye_l_r) < 0.026f * h_scale || len3(p - eye_r_r) < 0.026f * h_scale) continue;
       // Strict vermilion lip & nostril exclusion
@@ -778,12 +788,14 @@ void HairBuildState::build_vellus_layer() {
         const V3 flow_raw = is_ear
                                 ? V3{sx * 0.45f, -0.55f, -0.40f}
                                 : V3{sx * (0.28f + 0.16f * rand_signed(seed + 3u)), -0.82f, -0.35f};
-        const float loft_k = fine_jaw ? 0.08f : (is_ear ? 0.36f : (young_fair_f ? 0.16f : 0.24f));
+        const float ger_vel_w = (age_f >= 65.0f) ? smoothstep01(65.0f, 90.0f, age_f) : 0.0f;
+        const float cheek_rim_taper = smoothstep01(0.037f * h_scale, 0.056f * h_scale, std::fabs(r0.x));
+        const float loft_k = (fine_jaw ? 0.08f : (is_ear ? 0.36f : (young_fair_f ? 0.16f : 0.24f))) + 0.22f * vel_pilo;
         const V3 tang = norm3(flow_raw - rn * (dot3(flow_raw, rn) * 0.72f) + rn * loft_k);
-        const float len_sc = fine_jaw ? 0.42f : (young_fair_f ? 0.78f : 1.0f);
+        const float len_sc = (fine_jaw ? 0.42f : (young_fair_f ? 0.78f : 1.0f)) * (0.72f + 0.28f * cheek_rim_taper);
         const float vlen = (0.00068f + 0.00065f * rand01(seed + 4u)) * (is_ear ? 1.15f : len_sc) * vel_len_mul * h_scale;
-        const float lift_m = (fine_jaw ? 0.00004f : 0.00010f) * h_scale;
-        const float droop_m = (fine_jaw ? 0.0f : 0.00010f) * h_scale;
+        const float lift_m = ((fine_jaw ? 0.00004f : 0.00010f) + 0.00018f * vel_pilo) * h_scale;
+        const float droop_m = (fine_jaw ? 0.0f : 0.00010f * (1.0f - 0.65f * vel_pilo)) * h_scale;
 
         vspine.clear();
         vspine.push_back(r0);
@@ -792,9 +804,9 @@ void HairBuildState::build_vellus_layer() {
 
         // Ultra-fine shaft AND overwrite vertex normals with parent skin outward normal `rn` so grazing
         // peach fuzz blooms softly on backlit rims without casting dark silhouette stubble dots.
-        const float r_tube = (fine_jaw ? 0.000009f : (young_fair_f ? 0.000011f : 0.000015f)) * h_scale;
-        const float r_curv = (fine_jaw ? 0.000008f : (young_fair_f ? 0.000010f : 0.000014f)) * h_scale;
-        const float root_ao = young_fair_f ? (fine_jaw ? 0.72f : 0.60f) : 0.30f;
+        const float r_tube = (fine_jaw ? 0.000009f : (young_fair_f ? 0.000011f : 0.000015f)) * (0.85f + 0.15f * cheek_rim_taper) * h_scale;
+        const float r_curv = (fine_jaw ? 0.000008f : (young_fair_f ? 0.000010f : 0.000014f)) * (0.85f + 0.15f * cheek_rim_taper) * h_scale;
+        const float root_ao = clampf((young_fair_f ? (fine_jaw ? 0.72f : 0.60f) : 0.30f) + 0.24f * ger_vel_w, 0.30f, 0.84f);
         const size_t nv_before = vellus.normals.size();
         emit_tapered_strand_tube(
             vellus, vspine, r_tube, 1.05f, m_vel, 4u, 4u, 1.0f,
@@ -840,20 +852,48 @@ void HairBuildState::build_pubic_axillary_layer() {
   if (!opt.include_body_pubic_hair || opt.preserve_morph_topology) return;
 
   const BodyHairGeometryParams params = resolve_body_hair_params(genome, genotype, gp);
+  const ScalpMacroHygieneParams hygiene = resolve_scalp_hygiene_params(genome, genotype, gp);
+  const float pilo_eff = clamp01(std::max(hygiene.piloerection_01, params.vellus.piloerection_01));
   if (!params.enabled) return;
 
-  const ProceduralBoneMesh* torso_skin = nullptr;
-  const ProceduralBoneMesh* limbs_skin = nullptr;
-  const ProceduralBoneMesh* hands_skin = nullptr;
-  for (const auto& sp : skel.parts) {
-    if (sp.positions.empty() || sp.normals.size() != sp.positions.size() || sp.indices.size() < 3u) continue;
-    if (sp.name == "Skin_IntegumentTorso") torso_skin = &sp;
-    else if (sp.name == "Skin_IntegumentLimbs") limbs_skin = &sp;
-    else if (sp.name == "Skin_Hands") hands_skin = &sp;
-  }
-  if (torso_skin == nullptr && limbs_skin == nullptr) return;
-
+  auto find_skin_part = [&](const char* name) noexcept -> const ProceduralBoneMesh* {
+    for (const auto& sp : skel.parts) {
+      if (sp.name == name && !sp.positions.empty() && sp.normals.size() == sp.positions.size() && sp.indices.size() >= 3u) {
+        return &sp;
+      }
+    }
+    return nullptr;
+  };
   const float hs = std::max(0.5f, h_scale);
+
+  // --------------------------------------------------------------------------------------------
+  // 6C. `Hair_ScalpMicroFlakes` (<= 0.40 mm keratin scales; clean/subtle on freshly washed Hannah)
+  //     & optional histology `Skin_FollicleBulbsMacro` preview when enabled in `hygiene`.
+  // --------------------------------------------------------------------------------------------
+  if (atlas != nullptr && !f_pos.empty() && hygiene.emit_micro_flakes_layer) {
+    const bool is_bald_style = (style == HairStylePreset::OlafBaldShaved);
+    ProceduralBoneMesh flakes_mesh = follicle_macro::build_scalp_micro_flakes_mesh(
+        f_pos, f_nrm, *atlas, collider, find_skin_part("Skin_IntegumentTorso"), head_c, hs, hygiene, is_bald_style, 0xDF1A2026u);
+    if (!flakes_mesh.positions.empty() && !flakes_mesh.indices.empty()) {
+      res.total_vertices_added += flakes_mesh.positions.size() / 3u;
+      res.total_triangles_added += flakes_mesh.indices.size() / 3u;
+      ++res.layers_built;
+      skel.parts.push_back(std::move(flakes_mesh));
+    }
+  }
+  if (atlas != nullptr && !f_pos.empty() && hygiene.emit_follicle_bulb_preview) {
+    std::erase_if(skel.parts, [](const ProceduralBoneMesh& p) { return p.name == "Skin_FollicleBulbsMacro"; });
+    ProceduralBoneMesh bulb_prev = follicle_macro::build_macro_follicle_bulbs_preview_mesh(
+        f_pos, f_nrm, *atlas, head_c, hs, age_f, pilo_eff, hygiene.hours_since_wash);
+    if (!bulb_prev.positions.empty() && !bulb_prev.indices.empty()) {
+      skel.parts.push_back(std::move(bulb_prev));
+    }
+  }
+
+  // Re-resolve live skin part pointers after any push_back/erase_if above (zero dangling pointers!).
+  const ProceduralBoneMesh* torso_skin = find_skin_part("Skin_IntegumentTorso");
+  const ProceduralBoneMesh* limbs_skin = find_skin_part("Skin_IntegumentLimbs");
+  if (torso_skin == nullptr && limbs_skin == nullptr) return;
   const float inv_hs2 = 1.0f / (hs * hs);
   const float opt_dens = clampf(opt.density_scale, 0.35f, 1.50f);
   std::vector<V3> spine;
@@ -882,10 +922,14 @@ void HairBuildState::build_pubic_axillary_layer() {
     PubicSkinHeightField hf{};
     hf.build(*torso_skin, frame);
 
-    auto eval_pubic_pt = [&](const V3& p, const V3& n, float& u_out, float& v_out) noexcept -> float {
+    auto eval_pubic_pt = [&](const V3& p, const V3& n, float& u_out, float& v_out, PubicZoneEvaluation& prof_out) noexcept -> float {
+      prof_out = PubicZoneEvaluation{};
       float cleft_keep = 1.0f;
       if (!compute_pubic_uv(frame, params.pubic, p, n, u_out, v_out, cleft_keep)) return 0.0f;
-      return eval_pubic_zone_density(params.pubic, u_out, v_out, is_male) * cleft_keep;
+      prof_out = eval_pubic_zone_profile(params.pubic, u_out, v_out, is_male);
+      prof_out.density_01 *= cleft_keep;
+      prof_out.edge_feather_01 *= cleft_keep;
+      return prof_out.density_01;
     };
 
     BodyTriSampler pubic_samp{};
@@ -906,10 +950,11 @@ void HairBuildState::build_pubic_axillary_layer() {
       const V3 ntr = norm3(na + nb + nc);
       float u_tmp = 0.0f;
       float v_tmp = 0.0f;
-      const float wc = eval_pubic_pt(ctr, ntr, u_tmp, v_tmp);
-      const float wa = eval_pubic_pt(pa, na, u_tmp, v_tmp);
-      const float wb = eval_pubic_pt(pb, nb, u_tmp, v_tmp);
-      const float wd = eval_pubic_pt(pc, nc, u_tmp, v_tmp);
+      PubicZoneEvaluation p_tmp{};
+      const float wc = eval_pubic_pt(ctr, ntr, u_tmp, v_tmp, p_tmp);
+      const float wa = eval_pubic_pt(pa, na, u_tmp, v_tmp, p_tmp);
+      const float wb = eval_pubic_pt(pb, nb, u_tmp, v_tmp, p_tmp);
+      const float wd = eval_pubic_pt(pc, nc, u_tmp, v_tmp, p_tmp);
       const float tri_w = std::max(wc, 0.55f * std::max(wa, std::max(wb, wd)));
       if (tri_w > 0.008f) {
         pubic_samp.add_tri(a, b, c, *torso_skin, tri_w);
@@ -934,12 +979,13 @@ void HairBuildState::build_pubic_axillary_layer() {
             seed, *torso_skin, static_cast<uint8_t>(RigJointId::PelvisRoot));
         float u_lat = 0.0f;
         float v_vert = 0.0f;
-        const float zone_d = eval_pubic_pt(smp.pos, smp.nrm, u_lat, v_vert);
+        PubicZoneEvaluation zprof{};
+        const float zone_d = eval_pubic_pt(smp.pos, smp.nrm, u_lat, v_vert, zprof);
         const float accept_p = clamp01(zone_d / std::max(0.01f, smp.tri_weight));
         if (zone_d <= 0.004f || rand01(seed + 31u) > accept_p) continue;
 
         const CoiledStrandOutput info = build_coiled_terminal_strand(
-            smp, frame, hf, params.pubic, u_lat, v_vert, zone_d, seed + 41u, spine);
+            smp, frame, hf, params.pubic, u_lat, v_vert, zone_d, seed + 41u, spine, zprof.edge_feather_01, pilo_eff);
         const size_t segs = (spine.size() >= 2u) ? (spine.size() - 1u) : 0u;
         if (segs == 0u || pubic_curve_segs + segs > kMaxPubicCurveSegments) break;
 
@@ -953,8 +999,8 @@ void HairBuildState::build_pubic_axillary_layer() {
         }
         ++emitted_primary;
 
-        // Multi-hair follicular unit companion curl (native curve only -> plush path-traced density, lean tris).
-        if (comp_prob > 0.02f && rand01(seed + 67u) < comp_prob &&
+        // Multi-hair follicular unit companion curl inside dense core (feathered perimeter stays single-hair fine!).
+        if (zprof.edge_feather_01 > 0.32f && comp_prob > 0.02f && rand01(seed + 67u) < comp_prob &&
             pubic_curve_segs + segs <= kMaxPubicCurveSegments) {
           BodyTriSample smp_c = smp;
           const V3 c_ref = (std::fabs(smp.nrm.y) < 0.88f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f};
@@ -965,7 +1011,8 @@ void HairBuildState::build_pubic_axillary_layer() {
               c_v * (rand_signed(seed + 73u) * 0.0011f * hs),
               smp.pos, smp.nrm, 0.00010f * hs, hs);
           const CoiledStrandOutput info_c = build_coiled_terminal_strand(
-              smp_c, frame, hf, params.pubic, u_lat, v_vert, zone_d, seed + 79u, comp_spine);
+              smp_c, frame, hf, params.pubic, u_lat, v_vert, zone_d, seed + 79u, comp_spine,
+              zprof.edge_feather_01, pilo_eff);
           const size_t c_segs = (comp_spine.size() >= 2u) ? (comp_spine.size() - 1u) : 0u;
           if (c_segs > 0u && pubic_curve_segs + c_segs <= kMaxPubicCurveSegments) {
             emit_native_hair_curve(
@@ -1017,7 +1064,7 @@ void HairBuildState::build_pubic_axillary_layer() {
         float ax_rao = 0.25f;
         float ax_tao = 0.54f;
         uint8_t ax_mat = static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        build_axillary_tuft_strand(smp, params.axillary, hs, seed + 37u, spine, ax_r, ax_rao, ax_tao, ax_mat);
+        build_axillary_tuft_strand(smp, params.axillary, hs, seed + 37u, spine, ax_r, ax_rao, ax_tao, ax_mat, pilo_eff);
         const size_t segs = (spine.size() >= 2u) ? (spine.size() - 1u) : 0u;
         if (segs == 0u || ax_curve_segs + segs > kMaxAxillaryCurveSegments) break;
         emit_tapered_strand_tube(
@@ -1037,6 +1084,11 @@ void HairBuildState::build_pubic_axillary_layer() {
     ++res.layers_built;
     skel.parts.push_back(std::move(body_hair));
   }
+
+  // Re-resolve pointers cleanly after `skel.parts.push_back(body_hair)` reallocation safety.
+  torso_skin = find_skin_part("Skin_IntegumentTorso");
+  limbs_skin = find_skin_part("Skin_IntegumentLimbs");
+  const ProceduralBoneMesh* hands_skin = find_skin_part("Skin_Hands");
 
   // --------------------------------------------------------------------------------------------
   // 6B. `Hair_BodyRegional` -- Parametric Chest/Abdomen, Back/Lumbar, Forearms/Hands,
@@ -1094,7 +1146,7 @@ void HairBuildState::build_pubic_axillary_layer() {
       float rao = 0.28f;
       float tao = 0.56f;
       uint8_t rmat = static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-      build_regional_body_strand(smp, region, zp, hs, seed + 37u, spine, rr, rao, tao, rmat);
+      build_regional_body_strand(smp, region, zp, hs, seed + 37u, spine, rr, rao, tao, rmat, pilo_eff);
       const size_t segs = (spine.size() >= 2u) ? (spine.size() - 1u) : 0u;
       if (segs == 0u || reg_curve_segs + segs > kMaxRegionalCurveSegments) break;
       emit_tapered_strand_tube(
@@ -1118,10 +1170,15 @@ void HairBuildState::build_pubic_axillary_layer() {
   emit_regional_zone(limbs_skin, BodyHairRegion::LowerLegsThighs, params.lower_legs_thighs, 14000.0f, 520u,
                      static_cast<uint8_t>(RigJointId::LowerLegL), 0x6401u);
 
-  // Optional ultra-fine translucent body vellus sheen on exposed torso/limbs (native curves only).
+  // Fine translucent body vellus peach-fuzz sheen on forearms, lower back, abdomen & shoulder rims
+  // (pure native HairVellusPeachFuzz curves -> backlit sunlit glow with zero shadows & zero skin clutter!).
   if (params.vellus.body_vellus_density_01 > 0.01f) {
     const float bv_d = clamp01(params.vellus.body_vellus_density_01);
     const uint8_t m_bvel = static_cast<uint8_t>(BoneMaterialKind::HairVellusPeachFuzz);
+    const float ger_bv = (age_f >= 65.0f) ? smoothstep01(65.0f, 90.0f, age_f) : 0.0f;
+    const float bv_el_rad = (16.0f + 48.0f * pilo_eff) * (kPi / 180.0f);
+    const float bv_cos = std::cos(bv_el_rad);
+    const float bv_sin = std::sin(bv_el_rad);
     size_t bvel_segs = 0u;
     const ProceduralBoneMesh* sources[2] = {torso_skin, limbs_skin};
     for (int si = 0; si < 2; ++si) {
@@ -1130,6 +1187,7 @@ void HairBuildState::build_pubic_axillary_layer() {
       BodyTriSampler vsamp{};
       const size_t snv = src->positions.size() / 3u;
       const size_t snt = src->indices.size() / 3u;
+      const bool has_j = (src->vertex_joint_id.size() == snv);
       for (size_t t = 0u; t < snt; ++t) {
         const uint32_t a = src->indices[t * 3u];
         const uint32_t b = src->indices[t * 3u + 1u];
@@ -1140,30 +1198,41 @@ void HairBuildState::build_pubic_axillary_layer() {
             (src->positions[a * 3u + 1u] + src->positions[b * 3u + 1u] + src->positions[c * 3u + 1u]) * (1.0f / 3.0f),
             (src->positions[a * 3u + 2u] + src->positions[b * 3u + 2u] + src->positions[c * 3u + 2u]) * (1.0f / 3.0f),
         };
-        const float yn = ctr.y / hs;
-        const float axn = std::fabs(ctr.x) / hs;
-        // Strictly exclude pelvic/perineal midline & soles/feet from body vellus sheen.
-        if (yn < 0.10f || (yn > 0.72f && yn < 0.92f && axn < 0.085f)) continue;
-        vsamp.add_tri(a, b, c, *src, 1.0f);
+        const V3 ntr = norm3({
+            src->normals[a * 3u] + src->normals[b * 3u] + src->normals[c * 3u],
+            src->normals[a * 3u + 1u] + src->normals[b * 3u + 1u] + src->normals[c * 3u + 1u],
+            src->normals[a * 3u + 2u] + src->normals[b * 3u + 2u] + src->normals[c * 3u + 2u],
+        });
+        const uint8_t jid = has_j ? src->vertex_joint_id[a] : 0u;
+        V3 flow_tmp{};
+        const float w_bv = eval_body_vellus_zone(params.vellus, ctr, ntr, jid, hs, flow_tmp);
+        if (w_bv > 0.04f) vsamp.add_tri(a, b, c, *src, w_bv);
       }
       if (vsamp.empty()) continue;
-      const size_t n_bv = static_cast<size_t>(std::clamp(std::lround(360.0f * bv_d * opt_dens), 0L, 360L));
+      const size_t n_bv = static_cast<size_t>(std::clamp(std::lround(540.0f * bv_d * opt_dens), 0L, 560L));
       for (size_t vi_i = 0u; vi_i < n_bv && bvel_segs + 2u <= kMaxBodyVellusCurveSegments; ++vi_i) {
         const uint32_t seed = 0x6F01u + static_cast<uint32_t>((static_cast<size_t>(si) * 1024u + vi_i) * 2246822519u);
         const BodyTriSample smp = vsamp.sample(seed, *src, static_cast<uint8_t>(RigJointId::Thorax));
         const V3 rn = norm3(smp.nrm);
-        const V3 r0 = smp.pos + rn * (0.00008f * hs);
-        V3 tf = V3{rand_signed(seed + 1u) * 0.25f, -0.95f, rand_signed(seed + 2u) * 0.18f};
-        tf = norm3(tf - rn * dot3(tf, rn) + rn * 0.20f);
-        const float vl = (0.0014f + 0.0018f * rand01(seed + 3u)) * hs;
+        V3 zflow{0.0f, -1.0f, 0.0f};
+        const float w_pos = eval_body_vellus_zone(params.vellus, smp.pos, rn, has_j ? smp.joint_a : 0u, hs, zflow);
+        if (w_pos <= 0.03f) continue;
+        const V3 r0 = smp.pos + rn * (0.00007f * hs);
+        V3 raw_tf = zflow + V3{rand_signed(seed + 1u) * 0.16f, rand_signed(seed + 2u) * 0.10f, rand_signed(seed + 5u) * 0.14f};
+        V3 t_proj = raw_tf - rn * dot3(raw_tf, rn);
+        if (len3(t_proj) < 1e-4f) t_proj = V3{0.0f, -1.0f, 0.0f};
+        const V3 tf = norm3(t_proj);
+        const float vl = (0.0015f + 0.0021f * rand01(seed + 3u)) * (0.75f + 0.25f * w_pos) * hs;
         spine.clear();
         spine.push_back(r0);
-        spine.push_back(r0 + tf * (vl * 0.55f) + rn * (0.00018f * hs));
-        spine.push_back(r0 + tf * vl + rn * (0.00008f * hs));
+        spine.push_back(r0 + tf * (vl * bv_cos * 0.52f) + rn * (vl * bv_sin * 0.58f + 0.00010f * hs));
+        spine.push_back(r0 + tf * (vl * bv_cos) + rn * (vl * bv_sin * (0.72f + 0.28f * pilo_eff) + 0.00005f * hs));
+        const float bv_rad = (0.000011f + 0.000004f * rand01(seed + 6u)) * hs;
+        const float bv_rao = clampf(0.62f + 0.16f * ger_bv, 0.56f, 0.86f);
         emit_native_hair_curve(
-            reg_hair, spine, 0.000016f * hs, m_bvel,
+            reg_hair, spine, bv_rad, m_bvel,
             smp.joint_a, smp.joint_b, smp.joint_wa,
-            0.34f, 0.94f, rand_signed(seed + 4u) * 0.06f);
+            bv_rao, 0.96f, rand_signed(seed + 4u) * 0.05f);
         bvel_segs += 2u;
       }
     }

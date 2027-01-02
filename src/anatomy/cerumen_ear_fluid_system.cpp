@@ -604,9 +604,13 @@ ProceduralBoneMesh build_cerumen_mesh(
   const uint8_t mat_u8 = static_cast<uint8_t>(m.material);
   const uint32_t sseed = (a.side == EarSide::Left) ? 0xC301u : 0xC302u;
   constexpr float kClr = 0.00006f;
+  // Tympanic-membrane safe clearance zone (s >= 0.085, >2.1 mm lateral to eardrum umbo):
+  // prevents cerumen geometry or hygiene clearance from ever penetrating the eardrum.
+  constexpr float kTmSafeS = 0.085f;
 
   if (mr.is_flaky_lamellar) {
     for (size_t k = 0u; k < kCerumenCanalStations; ++k) {
+      if (st.station_s[k] < kTmSafeS) continue;
       const float tk_mm = st.wax_thickness_mm[k];
       if (tk_mm < 0.025f) continue;
       const float s = st.station_s[k];
@@ -634,6 +638,7 @@ ProceduralBoneMesh build_cerumen_mesh(
     if (st.max_occlusion_01 >= 0.70f) {
       std::vector<V3> pts; std::vector<float> ru, rv;
       for (size_t k = 0u; k < kCerumenCanalStations; ++k) {
+        if (st.station_s[k] < kTmSafeS) continue;
         const float r_eq = std::sqrt(st.canal_rx_mm[k] * st.canal_ry_mm[k]);
         const float occ = clamp01(1.0f - std::pow(std::max(0.0f, 1.0f - st.wax_thickness_mm[k] / std::max(0.1f, r_eq)), 2.0f));
         if (occ >= 0.42f) {
@@ -648,7 +653,9 @@ ProceduralBoneMesh build_cerumen_mesh(
   } else {
     size_t k0 = kCerumenCanalStations, k1 = 0u;
     for (size_t k = 0u; k < kCerumenCanalStations; ++k) {
-      if (st.wax_thickness_mm[k] >= 0.025f) { k0 = std::min(k0, k); k1 = std::max(k1, k); }
+      if (st.station_s[k] >= kTmSafeS && st.wax_thickness_mm[k] >= 0.025f) {
+        k0 = std::min(k0, k); k1 = std::max(k1, k);
+      }
     }
     if (k0 < k1) {
       if (st.max_occlusion_01 >= 0.78f) {
@@ -707,12 +714,20 @@ ProceduralBoneMesh build_middle_ear_effusion_mesh(
   rep.cavity_center_m = to_arr3(a.tympanic_cavity_m); rep.fluid_centroid_m = to_arr3(a.tympanic_cavity_m);
   rep.effective_gravity_dir = to_arr3(g); rep.eustachian_pressure_dapa = clampf(eustachian_dapa, -350.0f, 150.0f);
 
+  // Chronic Eustachian negative pressure (-80..-350 daPa) drives mucoid serous transudation.
+  const float neg_et_01 = smoothstep01((-rep.eustachian_pressure_dapa - 60.0f) / 220.0f);
   BioFluidMaterialProps fp{};
-  fp.kind = BioFluidKind::SerousExudate; fp.density_kg_m3 = 1018.0f;
-  fp.zero_shear_viscosity_pa_s = 0.0024f; fp.inf_shear_viscosity_pa_s = 0.0014f;
-  fp.carreau_relaxation_s = 0.15f; fp.power_law_index_n = 0.85f; fp.surface_tension_n_m = 0.056f;
-  fp.skin_contact_angle_deg = 42.0f; fp.adhesion_01 = 0.62f; fp.cohesion_01 = 0.58f; fp.ior = 1.341f;
-  fp.base_tint_rgb = {0.92f, 0.82f, 0.44f}; fp.pH = 7.40f; fp.water_fraction_01 = 0.94f; fp.solid_particulate_01 = 0.03f;
+  fp.kind = BioFluidKind::SerousExudate; fp.density_kg_m3 = lerpf(1016.0f, 1026.0f, neg_et_01);
+  fp.zero_shear_viscosity_pa_s = lerpf(0.0022f, 0.0068f, neg_et_01);
+  fp.inf_shear_viscosity_pa_s = lerpf(0.0013f, 0.0024f, neg_et_01);
+  fp.carreau_relaxation_s = lerpf(0.14f, 0.42f, neg_et_01);
+  fp.power_law_index_n = lerpf(0.88f, 0.68f, neg_et_01);
+  fp.surface_tension_n_m = lerpf(0.057f, 0.051f, neg_et_01);
+  fp.skin_contact_angle_deg = lerpf(44.0f, 36.0f, neg_et_01); fp.adhesion_01 = lerpf(0.58f, 0.74f, neg_et_01);
+  fp.cohesion_01 = lerpf(0.56f, 0.72f, neg_et_01); fp.ior = lerpf(1.340f, 1.346f, neg_et_01);
+  fp.base_tint_rgb = lerp_rgb({0.93f, 0.84f, 0.48f}, {0.86f, 0.72f, 0.32f}, neg_et_01);
+  fp.pH = 7.40f; fp.water_fraction_01 = lerpf(0.95f, 0.90f, neg_et_01);
+  fp.solid_particulate_01 = lerpf(0.025f, 0.065f, neg_et_01);
   rep.fluid_props = fp;
   if (!rep.present) return m;
 
@@ -936,9 +951,30 @@ void audit_single_mesh_into_report(const ProceduralBoneMesh& mesh, CerumenEarAud
 }  // namespace
 
 float evaluate_abcc11_cerumen_wetness(const HumanGenotype& genotype) noexcept {
+  // Yoshiura et al. (2006, Nature Genetics): ABCC11 rs17822931 (538G>A) autosomal-dominant
+  // wet amber-honey lipid cerumen vs recessive dry flaky keratin cerumen cline, linked with
+  // East Asian / Beringian EDAR V370A (rs3827760) haplotypes and global ancestry allele priors.
   const float edar = static_cast<float>(std::clamp<uint8_t>(genotype.snps.rs3827760_edar_g, 0u, 2u)) * 0.5f;
-  float wet = clamp01(0.94f - 0.86f * edar);
+  float ancestry_prior = 0.93f;
+  switch (genotype.ancestry) {
+    case AncestryCluster::SubSaharanAfrican: ancestry_prior = 0.98f; break;
+    case AncestryCluster::NorthernNortheasternEuropean:
+    case AncestryCluster::CentralWesternEuropean:
+    case AncestryCluster::SouthernMediterranean:
+    case AncestryCluster::EasternEuropean:
+    case AncestryCluster::NorthAfricanMiddleEastern: ancestry_prior = 0.95f; break;
+    case AncestryCluster::IndigenousOceania: ancestry_prior = 0.90f; break;
+    case AncestryCluster::SouthAsian: ancestry_prior = 0.72f; break;
+    case AncestryCluster::SoutheastAsian: ancestry_prior = 0.46f; break;
+    case AncestryCluster::IndigenousAmericas:
+    case AncestryCluster::IndigenousCircumpolar: ancestry_prior = 0.34f; break;
+    case AncestryCluster::EastAsian: ancestry_prior = 0.10f; break;
+    case AncestryCluster::CustomAdmixed: ancestry_prior = 0.76f; break;
+  }
+  const float edar_wet = clamp01(0.95f - 0.87f * edar);
+  float wet = clamp01(0.55f * edar_wet + 0.45f * ancestry_prior);
   if (genotype.ancestry == AncestryCluster::EastAsian) wet = std::min(wet, 0.12f);
+  if (genotype.snps.rs3827760_edar_g == 0u && ancestry_prior >= 0.90f) wet = std::max(wet, 0.90f);
   return wet;
 }
 
@@ -961,26 +997,41 @@ CerumenMaterialReport evaluate_cerumen_material(
   const float wet = clamp01(cerumen_wet_01), age_d = clampf(retention_age_days, 0.0f, 365.0f);
   const float temp_c = clampf(temperature_c, 30.0f, 41.0f), adult_age = clamp_adult_age(age_years);
   const float age_stiff = 1.0f + 0.10f * smoothstep01((adult_age - 60.0f) / 35.0f);
-  const float ox = 1.0f - std::exp(-age_d / 28.0f);
 
-  const std::array<float, 3> wet_fresh{0.88f, 0.70f, 0.20f}, wet_amber{0.56f, 0.31f, 0.07f}, wet_dark{0.18f, 0.08f, 0.02f};
+  // Two-stage lipid oxidation: rapid squalene/fatty-acid peroxidation (tau1 ~ 14 d) shifting
+  // golden -> honey-amber, plus slower lipofuscin/keratin condensation (tau2 ~ 52 d) -> dark brown.
+  const float ox_fast = 1.0f - std::exp(-age_d / 14.0f);
+  const float ox_slow = 1.0f - std::exp(-age_d / 52.0f);
+  const float ox = clamp01(0.58f * ox_fast + 0.42f * ox_slow);
+
+  const std::array<float, 3> wet_fresh{0.88f, 0.70f, 0.20f}, wet_amber{0.56f, 0.31f, 0.07f}, wet_dark{0.17f, 0.075f, 0.02f};
   const std::array<float, 3> wet_rgb = (ox < 0.50f) ? lerp_rgb(wet_fresh, wet_amber, ox * 2.0f)
                                                     : lerp_rgb(wet_amber, wet_dark, (ox - 0.50f) * 2.0f);
   const std::array<float, 3> dry_rgb = lerp_rgb({0.82f, 0.80f, 0.74f}, {0.66f, 0.62f, 0.53f}, ox);
   const std::array<float, 3> rgb = lerp_rgb(dry_rgb, wet_rgb, wet);
 
-  const float temp_soft = std::exp(-0.085f * (temp_c - 37.0f));
-  const float wet_mu0 = clampf((115.0f + 465.0f * ox) * temp_soft * age_stiff, 80.0f, 650.0f);
-  const float dry_mu0 = clampf((950.0f + 450.0f * ox) * (1.0f - 0.015f * (temp_c - 37.0f)), 700.0f, 1600.0f);
+  // Biophysical temperature-dependent viscosity softening:
+  // Wet cerumen (~50% squalene, cholesterol & long-chain wax esters) undergoes Arrhenius +
+  // sigmoidal lipid melt softening across 34..40 C; dry lamellar keratin (~65% squames) softens weakly.
+  const float inv_t_diff = (1.0f / (temp_c + 273.15f)) - (1.0f / 310.15f);
+  const float arrh_wet = std::exp(3650.0f * inv_t_diff);
+  const float lipid_melt = 1.0f + 0.24f * std::tanh((36.8f - temp_c) / 2.8f);
+  const float temp_soft_wet = clampf(arrh_wet * lipid_melt, 0.42f, 2.35f);
+  const float temp_soft_dry = clampf(std::exp(750.0f * inv_t_diff), 0.85f, 1.18f);
+
+  const float wet_mu0 = clampf((115.0f + 465.0f * ox) * temp_soft_wet * age_stiff, 80.0f, 650.0f);
+  const float dry_mu0 = clampf((950.0f + 450.0f * ox) * temp_soft_dry, 700.0f, 1600.0f);
   const float mu0 = lerpf(dry_mu0, wet_mu0, wet), mu_inf = mu0 * lerpf(0.32f, 0.085f, wet);
-  const float lam = lerpf(0.45f, 1.85f, wet), pn = lerpf(0.68f, 0.38f, wet);
+  const float lam = lerpf(0.45f, 1.85f * clampf(std::sqrt(temp_soft_wet), 0.75f, 1.35f), wet);
+  const float pn = lerpf(0.68f, 0.38f, wet);
 
   r.cerumen_wet_01 = wet; r.oxidation_01 = ox; r.retention_age_days = age_d; r.temperature_c = temp_c;
   r.zero_shear_viscosity_pa_s = mu0; r.inf_shear_viscosity_pa_s = mu_inf;
   r.shear_viscosity_10s_pa_s = eval_carreau_local(mu0, mu_inf, lam, pn, 2.0f, 10.0f);
-  r.wall_adhesion_01 = lerpf(0.16f, 0.88f - 0.06f * ox, wet);
-  r.cohesion_01 = lerpf(0.24f, 0.86f, wet);
-  r.surface_roughness_01 = lerpf(0.73f + 0.06f * ox, 0.14f + 0.14f * ox, wet);
+  const float warm_01 = smoothstep01((temp_c - 33.0f) / 7.0f);
+  r.wall_adhesion_01 = lerpf(0.16f, clampf(0.89f - 0.07f * ox - 0.04f * warm_01, 0.72f, 0.92f), wet);
+  r.cohesion_01 = lerpf(0.24f, clampf(0.87f - 0.05f * warm_01, 0.76f, 0.90f), wet);
+  r.surface_roughness_01 = lerpf(0.73f + 0.06f * ox, clampf(0.15f + 0.14f * ox - 0.025f * warm_01, 0.11f, 0.32f), wet);
   r.glossiness_01 = 1.0f - r.surface_roughness_01;
   r.ior = lerpf(1.38f, 1.465f, wet);
   r.base_albedo_rgb = rgb;
@@ -994,7 +1045,8 @@ CerumenMaterialReport evaluate_cerumen_material(
   bp.carreau_relaxation_s = lam; bp.power_law_index_n = pn; bp.yasuda_exponent_a = 2.0f;
   bp.surface_tension_n_m = lerpf(0.028f, 0.034f, wet); bp.skin_contact_angle_deg = lerpf(86.0f, 34.0f, wet);
   bp.adhesion_01 = r.wall_adhesion_01; bp.cohesion_01 = r.cohesion_01;
-  bp.spinnbarkeit_m = lerpf(0.0005f, 0.0065f, wet); bp.elastic_modulus_pa = lerpf(420.0f, 180.0f + 220.0f * ox, wet);
+  bp.spinnbarkeit_m = lerpf(0.0005f, 0.0065f * (0.85f + 0.30f * warm_01), wet);
+  bp.elastic_modulus_pa = lerpf(420.0f, (180.0f + 220.0f * ox) * clampf(temp_soft_wet, 0.65f, 1.55f), wet);
   bp.evaporation_rate_01 = lerpf(0.04f, 0.10f, wet); bp.ior = r.ior; bp.base_tint_rgb = rgb;
   bp.absorption_sigma_a_rgb = {std::max(5.0f, (1.0f - rgb[0]) * 180.0f), std::max(8.0f, (1.0f - rgb[1]) * 260.0f), std::max(12.0f, (1.0f - rgb[2]) * 380.0f)};
   bp.scattering_sigma_s_rgb = {lerpf(90.0f, 35.0f, wet), lerpf(85.0f, 28.0f, wet), lerpf(80.0f, 22.0f, wet)};
@@ -1013,7 +1065,9 @@ CerumenMigrationState init_cerumen_migration_state(
 
   st.side = side; st.canal_length_mm = 25.0f * sc; st.cerumen_wet_01 = clamp01(spec.cerumen_wet_01);
   st.impaction_01 = clamp01(ss.impaction_01); st.secretion_rate_scale = clampf(ss.secretion_rate_scale, 0.0f, 3.0f);
-  st.migration_velocity_mm_day = 0.075f - 0.020f * smoothstep01((age_f - 35.0f) / 55.0f);
+  // Physiological outward epithelial migration velocity strictly in 0.05..0.10 mm/day (Alberti 1964).
+  const float age_v = 0.080f - 0.024f * smoothstep01((age_f - 35.0f) / 55.0f);
+  st.migration_velocity_mm_day = clampf(age_v * lerpf(1.06f, 0.96f, st.cerumen_wet_01), 0.050f, 0.100f);
 
   const float load = clamp01(ss.cerumen_load_01), imp = st.impaction_01;
   const float age_d = clampf(ss.retention_age_days, 0.0f, 365.0f);
@@ -1027,7 +1081,9 @@ CerumenMigrationState init_cerumen_migration_state(
     st.station_s[k] = s;
     eval_canal_radii_mm(s, sc, st.canal_rx_mm[k], st.canal_ry_mm[k]);
     const float env = std::exp(-0.5f * std::pow((s - s_ctr) / sig, 2.0f));
-    const float gate = (imp > 0.65f) ? smoothstep01((s - 0.08f) / 0.14f) : smoothstep01((s - 0.36f) / 0.20f);
+    // Strict medial tympanic-membrane protection buffer (s <= 0.085 remains clear: zero TM penetration).
+    const float gate = (s <= 0.085f) ? 0.0f
+        : ((imp > 0.65f) ? smoothstep01((s - 0.085f) / 0.14f) : smoothstep01((s - 0.36f) / 0.20f));
     st.wax_mass_mg[k] = clamp01(peak_occ * env * gate) * kPi * st.canal_rx_mm[k] * st.canal_ry_mm[k] * ds_mm * rho;
     st.wax_age_days[k] = age_d * (0.75f + 0.50f * (1.0f - s));
   }
@@ -1037,26 +1093,52 @@ CerumenMigrationState init_cerumen_migration_state(
 
 void step_cerumen_migration(CerumenMigrationState& state, float days, float age_years) noexcept {
   if (!std::isfinite(days) || days <= 0.0f) return;
-  const float v0 = 0.075f - 0.020f * smoothstep01((clamp_adult_age(age_years) - 35.0f) / 55.0f);
+  const float wet = clamp01(state.cerumen_wet_01);
+  const float imp = clamp01(state.impaction_01);
+  const float age_v = 0.080f - 0.024f * smoothstep01((clamp_adult_age(age_years) - 35.0f) / 55.0f);
+  const float v0 = clampf(age_v * lerpf(1.06f, 0.96f, wet), 0.050f, 0.100f);
   state.migration_velocity_mm_day = v0;
-  const float v_eff = v0 * (1.0f - 0.88f * clamp01(state.impaction_01));
+  const float v_base = v0 * (1.0f - 0.88f * imp);
   const float ds_mm = std::max(0.2f, state.canal_length_mm / static_cast<float>(kCerumenCanalStations));
-  const float max_dt = std::min(1.0f, 0.38f * ds_mm / std::max(0.01f, v_eff));
+  const float rho = lerpf(1.12f, 0.96f, wet);
+  const float v_max_est = std::max(0.01f, v_base * 1.18f);
+  const float max_dt = std::min(1.0f, 0.36f * ds_mm / v_max_est);
   const int n_sub = std::max(1, static_cast<int>(std::ceil(days / max_dt)));
   const float dt = days / static_cast<float>(n_sub);
 
   for (int step = 0; step < n_sub; ++step) {
     std::array<float, kCerumenCanalStations> nm = state.wax_mass_mg, nma{};
     for (size_t k = 0u; k < kCerumenCanalStations; ++k) nma[k] = state.wax_mass_mg[k] * (state.wax_age_days[k] + dt);
-    const float cfl = clampf((v_eff * dt) / ds_mm, 0.0f, 0.48f);
+
+    // Strictly lateral-only (medial->meatal, v >= 0) epithelial conveyor-belt advection:
+    // zero retrograde medial transport toward the tympanic membrane, with local isthmus
+    // bottleneck drag, lateral cartilaginous TMJ jaw-motion assist, and safe meatal shedding.
     for (size_t k = 0u; k < kCerumenCanalStations; ++k) {
       if (state.wax_mass_mg[k] <= 1e-8f) continue;
+      const float s = state.station_s[k];
+      const float v_lum = kPi * state.canal_rx_mm[k] * state.canal_ry_mm[k] * ds_mm;
+      const float occ_k = clamp01((state.wax_mass_mg[k] / rho) / std::max(1e-4f, v_lum));
+      // Local occlusion drag at high wax burden + narrow osteocartilaginous isthmus (s ~ 0.60).
+      const float isth_w = std::exp(-std::pow((s - 0.60f) / 0.14f, 2.0f));
+      const float local_drag = 1.0f - (0.52f + 0.24f * isth_w) * smoothstep01((occ_k - 0.48f) / 0.44f);
+      // TMJ jaw chewing peristalsis accelerates clearance in the outer cartilaginous canal (s > 0.64).
+      const float jaw_assist = 1.0f + 0.14f * smoothstep01((s - 0.64f) / 0.22f) * (1.0f - imp) * lerpf(1.15f, 0.90f, wet);
+      const float v_loc = std::max(0.0f, v_base * local_drag * jaw_assist);
+      const float cfl = clampf((v_loc * dt) / ds_mm, 0.0f, 0.48f);
       const float fm = state.wax_mass_mg[k] * cfl, ak = state.wax_age_days[k] + dt;
       nm[k] -= fm; nma[k] -= fm * ak;
-      if (k + 1u < kCerumenCanalStations) { nm[k + 1u] += fm; nma[k + 1u] += fm * ak; }
-      else state.total_shed_mg += fm;
+      if (k + 1u < kCerumenCanalStations) {
+        nm[k + 1u] += fm; nma[k + 1u] += fm * ak;
+      } else {
+        // Safe external lateral meatal clearance (conchal desquamation / outer wiping, strictly at s ~ 1.0).
+        const float meatal_clear = nm[k] * clampf(0.06f * (1.0f - imp) * lerpf(1.35f, 0.85f, wet) * dt, 0.0f, 0.20f);
+        nm[k] -= meatal_clear;
+        nma[k] -= meatal_clear * ak;
+        state.total_shed_mg += fm + meatal_clear;
+      }
     }
     if (state.secretion_rate_scale > 0.0f) {
+      // Ceruminous/sebaceous glands exist strictly in the outer cartilaginous third (s in [0.64..0.94]).
       const float add_tot = 0.045f * state.secretion_rate_scale * dt;
       float wsum = 0.0f; std::array<float, kCerumenCanalStations> gw{};
       for (size_t k = 0u; k < kCerumenCanalStations; ++k) {
@@ -1099,13 +1181,15 @@ CanalAcousticsReport evaluate_canal_acoustics(const CerumenMigrationState& state
   const float occ = rep.peak_occlusion_01, eff_fill = clamp01(middle_ear_effusion_fill_01);
   const float s_clean = smoothstep01((occ - 0.08f) / 0.42f), s_plug = smoothstep01((occ - 0.65f) / 0.30f);
   const float len_f = 0.85f + 0.25f * clamp01(plug_len / 10.0f);
+  // Wet lipid cerumen creates a slightly tighter acoustic seal than porous lamellar dry flakes at high occlusion.
+  const float seal_f = lerpf(0.95f, 1.03f, clamp01(state.cerumen_wet_01) * s_plug);
   static constexpr std::array<float, kAudiometryBandCount> kPart = {2.2f, 3.2f, 4.8f, 7.6f, 9.8f, 11.2f};
   static constexpr std::array<float, kAudiometryBandCount> kPlug = {16.5f, 19.0f, 21.0f, 23.5f, 25.5f, 26.8f};
   static constexpr std::array<float, kAudiometryBandCount> kEff = {16.0f, 19.0f, 21.0f, 22.0f, 24.0f, 20.0f};
   float max_l = 0.0f;
   for (size_t b = 0u; b < kAudiometryBandCount; ++b) {
     const float cl = clampf((0.35f * occ + kPart[b] * std::pow(s_clean, 1.15f) + kPlug[b] * std::pow(s_plug, 1.25f)) *
-                            (0.90f + 0.10f * len_f), 0.0f, 42.0f);
+                            (0.90f + 0.10f * len_f) * seal_f, 0.0f, 42.0f);
     const float el = kEff[b] * std::pow(eff_fill, 1.35f), tot = std::min(58.0f, cl + el);
     rep.cerumen_loss_db[b] = cl; rep.effusion_loss_db[b] = el; rep.total_conductive_loss_db[b] = tot;
     max_l = std::max(max_l, tot);

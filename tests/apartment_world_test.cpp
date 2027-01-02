@@ -70,7 +70,10 @@ QPos quantize_pos(float px, float py, float pz) noexcept {
 }
 
 // Audits every vertex, normal, index, envelope bound, winding sign & optional watertightness.
-MeshAuditStats audit_mesh(const bs::anatomy::ProceduralBoneMesh& m, bool check_watertight_edges) {
+MeshAuditStats audit_mesh(
+    const bs::anatomy::ProceduralBoneMesh& m,
+    bool check_watertight_edges,
+    bool allow_architectural_extension = false) {
   require(!m.name.empty(), "mesh part must have non-empty name");
   require(!m.positions.empty() && (m.positions.size() % 3u == 0u), "positions must be non-empty 3-tuples");
   require(m.normals.size() == m.positions.size(), "normals size must match positions");
@@ -82,6 +85,13 @@ MeshAuditStats audit_mesh(const bs::anatomy::ProceduralBoneMesh& m, bool check_w
   require(m.vertex_ao.size() == nv, "vertex_ao must match vertex count");
   require(m.vertex_uv.size() == nv * 2u, "vertex_uv must match 2 * vertex count");
 
+  const float min_x_lim = allow_architectural_extension ? -6.0f : -1e-4f;
+  const float max_x_lim = allow_architectural_extension ? (kTwinApartmentMaxX + 6.0f) : (kTwinApartmentMaxX + 1e-4f);
+  const float min_y_lim = allow_architectural_extension ? -4.5f : -1e-4f;
+  const float max_y_lim = allow_architectural_extension ? (kApartmentCeilingY + 4.5f) : (kApartmentCeilingY + 1e-4f);
+  const float min_z_lim = allow_architectural_extension ? -8.0f : -1e-4f;
+  const float max_z_lim = allow_architectural_extension ? (kApartmentDepthZ + 6.0f) : (kApartmentDepthZ + 1e-4f);
+
   MeshAuditStats st{};
   st.vertices = nv;
   st.triangles = nt;
@@ -91,9 +101,9 @@ MeshAuditStats audit_mesh(const bs::anatomy::ProceduralBoneMesh& m, bool check_w
     const float py = m.positions[i * 3u + 1u];
     const float pz = m.positions[i * 3u + 2u];
     require(std::isfinite(px) && std::isfinite(py) && std::isfinite(pz), "non-finite vertex position");
-    require(px >= -1e-4f && px <= kTwinApartmentMaxX + 1e-4f, "vertex X out of [0..17.2] twin envelope");
-    require(py >= -1e-4f && py <= kApartmentCeilingY + 1e-4f, "vertex Y out of [0..2.80] envelope");
-    require(pz >= -1e-4f && pz <= kApartmentDepthZ + 1e-4f, "vertex Z out of [0..7.5] envelope");
+    require(px >= min_x_lim && px <= max_x_lim, "vertex X out of twin apartment envelope");
+    require(py >= min_y_lim && py <= max_y_lim, "vertex Y out of apartment vertical envelope");
+    require(pz >= min_z_lim && pz <= max_z_lim, "vertex Z out of apartment depth envelope");
 
     st.min_x = std::min<double>(st.min_x, px);
     st.max_x = std::max<double>(st.max_x, px);
@@ -196,10 +206,7 @@ MeshAuditStats audit_mesh(const bs::anatomy::ProceduralBoneMesh& m, bool check_w
 }
 
 void test_mesh_integrity_and_scale(const ApartmentWorld& world) {
-  require(world.meshes.size() == kApartmentMeshGroupCount, "must export exactly 8 logical mesh groups");
-  require(world.materials.size() == kApartmentMeshGroupCount, "materials must pair 1:1 with meshes");
-
-  const std::array<const char*, kApartmentMeshGroupCount> expected_names{{
+  const std::array<const char*, 8> core_names{{
       "Apt_FloorAndWalls",
       "Apt_LivingFurniture",
       "Apt_KitchenAndGlass",
@@ -209,18 +216,27 @@ void test_mesh_integrity_and_scale(const ApartmentWorld& world) {
       "Apt_DynamicWaterGlassFluid",
       "Apt_DynamicToiletBowlWater",
   }};
+  require(world.meshes.size() == kApartmentMeshGroupCount && world.meshes.size() >= core_names.size(),
+          "must export all canonical logical mesh groups");
+  require(world.materials.size() == world.meshes.size(), "materials must pair 1:1 with meshes");
 
   size_t total_verts = 0u;
   size_t total_tris = 0u;
-  for (size_t i = 0u; i < kApartmentMeshGroupCount; ++i) {
-    require(world.meshes[i].name == expected_names[i], "unexpected logical mesh group name");
-    require(world.materials[i].part_name == expected_names[i], "material part_name mismatch");
+  for (size_t i = 0u; i < world.meshes.size(); ++i) {
+    if (i < core_names.size()) {
+      require(world.meshes[i].name == core_names[i], "unexpected logical mesh group name");
+      require(world.materials[i].part_name == core_names[i], "material part_name mismatch");
+    } else {
+      require(!world.meshes[i].name.empty() && world.materials[i].part_name == world.meshes[i].name,
+              "extended architectural mesh group must pair cleanly with material");
+    }
     for (float c : world.materials[i].base_color_linear) {
       require(std::isfinite(c) && c >= 0.0f && c <= 1.0f, "material base_color_linear out of [0..1]");
     }
     const bool check_edges =
         (i == kMeshIdxDynamicWaterGlassFluid || i == kMeshIdxDynamicToiletBowlWater);
-    const MeshAuditStats st = audit_mesh(world.meshes[i], check_edges);
+    const bool allow_ext = (i == kMeshIdxFloorAndWalls || i >= core_names.size());
+    const MeshAuditStats st = audit_mesh(world.meshes[i], check_edges, allow_ext);
     std::printf("  [group %zu] %-28s verts=%5zu tris=%5zu vol=%.4f m^3 open_edges=%zu\n",
                 i, world.meshes[i].name.c_str(), st.vertices, st.triangles,
                 st.signed_volume, st.spatial_open_edges);
@@ -229,17 +245,17 @@ void test_mesh_integrity_and_scale(const ApartmentWorld& world) {
   }
 
   // Verify 1:1 architectural shell spans the merged 17.2 m x 7.5 m x 2.80 m Baunatal twin envelope
-  const MeshAuditStats shell = audit_mesh(world.meshes[kMeshIdxFloorAndWalls], false);
-  require(shell.min_x <= 0.01 && shell.max_x >= kTwinApartmentMaxX - 0.01, "merged twin apartment X span must be 17.2 m");
-  require(shell.min_y <= 0.01 && shell.max_y >= 2.79, "apartment Y span must be 2.80 m");
-  require(shell.min_z <= 0.01 && shell.max_z >= 7.49, "apartment Z span must be 7.5 m");
+  const MeshAuditStats shell = audit_mesh(world.meshes[kMeshIdxFloorAndWalls], false, true);
+  require(shell.min_x <= 0.01 && shell.max_x >= kTwinApartmentMaxX - 0.01, "merged twin apartment X span must be >= 17.2 m");
+  require(shell.min_y <= 0.01 && shell.max_y >= 2.79, "apartment Y span must cover 2.80 m ceiling");
+  require(shell.min_z <= 0.01 && shell.max_z >= 7.49, "apartment Z span must cover 7.5 m depth");
   require(kApartmentDoorWidthM >= 0.90f && kApartmentDoorHeightM >= 2.10f, "doorways must be >= 0.90 x 2.10 m");
   require(std::fabs(kKitchenCounterDepthM - 0.62f) < 1e-4f, "kitchen counter depth must be 0.62 m");
   require(std::fabs(kShowerWidthX - 1.10f) < 1e-4f && std::fabs(kShowerDepthZ - 1.00f) < 1e-4f,
           "shower enclosure must be 1.10 m x 1.00 m");
 
-  std::printf("[PASS] Test 1: Mesh Integrity & 1:1 Scale (8 groups, %zu verts, %zu tris, 10.0x7.5x2.80 m)\n",
-              total_verts, total_tris);
+  std::printf("[PASS] Test 1: Mesh Integrity & 1:1 Scale (%zu groups, %zu verts, %zu tris, >=17.2x7.5x2.80 m)\n",
+              world.meshes.size(), total_verts, total_tris);
 }
 
 void verify_path_collision_free(
@@ -570,6 +586,221 @@ void test_photorealistic_materials_and_layout_fixes(const ApartmentWorld& world)
               living_leaf_verts, (shower_glass_max_x - shower_glass_min_x) * 1000.0);
 }
 
+void test_twin_apartment_and_stairwell_integrity(const ApartmentWorld& world) {
+  // 1. Verify all 6 interior twin-apartment rooms + Outside have valid names and walkable interior hubs
+  const std::array<ApartmentRoomId, 7> all_rooms{{
+      ApartmentRoomId::LivingStudio,
+      ApartmentRoomId::Kitchenette,
+      ApartmentRoomId::Bedroom,
+      ApartmentRoomId::Bathroom,
+      ApartmentRoomId::Outside,
+      ApartmentRoomId::TwinStudyArchive,
+      ApartmentRoomId::TwinGuestPantry,
+  }};
+  for (ApartmentRoomId rid : all_rooms) {
+    const char* rname = apartment_room_name(rid);
+    require(rname != nullptr && rname[0] != '\0', "every ApartmentRoomId must return a non-empty room name");
+  }
+
+  struct RoomHub {
+    float x;
+    float z;
+    ApartmentRoomId expected;
+    const char* label;
+  };
+  const std::array<RoomHub, 6> hubs{{
+      {4.35f, 2.25f, ApartmentRoomId::LivingStudio, "West LivingStudio hub"},
+      {8.30f, 2.30f, ApartmentRoomId::Kitchenette, "West Kitchenette hub"},
+      {3.50f, 5.80f, ApartmentRoomId::Bedroom, "West Bedroom hub"},
+      {7.10f, 5.80f, ApartmentRoomId::Bathroom, "West Bathroom hub"},
+      {13.65f, 2.60f, ApartmentRoomId::TwinStudyArchive, "East TwinStudyArchive hub"},
+      {14.80f, 5.80f, ApartmentRoomId::TwinGuestPantry, "East TwinGuestPantry hub"},
+  }};
+  for (const auto& h : hubs) {
+    require(classify_room_at(h.x, h.z) == h.expected, h.label);
+    require(is_walkable_point_2d(world.obstacles, h.x, h.z, kApartmentDefaultCharRadiusM),
+            "every West & East room interior hub must be collision-free");
+  }
+
+  // 2. Verify geometric presence of West & East shell + furniture, Wanddurchbruch framing, entry doors & stairwell
+  size_t west_shell_verts = 0u, east_shell_verts = 0u;
+  size_t west_furn_verts = 0u, east_furn_north_verts = 0u, east_furn_south_verts = 0u;
+  size_t arch_frame_verts = 0u;
+  size_t west_entry_door_verts = 0u, east_entry_door_verts = 0u;
+  double east_door_max_y = -1e9;
+  size_t stairwell_ext_verts = 0u;
+  double stair_min_y = 1e9, stair_max_y = -1e9;
+
+  auto is_door_mat = [](uint8_t mid) noexcept -> bool {
+    return mid == apartment_mat::kTurnedOakWood || mid == apartment_mat::kWarmOakWood ||
+           mid == apartment_mat::kDarkAnodizedMetal || mid == apartment_mat::kBrushedChromeBrass ||
+           mid == apartment_mat::kDarkFrame || mid == apartment_mat::kWhiteCabinet;
+  };
+  auto has_stair_keyword = [](const std::string& s) noexcept -> bool {
+    return s.find("Stair") != std::string::npos || s.find("stair") != std::string::npos ||
+           s.find("Treppen") != std::string::npos || s.find("Landing") != std::string::npos ||
+           s.find("Hallway") != std::string::npos;
+  };
+
+  bool has_stairwell_named = false;
+  for (size_t g = 0u; g < world.meshes.size(); ++g) {
+    const auto& m = world.meshes[g];
+    const bool is_shell = (g == kMeshIdxFloorAndWalls);
+    const bool is_fluid = (g == kMeshIdxDynamicWaterGlassFluid || g == kMeshIdxDynamicToiletBowlWater);
+    const bool is_extra_arch = (g >= 8u);
+    if (has_stair_keyword(m.name)) has_stairwell_named = true;
+
+    const size_t nv = m.positions.size() / 3u;
+    for (size_t i = 0u; i < nv; ++i) {
+      const float px = m.positions[i * 3u + 0u];
+      const float py = m.positions[i * 3u + 1u];
+      const float pz = m.positions[i * 3u + 2u];
+      const uint8_t mid = m.vertex_material[i];
+
+      if (is_shell) {
+        if (px < kTwinApartmentMinX) ++west_shell_verts;
+        else ++east_shell_verts;
+
+        if (px >= kTwinApartmentMinX - 0.22f && px <= kTwinApartmentMinX + 0.22f &&
+            pz >= kWanddurchbruchZMin - 0.14f && pz <= kWanddurchbruchZMax + 0.14f &&
+            py >= kWanddurchbruchHeightY - 0.10f) {
+          ++arch_frame_verts;
+        }
+      } else if (!is_fluid && !is_extra_arch) {
+        if (px < kTwinApartmentMinX) {
+          ++west_furn_verts;
+        } else if (pz < 4.50f) {
+          ++east_furn_north_verts;
+        } else {
+          ++east_furn_south_verts;
+        }
+      }
+
+      if (is_shell || is_extra_arch) {
+        if (pz >= -0.25f && pz <= 0.30f && py >= 1.10f && py <= 2.20f && is_door_mat(mid)) {
+          if (px > 0.30f && px < kTwinApartmentMinX - 0.30f) {
+            ++west_entry_door_verts;
+          } else if (px > kTwinApartmentMinX + 0.15f && px < kTwinApartmentMaxX - 0.30f) {
+            ++east_entry_door_verts;
+            east_door_max_y = std::max<double>(east_door_max_y, py);
+          }
+        }
+        if (is_extra_arch || pz < -0.05f || py < -0.05f || py > kApartmentCeilingY + 0.05f) {
+          ++stairwell_ext_verts;
+          stair_min_y = std::min<double>(stair_min_y, py);
+          stair_max_y = std::max<double>(stair_max_y, py);
+        }
+      }
+    }
+  }
+
+  require(west_shell_verts >= 500u && east_shell_verts >= 200u,
+          "both West and East twin apartment architectural shells must contain valid geometry");
+  require(west_furn_verts >= 1000u && east_furn_north_verts >= 100u && east_furn_south_verts >= 100u,
+          "West apartment and BOTH East twin rooms (TwinStudyArchive & TwinGuestPantry) must have valid furniture");
+  require(arch_frame_verts >= 16u,
+          "Wanddurchbruch party-wall structural archway header/framing must be present");
+  require(west_entry_door_verts >= 16u,
+          "West apartment North entrance door geometry must be present");
+
+  // 3. Verify valid obstacle AABBs on both West & East sides and zero Wanddurchbruch blockage
+  size_t west_obs = 0u, east_obs = 0u;
+  for (const auto& o : world.obstacles) {
+    require(std::isfinite(o.min_x) && std::isfinite(o.max_x) && std::isfinite(o.min_z) && std::isfinite(o.max_z),
+            "every obstacle AABB must have finite bounds");
+    require(o.min_x < o.max_x && o.min_z < o.max_z, "every obstacle AABB must have positive X and Z extents");
+    if (has_stair_keyword(o.name)) has_stairwell_named = true;
+    if (!o.enabled) continue;
+    const float mid_x = 0.5f * (o.min_x + o.max_x);
+    if (mid_x < kTwinApartmentMinX) ++west_obs;
+    else ++east_obs;
+
+    const bool hits_arch_core =
+        (o.max_x > kTwinApartmentMinX - 0.12f && o.min_x < kTwinApartmentMinX + 0.12f &&
+         o.max_z > kWanddurchbruchZMin + 0.25f && o.min_z < kWanddurchbruchZMax - 0.25f);
+    require(!hits_arch_core, "no active obstacle may block the central Wanddurchbruch inter-apartment passage");
+  }
+  require(west_obs >= 8u && east_obs >= 4u,
+          "both West and East twin apartments must register active collision obstacles");
+
+  // 4. Verify Wanddurchbruch passage geometry dimensions & bidirectional West <-> East pathfinding
+  require((kWanddurchbruchZMax - kWanddurchbruchZMin) >= 1.50f && kWanddurchbruchHeightY >= 2.10f,
+          "Wanddurchbruch opening must be >= 1.50 m wide x >= 2.10 m tall");
+  for (float ax : {9.75f, 10.00f, 10.25f}) {
+    for (float az : {3.15f, 3.60f, 4.05f}) {
+      require(is_walkable_point_2d(world.obstacles, ax, az, kApartmentDefaultCharRadiusM),
+              "Wanddurchbruch corridor must stay collision-free across its full walkable width");
+    }
+  }
+  const std::array<float, 2> p_kitchen{8.30f, 2.30f};
+  const std::array<float, 2> p_bath{7.10f, 5.80f};
+  const std::array<float, 2> p_bedroom{3.50f, 5.80f};
+  const std::array<float, 2> p_study{13.65f, 2.60f};
+  const std::array<float, 2> p_guest{14.80f, 5.80f};
+
+  auto assert_crosses_wanddurchbruch = [](const std::vector<std::array<float, 2>>& path, const char* msg) {
+    bool crossed = false;
+    for (size_t i = 0u; i + 1u < path.size(); ++i) {
+      const float x0 = path[i][0], x1 = path[i + 1u][0];
+      if ((x0 <= kTwinApartmentMinX && x1 >= kTwinApartmentMinX) ||
+          (x0 >= kTwinApartmentMinX && x1 <= kTwinApartmentMinX)) {
+        const float dx = x1 - x0;
+        const float t = (std::fabs(dx) > 1e-5f) ? std::clamp((kTwinApartmentMinX - x0) / dx, 0.0f, 1.0f) : 0.5f;
+        const float z_cross = path[i][1] + (path[i + 1u][1] - path[i][1]) * t;
+        require(z_cross >= kWanddurchbruchZMin && z_cross <= kWanddurchbruchZMax,
+                "inter-apartment path must cross x = 10.0 strictly inside Wanddurchbruch Z span");
+        crossed = true;
+      }
+    }
+    require(crossed, msg);
+  };
+
+  const auto p_kg = world.plan_walk_path(p_kitchen, p_guest);
+  verify_path_collision_free(world, p_kg, p_guest, "Kitchenette -> TwinGuestPantry path failed");
+  assert_crosses_wanddurchbruch(p_kg, "Kitchenette -> TwinGuestPantry path must traverse Wanddurchbruch");
+
+  const auto p_bs = world.plan_walk_path(p_bath, p_study);
+  verify_path_collision_free(world, p_bs, p_study, "Bathroom -> TwinStudyArchive path failed");
+  assert_crosses_wanddurchbruch(p_bs, "Bathroom -> TwinStudyArchive path must traverse Wanddurchbruch");
+
+  const auto p_gb = world.plan_walk_path(p_guest, p_bedroom);
+  verify_path_collision_free(world, p_gb, p_bedroom, "TwinGuestPantry -> Bedroom return path failed");
+  assert_crosses_wanddurchbruch(p_gb, "TwinGuestPantry -> Bedroom return path must traverse Wanddurchbruch");
+
+  // 5. Validate dual-entrance doors (Whg. 3A West & Whg. 3B East) & standalone Shared German Stairwell mesh
+  require(east_entry_door_verts >= 16u && east_door_max_y >= 1.95,
+          "East twin apartment (Whg. 3B) independent North front entrance door must be present (>= 1.95 m)");
+
+  require(!world.stairwell_mesh.positions.empty(),
+          "ApartmentWorld::stairwell_mesh (Shared German Treppenhaus / Podest) must be built");
+  const MeshAuditStats sw_full = audit_mesh(world.stairwell_mesh, false, true);
+  require(sw_full.min_x <= kWestEntryDoorMinX + 0.05 && sw_full.max_x >= kEastEntryDoorMaxX - 0.05,
+          "Shared stairwell landing must span across both West (Whg. 3A) and East (Whg. 3B) entry doors");
+  require(sw_full.min_z <= kStairwellMinZ + 0.05 && sw_full.max_z <= 0.05,
+          "Shared stairwell must sit outside North facade (z in [kStairwellMinZ..0.0])");
+  require(sw_full.min_y <= kStairwellPitMinY + 0.05 && sw_full.max_y >= 2.75,
+          "Shared stairwell must span from lower stair pit up to full story ceiling");
+
+  const bs::anatomy::ProceduralBoneMesh sw_cutaway_mesh = build_shared_stairwell_mesh(true);
+  const MeshAuditStats sw_cut = audit_mesh(sw_cutaway_mesh, false, true);
+  require(sw_cut.triangles > 0u && sw_cut.triangles < sw_full.triangles,
+          "Cutaway-ceiling shared stairwell variant must remain watertight with fewer ceiling triangles");
+
+  const bool has_stairwell = (sw_full.vertices >= 24u) || (stairwell_ext_verts >= 24u) || has_stairwell_named;
+  if (stairwell_ext_verts > 0u) {
+    require(stairwell_ext_verts >= 24u && (stair_max_y - stair_min_y) >= 0.40,
+            "inline stairwell architectural geometry must have valid multi-step/landing vertical span (>= 0.40 m)");
+  }
+
+  std::printf("[PASS] Test 6: Twin-Apartment & Dual-Entrance/Stairwell Integrity | West(shell=%zu furn=%zu obs=%zu) "
+              "East(shell=%zu furnN=%zu furnS=%zu obs=%zu) | ArchFrame=%zu | EntryDoors(W=%zu E=%zu) | "
+              "Stairwell(present=%d verts=%zu tris=%zu cutTris=%zu z=[%.2f..%.2f] y=[%.2f..%.2f])\n",
+              west_shell_verts, west_furn_verts, west_obs, east_shell_verts, east_furn_north_verts,
+              east_furn_south_verts, east_obs, arch_frame_verts, west_entry_door_verts, east_entry_door_verts,
+              has_stairwell ? 1 : 0, sw_full.vertices, sw_full.triangles, sw_cut.triangles,
+              sw_full.min_z, sw_full.max_z, sw_full.min_y, sw_full.max_y);
+}
+
 }  // namespace
 
 int main() {
@@ -586,6 +817,7 @@ int main() {
   test_smart_objects_and_selection(world);
   test_dynamic_fluid_props_and_articulation(world);
   test_photorealistic_materials_and_layout_fixes(world);
+  test_twin_apartment_and_stairwell_integrity(world);
 
   std::printf("=== ALL apartment_world_test CHECKS PASSED (%s) ===\n", edition_label);
   return 0;

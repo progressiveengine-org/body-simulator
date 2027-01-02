@@ -10,7 +10,8 @@ namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kMmhgToPa = 133.3223874f;
-constexpr float kHydrostaticMmhgPerM = 77.6f;  // rho = 1055 kg/m^3 at 1-G (matches systemic_hemodynamics.cpp)
+constexpr float kMmhgToKpa = kMmhgToPa * 1.0e-3f;  // 0.1333223874 kPa per mmHg
+constexpr float kHydrostaticMmhgPerM = 77.6f;      // rho = 1055 kg/m^3 at 1-G (matches systemic_hemodynamics.cpp)
 constexpr float kPlasmaViscosity37PaS = 0.00125f;
 constexpr float kSerousViscosityPaS = 0.00130f;
 
@@ -62,12 +63,14 @@ struct V3 {
   return {v.x * inv, v.y * inv, v.z * inv};
 }
 
-// Physically calibrated linear RGB albedos for wound blood states and serous exudate.
-constexpr std::array<float, 3> kArterialBrightCrimson{0.44f, 0.019f, 0.016f};
-constexpr std::array<float, 3> kCapillaryMediumCrimson{0.28f, 0.015f, 0.015f};
-constexpr std::array<float, 3> kVenousDarkMaroon{0.13f, 0.011f, 0.016f};
-constexpr std::array<float, 3> kClottingMahogany{0.068f, 0.010f, 0.010f};
-constexpr std::array<float, 3> kDriedScabCrust{0.044f, 0.014f, 0.009f};
+// Physically calibrated Beer-Lambert linear RGB albedos across hemoglobin states:
+// bright oxygenated arterial -> dermal capillary -> dark venous maroon -> polymerizing
+// mahogany clot -> oxidized methemoglobin/hematin dried maroon-brown scab crust.
+constexpr std::array<float, 3> kArterialBrightCrimson{0.46f, 0.018f, 0.015f};
+constexpr std::array<float, 3> kCapillaryMediumCrimson{0.29f, 0.015f, 0.015f};
+constexpr std::array<float, 3> kVenousDarkMaroon{0.135f, 0.011f, 0.017f};
+constexpr std::array<float, 3> kClottingMahogany{0.070f, 0.011f, 0.010f};
+constexpr std::array<float, 3> kDriedScabCrust{0.048f, 0.018f, 0.010f};
 constexpr std::array<float, 3> kSerousPaleAmber{0.78f, 0.66f, 0.36f};
 
 [[nodiscard]] inline std::array<float, 3> blood_albedo_from_spo2(float spo2_01) noexcept {
@@ -81,10 +84,13 @@ constexpr std::array<float, 3> kSerousPaleAmber{0.78f, 0.66f, 0.36f};
   return lerp_rgb(kClottingMahogany, kVenousDarkMaroon, (s - 0.35f) / 0.33f);
 }
 
-[[nodiscard]] inline float fibrin_gel_viscosity_pa_s(float base_blood_pa_s, float fibrin_01) noexcept {
+[[nodiscard]] inline float fibrin_gel_viscosity_pa_s(
+    float base_blood_pa_s, float fibrin_01, float scab_dryness = 0.0f) noexcept {
   const float f = clampf(fibrin_01, 0.0f, 1.0f);
-  // Smooth exponential gelation from liquid blood (~0.004 Pa*s) to viscoelastic fibrin gel (~28 Pa*s).
-  return base_blood_pa_s * std::exp(8.85f * std::pow(f, 1.35f));
+  const float dry = clampf(scab_dryness, 0.0f, 1.0f);
+  // Exponential sol-gel polymerization (~0.004 Pa*s liquid blood -> ~28 Pa*s wet fibrin gel)
+  // with further viscoelastic stiffening as outer fibrin desiccation concentrates the crust.
+  return base_blood_pa_s * std::exp(8.85f * std::pow(f, 1.35f) + 1.45f * dry * f);
 }
 
 [[nodiscard]] inline float fibrin_extensional_relaxation_s(float fibrin_01, float scab_dryness) noexcept {
@@ -94,6 +100,59 @@ constexpr std::array<float, 3> kSerousPaleAmber{0.78f, 0.66f, 0.36f};
   // and diminishes as the outer crust hardens and desiccates.
   const float wet_tack = 0.004f + 0.32f * std::pow(f, 1.55f);
   return wet_tack * (1.0f - 0.72f * dry);
+}
+
+// 4-stratum cutaneous vascular depth model:
+//   < 0.25 mm: avascular epidermis (scratches barely ooze unless papillary tips are grazed),
+//   0.3..1.5 mm: papillary/reticular dermal capillary plexus (collagen-rich fast primary hemostasis),
+//   1.4..5.0 mm: deep dermal / subcutaneous venous plexus (compliant steady dark-maroon flow),
+//   >= 2.0 mm: subcutaneous / fascial muscular arterioles (high pulse transmission & jet spurt).
+struct DepthStratumProfile {
+  float perfusion_mult = 1.0f;
+  float pulse_transmission = 0.88f;
+  float tissue_turgor_mmhg = 0.0f;
+  float collagen_tf_factor = 1.0f;
+  float compression_trans = 1.0f;
+};
+
+[[nodiscard]] inline DepthStratumProfile evaluate_depth_stratum_profile(
+    BleederVesselKind kind, float tissue_depth_mm) noexcept {
+  DepthStratumProfile p{};
+  const float d = clampf(tissue_depth_mm, 0.05f, 30.0f);
+  // Boussinesq external compression transmission: ~100% through superficial dermis, attenuating in deep fascia.
+  p.compression_trans = 1.0f / (1.0f + 0.015f * std::max(0.0f, d - 3.5f));
+  // Mild interstitial fluid turgor counterpressure in intact dermis/subcutis (zero at epidermal nick).
+  p.tissue_turgor_mmhg = 0.85f * smoothstepf(0.25f, 1.60f, d);
+
+  if (kind == BleederVesselKind::Capillary) {
+    // Epidermal scratch (< 0.25 mm) -> dermal papillary capillary ramp -> full plexus at 0.6..2.0 mm.
+    const float epi_gate = 0.03f + 0.97f * smoothstepf(0.12f, 0.55f, d);
+    const float deep_att = 1.0f - 0.18f * smoothstepf(2.5f, 8.0f, d);
+    p.perfusion_mult = epi_gate * deep_att;
+    p.collagen_tf_factor = 0.92f + 0.16f * smoothstepf(0.35f, 1.40f, d) * (1.0f - 0.45f * smoothstepf(2.2f, 6.0f, d));
+    p.pulse_transmission = 0.022f;
+  } else if (kind == BleederVesselKind::Venule) {
+    // Superficial cuts (< 0.6 mm) rarely transect subcutaneous venules; deeper subcutis recruits larger veins.
+    const float sub_gate = 0.05f + 0.95f * smoothstepf(0.18f, 1.05f, d);
+    const float deep_gain = 1.0f + 0.22f * smoothstepf(2.4f, 9.0f, d);
+    p.perfusion_mult = sub_gate * deep_gain;
+    p.collagen_tf_factor = 1.0f - 0.12f * smoothstepf(2.8f, 10.0f, d);
+    p.pulse_transmission = 0.012f;
+  } else {
+    // Cutaneous/subcutaneous muscular arterioles emerge past reticular dermis (>= 1.4 mm) and carry
+    // progressively sharper pulsatile arterial spurt transmission at greater subcutaneous/fascial depth.
+    const float art_gate = 0.06f + 0.94f * smoothstepf(0.25f, 1.45f, d);
+    const float deep_gain = 1.0f + 0.24f * smoothstepf(3.2f, 12.0f, d);
+    p.perfusion_mult = art_gate * deep_gain;
+    p.collagen_tf_factor = 1.0f - 0.14f * smoothstepf(3.5f, 12.0f, d);
+    p.pulse_transmission = lerpf(0.76f, 0.96f, smoothstepf(1.2f, 6.0f, d));
+  }
+  return p;
+}
+
+[[nodiscard]] inline float saturation_vapor_pressure_kpa(float temp_c) noexcept {
+  const float tc = clampf(temp_c, -10.0f, 50.0f);
+  return 0.61078f * std::exp((17.27f * tc) / (tc + 237.3f));
 }
 
 }  // namespace
@@ -186,12 +245,16 @@ float evaluate_blood_viscosity_pa_s(
   const float temp_c = clampf(core_temp_c, 28.0f, 42.0f);
   const float r_mm = std::max(0.004f, vessel_radius_mm);
 
-  // Blood viscosity increases ~2.4% per degree C drop below 37 C.
-  const float temp_factor = clampf(1.0f + 0.024f * (37.0f - temp_c), 0.80f, 1.45f);
+  // Arrhenius-calibrated plasma temperature curve (~2.4%/C below 37 C) + Quemada/exponential hematocrit.
+  const float inv_t_diff = (1.0f / (temp_c + 273.15f)) - (1.0f / 310.15f);
+  const float temp_factor = clampf(std::exp(2250.0f * inv_t_diff), 0.80f, 1.48f);
   const float bulk_mu = kPlasmaViscosity37PaS * temp_factor * std::exp(2.71f * hct);
 
-  // Fahraeus-Lindqvist reduction in narrow dermal microvessels (< 0.16 mm radius).
-  const float fl_factor = 0.72f + 0.28f * smoothstepf(0.010f, 0.160f, r_mm);
+  // Pries-Secomb microvascular Fahraeus-Lindqvist apparent viscosity reduction (< 0.16 mm radius)
+  // driven by the cell-free marginal plasma layer in dermal capillaries and arterioles.
+  const float d_um = r_mm * 2000.0f;
+  const float fl_cellfree = 0.68f + 0.32f * smoothstepf(14.0f, 300.0f, d_um);
+  const float fl_factor = lerpf(1.0f, fl_cellfree, clampf(hct / 0.45f, 0.35f, 1.15f));
   return std::max(0.0012f, bulk_mu * fl_factor);
 }
 
@@ -451,6 +514,7 @@ WoundHemostasisSolver::VesselHydraulics WoundHemostasisSolver::evaluate_vessel_h
     const VesselState& v,
     float pulse_01) const noexcept {
   VesselHydraulics out{};
+  const DepthStratumProfile stratum = evaluate_depth_stratum_profile(v.spec.vessel_kind, v.spec.tissue_depth_mm);
   const float g_eff = config_.supine_posture ? 0.0f : config_.gravity_g;
   const float total_elev_m = clampf(v.spec.elevation_above_heart_m + config_.elevation_offset_m, -2.0f, 2.0f);
   // Negative elevation (below heart) increases local hydrostatic blood column pressure.
@@ -462,16 +526,16 @@ WoundHemostasisSolver::VesselHydraulics WoundHemostasisSolver::evaluate_vessel_h
   if (v.spec.vessel_kind == BleederVesselKind::Arteriole) {
     const float pp = std::max(6.0f, coagulum_.effective_systolic_mmhg - coagulum_.effective_diastolic_mmhg);
     const float mean_local = coagulum_.effective_map_mmhg * v.spec.arterial_pressure_ratio;
-    // Cutaneous arterioles retain ~85% of proportional pulse swing (systole vs diastole).
-    const float local_pp = pp * v.spec.arterial_pressure_ratio * 0.88f;
+    // Cutaneous/subcutaneous arterioles retain depth-dependent systemic pulse swing (systole vs diastole).
+    const float local_pp = pp * v.spec.arterial_pressure_ratio * stratum.pulse_transmission;
     const float local_p_t = mean_local + (pulse_01 - 0.336f) * local_pp;
     p_in = std::max(10.0f, local_p_t + hydro_mmhg);
     // Elastic arteriolar distension during systolic pressure peak (~+4% lumen radius).
-    compliance_r_mult = 1.0f + 0.040f * (pulse_01 - 0.336f);
+    compliance_r_mult = 1.0f + 0.042f * (pulse_01 - 0.336f);
   } else if (v.spec.vessel_kind == BleederVesselKind::Venule) {
     const float cvp_shift = config_.central_venous_pressure_mmhg - 4.5f;
     const float p_v0 = std::max(4.0f, v.spec.venous_pressure_mmhg + cvp_shift);
-    const float ripple = 1.0f + 0.012f * (pulse_01 - 0.336f);
+    const float ripple = 1.0f + stratum.pulse_transmission * (pulse_01 - 0.336f);
     if (hydro_mmhg >= 0.0f) {
       // Dependent limb: upright hydrostatic venous column distends compliant vein.
       p_in = (p_v0 + 0.92f * hydro_mmhg) * ripple;
@@ -488,7 +552,7 @@ WoundHemostasisSolver::VesselHydraulics WoundHemostasisSolver::evaluate_vessel_h
   } else {
     // Dermal capillary bed: partial venoarteriolar myogenic autoregulation (dampens ~35% hydrostatic load).
     const float p_c0 = std::max(8.0f, v.spec.capillary_pressure_mmhg * clampf(coagulum_.effective_map_mmhg / 88.7f, 0.45f, 1.35f));
-    const float ripple = 1.0f + 0.022f * (pulse_01 - 0.336f);
+    const float ripple = 1.0f + stratum.pulse_transmission * (pulse_01 - 0.336f);
     const float eff_hydro = 0.65f * hydro_mmhg;
     if (eff_hydro >= 0.0f) {
       p_in = (p_c0 + eff_hydro) * ripple;
@@ -502,21 +566,28 @@ WoundHemostasisSolver::VesselHydraulics WoundHemostasisSolver::evaluate_vessel_h
   }
   out.intraluminal_pressure_mmhg = p_in;
 
-  // Direct manual tamponade / external compression collapses compliant vessels & reduces delta_P.
-  const float p_ext = config_.external_compression_mmhg;
+  // Direct manual pressure tamponade (explicit SI pressure_kPa -> Boussinesq depth transmission)
+  // produces Starling collapsible-tube lumen buckling & transmural driving-pressure damping.
+  const float pressure_kpa = config_.external_compression_mmhg * kMmhgToKpa;
+  const float transmitted_kpa = pressure_kpa * stratum.compression_trans;
+  const float p_ext_eff_mmhg = transmitted_kpa / kMmhgToKpa;
   float comp_r_mult = 1.0f;
-  float dp_eff = p_in;
-  if (p_ext > 0.0f) {
-    const float ratio = p_ext / std::max(1.0f, p_in);
+  float dp_eff = std::max(0.0f, p_in - stratum.tissue_turgor_mmhg);
+  if (p_ext_eff_mmhg > 0.0f) {
+    const float ratio = p_ext_eff_mmhg / std::max(1.0f, p_in);
     if (v.spec.vessel_kind == BleederVesselKind::Arteriole) {
-      dp_eff = std::max(0.0f, p_in - 0.90f * p_ext);
-      comp_r_mult = clampf(1.0f - 0.45f * clampf(ratio, 0.0f, 1.25f), 0.38f, 1.0f);
+      // Muscular arteriolar wall resists low external pressure via Laplace hoop tension,
+      // then collapses nonlinearly once transmitted pressure_kPa approaches mean arterial pressure.
+      dp_eff = std::max(0.0f, p_in - 0.90f * p_ext_eff_mmhg - stratum.tissue_turgor_mmhg);
+      const float art_buckle = std::pow(clampf(ratio, 0.0f, 1.25f), 1.15f);
+      comp_r_mult = clampf(1.0f - 0.46f * art_buckle, 0.34f, 1.0f);
     } else {
-      // Thin-walled venules and capillaries collapse readily when P_ext approaches/exceeds P_in.
-      dp_eff = std::max(0.0f, p_in - 0.96f * p_ext);
-      comp_r_mult = clampf(1.0f - 0.76f * clampf(ratio, 0.0f, 1.15f), 0.12f, 1.0f);
+      // Thin-walled capillaries and venules buckle readily under manual compression (50 mmHg ~ 6.67 kPa).
+      dp_eff = std::max(0.0f, p_in - 0.96f * p_ext_eff_mmhg - stratum.tissue_turgor_mmhg);
+      const float ven_buckle = std::pow(clampf(ratio, 0.0f, 1.15f), 0.92f);
+      comp_r_mult = clampf(1.0f - 0.78f * ven_buckle, 0.10f, 1.0f);
     }
-    out.tamponade_boost = 1.0f + 0.90f * clampf(ratio, 0.0f, 1.2f);
+    out.tamponade_boost = 1.0f + 0.95f * clampf(ratio, 0.0f, 1.25f);
   }
   out.driving_pressure_mmhg = dp_eff;
 
@@ -531,7 +602,7 @@ WoundHemostasisSolver::VesselHydraulics WoundHemostasisSolver::evaluate_vessel_h
   }
   const float vc_r_mult = 1.0f - max_vc_frac * clampf(v.vasoconstriction_01, 0.0f, 1.0f);
 
-  // Combined primary platelet plug (porous) + secondary fibrin mesh (impermeable cross-linked seal).
+  // Combined primary platelet plug (porous white thrombus) + secondary fibrin mesh (impermeable cross-linked seal).
   const float raw_occ = 0.36f * v.platelet_plug_01 + 0.84f * v.fibrin_network_01;
   const float eff_occ = v.bleeding_stopped ? 1.0f : clampf(raw_occ, 0.0f, 1.0f);
 
@@ -557,13 +628,14 @@ WoundHemostasisSolver::VesselHydraulics WoundHemostasisSolver::evaluate_vessel_h
 
   const float single_q_ml_s = evaluate_hagen_poiseuille_flow_ml_s(
       dp_eff, r_eff_mm, lumen_mu, v.spec.segment_length_mm);
-  const float total_q_ml_s = single_q_ml_s * static_cast<float>(v.spec.microvessel_count) * v.spec.local_perfusion_scale;
+  const float eff_perf = v.spec.local_perfusion_scale * stratum.perfusion_mult;
+  const float total_q_ml_s = single_q_ml_s * static_cast<float>(v.spec.microvessel_count) * eff_perf;
   out.flow_rate_ml_s = total_q_ml_s;
 
   // Orifice exit velocity v = Q_single / (pi * r_eff^2)
   const float r_m = r_eff_mm * 1.0e-3f;
   const float area_m2 = std::max(1e-12f, kPi * r_m * r_m);
-  const float v_exit = (single_q_ml_s * 1.0e-6f * v.spec.local_perfusion_scale) / area_m2;
+  const float v_exit = (single_q_ml_s * 1.0e-6f * eff_perf) / area_m2;
   out.exit_speed_m_s = clampf(v_exit, 0.0f, 6.0f);
 
   // Hemodynamic washout index: large high-pressure arterial jets shear away nascent platelet plugs
@@ -588,6 +660,7 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
   const float plt_comp = config_.platelet_competency;
   const float coag_fac = config_.coagulation_factor;
   const float hypo_factor = clampf(1.0f - 0.09f * std::max(0.0f, 36.5f - config_.core_temp_c), 0.35f, 1.05f);
+  const float hypo_plt = clampf(1.0f - 0.06f * std::max(0.0f, 36.5f - config_.core_temp_c), 0.45f, 1.02f);
 
   float step_blood_loss_ml = 0.0f;
   float step_clot_capture_ml = 0.0f;
@@ -598,6 +671,7 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
       v.rebleed_grace_s = std::max(0.0f, v.rebleed_grace_s - dt_s);
     }
 
+    const DepthStratumProfile stratum = evaluate_depth_stratum_profile(v.spec.vessel_kind, v.spec.tissue_depth_mm);
     const VesselHydraulics h = evaluate_vessel_hydraulics(v, pulse_01);
     v.last_driving_pressure_mmhg = h.driving_pressure_mmhg;
     v.last_flow_ml_s = h.flow_rate_ml_s;
@@ -618,13 +692,14 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
     const float capture_frac = clampf(std::max(cavity_capture, clot_trap), 0.20f, 0.92f);
     step_clot_capture_ml += dv_ml * capture_frac;
 
-    // --- Phase 1: Reflex Vasoconstriction (0..60 s peak, gradual relaxation afterward) ---
-    const float vc_onset = 1.0f - std::exp(-v.injury_age_s / 5.5f);
+    // --- Phase 1: Reflex Myogenic + Platelet TXA2/Serotonin Vasoconstriction (0..60 s peak) ---
+    const float vc_onset = 1.0f - std::exp(-v.injury_age_s / 5.2f);
     const float vc_relax = 0.25f + 0.75f * std::exp(-std::max(0.0f, v.injury_age_s - 60.0f) / 145.0f);
-    const float vc_target = clampf(v.vc_reflex_gain * vc_onset * vc_relax, 0.0f, 1.0f);
+    const float txa2_sustain = 0.14f * v.platelet_plug_01 * clampf(plt_comp, 0.2f, 1.2f) * vc_relax;
+    const float vc_target = clampf(v.vc_reflex_gain * vc_onset * vc_relax + txa2_sustain, 0.0f, 1.0f);
     v.vasoconstriction_01 += (vc_target - v.vasoconstriction_01) * std::min(1.0f, dt_s / 2.5f);
 
-    // --- Phase 2: Primary Hemostasis (Platelet adhesion & white thrombus plug, 15..240 s) ---
+    // --- Phase 2: Primary Hemostasis (vWF-GPIb adhesion & platelet plug, 15..240 s) ---
     float k_plt = 0.0140f;
     if (v.spec.vessel_kind == BleederVesselKind::Venule) {
       k_plt = 0.0115f;
@@ -634,8 +709,10 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
     const float plt_onset = v.rebleeding_active
         ? smoothstepf(2.0f, 10.0f, v.injury_age_s)
         : smoothstepf(5.0f, 18.0f, v.injury_age_s);
-    const float plt_grow = k_plt * plt_comp * h.tamponade_boost * plt_onset *
-                           (0.45f + 0.55f * v.platelet_plug_01) * (1.0f - v.platelet_plug_01) *
+    // vWF catch-bond modestly boosts platelet capture at moderate dermal shear before severe washout strips it.
+    const float vwf_catch = 1.0f + 0.14f * smoothstepf(0.08f, 0.36f, h.shear_washout_01) * (1.0f - smoothstepf(0.42f, 0.72f, h.shear_washout_01));
+    const float plt_grow = k_plt * plt_comp * hypo_plt * stratum.collagen_tf_factor * vwf_catch * h.tamponade_boost *
+                           plt_onset * (0.45f + 0.55f * v.platelet_plug_01) * (1.0f - v.platelet_plug_01) *
                            (1.0f - 0.88f * h.shear_washout_01);
     // Unstabilized platelet plugs erode under high shear or deficient secondary coagulation.
     const float coag_deficit = std::max(0.0f, 1.0f - coag_fac);
@@ -643,15 +720,16 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
                             (1.0f - 0.88f * v.fibrin_network_01) * v.platelet_plug_01;
     v.platelet_plug_01 = clampf(v.platelet_plug_01 + dt_s * (plt_grow - plt_erode), 0.0f, 1.0f);
 
-    // --- Phase 3: Secondary Hemostasis (Thrombin cascade & fibrin cross-linking, 90..600 s) ---
+    // --- Phase 3: Secondary Hemostasis (TF-VIIa -> autocatalytic thrombin burst -> FXIIIa fibrin, 90..600 s) ---
     const float tf_onset = v.rebleeding_active
         ? smoothstepf(15.0f, 65.0f, v.injury_age_s)
         : smoothstepf(30.0f, 95.0f, v.injury_age_s);
+    const float thrombin_burst = 1.0f + 0.24f * smoothstepf(0.14f, 0.52f, v.thrombin_activity_01) * v.platelet_plug_01;
     const float thrombin_target = clampf(
-        tf_onset * (0.25f + 0.75f * v.platelet_plug_01) * std::pow(coag_fac, 1.25f) *
-            hypo_factor * (1.0f - 0.70f * h.shear_washout_01),
+        tf_onset * stratum.collagen_tf_factor * thrombin_burst * (0.25f + 0.75f * v.platelet_plug_01) *
+            std::pow(coag_fac, 1.25f) * hypo_factor * (1.0f - 0.70f * h.shear_washout_01),
         0.0f,
-        1.25f);
+        1.28f);
     v.thrombin_activity_01 += (thrombin_target - v.thrombin_activity_01) * std::min(1.0f, dt_s / 38.0f);
 
     float k_fib = 0.0110f;
@@ -683,10 +761,11 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
       v.rebleeding_active = false;
     }
 
-    // Mechanical clot tensile strength matures slowly across fibrin cross-linking and drying.
-    const float surface_dry_contrib = 0.38f * coagulum_.scab_dryness * smoothstepf(0.4f, 4.0f, 4.5f - v.spec.tissue_depth_mm);
+    // Mechanical clot tensile strength matures across FXIIIa cross-linking, retraction compaction & scab drying.
+    const float surface_dry_contrib = 0.34f * coagulum_.scab_dryness * smoothstepf(0.4f, 4.0f, 4.5f - v.spec.tissue_depth_mm);
+    const float retract_contrib = 0.08f * coagulum_.clot_retraction_01 * v.fibrin_network_01;
     v.clot_tensile_strength_01 = clampf(
-        0.12f * v.platelet_plug_01 + 0.48f * std::pow(v.fibrin_network_01, 1.35f) + surface_dry_contrib,
+        0.12f * v.platelet_plug_01 + 0.46f * std::pow(v.fibrin_network_01, 1.35f) + retract_contrib + surface_dry_contrib,
         0.0f,
         1.0f);
   }
@@ -734,8 +813,12 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
     coagulum_.clot_volume_ml = std::max(0.0f, coagulum_.clot_volume_ml - squeeze_ml_s * dt_s * 0.45f);
   }
 
-  // --- Phase 4: Ambient-Humidity Scab Desiccation ---
-  const float vpd = clampf(1.0f - 0.88f * config_.ambient_humidity, 0.08f, 1.0f);
+  // --- Phase 4: Tetens Vapor-Pressure Deficit (VPD) Scab Desiccation ---
+  // Unperfused outer fibrin crust cools near ambient air (+2 C); evaporative drying scales with VPD.
+  const float crust_temp_c = clampf(config_.ambient_temp_c + 2.0f, 12.0f, config_.core_temp_c);
+  const float e_crust_kpa = saturation_vapor_pressure_kpa(crust_temp_c);
+  const float e_air_kpa = config_.ambient_humidity * saturation_vapor_pressure_kpa(config_.ambient_temp_c);
+  const float vpd = clampf((e_crust_kpa - e_air_kpa) / std::max(0.5f, e_crust_kpa), 0.08f, 1.0f);
   const float air_temp_mult = 0.72f + 0.28f * clampf((config_.ambient_temp_c - 10.0f) / 25.0f, 0.0f, 1.6f);
   const float wash_wetness = clampf(active_flow_ml_s / 0.0020f, 0.0f, 1.0f);
   if (wash_wetness > 0.25f) {
@@ -743,7 +826,7 @@ void WoundHemostasisSolver::substep_internal(float dt_s) noexcept {
     coagulum_.scab_dryness = std::max(0.0f, coagulum_.scab_dryness - dt_s * 0.04f * wash_wetness);
   } else if (mean_fibrin >= 0.35f) {
     const float area_factor = clampf(std::sqrt(config_.wound_surface_area_cm2 / 2.5f), 0.55f, 1.65f);
-    const float dry_rate = 0.00155f * vpd * air_temp_mult * area_factor *
+    const float dry_rate = 0.00160f * vpd * air_temp_mult * area_factor *
                            smoothstepf(0.35f, 0.78f, mean_fibrin) * (1.0f - wash_wetness);
     coagulum_.scab_dryness = clampf(coagulum_.scab_dryness + dt_s * dry_rate * (1.0f - coagulum_.scab_dryness), 0.0f, 1.0f);
   }
@@ -820,18 +903,20 @@ void WoundHemostasisSolver::refresh_coagulum_summary(
   coagulum_.all_vessels_sealed = vessels_.empty() ? true : all_sealed;
 
   const float base_mu = evaluate_blood_viscosity_pa_s(config_.hematocrit_01, config_.core_temp_c, 0.15f);
-  coagulum_.pool_viscosity_pa_s = fibrin_gel_viscosity_pa_s(base_mu, coagulum_.fibrin_maturity);
+  coagulum_.pool_viscosity_pa_s = fibrin_gel_viscosity_pa_s(
+      base_mu, coagulum_.fibrin_maturity, coagulum_.scab_dryness);
   coagulum_.pool_extensional_relaxation_s =
       fibrin_extensional_relaxation_s(coagulum_.fibrin_maturity, coagulum_.scab_dryness);
 
-  // Coagulum optical color & surface roughness: wet glossy blood (~0.04) -> tacky gel (~0.16) -> matte scab (~0.68).
+  // Coagulum optical color & surface roughness: wet glossy blood (~0.04) -> tacky gel (~0.17) -> matte maroon-brown scab (~0.70).
   const float avg_spo2 = (spo2_weight > 0.0f) ? (weighted_spo2 / spo2_weight) : 0.78f;
   const float aged_spo2 = lerpf(avg_spo2, 0.35f, clampf(0.65f * coagulum_.fibrin_maturity + 0.35f * coagulum_.scab_dryness, 0.0f, 1.0f));
   const auto wet_rgb = blood_albedo_from_spo2(aged_spo2);
-  coagulum_.coagulum_albedo_rgb = lerp_rgb(wet_rgb, kDriedScabCrust, coagulum_.scab_dryness);
+  const float crust_blend = clampf(std::pow(coagulum_.scab_dryness, 0.85f), 0.0f, 1.0f);
+  coagulum_.coagulum_albedo_rgb = lerp_rgb(wet_rgb, kDriedScabCrust, crust_blend);
 
   const float gel_roughness = 0.04f + 0.13f * std::pow(coagulum_.fibrin_maturity, 1.15f);
-  coagulum_.coagulum_roughness = lerpf(gel_roughness, 0.68f, std::pow(coagulum_.scab_dryness, 0.85f));
+  coagulum_.coagulum_roughness = lerpf(gel_roughness, 0.70f, std::pow(coagulum_.scab_dryness, 0.85f));
 
   // Macroscopic hemostasis stage classification.
   if (vessels_.empty()) {
@@ -914,20 +999,21 @@ WoundFluidEmissionPacket WoundHemostasisSolver::build_emission_packet(
   const bool is_clotting = (v.fibrin_network_01 >= 0.34f);
   pkt.fluid_kind = is_clotting ? WoundFluidKind::ClottingBlood : fresh_kind;
 
-  // Viscosity and viscoelastic tackiness track local fibrin polymerization inside the wound site.
+  // Viscosity and viscoelastic tackiness track local fibrin polymerization & crust desiccation.
   const float base_mu = evaluate_blood_viscosity_pa_s(
       config_.hematocrit_01, config_.core_temp_c, std::max(0.01f, h.effective_radius_mm));
-  pkt.effective_viscosity_pa_s = fibrin_gel_viscosity_pa_s(base_mu, v.fibrin_network_01);
+  pkt.effective_viscosity_pa_s = fibrin_gel_viscosity_pa_s(
+      base_mu, v.fibrin_network_01, 0.35f * coagulum_.scab_dryness);
   pkt.extensional_relaxation_s = fibrin_extensional_relaxation_s(v.fibrin_network_01, coagulum_.scab_dryness);
 
-  // Oxygenation shifts downward as blood slows and gels into dark clotting blood.
+  // Oxygenation shifts downward as blood slows and gels into dark clotting blood -> maroon-brown crust.
   const float deox_u = clampf(0.70f * v.fibrin_network_01 + 0.25f * coagulum_.scab_dryness, 0.0f, 1.0f);
   pkt.oxygenation_spo2 = lerpf(base_spo2, 0.35f, deox_u);
   const auto wet_rgb = blood_albedo_from_spo2(pkt.oxygenation_spo2);
   pkt.linear_albedo_rgb = lerp_rgb(wet_rgb, kDriedScabCrust, 0.45f * coagulum_.scab_dryness);
 
   const float gel_rough = 0.04f + 0.13f * std::pow(v.fibrin_network_01, 1.15f);
-  pkt.optical_roughness = lerpf(gel_rough, 0.68f, 0.50f * coagulum_.scab_dryness);
+  pkt.optical_roughness = lerpf(gel_rough, 0.70f, 0.50f * coagulum_.scab_dryness);
   return pkt;
 }
 

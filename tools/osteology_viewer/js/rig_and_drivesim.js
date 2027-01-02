@@ -1060,11 +1060,12 @@ function updateDriveSimCockpitGpu(meta) {
 }
 
 function tickRealtimeRigPose(dt) {
+  const safeDt = (typeof dt === "number" && Number.isFinite(dt)) ? dt : (1.0 / 60.0);
   if (typeof window !== "undefined" && typeof window.bsRealtimeActionTick === "function") {
-    window.bsRealtimeActionTick(dt);
+    window.bsRealtimeActionTick(safeDt);
   }
   if (typeof window !== "undefined" && window.bsHandFingerController && typeof window.bsHandFingerController.tick === "function") {
-    window.bsHandFingerController.tick(dt);
+    window.bsHandFingerController.tick(safeDt);
   }
 }
 
@@ -1827,7 +1828,7 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
 
   // Exact real-time physical floor grounding (pins lowest contact point strictly to floor Y == 0.000
   // in every gravity pose — Standing, Walking, Sitting, Squat, Supine, Prone, Lithotomy, DriveSim — across all Sex & Age!)
-  let floorSnapY = 0.0;
+  let floorSnapY = 0.0, floorOffsetY = 0.0;
   if (m.key === "FullSkeleton206" && state.poseName !== "microgravity" && m.contactPts && m.contactPts.length > 0) {
     let minContactY = 1e9;
     for (const cp of m.contactPts) {
@@ -1841,11 +1842,14 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
     }
     if (minContactY < 1e8) floorSnapY = -minContactY;
     const rtAirY = (rtActive && typeof window.bsRealtimeActionAirY === "function") ? window.bsRealtimeActionAirY() : aptFallbackAirY;
-    hier = evalHierarchy(floorSnapY + rtAirY);
+    floorOffsetY = floorSnapY + rtAirY;
+    hier = evalHierarchy(floorOffsetY);
   }
 
   // Apply True Anatomical Kapandji Pronation: Radius orbits anteriorly over Ulna around `(RadHead -> UlnHead)`
   // while Hand (Carpals + Metacarpals + Phalanges) translates rigidly onto the pronated Distal Radius face!
+  const handPoseActive = Boolean(!driveCtx && handCtrl && typeof handCtrl.isPoseActive === "function" && handCtrl.isPoseActive());
+  const handPoseLocked = Boolean(handPoseActive && typeof handCtrl.isPoseLocked === "function" && handCtrl.isPoseLocked());
   let radMatL = null, radMatR = null;
   if (driveCtx) {
     for (let side = 0; side < 2; ++side) {
@@ -1863,9 +1867,8 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
       mh[12] += dHandW[0]; mh[13] += dHandW[1]; mh[14] += dHandW[2];
       hier.outM[jWr] = mh;
     }
-  } else if (handCtrl && typeof handCtrl.isPoseActive === "function" && handCtrl.isPoseActive() &&
-             typeof handCtrl.applyWristAndPronation === "function") {
-    const mw = handCtrl.applyWristAndPronation(hier, pivots, effEuler, floorSnapY);
+  } else if (handPoseActive && typeof handCtrl.applyWristAndPronation === "function") {
+    const mw = handCtrl.applyWristAndPronation(hier, pivots, effEuler, floorOffsetY);
     radMatL = mw.radMatL;
     radMatR = mw.radMatR;
   }
@@ -1911,8 +1914,7 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
       palmErrL: pErrL, palmErrR: pErrR, xover: driveCtx.xover,
       gripL: driveCtx.hdL.label, gripR: driveCtx.hdR.label,
     };
-  } else if (handCtrl && typeof handCtrl.isPoseActive === "function" && handCtrl.isPoseActive() &&
-             typeof handCtrl.buildFingerMats === "function") {
+  } else if (handPoseActive && typeof handCtrl.buildFingerMats === "function") {
     fingerMats = handCtrl.buildFingerMats(m, sexMorph, hier.outM[12], hier.outM[13], radMatL, radMatR);
   }
 
@@ -1932,7 +1934,7 @@ function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
   };
   const patMats = [buildPatellaMat(14, 16), buildPatellaMat(15, 17)];
   const patActive = (Math.abs(effEuler[16][0] || 0) >= 0.25) || (Math.abs(effEuler[17][0] || 0) >= 0.25);
-  return { packed, spinePacked, spineMats: hier.outS, spineBounds, spineZ, mats, patMats, patActive, fingerMats, driveMeta, worldPivots };
+  return { packed, spinePacked, spineMats: hier.outS, spineBounds, spineZ, mats, patMats, patActive, fingerMats, driveMeta, worldPivots, handPoseActive, handPoseLocked };
 }
 
 function focusDriveSimCamera(viewMode) {

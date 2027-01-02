@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Real-Time 66-Action Biomechanical Pose Catalog, Gait Curves & Keybind Maps
+// Real-Time 77-Action Biomechanical Pose Catalog, Gait Curves & Keybind Maps
 (function () {
   "use strict";
 
@@ -12,10 +12,10 @@
 
   const BS_ACTION_CATEGORIES = [
     { id: "all", label: "All" }, { id: "locomotion", label: "Move" },
-    { id: "postures", label: "Posture" }, { id: "athletics", label: "Athletic" },
-    { id: "garment", label: "Garment" }, { id: "gestures", label: "Gesture" },
-    { id: "daily", label: "Daily" }, { id: "physiology", label: "Physio" },
-    { id: "expressive", label: "Dance+" },
+    { id: "postures", label: "Posture" }, { id: "bathroom", label: "Bath" },
+    { id: "athletics", label: "Athletic" }, { id: "garment", label: "Garment" },
+    { id: "gestures", label: "Gesture" }, { id: "daily", label: "Daily" },
+    { id: "physiology", label: "Physio" }, { id: "expressive", label: "Dance+" },
   ];
 
   const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
@@ -237,8 +237,29 @@
       const sw = Math.sin(t * 1.45) * 2.2;
       setTbl(out, [176 + sw * 0.6, 0, sw * 0.5], { 1:[-6,0,-sw*0.4], 2:[-5,0,-sw*0.3], 3:[-22,0,0], 4:[-16,0,0], 6:[-14,0,20], 7:[-14,0,-20], 8:[-172,4,8], 9:[-172,-4,-8], 10:[-4,0,0], 11:[-4,0,0], 12:[78,0,0], 13:[78,0,0], 14:[-3+sw*0.3,2,2], 15:[-3-sw*0.3,-2,-2], 16:[2,0,0], 17:[2,0,0], 18:[38,0,0], 19:[38,0,0] });
     }),
+    mkAct("pullup_bar", "Pull-Up Bar", "athletics", "full", "Ctrl+Shift+3", "Overhead bar grip cyclic pull-ups", (t, ctx, out) => {
+      const rep = 0.5 + 0.5 * Math.sin(t * 2.2);
+      out.airY = 0.24 + rep * 0.34;
+      setTbl(out, [-4 + rep * 6, 0, 0], {
+        1:[-4+rep*4,0,0], 2:[-4+rep*4,0,0], 3:[-10+rep*8,0,0], 4:[-6+rep*6,0,0],
+        6:[-16+rep*10,0,22-rep*10], 7:[-16+rep*10,0,-22+rep*10],
+        8:[-158+rep*52,8,16+rep*14], 9:[-158+rep*52,-8,-16-rep*14],
+        10:[-12-rep*102,0,0], 11:[-12-rep*102,0,0], 12:[-10,0,0], 13:[-10,0,0],
+        14:[-14-rep*8,6,4], 15:[-14-rep*8,-6,-4], 16:[46+rep*12,0,0], 17:[46+rep*12,0,0], 18:[22,0,0], 19:[22,0,0],
+      });
+    }),
+    mkAct("balance_ball", "Balance Ball", "athletics", "full", "Ctrl+Shift+4", "65cm stability ball core balance", (t, ctx, out) => {
+      const sw = Math.sin(t * 1.75), c = Math.cos(t * 1.75);
+      out.airY = 0.14;
+      out.rootOffset[0] = sw * 0.026;
+      setTbl(out, [-8 + c * 3, sw * 4.5, sw * 6.0], {
+        1:[6,-sw*3.5,-sw*5.0], 2:[4,-sw*3.0,-sw*3.5], 3:[-4,sw*3.0,sw*2.5], 4:[-2,sw*2.0,0],
+        8:[-42+c*5,-14,44+sw*6], 9:[-42-c*5,14,-44+sw*6], 10:[-28,0,0], 11:[-28,0,0],
+        14:[-86,14,16-sw*3], 15:[-86,-14,-16-sw*3], 16:[88,0,0], 17:[88,0,0], 18:[4,0,0], 19:[4,0,0],
+      });
+    }),
 
-    // --- 4. WORLD-SPACE GARMENT & OBJECT ACTIONS (6) ---
+    // --- 4. WORLD-SPACE GARMENT, OUTFIT & OBJECT ACTIONS (8) ---
     mkAct("undress_garment", "Undress Swimsuit", "garment", "full", "Alt+1/O", "Peel swimsuit off onto floor", (t, ctx, out) => {
       const u = clamp(ctx && typeof ctx.garmentProg === "number" ? ctx.garmentProg : ((t * 0.42) % 1), 0, 1);
       const st = smoothstep(0, 0.25, u) * (1 - smoothstep(0.32, 0.48, u)), sl = smoothstep(0.28, 0.72, u) * (1 - smoothstep(0.84, 1, u)), so = smoothstep(0.72, 0.96, u);
@@ -248,12 +269,12 @@
       const u = clamp(ctx && typeof ctx.garmentProg === "number" ? ctx.garmentProg : ((t * 0.8) % 1), 0, 1), b = Math.sin(u * Math.PI);
       setTbl(out, [34*b, 8*b, 0], { 1:[24*b,6*b,0], 2:[18*b,10*b,0], 3:[-10*b,-8*b,0], 4:[-6*b,0,0], 8:[-22*b,-10,14], 10:[-42*b,0,0], 9:[lerp(-20,-96,b),10*b,-10], 11:[lerp(-42,-16,b),0,0], 14:[-76*b,10,12], 15:[-68*b,-10,-12], 16:[92*b,0,0], 17:[84*b,0,0], 18:[-18*b,0,0], 19:[-16*b,0,0] });
     }),
-    mkAct("put_on_garment", "Put Garment On", "garment", "full", "Alt+3", "Step in & pull swimsuit back on", (t, ctx, out) => {
+    mkAct("put_on_garment", "Put Garment On", "garment", "full", "Alt+3/Shift+O", "Step in & pull swimsuit back on", (t, ctx, out) => {
       const u = 1 - clamp(ctx && typeof ctx.garmentProg === "number" ? ctx.garmentProg : ((t * 0.42) % 1), 0, 1);
       const st = smoothstep(0, 0.28, u) * (1 - smoothstep(0.32, 0.5, u)), sl = smoothstep(0.28, 0.72, u) * (1 - smoothstep(0.84, 1, u)), si = smoothstep(0.72, 0.96, u);
       setTbl(out, [32*sl+6*si, -6*si, -4*si], { 1:[22*sl,0,0], 2:[12*sl,0,0], 3:[10*st+14*sl,0,0], 4:[6*st+8*sl,0,0], 6:[-6*st,0,10*st], 7:[-6*st,0,-10*st], 8:[-74*st-50*sl,-22*st-14*sl,26*st+14*sl], 9:[-74*st-50*sl,22*st+14*sl,-26*st-14*sl], 10:[-110*st-34*sl,0,0], 11:[-110*st-34*sl,0,0], 14:[-42*sl,8,10], 15:[-42*sl-28*si,-8,-10-8*si], 16:[48*sl,0,0], 17:[48*sl+42*si,0,0], 18:[-12*sl,0,0], 19:[-12*sl+16*si,0,0] });
     }),
-    mkAct("drop_garment", "Drop / Toss Garment", "garment", "upper", "Alt+4/G", "Drop held garment to floor", (t, ctx, out) => {
+    mkAct("drop_garment", "Drop / Toss Garment", "garment", "upper", "Alt+4", "Drop held garment to floor", (t, ctx, out) => {
       const p = Math.sin(clamp(t * 2.4, 0, Math.PI));
       setTbl(out, null, { 2:[6*p,8*p,0], 3:[14*p,-6*p,0], 9:[-52*p-12,10,-16], 11:[-38*p-12,0,0], 13:[28*p,0,0] });
     }),
@@ -265,9 +286,17 @@
       const u = 0.5 - 0.5 * Math.cos(t * 2.1);
       setTbl(out, null, { 2:[4*u,-6*u,-4*u], 3:[10*u,14*u,-6*u], 4:[8*u,8*u,0], 6:[-4*u,0,8*u], 8:[lerp(-28,-58,u),lerp(-32,-14,u),lerp(14,24,u)], 10:[lerp(-76,-118,u),0,0], 9:[lerp(-44,-68,u),lerp(44,24,u),lerp(-12,-26,u)], 11:[lerp(-96,-116,u),0,0] });
     }),
+    mkAct("toggle_underwear", "Toggle Underwear", "garment", "upper", "Shift+U", "Switch swimsuit <-> white underwear", (t, ctx, out) => {
+      const p = Math.sin(clamp(t * 3.6, 0, Math.PI));
+      setTbl(out, null, { 2:[4*p,0,0], 3:[12*p,0,0], 8:[-34*p-8,-24*p-10,16*p+8], 9:[-34*p-8,24*p+10,-16*p-8], 10:[-76*p-16,0,0], 11:[-76*p-16,0,0] });
+    }),
+    mkAct("cycle_outfit", "Cycle Outfit", "garment", "upper", "Alt+0", "Cycle swimsuit / underwear / denim / bare", (t, ctx, out) => {
+      const p = Math.sin(clamp(t * 3.6, 0, Math.PI));
+      setTbl(out, null, { 2:[-3*p,0,0], 3:[8*p,0,0], 6:[-4*p,0,8*p], 7:[-4*p,0,-8*p], 8:[-48*p-6,-18*p-8,20*p+6], 9:[-48*p-6,18*p+8,-20*p-6], 10:[-88*p-14,0,0], 11:[-88*p-14,0,0] });
+    }),
 
     // --- 5. GESTURES - LAYERABLE (9) ---
-    mkAct("wave_hello", "Wave Hello", "gestures", "upper", "H", "Friendly overhead hand wave", (t, ctx, out) => {
+    mkAct("wave_hello", "Wave Hello", "gestures", "upper", "Shift+H", "Friendly overhead hand wave", (t, ctx, out) => {
       const w = Math.sin(t * 7.8);
       setTbl(out, null, { 1:[0,-4,-2], 2:[-2,-6,-3], 3:[-2,4,-6+w*2.5], 4:[-2,4,-4], 7:[-10,0,-18], 8:[-6,-12,8], 10:[-18,0,0], 9:[-124,-18+w*10,-44-w*14], 11:[-96+w*16,0,0], 13:[0,0,w*24] });
     }),
@@ -297,8 +326,8 @@
       setTbl(out, null, { 3:[3+p*5,-4,-4], 4:[2+p*4,-2,0], 8:[-4,-10,6], 10:[-16,0,0], 9:[-56+p*6,8,-14], 11:[-94-p*8,0,0] });
     }),
 
-    // --- 6. DAILY LIFE - LAYERABLE (8) ---
-    mkAct("reach_grab", "Reach & Grab", "daily", "upper", "G", "Forward object reach & retrieve", (t, ctx, out) => {
+    // --- 6. DAILY LIFE, GROOMING & BED DUVET - LAYERABLE (12) ---
+    mkAct("reach_grab", "Reach & Grab", "daily", "upper", "Shift+G", "Forward object reach & retrieve", (t, ctx, out) => {
       const r = 0.5 - 0.5 * Math.cos(t * 2.4);
       setTbl(out, null, { 1:[6*r,8*r,0], 2:[8*r,12*r,0], 3:[-6*r,-10*r,0], 7:[4*r,-12*r,-4*r], 8:[6*r,-10,8], 10:[-24,0,0], 9:[lerp(-32,-96,r),lerp(14,4,r),-10], 11:[lerp(-74,-12,r),0,0], 13:[lerp(8,-14,r),0,0] });
     }),
@@ -327,6 +356,42 @@
     mkAct("phone_call", "Phone Call", "daily", "upper", "", "Hold phone to ear & chat", (t, ctx, out) => {
       const nod = Math.sin(t * 3.2), talk = Math.max(0, Math.sin(t * 9.5) * Math.sin(t * 2.3));
       setTbl(out, null, { 3:[2+nod*4,-6,10], 4:[2+nod*3,-4,6], 5:[talk*11,0,0], 8:[-8,-12,8], 10:[-24,0,0], 9:[-76,16,-34], 11:[-134,0,0] });
+    }),
+    mkAct("duvet_cover", "Duvet Cover", "daily", "upper", "Shift+C", "Pull bed duvet up over torso", (t, ctx, out) => {
+      const u = clamp(t / 1.05, 0, 1);
+      const reach = smoothstep(0.0, 0.35, u) * (1 - smoothstep(0.45, 0.92, u));
+      const pull = smoothstep(0.32, 0.85, u);
+      setTbl(out, null, {
+        2:[4*reach-2*pull,0,0], 3:[12*reach-4*pull,0,0], 4:[8*reach,0,0],
+        8:[lerp(-18,-56,pull)-22*reach,-16-14*pull,14+10*pull], 9:[lerp(-18,-56,pull)-22*reach,16+14*pull,-14-10*pull],
+        10:[lerp(-34,-108,pull)+18*reach,0,0], 11:[lerp(-34,-108,pull)+18*reach,0,0],
+        12:[14*pull,0,0], 13:[14*pull,0,0],
+      });
+    }),
+    mkAct("duvet_uncover", "Duvet Uncover", "daily", "upper", "Shift+V", "Fold bed duvet down / uncover", (t, ctx, out) => {
+      const u = clamp(t / 0.95, 0, 1);
+      const push = smoothstep(0.08, 0.68, u) * (1 - smoothstep(0.75, 1.0, u));
+      setTbl(out, null, {
+        2:[6*push,0,0], 3:[10*push,0,0],
+        8:[lerp(-54,-16,push),-24*(1-push)-10,16+18*push], 9:[lerp(-54,-16,push),24*(1-push)+10,-16-18*push],
+        10:[lerp(-104,-24,push),0,0], 11:[lerp(-104,-24,push),0,0],
+      });
+    }),
+    mkAct("brush_teeth", "Brush Teeth", "daily", "upper", "", "Rhythmic toothbrush grooming", (t, ctx, out) => {
+      const osc = Math.sin(t * 16.5);
+      setTbl(out, null, {
+        2:[2,4,0], 3:[6,4+osc*1.2,-4], 4:[4,2,0], 5:[7,0,0],
+        8:[-12,-14,8], 10:[-28,0,0],
+        9:[-72+osc*2.5,26+osc*3.5,-16], 11:[-122+osc*8.0,0,0], 13:[12+osc*10,0,-8],
+      });
+    }),
+    mkAct("wash_hands", "Wash Hands", "daily", "upper", "", "Bilateral palm rubbing hand wash", (t, ctx, out) => {
+      const rub = Math.sin(t * 11.0), c = Math.cos(t * 11.0);
+      setTbl(out, null, {
+        1:[6,0,0], 2:[10,0,0], 3:[16,0,0], 4:[12,0,0],
+        8:[-40+rub*4,-28+c*5,14], 9:[-40-rub*4,28-c*5,-14],
+        10:[-86+rub*6,28,0], 11:[-86-rub*6,-28,0], 12:[10+c*10,0,-8], 13:[10-c*10,0,8],
+      });
     }),
 
     // --- 7. PHYSIOLOGY & REFLEXES - LAYERABLE (9) ---
@@ -366,8 +431,22 @@
       const pf = Math.max(0, Math.sin(t * 5.2));
       setTbl(out, null, { 2:[6+pf*4,0,0], 3:[14+pf*8,0,0], 4:[10+pf*6,0,0], 8:[-22,-18,10], 10:[-56,0,0], 9:[-76,44,-14], 11:[-128,0,0] });
     }),
+    mkAct("self_reg_neck", "Neck Roll Calm", "physiology", "head", "", "Slow calming self-regulation neck roll", (t, ctx, out) => {
+      const ph = t * 1.45;
+      setTbl(out, null, { 2:[-2*Math.sin(ph),0,0], 3:[8+10*Math.sin(ph),14*Math.cos(ph),12*Math.sin(ph*0.5)], 4:[5+6*Math.sin(ph),10*Math.cos(ph),8*Math.sin(ph*0.5)] });
+    }),
 
-    // --- 8. DANCE, HAIR & CLINICAL EXPRESSIVE (7) ---
+    // --- 8. BATHROOM POSTURES (4) ---
+    mkStatic("bathroom_seated", "Toilet Seated", "bathroom", "full", "Ctrl+Shift+1", "Seated toilet voiding posture", [6,0,0],
+      { 1:[10,0,0], 2:[8,0,0], 3:[-4,0,0], 8:[-38,-22,10], 9:[-38,22,-10], 10:[-62,0,0], 11:[-62,0,0], 14:[-94,12,10], 15:[-94,-12,-10], 16:[94,0,0], 17:[94,0,0], 18:[2,0,0], 19:[2,0,0] }, 1.4, 1.0),
+    mkStatic("bathroom_hover", "Toilet Hover", "bathroom", "full", "Ctrl+Shift+2", "Semi-squat hover above toilet seat", [18,0,0],
+      { 1:[14,0,0], 2:[10,0,0], 3:[-14,0,0], 4:[-8,0,0], 8:[-46,-18,14], 9:[-46,18,-14], 10:[-58,0,0], 11:[-58,0,0], 14:[-84,18,18], 15:[-84,-18,-18], 16:[96,0,0], 17:[96,0,0], 18:[-16,0,0], 19:[-16,0,0] }, 1.5, 1.0),
+    mkStatic("urination_squat", "Bathroom Squat", "bathroom", "full", "Ctrl+8", "Anatomical deep squat voiding", [22,0,0],
+      { 1:[16,0,0], 2:[10,0,0], 3:[-14,0,0], 4:[-8,0,0], 8:[-44,-20,16], 9:[-44,20,-16], 10:[-56,0,0], 11:[-56,0,0], 14:[-104,24,26], 15:[-104,-24,-26], 16:[116,0,0], 17:[116,0,0], 18:[-22,0,0], 19:[-22,0,0] }, 1.4, 1.0),
+    mkStatic("urination_stand", "Standing Aimed", "bathroom", "full", "Ctrl+0", "Anatomical standing aimed voiding", [-5,0,0],
+      { 1:[6,0,0], 2:[5,0,0], 3:[12,0,0], 4:[10,0,0], 8:[-22,-32,8], 9:[-24,34,-8], 10:[-58,0,0], 11:[-62,0,0], 14:[-6,10,10], 15:[-6,-10,-10], 16:[8,0,0], 17:[8,0,0] }, 1.4, 0.9),
+
+    // --- 9. DANCE, HAIR & CLINICAL EXPRESSIVE (5) ---
     mkAct("sway_dance", "Sway Dance", "expressive", "full", "Shift+8/M", "Flowing hip & arm groove", (t, ctx, out) => {
       const ph = t * 3.2, s = Math.sin(ph), c = Math.cos(ph), b = Math.abs(s);
       out.rootOffset[0] = s * 0.052;
@@ -382,10 +461,6 @@
       const u = ((t * 0.35) % 1 + 1) % 1, dip = smoothstep(0.05, 0.34, u) * (1 - smoothstep(0.36, 0.6, u)), tos = smoothstep(0.36, 0.62, u) * (1 - smoothstep(0.76, 0.98, u));
       setTbl(out, null, { 1:[12*dip-8*tos,-10*dip+12*tos,8*dip-6*tos], 2:[16*dip-14*tos,-16*dip+20*tos,12*dip-10*tos], 3:[28*dip-30*tos,-24*dip+28*tos,16*dip-14*tos], 4:[18*dip-20*tos,-18*dip+22*tos,10*dip-8*tos], 6:[-4*tos,0,10*tos], 7:[-4*tos,0,-10*tos], 8:[-14-38*tos,-10,10+28*tos], 9:[-14-64*tos,12,-10-36*tos], 10:[-28-44*tos,0,0], 11:[-28-72*tos,0,0] });
     }),
-    mkStatic("urination_squat", "Urination Squat", "expressive", "full", "Ctrl+8", "Anatomical hover-squat voiding", [22,0,0],
-      { 1:[16,0,0], 2:[10,0,0], 3:[-14,0,0], 4:[-8,0,0], 8:[-44,-20,16], 9:[-44,20,-16], 10:[-56,0,0], 11:[-56,0,0], 14:[-104,24,26], 15:[-104,-24,-26], 16:[116,0,0], 17:[116,0,0], 18:[-22,0,0], 19:[-22,0,0] }, 1.4, 1.0),
-    mkStatic("urination_stand", "Urination Stand", "expressive", "full", "", "Anatomical standing voiding", [-5,0,0],
-      { 1:[6,0,0], 2:[5,0,0], 3:[12,0,0], 4:[10,0,0], 8:[-22,-32,8], 9:[-24,34,-8], 10:[-58,0,0], 11:[-62,0,0], 14:[-6,10,10], 15:[-6,-10,-10], 16:[8,0,0], 17:[8,0,0] }, 1.4, 0.9),
     mkAct("inspect_forearm_wound", "Inspect Forearm Wound", "expressive", "upper", "Ctrl+9", "Clinical self-exam of forearm", (t, ctx, out) => {
       const r = Math.sin(t * 1.6);
       setTbl(out, null, { 2:[6,4,0], 3:[22,10,-6], 4:[16,8,0], 8:[-62,-28,12], 10:[-108,48+r*22,0], 12:[-12,0,6], 9:[-56,36,-14], 11:[-102+r*6,0,0], 13:[14,0,0] });
@@ -399,19 +474,24 @@
   const ACTION_MAP = new Map(BS_HUMAN_ACTIONS.map(a => [a.id, a]));
   const PLAIN_DIGIT_MAP = { Digit1:"sit_chair", Digit2:"sit_cross_legged", Digit3:"kneel", Digit4:"deep_squat", Digit5:"lie_supine", Digit6:"lie_prone", Digit7:"lie_side", Digit8:"vertical_split", Digit9:"front_split", Digit0:"backbend_bridge" };
   const SHIFT_DIGIT_MAP = { Digit1:"overhead_stretch", Digit2:"forward_fold", Digit3:"pushups", Digit4:"lunge", Digit5:"yoga_tree", Digit6:"jumping_jacks", Digit7:"hip_sway", Digit8:"sway_dance", Digit9:"spin_pirouette", Digit0:"hair_flip_slow" };
-  const ALT_DIGIT_MAP   = { Digit1:"undress_garment", Digit2:"pickup_garment", Digit3:"put_on_garment", Digit4:"drop_garment", Digit5:"inspect_garment", Digit6:"adjust_garment", Digit7:"drink_cup", Digit8:"eat_bite", Digit9:"brush_hair" };
-  const CTRL_DIGIT_MAP  = { Digit1:"deep_breath", Digit2:"yawn_stretch", Digit3:"cough", Digit4:"sneeze", Digit5:"shiver_cold", Digit6:"laugh", Digit7:"swallow", Digit8:"urination_squat", Digit9:"inspect_forearm_wound" };
-  const LETTER_ACTION_MAP = { KeyB:"brush_hair", KeyF:"point_forward", KeyG:"drop_or_grab", KeyH:"wave_hello", KeyI:"hip_sway", KeyJ:"clap", KeyK:"shrug", KeyL:"cross_arms", KeyM:"sway_dance", KeyN:"shake_head_no", KeyO:"undress_garment", KeyR:"spin_pirouette", KeyT:"hair_flip_slow", KeyU:"pickup_or_drink", KeyV:"shiver_cold", KeyX:"cough", KeyY:"nod_yes", KeyZ:"sneeze" };
+  const ALT_DIGIT_MAP   = { Digit1:"undress_garment", Digit2:"pickup_garment", Digit3:"put_on_garment", Digit4:"drop_garment", Digit5:"inspect_garment", Digit6:"adjust_garment", Digit7:"drink_cup", Digit8:"eat_bite", Digit9:"brush_hair", Digit0:"cycle_outfit" };
+  const CTRL_DIGIT_MAP  = { Digit1:"deep_breath", Digit2:"yawn_stretch", Digit3:"cough", Digit4:"sneeze", Digit5:"shiver_cold", Digit6:"laugh", Digit7:"swallow", Digit8:"urination_squat", Digit9:"inspect_forearm_wound", Digit0:"urination_stand" };
+  const CTRL_SHIFT_DIGIT_MAP = { Digit1:"bathroom_seated", Digit2:"bathroom_hover", Digit3:"pullup_bar", Digit4:"balance_ball", Digit5:"deep_squat", Digit6:"vertical_split" };
+  const LETTER_ACTION_MAP = { KeyB:"brush_hair", KeyF:"point_forward", KeyI:"hip_sway", KeyJ:"clap", KeyK:"shrug", KeyL:"cross_arms", KeyM:"sway_dance", KeyN:"shake_head_no", KeyO:"undress_garment", KeyR:"spin_pirouette", KeyT:"hair_flip_slow", KeyU:"pickup_or_drink", KeyV:"shiver_cold", KeyX:"cough", KeyY:"nod_yes", KeyZ:"sneeze" };
+  const SHIFT_LETTER_ACTION_MAP = { KeyO:"put_on_garment", KeyU:"toggle_underwear", KeyC:"toggle_duvet", KeyV:"duvet_uncover", KeyH:"wave_hello", KeyG:"reach_grab" };
 
   const APT_ACTION_TO_BASE = {
-    toilet_seated:    "sit_chair",
-    urinating:        "sit_chair",
-    defecating:       "sit_chair",
-    bidet_wash:       "sit_chair",
+    toilet_seated:    "bathroom_seated",
+    toilet_hover:     "bathroom_hover",
+    toilet_squat:     "urination_squat",
+    toilet_stand:     "urination_stand",
+    urinating:        "bathroom_seated",
+    defecating:       "bathroom_seated",
+    bidet_wash:       "bathroom_seated",
     sleeping:         "lie_supine",
-    yoga_split:       "front_split",
-    pullups:          "overhead_stretch",
-    gym_ball_stretch: "sit_chair",
+    yoga_split:       "vertical_split",
+    pullups:          "pullup_bar",
+    gym_ball_stretch: "balance_ball",
     ballet_barre:     "idle_breathe",
     sitting_sofa:     "sit_chair",
     sitting_desk:     "sit_chair",
@@ -433,7 +513,8 @@
   const catalog = {
     NUM_JOINTS, DEG2RAD, UPPER_MASK, HEAD_MASK,
     BS_ACTION_CATEGORIES, BS_HUMAN_ACTIONS, ACTION_MAP,
-    PLAIN_DIGIT_MAP, SHIFT_DIGIT_MAP, ALT_DIGIT_MAP, CTRL_DIGIT_MAP, LETTER_ACTION_MAP, APT_ACTION_TO_BASE,
+    PLAIN_DIGIT_MAP, SHIFT_DIGIT_MAP, ALT_DIGIT_MAP, CTRL_DIGIT_MAP, CTRL_SHIFT_DIGIT_MAP,
+    LETTER_ACTION_MAP, SHIFT_LETTER_ACTION_MAP, APT_ACTION_TO_BASE,
     clamp, lerp, finiteOr, smoothstep, wrapAngleRad, wrapAngleDeg, shortestAngleDeg,
     makeEmptyPose, clearPose, dampSpringStep, evalActionPose,
   };

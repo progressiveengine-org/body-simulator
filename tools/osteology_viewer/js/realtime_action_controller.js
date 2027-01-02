@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Real-Time 60 FPS WASD Character Controller, 66-Action Dual-Layer Runtime,
-// Full Keyboard+Modifier Chords, Mouse Gaze/Pick, & Live World-Space WebGL2 Garment Physics
+// Real-Time 60 FPS WASD Character Controller, 77-Action 4-Layer Multitask Runtime,
+// Full Keyboard+Modifier Chords, Mouse Gaze/Pick, & Live World-Space WebGL2 Garment/Duvet Physics
 (function () {
   "use strict";
 
@@ -12,7 +12,8 @@
   const {
     NUM_JOINTS, DEG2RAD, UPPER_MASK, HEAD_MASK,
     BS_ACTION_CATEGORIES, BS_HUMAN_ACTIONS, ACTION_MAP,
-    PLAIN_DIGIT_MAP, SHIFT_DIGIT_MAP, ALT_DIGIT_MAP, CTRL_DIGIT_MAP, LETTER_ACTION_MAP, APT_ACTION_TO_BASE,
+    PLAIN_DIGIT_MAP, SHIFT_DIGIT_MAP, ALT_DIGIT_MAP, CTRL_DIGIT_MAP,
+    CTRL_SHIFT_DIGIT_MAP = {}, LETTER_ACTION_MAP, SHIFT_LETTER_ACTION_MAP = {}, APT_ACTION_TO_BASE,
     clamp, lerp, finiteOr, smoothstep, wrapAngleRad, wrapAngleDeg, shortestAngleDeg,
     makeEmptyPose, clearPose, dampSpringStep, evalActionPose,
   } = CAT;
@@ -153,7 +154,7 @@
     const curEuler = Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]);
     const velEuler = Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]);
     const curRootRot = [0, 0, 0], velRootRot = [0, 0, 0], curRootOff = [0, 0, 0], velRootOff = [0, 0, 0];
-    const basePose = makeEmptyPose(), upperPose = makeEmptyPose(), targetPose = makeEmptyPose(), idlePose = makeEmptyPose();
+    const basePose = makeEmptyPose(), upperPose = makeEmptyPose(), headPose = makeEmptyPose(), targetPose = makeEmptyPose(), idlePose = makeEmptyPose();
     const lastAtlasIdle = Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]);
     const lastAtlasRoot = [0, 0, 0];
 
@@ -165,9 +166,11 @@
       velFwd: 0, velStrafe: 0, speedMps: 0, yawRateDeg: 0, navTarget: null,
       crouchToggled: false, crouchHeld: false, inAir: false, isHighLeap: false, jumpVelY: 0, jumpAirY: 0, landPulse: 0,
       gazeEnabled: true, gazeTargetYaw: 0, gazeTargetPitch: 0, gazeYaw: 0, gazePitch: 0,
+      outfitId: "white_swimsuit", duvetCovered: false, duvetProgress: 0,
       garment: { enabled: true, state: "worn", progress: 0, worldX: 0, worldY: 0, worldZ: 0, worldYawDeg: 0, dropVelY: 0, dropAirY: 0, swayX: 0, swayZ: 0, lastHandWorld: null, afterPickup: null },
-      baseActionId: "idle_breathe", manualBaseId: "idle_breathe", upperActionId: null, upperWeight: 0,
-      actionTime: 0, upperTime: 0, locoPhaseTime: 0, blendTimeSec: 0.14,
+      baseActionId: "idle_breathe", manualBaseId: "idle_breathe",
+      upperActionId: null, upperWeight: 0, headActionId: null, headWeight: 0,
+      actionTime: 0, upperTime: 0, headTime: 0, locoPhaseTime: 0, blendTimeSec: 0.14,
       keys: new Set(), curEuler, curRootRot, curRootOff, curAirY: 0,
       aptPoseLabel: null, _hasLastApt: false, _lastAptX: 0, _lastAptZ: 0,
       selectedCategory: "all", searchQuery: "", camPresetIdx: 0,
@@ -224,6 +227,59 @@
         rt.manualBaseId = rt.crouchToggled ? "crouch_sneak" : (rt.manualBaseId === "crouch_sneak" ? "idle_breathe" : rt.manualBaseId);
       },
       clearUpper() { rt.upperActionId = null; },
+      clearHead() { rt.headActionId = null; },
+      applyOutfit(outfitId) {
+        const nextId = outfitId || "white_swimsuit";
+        const studio = (typeof window !== "undefined" && window.AppearanceStudio) ? window.AppearanceStudio : null;
+        if (studio && typeof studio.setOutfit === "function") {
+          studio.setOutfit(nextId);
+        }
+        rt.outfitId = nextId;
+        const isBare = (nextId === "nude");
+        rt.garment.enabled = !isBare;
+        rt.garment.state = isBare ? "on_floor" : "worn";
+        rt.garment.progress = isBare ? 1 : 0;
+        if (typeof state !== "undefined") {
+          state.showClothing = !isBare;
+          const cBtn = typeof document !== "undefined" ? document.getElementById("btn-clothing") : null;
+          if (cBtn) cBtn.classList.toggle("active", state.showClothing);
+          if (typeof window !== "undefined" && typeof window.bsSyncQuickLayerPill === "function") window.bsSyncQuickLayerPill();
+        }
+        return rt.outfitId;
+      },
+      toggleUnderwear() {
+        const cur = (typeof state !== "undefined" && state.appearanceControls && state.appearanceControls.outfitId)
+          ? state.appearanceControls.outfitId : rt.outfitId;
+        const next = (cur === "white_underwear") ? "white_swimsuit" : "white_underwear";
+        rt.applyOutfit(next);
+        rt.upperActionId = "toggle_underwear"; rt.upperTime = 0;
+        return next;
+      },
+      cycleOutfit() {
+        const studio = (typeof window !== "undefined" && window.AppearanceStudio && typeof window.AppearanceStudio.getOutfits === "function")
+          ? window.AppearanceStudio : null;
+        const censored = Boolean(typeof state !== "undefined" && state.appearanceControls && state.appearanceControls.editionMode === "CENSORED");
+        const presets = studio
+          ? studio.getOutfits().filter(o => !censored || !o.adultOnly).map(o => o.id)
+          : (censored ? ["white_swimsuit", "white_underwear", "sonnenfest_denim"] : ["white_swimsuit", "white_underwear", "sonnenfest_denim", "white_panties", "nude"]);
+        const cur = (typeof state !== "undefined" && state.appearanceControls && state.appearanceControls.outfitId)
+          ? state.appearanceControls.outfitId : rt.outfitId;
+        const idx = presets.indexOf(cur);
+        const next = presets[(idx + 1 + presets.length) % presets.length] || "white_swimsuit";
+        rt.applyOutfit(next);
+        rt.upperActionId = "cycle_outfit"; rt.upperTime = 0;
+        return next;
+      },
+      setDuvetCovered(on) {
+        const next = Boolean(on);
+        rt.duvetCovered = next;
+        rt.upperActionId = next ? "duvet_cover" : "duvet_uncover";
+        rt.upperTime = 0;
+        const aptW = getAptWorld();
+        if (aptW && aptW.isEnabled() && typeof aptW.setDuvetCovered === "function") aptW.setDuvetCovered(next);
+        return rt.duvetCovered;
+      },
+      toggleDuvetCover() { return rt.setDuvetCovered(!rt.duvetCovered); },
       toggleLivingIdle(force) {
         rt.livingIdleEnabled = (typeof force === "boolean") ? force : !rt.livingIdleEnabled;
         if (rt.livingIdleEnabled) { rt.livingIdleAtlasArmed = true; rt.livingIdleWeight = Math.max(rt.livingIdleWeight, 0.35); }
@@ -281,7 +337,9 @@
       returnToIdle() {
         const aptW = getAptWorld();
         if (aptW && aptW.isEnabled() && typeof aptW.standUp === "function") aptW.standUp();
-        rt.crouchToggled = false; rt.navTarget = null; rt.manualBaseId = rt.baseActionId = "idle_breathe"; rt.upperActionId = null; rt.actionTime = 0;
+        rt.crouchToggled = false; rt.navTarget = null; rt.manualBaseId = rt.baseActionId = "idle_breathe";
+        rt.upperActionId = null; rt.headActionId = null; rt.actionTime = 0;
+        rt.duvetCovered = false;
         rt.aptPoseLabel = null;
         const g = rt.garment;
         if (g.state === "undressing") { g.state = "on_floor"; g.progress = 1; }
@@ -389,6 +447,11 @@
         if (actionId === "pickup_garment") return rt.startPickup(null);
         if (actionId === "put_on_garment") return rt.startPutOn();
         if (actionId === "drop_garment") return rt.startDropGarment();
+        if (actionId === "toggle_underwear") { rt.toggleUnderwear(); return true; }
+        if (actionId === "cycle_outfit") { rt.cycleOutfit(); return true; }
+        if (actionId === "duvet_cover") { rt.setDuvetCovered(true); return true; }
+        if (actionId === "duvet_uncover") { rt.setDuvetCovered(false); return true; }
+        if (actionId === "toggle_duvet") { rt.toggleDuvetCover(); return true; }
         if (actionId === "inspect_garment") {
           if (rt.garment.state === "on_floor") return rt.startPickup("inspect");
           rt.upperActionId = (rt.upperActionId === "inspect_garment") ? null : "inspect_garment"; rt.upperTime = 0; return true;
@@ -399,18 +462,27 @@
         if (act.id === "jump_land") { rt.triggerJump(false); return true; }
         if (act.id === "high_leap") { rt.triggerJump(true); return true; }
         if (act.id === "crouch_sneak") { rt.toggleCrouch(); return true; }
-        if (act.layer === "upper" || act.layer === "head") {
+        if (act.layer === "head") {
+          rt.headActionId = (rt.headActionId === act.id) ? null : act.id; rt.headTime = 0; return true;
+        }
+        if (act.layer === "upper") {
           rt.upperActionId = (rt.upperActionId === act.id) ? null : act.id; rt.upperTime = 0; return true;
         }
         rt.navTarget = null; rt.crouchToggled = false; rt.manualBaseId = rt.baseActionId = act.id; rt.actionTime = 0;
-        if (act.category === "athletics" || act.category === "postures" || act.id === "spin_pirouette") rt.upperActionId = null;
+        if (act.category === "athletics" || act.category === "postures" || act.category === "bathroom" || act.id === "spin_pirouette") {
+          rt.upperActionId = null;
+        }
         return true;
       },
       step(rawDt, extState) {
         if (!rt.active) return;
         const dt = clamp(finiteOr(rawDt, 1 / 60), 0.0005, 0.05);
         const effDt = rt.paused ? 0 : dt * clamp(rt.speedMult, 0.25, 2.0);
-        rt.actionTime += effDt; rt.upperTime += effDt;
+        rt.actionTime += effDt; rt.upperTime += effDt; rt.headTime += effDt;
+        if (!rt.paused) {
+          rt.duvetProgress = lerp(rt.duvetProgress, rt.duvetCovered ? 1.0 : 0.0, 1 - Math.exp(-dt * 4.5));
+          if (rt.duvetProgress < 0.002 && !rt.duvetCovered) rt.duvetProgress = 0;
+        }
 
         // 1. Garment timeline & floor drop gravity
         const g = rt.garment;
@@ -578,7 +650,7 @@
         clearPose(basePose);
         const baseAct = ACTION_MAP.get(activeBase) || ACTION_MAP.get("idle_breathe");
         const isLoco = (activeBase === "walk" || activeBase === "run_sprint" || activeBase === "sidestep_strafe" || activeBase === "catwalk_tiptoe");
-        const idlePoiseEligible = (activeBase === "idle_breathe" && rt.livingIdleEnabled && !busyG && !aptPoseActive && rt.upperWeight <= 0.004 && rt.speedMps <= 0.08 && !manualKeys);
+        const idlePoiseEligible = (activeBase === "idle_breathe" && rt.livingIdleEnabled && !busyG && !aptPoseActive && rt.upperWeight <= 0.004 && rt.headWeight <= 0.004 && rt.speedMps <= 0.08 && !manualKeys);
         rt.livingIdleWeight = lerp(rt.livingIdleWeight, idlePoiseEligible ? 1.0 : 0.0, 1 - Math.exp(-dt * 6.5));
         if (rt.livingIdleWeight < 0.002) rt.livingIdleWeight = 0;
         const evalCtx = {
@@ -612,7 +684,12 @@
           basePose.spinYawRate = 0;
         }
         if (!rt.paused && basePose.spinYawRate !== 0) rt.worldYawDeg = wrapAngleDeg(rt.worldYawDeg + basePose.spinYawRate * effDt);
-        if (rt.upperActionId === "drop_garment" && rt.upperTime > 0.95) rt.upperActionId = null;
+        if ((rt.upperActionId === "drop_garment" && rt.upperTime > 0.95) ||
+            (rt.upperActionId === "duvet_cover" && rt.upperTime > 1.15) ||
+            (rt.upperActionId === "duvet_uncover" && rt.upperTime > 1.00) ||
+            ((rt.upperActionId === "toggle_underwear" || rt.upperActionId === "cycle_outfit") && rt.upperTime > 0.85)) {
+          rt.upperActionId = null;
+        }
 
         const aptUpperId = (!rt.upperActionId && aptEnabled && !aptPoseActive && aptPhys)
           ? (aptPhys.activeAction === "eating" ? "eat_bite" : (aptPhys.activeAction === "refill_water" ? "reach_grab" : null))
@@ -621,6 +698,10 @@
         const wantUp = (effUpperId && ACTION_MAP.has(effUpperId)) ? 1 : 0;
         rt.upperWeight = lerp(rt.upperWeight, wantUp, 1 - Math.exp(-dt / 0.09));
         if (rt.upperWeight < 0.004 && wantUp === 0) rt.upperWeight = 0;
+
+        const wantHd = (rt.headActionId && ACTION_MAP.has(rt.headActionId)) ? 1 : 0;
+        rt.headWeight = lerp(rt.headWeight, wantHd, 1 - Math.exp(-dt / 0.08));
+        if (rt.headWeight < 0.004 && wantHd === 0) rt.headWeight = 0;
 
         for (let k = 0; k < 3; ++k) { targetPose.rootRot[k] = basePose.rootRot[k]; targetPose.rootOffset[k] = basePose.rootOffset[k]; }
         targetPose.airY = Math.max(0, finiteOr(basePose.airY, 0));
@@ -647,11 +728,25 @@
             }
           }
         }
+        // Independent Head/Gaze multitasking layer (allows walking + waving/drinking + nodding simultaneously!)
+        if (rt.headWeight > 0.004 && rt.headActionId) {
+          const hAct = ACTION_MAP.get(rt.headActionId);
+          if (hAct) {
+            clearPose(headPose); hAct.evalPose(rt.headTime, evalCtx, headPose);
+            for (let i = 0; i < NUM_JOINTS; ++i) {
+              const w = HEAD_MASK[i] * rt.headWeight;
+              if (w <= 0.0001) continue;
+              targetPose.j[i][0] = lerp(targetPose.j[i][0], headPose.j[i][0], w);
+              targetPose.j[i][1] = lerp(targetPose.j[i][1], headPose.j[i][1], w);
+              targetPose.j[i][2] = lerp(targetPose.j[i][2], headPose.j[i][2], w);
+            }
+          }
+        }
 
         const gStep = 1 - Math.exp(-dt * 8);
         rt.gazeYaw = lerp(rt.gazeYaw, rt.gazeEnabled ? rt.gazeTargetYaw : 0, gStep);
         rt.gazePitch = lerp(rt.gazePitch, rt.gazeEnabled ? rt.gazeTargetPitch : 0, gStep);
-        const headBusy = (effUpperId === "nod_yes" || effUpperId === "shake_head_no" || effUpperId === "hair_flip_slow" || activeBase === "vertical_split" || activeBase === "lie_prone" || activeBase === "backbend_bridge" || (aptPhys && aptPhys.seatedObject === "bed"));
+        const headBusy = (rt.headWeight > 0.25 || effUpperId === "nod_yes" || effUpperId === "shake_head_no" || effUpperId === "hair_flip_slow" || activeBase === "vertical_split" || activeBase === "lie_prone" || activeBase === "backbend_bridge" || (aptPhys && aptPhys.seatedObject === "bed"));
         if (!headBusy && (Math.abs(rt.gazeYaw) > 0.1 || Math.abs(rt.gazePitch) > 0.1)) {
           targetPose.j[3][1] = clamp(targetPose.j[3][1] + rt.gazeYaw * 0.55, -42, 42);
           targetPose.j[4][1] = clamp(targetPose.j[4][1] + rt.gazeYaw * 0.45, -38, 38);
@@ -710,7 +805,20 @@
       getTransform() { return { active: rt.active, x: rt.worldX, y: 0, z: rt.worldZ, yawDeg: rt.worldYawDeg }; },
       getStatusSummary() {
         const b = ACTION_MAP.get(rt.baseActionId), u = rt.upperActionId ? ACTION_MAP.get(rt.upperActionId) : null;
-        return { active: rt.active, paused: rt.paused, speedMps: rt.speedMps, baseId: rt.baseActionId, baseName: b ? b.name : "Idle Breathe", aptActionLabel: rt.aptPoseLabel, upperId: rt.upperActionId, upperName: u ? u.name : null, followCam: rt.followCam, crouching: rt.crouchToggled || rt.crouchHeld, garmentState: rt.garment.enabled ? rt.garment.state : "hidden", x: rt.worldX, z: rt.worldZ, yawDeg: rt.worldYawDeg };
+        const hd = rt.headActionId ? ACTION_MAP.get(rt.headActionId) : null;
+        const handLocked = Boolean(typeof window !== "undefined" && window.bsHandFingerController &&
+          typeof window.bsHandFingerController.isPoseLocked === "function" && window.bsHandFingerController.isPoseLocked());
+        return {
+          active: rt.active, paused: rt.paused, speedMps: rt.speedMps,
+          baseId: rt.baseActionId, baseName: b ? b.name : "Idle Breathe", aptActionLabel: rt.aptPoseLabel,
+          upperId: rt.upperActionId, upperName: u ? u.name : null,
+          headId: rt.headActionId, headName: hd ? hd.name : null,
+          handPoseLocked: handLocked, outfitId: rt.outfitId,
+          duvetCovered: rt.duvetCovered, duvetProgress: rt.duvetProgress,
+          followCam: rt.followCam, crouching: rt.crouchToggled || rt.crouchHeld,
+          garmentState: rt.garment.enabled ? rt.garment.state : "hidden",
+          x: rt.worldX, z: rt.worldZ, yawDeg: rt.worldYawDeg,
+        };
       },
     };
     return rt;
@@ -773,6 +881,27 @@
         }
       }
       triGrid(idx, 0, rows, segs, true);
+    } else if (mode === "duvet") {
+      // Soft plush quilted bed duvet draping smoothly over lying torso/legs as cover01 ramps 0..1
+      const rows = 14, cols = 18, cov = clamp(peel01, 0.05, 1.0);
+      const zMin = -0.82, zMax = lerp(-0.22, 0.44, cov), halfW = 0.46;
+      for (let r = 0; r <= rows; ++r) {
+        const v = r / rows, z = lerp(zMin, zMax, v);
+        const bodyBump = 0.145 * Math.sin(clamp((v * 0.85 + 0.12), 0, 1) * Math.PI);
+        for (let c = 0; c <= cols; ++c) {
+          const u = c / cols, x = lerp(-halfW, halfW, u), ux = (u - 0.5) * 2.0;
+          const arch = Math.max(0.0, 1.0 - ux * ux * 0.92);
+          const quilt = 0.007 * Math.sin(u * Math.PI * 8) * Math.sin(v * Math.PI * 10);
+          const y = 0.04 + (0.09 + bodyBump) * Math.pow(arch, 0.65) + quilt;
+          const nx = ux * 0.58, ny = 0.82, nl = Math.hypot(nx, ny, 0.08) || 1;
+          pos.push(x, y, z); norm.push(nx / nl, ny / nl, 0.08 / nl); mat.push(MAT_SUIT); ao.push(0.82 + 0.16 * arch); jid.push(0);
+        }
+      }
+      const stride = cols + 1;
+      for (let r = 0; r < rows; ++r) for (let c = 0; c < cols; ++c) {
+        const i0 = r * stride + c, i1 = i0 + 1, i2 = i0 + stride, i3 = i2 + 1;
+        idx.push(i0, i2, i1, i1, i2, i3);
+      }
     } else {
       // Soft gathered matte-white cloth ring sliding down hips/thighs during undressing/putting_on (zero floating straps)
       const rows = 12, segs = 24, peel = clamp(peel01, 0, 1);
@@ -820,10 +949,18 @@
   }
 
   function drawRealtimeGarment(gl, actLoc, inst, m, scaleS, floorY, isShadowPass) {
+    if (!runtime.active || !m || m.key !== "FullSkeleton206" || !actLoc || !actLoc.uModel) return;
     const g = runtime.garment;
     const clothOn = (typeof state === "undefined" || state.showClothing !== false);
-    // Never draw a procedural placeholder over the body when worn: native Clothing_BaseLayer renders directly!
-    if (!runtime.active || !g.enabled || !clothOn || g.state === "worn" || !m || m.key !== "FullSkeleton206" || !actLoc || !actLoc.uModel) return;
+    const aptW = getAptWorld(), posSc = (aptW && aptW.isEnabled()) ? 1.0 : scaleS;
+    const aptPhys = (aptW && aptW.isEnabled() && typeof aptW.getPhysiologyState === "function") ? aptW.getPhysiologyState() : null;
+    const isLying = (runtime.baseActionId === "lie_supine" || runtime.baseActionId === "lie_prone" ||
+      runtime.baseActionId === "lie_side" || runtime.baseActionId === "lounging_recline" ||
+      (aptPhys && aptPhys.seatedObject === "bed"));
+    const drawDuvet = (runtime.duvetProgress > 0.01 && isLying);
+    const drawSuit = (g.enabled && clothOn && g.state !== "worn");
+    if (!drawDuvet && !drawSuit) return;
+
     const prevCull = gl.isEnabled(gl.CULL_FACE);
     gl.disable(gl.CULL_FACE);
     const drawWith = (mdl, useRig) => {
@@ -832,23 +969,29 @@
       gl.bindVertexArray(garmentGpu.vao);
       gl.drawElements(gl.TRIANGLES, garmentGpu.numIndices, gl.UNSIGNED_INT, 0);
     };
-    const aptW = getAptWorld(), posSc = (aptW && aptW.isEnabled()) ? 1.0 : scaleS;
-    if (g.state === "undressing" || g.state === "putting_on") {
-      buildGarmentGeometry(gl, "peel", g.state === "undressing" ? g.progress : 1 - g.progress, inst.sxMorph || 0);
-      drawWith(inst.model, 0);
-    } else if (g.state === "on_floor" || (g.state === "picking_up" && g.progress < 0.55)) {
-      buildGarmentGeometry(gl, "floor", 1, 0);
-      const lift = g.state === "picking_up" ? smoothstep(0.35, 0.55, g.progress) * 0.14 : g.dropAirY;
-      drawWith(makeWorldXform(scaleS, g.worldYawDeg, g.worldX * posSc, floorY + lift * scaleS, g.worldZ * posSc, 0, 0), 0);
-    } else if (g.state === "held" || (g.state === "picking_up" && g.progress >= 0.55)) {
-      buildGarmentGeometry(gl, "held", 1, 0);
-      let pW = [runtime.worldX * posSc, floorY + 0.92 * scaleS, runtime.worldZ * posSc];
-      if (inst.rigData && inst.rigData.mats && inst.rigData.mats[13] && m.rig && m.rig[13] && typeof transformPt === "function") {
-        const j13 = m.rig[13], sxm = inst.sxMorph || 0;
-        pW = transformPt(inst.model, transformPt(inst.rigData.mats[13], [lerp(j13.pf[0], j13.pm[0], sxm), lerp(j13.pf[1], j13.pm[1], sxm) - 0.082, lerp(j13.pf[2], j13.pm[2], sxm) + 0.015]));
+    if (drawSuit) {
+      if (g.state === "undressing" || g.state === "putting_on") {
+        buildGarmentGeometry(gl, "peel", g.state === "undressing" ? g.progress : 1 - g.progress, inst.sxMorph || 0);
+        drawWith(inst.model, 0);
+      } else if (g.state === "on_floor" || (g.state === "picking_up" && g.progress < 0.55)) {
+        buildGarmentGeometry(gl, "floor", 1, 0);
+        const lift = g.state === "picking_up" ? smoothstep(0.35, 0.55, g.progress) * 0.14 : g.dropAirY;
+        drawWith(makeWorldXform(scaleS, g.worldYawDeg, g.worldX * posSc, floorY + lift * scaleS, g.worldZ * posSc, 0, 0), 0);
+      } else if (g.state === "held" || (g.state === "picking_up" && g.progress >= 0.55)) {
+        buildGarmentGeometry(gl, "held", 1, 0);
+        let pW = [runtime.worldX * posSc, floorY + 0.92 * scaleS, runtime.worldZ * posSc];
+        if (inst.rigData && inst.rigData.mats && inst.rigData.mats[13] && m.rig && m.rig[13] && typeof transformPt === "function") {
+          const j13 = m.rig[13], sxm = inst.sxMorph || 0;
+          pW = transformPt(inst.model, transformPt(inst.rigData.mats[13], [lerp(j13.pf[0], j13.pm[0], sxm), lerp(j13.pf[1], j13.pm[1], sxm) - 0.082, lerp(j13.pf[2], j13.pm[2], sxm) + 0.015]));
+        }
+        g.lastHandWorld = pW;
+        drawWith(makeWorldXform(scaleS, runtime.worldYawDeg, pW[0], pW[1], pW[2], g.swayZ, g.swayX), 0);
       }
-      g.lastHandWorld = pW;
-      drawWith(makeWorldXform(scaleS, runtime.worldYawDeg, pW[0], pW[1], pW[2], g.swayZ, g.swayX), 0);
+    }
+    if (drawDuvet) {
+      buildGarmentGeometry(gl, "duvet", runtime.duvetProgress, inst.sxMorph || 0);
+      const bedY = floorY + runtime.curAirY * scaleS;
+      drawWith(makeWorldXform(scaleS, runtime.worldYawDeg, runtime.worldX * posSc, bedY, runtime.worldZ * posSc, 0, 0), 0);
     }
     gl.uniformMatrix4fv(actLoc.uModel, false, inst.model);
     if (actLoc.uUseRig) gl.uniform1i(actLoc.uUseRig, m.rigged ? 1 : 0);
@@ -948,7 +1091,7 @@
     if (typeof document === "undefined") return;
     const bW = document.getElementById("btn-wasd-mode"), bH = document.getElementById("btn-actions-hud");
     if (bW) { bW.classList.toggle("active", runtime.active); bW.textContent = runtime.active ? "WASD ON [P]" : "WASD Play [P]"; }
-    if (bH) bH.classList.toggle("active", runtime.hudOpen);
+    if (bH) { bH.classList.toggle("active", runtime.hudOpen); bH.textContent = "Actions (" + BS_HUMAN_ACTIONS.length + ")"; }
   }
   function updatePillDom(force) {
     if (!hudEls) return;
@@ -961,15 +1104,26 @@
     hudEls.dot.classList.toggle("paused", st.paused);
     hudEls.spd.textContent = st.speedMps.toFixed(1) + " m/s";
     hudEls.base.textContent = st.baseName + (st.crouching && st.baseId !== "crouch_sneak" ? " (Crouch)" : "");
-    hudEls.garm.textContent = st.garmentState.toUpperCase();
+    hudEls.garm.textContent = st.garmentState.toUpperCase() + (st.duvetCovered ? " + DUVET" : "");
     hudEls.upperWrap.style.display = st.upperName ? "inline" : "none";
     if (st.upperName) hudEls.upper.textContent = st.upperName;
+    if (hudEls.headWrap && hudEls.head) {
+      hudEls.headWrap.style.display = st.headName ? "inline" : "none";
+      if (st.headName) hudEls.head.textContent = st.headName;
+    }
     hudEls.camBtn.textContent = st.followCam ? "Follow [Tab]" : "Orbit [Tab]";
     hudEls.camBtn.classList.toggle("on", st.followCam);
     const poiseBtn = document.getElementById("rt-poise-btn");
     if (poiseBtn) {
       poiseBtn.classList.toggle("on", Boolean(runtime.livingIdleEnabled));
       poiseBtn.textContent = runtime.livingIdleEnabled ? "Poise ON [`]" : "Poise OFF [`]";
+    }
+    const handsBtn = document.getElementById("rt-hands-btn");
+    if (handsBtn && typeof window !== "undefined" && window.bsHandFingerController) {
+      const hAct = window.bsHandFingerController.isActive();
+      const hLock = typeof window.bsHandFingerController.isPoseLocked === "function" && window.bsHandFingerController.isPoseLocked();
+      handsBtn.classList.toggle("on", hAct || hLock);
+      handsBtn.textContent = hAct ? (hLock ? "Hands LOCK [G]" : "Hands ON [G]") : (hLock ? "Grip LOCK [Shift+F]" : "Hands [G]");
     }
     if (hudEls.playBtn) { hudEls.playBtn.textContent = st.paused ? "Play" : "Pause"; hudEls.playBtn.classList.toggle("on", !st.paused); }
     const spV = document.getElementById("rt-speed-val"), spS = document.getElementById("rt-speed-sl");
@@ -983,7 +1137,8 @@
       if (cat !== "all" && a.category !== cat) continue;
       if (q && !(a.name + " " + a.id + " " + a.sub + " " + a.hotkey).toLowerCase().includes(q)) continue;
       const isL = (a.layer === "upper" || a.layer === "head");
-      html.push('<button class="rt-act' + (runtime.active && runtime.baseActionId === a.id ? " base-on" : "") + (runtime.active && runtime.upperActionId === a.id ? " upper-on" : "") + '" data-act="' + a.id + '" title="' + a.sub + '"><span class="rt-act-l"><i class="rt-ldot' + (isL ? " up" : "") + '"></i><span>' + a.name + "</span></span>" + (a.hotkey ? '<span class="rt-hk">' + a.hotkey + "</span>" : "") + "</button>");
+      const isUpOn = runtime.active && (runtime.upperActionId === a.id || runtime.headActionId === a.id);
+      html.push('<button class="rt-act' + (runtime.active && runtime.baseActionId === a.id ? " base-on" : "") + (isUpOn ? " upper-on" : "") + '" data-act="' + a.id + '" title="' + a.sub + '"><span class="rt-act-l"><i class="rt-ldot' + (isL ? " up" : "") + '"></i><span>' + a.name + "</span></span>" + (a.hotkey ? '<span class="rt-hk">' + a.hotkey + "</span>" : "") + "</button>");
     }
     hudEls.grid.innerHTML = html.length ? html.join("") : '<div style="grid-column:1/-1;padding:10px;text-align:center;color:#8ea0bc">No matches.</div>';
   }
@@ -992,20 +1147,19 @@
     hudEls.grid.querySelectorAll("button[data-act]").forEach(b => {
       const id = b.getAttribute("data-act");
       b.classList.toggle("base-on", runtime.active && runtime.baseActionId === id);
-      b.classList.toggle("upper-on", runtime.active && runtime.upperActionId === id);
+      b.classList.toggle("upper-on", runtime.active && (runtime.upperActionId === id || runtime.headActionId === id));
     });
   }
 
   function buildCheatsheetHtml() {
     const sec = (t, rows) => '<div class="rt-cheat-sec"><h4>' + t + "</h4>" + rows.map(r => '<div class="rt-cheat-row"><span>' + r[0] + "</span><b>" + r[1] + "</b></div>").join("") + "</div>";
-    return '<div style="display:flex;justify-content:space-between;align-items:center"><div><strong style="font-size:13px;color:#bfe4ff">Real-Time Character Controller Keybind Cheatsheet</strong><div style="font-size:10px;color:#8ea0bc">Press [/] or [Esc] to close | Toggle Play Mode with [P]</div></div><button class="rt-pbtn exit" id="rt-close-cheat">Close [/]</button></div><div class="rt-cheat-grid">' +
-      sec("Movement & Mouse", [["Walk / Turn","W A S D"],["Sprint / Jog","Shift + WASD"],["Crouch Sneak","Ctrl+WASD / C"],["Catwalk Tiptoe","Alt + WASD"],["Jump / High Leap","Space / Shift+Spc"],["Strafe / Interact","Q / E"],["Head Gaze + Orbit","Mouse / R-Drag"],["Pick Floor Garment","L-Click Garment"],["Walk To Floor Point","Shift + L-Click"]]) +
-      sec("Postures (1..0)", [["Sit / Cross-Leg","1 / 2"],["Kneel / Squat","3 / 4"],["Supine / Prone","5 / 6"],["Lie Side","7"],["Vertical / Front Split","8 / 9"],["Backbend Bridge","0"]]) +
-      sec("Athletics & Dance (Shift+1..0)", [["Overhead / Fold","Shift+1 / 2"],["Pushups / Lunge","Shift+3 / 4"],["Yoga Tree / Jacks","Shift+5 / 6"],["Hip Sway / Dance","Shift+7 / 8 (M)"],["Pirouette / Hair Flip","Shift+9 (R) / 0 (T)"]]) +
-      sec("World-Space Garment (Alt+1..9)", [["Undress -> Floor","Alt+1 / O"],["Pick Up -> Hand","Alt+2 / U / E"],["Put Garment On","Alt+3"],["Drop -> Floor","Alt+4"],["Inspect Held","Alt+5"],["Straps / Drink","Alt+6 / 7"],["Eat / Brush Hair","Alt+8 / 9 (B)"]]) +
-      sec("Physiology & Reflex (Ctrl+1..9)", [["Deep Breath / Yawn","Ctrl+1 / 2"],["Cough / Sneeze","Ctrl+3 (X) / 4 (Z)"],["Shiver / Laugh","Ctrl+5 (V) / 6"],["Saliva Swallow","Ctrl+7"],["Urination Squat","Ctrl+8"],["Wound / Tamponade","Ctrl+9"]]) +
-      sec("Hands & 10-Finger Biomech [G]", [["Toggle Hand Layer","G"],["Select Finger (Mirror/Lin)","1..0"],["Multi-Select / Hand","Ctrl+1..0 / Shift+L,R"],["Uniform Power Curl","Mouse Wheel"],["Hook / Power / Intrinsic","LMB Drag Up/Down"],["Spread / Thumb CMC Opp","LMB Drag Left/Right"],["Wrist Flex / Pron / Dev","RMB Drag (+Shift)"],["3D Reach L/R + Swivel","Q/E + Mouse / Whl / Alt+Whl"],["Pin / Unpin Hand","F / Middle-Click"],["Presets (Rel/Fist/Pin/Pt/Flat)","Z / X / C / V / B"]]) +
-      sec("Gestures & Camera Tools", [["Wave / Clap / Shrug","H / J / K"],["Cross Arms / Point","L / F"],["Nod Yes / Shake No","Y / N"],["Living Idle Poise","` (Toggle)"],["Anatomy Layer Inspector","F8 / F7"],["Camera Presets","F1..F6 / Tab"],["Speed - / +","- / ="],["Cycle Pose / Keys","[ ] / /"]]) +
+    return '<div style="display:flex;justify-content:space-between;align-items:center"><div><strong style="font-size:13px;color:#bfe4ff">Keyboard, Mouse &amp; 10-Finger Ergonomic Controls</strong><div style="font-size:10px;color:#8ea0bc">Press [?], [/], [H], or [Esc] to close | Toggle Play Mode with [P] | Radial Wheel [Alt+RClick]</div></div><button class="rt-pbtn exit" id="rt-close-cheat">Close [?/H]</button></div><div class="rt-cheat-grid">' +
+      sec("Movement & Mouse Multitask", [["Walk / Turn","W A S D"],["Sprint / Jog","Shift + WASD"],["Crouch Sneak","Ctrl+WASD / C"],["Catwalk Tiptoe","Alt + WASD"],["Jump / High Leap","Space / Shift+Spc"],["Strafe / Interact","Q / E"],["Head Gaze + Orbit","Mouse / R-Drag"],["Radial Action Wheel","Alt+RClick / Alt+Spc"],["Walk To Floor Point","Shift + L-Click"]]) +
+      sec("10-Finger Tendon Lab [G]", [["Toggle Hand Layer","G"],["Select L1..L5 / R1..R5","1..5 / 6..0"],["Multi-Select Fingers","Ctrl + 1..0"],["Select Hand / All 10","Shift+L,R / Shift+A"],["Uniform Coupled Curl","Mouse Wheel"],["Distal Bias (DIP=0.67*PIP)","Ctrl/LMB Drag UP"],["Deep MCP+Mid+Opposition","Ctrl/LMB Drag DOWN"],["Natural Finger Splay","Ctrl/LMB Drag L / R"],["Freeze Hand Grip (WASD)","Shift + F"],["3D Reach / World Pin","Q,E+Mouse / F,MMB"],["Wrist Flex / Pron / Dev","RMB Drag (+Shift)"],["Presets / Uniform Bias","Z X C V B / N"]]) +
+      sec("Garment, Outfit & Duvet", [["Undress Swimsuit","O / Alt+1"],["Pick Up -> Hand","U / Alt+2 / E"],["Put Garment On","Shift+O / Alt+3"],["Drop Held -> Floor","Alt+4"],["Inspect / Adjust","Alt+5 / Alt+6"],["Underwear <-> Suit","Shift+U"],["Cycle All Outfits","Alt+0"],["Bed Duvet Cover/Uncover","Shift+C / Shift+V"]]) +
+      sec("Bathroom & Gymnastics", [["Toilet Seated","Ctrl+Shift+1"],["Toilet Hover","Ctrl+Shift+2"],["Bathroom Deep Squat","Ctrl+8"],["Standing Aimed","Ctrl+0"],["Vertical / Front Split","8 / 9"],["Pull-Up Bar / Gym Ball","Ctrl+Shift+3 / 4"],["Deep Squat / Bridge","4 / 0"],["Pushups / Lunge / Tree","Shift+3 / 4 / 5"]]) +
+      sec("Grooming & Self-Regulation", [["Drink Cup / Eat Bite","Alt+7 / Alt+8"],["Brush Hair","B / Alt+9"],["Deep Breath / Yawn","Ctrl+1 / Ctrl+2"],["Cough / Sneeze","Ctrl+3 (X) / 4 (Z)"],["Shiver / Laugh / Swallow","Ctrl+5 (V) / 6 / 7"],["Wound Exam / Tamponade","Ctrl+9 (x2)"],["Wave / Reach Grab","Shift+H / Shift+G"],["Clap / Shrug / Cross / Pt","J / K / L / F"],["Nod Yes / Shake No (Head)","Y / N"]]) +
+      sec("Postures & System Tools", [["Sit / Cross-Leg / Kneel","1 / 2 / 3"],["Supine / Prone / Side","5 / 6 / 7"],["Dance / Pirouette / Hair","M / R / T"],["Living Idle Poise","` (Toggle)"],["Keybind Reference","? / / / H"],["Anatomy Overlay","F8 / F7"],["Camera / Speed","Tab F1..F6 / - ="]]) +
       "</div>";
   }
 
@@ -1021,11 +1175,15 @@
       const near = typeof aptW.getNearestObject === "function" ? aptW.getNearestObject(runtime.worldX, runtime.worldZ) : null;
       const oid = (phys && phys.seatedObject) || (near && near.inRange ? near.id : null);
       if (oid === "toilet" || oid === "bidet") return "toilet";
+      if (oid === "bed" || oid === "twin_daybed") return "bed";
       if (oid === "water_glass" || oid === "food_plate") return "kitchen";
       if (oid === "yoga_mat" || oid === "pullup_bar" || oid === "gym_ball" || oid === "ballet_barre") return "gym";
       const liveRoom = (typeof aptW.getRoomAt === "function") ? aptW.getRoomAt(runtime.worldX, runtime.worldZ) : (phys ? phys.room : null);
       if (liveRoom === "kitchenette") return "kitchen";
     }
+    if (runtime.baseActionId === "lie_supine" || runtime.baseActionId === "lie_prone" || runtime.baseActionId === "lie_side") return "bed";
+    if (runtime.baseActionId === "bathroom_seated" || runtime.baseActionId === "bathroom_hover" || runtime.baseActionId === "urination_squat" || runtime.baseActionId === "urination_stand") return "toilet";
+    if (runtime.baseActionId === "vertical_split" || runtime.baseActionId === "pullup_bar" || runtime.baseActionId === "balance_ball") return "gym";
     return "general";
   }
 
@@ -1036,52 +1194,61 @@
     const standFirst = () => { if (aptW && aptW.isEnabled() && typeof aptW.standUp === "function") aptW.standUp(); };
     if (ctx === "toilet") {
       return [
-        { id: "sit", label: "Sit", hint: "Sit on Toilet", run: () => aptW && aptW.triggerContextAction("toilet") },
+        { id: "seated", label: "Seated", hint: "Toilet Seated [Ctrl+Shift+1]", run: () => { if (aptW && aptW.isEnabled()) aptW.triggerContextAction("toilet"); else runtime.triggerAction("bathroom_seated"); } },
+        { id: "hover", label: "Hover", hint: "Toilet Hover [Ctrl+Shift+2]", run: () => { standFirst(); runtime.triggerAction("bathroom_hover"); } },
+        { id: "squat", label: "Deep Squat", hint: "Bathroom Squat [Ctrl+8]", run: () => { standFirst(); runtime.triggerAction("urination_squat"); } },
+        { id: "stand_aim", label: "Stand Aim", hint: "Standing Aimed [Ctrl+0]", run: () => { standFirst(); runtime.triggerAction("urination_stand"); } },
         { id: "urinate", label: "Urinate", hint: "Urinate Strain [H]", run: () => aptW && aptW.setStrain("urinate", !(phys && phys.urineFlowMlPerSec > 0.5)) },
-        { id: "defecate", label: "Defecate", hint: "Defecate Strain", run: () => aptW && aptW.setStrain("defecate", !(phys && phys.stoolFlowMlPerSec > 0.5)) },
         { id: "bidet", label: "Bidet", hint: "Intimate Bidet Wash", run: () => aptW && aptW.triggerContextAction("bidet") },
         { id: "flush", label: "Flush", hint: "Flush Toilet [F]", run: () => aptW && aptW.flushToilet() },
-        { id: "stand_up", label: "Stand Up", hint: "Stand Up [E]", run: () => aptW && aptW.standUp() },
-        { id: "wash_hands", label: "Wash Hands", hint: "Vanity Sink Wash", run: () => aptW && aptW.triggerContextAction("vanity_sink") },
-        { id: "idle", label: "Idle", hint: "Return to Idle", run: () => runtime.returnToIdle() },
+        { id: "stand_up", label: "Stand / Wash", hint: "Stand Up & Wash Hands", run: () => { standFirst(); runtime.triggerAction("wash_hands"); } },
+      ];
+    }
+    if (ctx === "bed") {
+      return [
+        { id: "duvet_cover", label: "Cover Duvet", hint: "Pull Duvet Up [Shift+C]", run: () => runtime.setDuvetCovered(true) },
+        { id: "duvet_uncover", label: "Uncover", hint: "Fold Duvet Back [Shift+V]", run: () => runtime.setDuvetCovered(false) },
+        { id: "lie_supine", label: "Supine", hint: "Lie Supine [5]", run: () => runtime.triggerAction("lie_supine") },
+        { id: "lie_side", label: "Lie Side", hint: "Lie Side [7]", run: () => runtime.triggerAction("lie_side") },
+        { id: "underwear", label: "Underwear", hint: "Toggle Underwear [Shift+U]", run: () => runtime.toggleUnderwear() },
+        { id: "undress", label: "Undress", hint: "Undress Swimsuit [O]", run: () => { standFirst(); runtime.startUndress(); } },
+        { id: "stand_up", label: "Stand Up", hint: "Return to Idle [Esc]", run: () => runtime.returnToIdle() },
+        { id: "actions", label: "Actions...", hint: "Open Full Actions Panel", run: () => toggleActionsDrawer(true) },
       ];
     }
     if (ctx === "kitchen") {
       return [
-        { id: "drink", label: "Drink", hint: "Drink Water", run: () => aptW && aptW.triggerContextAction("water_glass") },
+        { id: "drink", label: "Drink", hint: "Drink Water [Alt+7]", run: () => (aptW && aptW.isEnabled()) ? aptW.triggerContextAction("water_glass") : runtime.triggerAction("drink_cup") },
         { id: "refill", label: "Refill Glass", hint: "Refill Glass (300 mL)", run: () => aptW && (typeof aptW.refillWaterGlass === "function" ? aptW.refillWaterGlass() : aptW.triggerContextAction("water_glass")) },
-        { id: "eat", label: "Eat Meal", hint: "Eat Kitchen Meal", run: () => aptW && aptW.triggerContextAction("food_plate") },
-        { id: "wash_hands", label: "Wash Hands", hint: "Wash Hands", run: () => aptW && aptW.triggerContextAction("vanity_sink") },
-        { id: "sit", label: "Sit", hint: "Sit Chair Posture", run: () => { standFirst(); runtime.triggerAction("sit_chair"); } },
-        { id: "idle", label: "Idle", hint: "Return to Idle", run: () => runtime.returnToIdle() },
-        { id: "undress", label: "Undress", hint: "Undress Swimsuit", run: () => { standFirst(); runtime.startUndress(); } },
+        { id: "eat", label: "Eat Meal", hint: "Eat Kitchen Meal [Alt+8]", run: () => (aptW && aptW.isEnabled()) ? aptW.triggerContextAction("food_plate") : runtime.triggerAction("eat_bite") },
+        { id: "wash_hands", label: "Wash Hands", hint: "Wash Hands", run: () => runtime.triggerAction("wash_hands") },
+        { id: "brush_teeth", label: "Brush Teeth", hint: "Brush Teeth Grooming", run: () => runtime.triggerAction("brush_teeth") },
+        { id: "sit", label: "Sit", hint: "Sit Chair Posture [1]", run: () => { standFirst(); runtime.triggerAction("sit_chair"); } },
+        { id: "underwear", label: "Underwear", hint: "Toggle Underwear [Shift+U]", run: () => runtime.toggleUnderwear() },
         { id: "actions", label: "Actions...", hint: "Open Full Actions Panel", run: () => toggleActionsDrawer(true) },
       ];
     }
     if (ctx === "gym") {
       return [
-        { id: "vertical_split", label: "Vert Split", hint: "Vertical Split", run: () => { standFirst(); runtime.triggerAction("vertical_split"); } },
-        { id: "front_split", label: "Front Split", hint: "Front Split", run: () => { standFirst(); runtime.triggerAction("front_split"); } },
-        { id: "backbend", label: "Backbend", hint: "Backbend Bridge", run: () => { standFirst(); runtime.triggerAction("backbend_bridge"); } },
+        { id: "vertical_split", label: "Vert Split", hint: "Vertical Split [8]", run: () => { standFirst(); runtime.triggerAction("vertical_split"); } },
+        { id: "pullup_bar", label: "Pull-Up Bar", hint: "Pull-Up Bar [Ctrl+Shift+3]", run: () => { if (aptW && aptW.isEnabled()) aptW.triggerContextAction("pullup_bar"); else runtime.triggerAction("pullup_bar"); } },
+        { id: "balance_ball", label: "Balance Ball", hint: "65cm Balance Ball [Ctrl+Shift+4]", run: () => { if (aptW && aptW.isEnabled()) aptW.triggerContextAction("gym_ball"); else runtime.triggerAction("balance_ball"); } },
+        { id: "deep_squat", label: "Deep Squat", hint: "Deep Squat [4]", run: () => { standFirst(); runtime.triggerAction("deep_squat"); } },
+        { id: "front_split", label: "Front Split", hint: "Front Split [9]", run: () => { standFirst(); runtime.triggerAction("front_split"); } },
+        { id: "backbend", label: "Backbend", hint: "Backbend Bridge [0]", run: () => { standFirst(); runtime.triggerAction("backbend_bridge"); } },
         { id: "handstand", label: "Handstand", hint: "Gymnastic Handstand", run: () => { standFirst(); runtime.triggerAction("handstand"); } },
-        { id: "hair_flip", label: "Hair Flip", hint: "Slow Hair Flip", run: () => runtime.triggerAction("hair_flip_slow") },
-        { id: "dance", label: "Dance", hint: "Sway Dance", run: () => { standFirst(); runtime.triggerAction("sway_dance"); } },
-        { id: "undress", label: "Undress", hint: "Undress Swimsuit", run: () => { standFirst(); runtime.startUndress(); } },
         { id: "actions", label: "Actions...", hint: "Open Full Actions Panel", run: () => toggleActionsDrawer(true) },
       ];
     }
     return [
-      { id: "undress", label: "Undress", hint: "Undress Swimsuit", run: () => runtime.startUndress() },
-      { id: "pickup", label: "Pick Up", hint: "Pick Up Garment", run: () => runtime.startPickup(null) },
-      { id: "put_on", label: "Put On", hint: "Put On Garment", run: () => runtime.startPutOn() },
-      { id: "brush_hair", label: "Brush Hair", hint: "Brush Hair", run: () => runtime.triggerAction("brush_hair") },
-      { id: "deep_breath", label: "Deep Breath", hint: "Deep Breath", run: () => runtime.triggerAction("deep_breath") },
-      { id: "cough", label: "Cough", hint: "Cough Reflex", run: () => runtime.triggerAction("cough") },
-      { id: "wave", label: "Wave", hint: "Wave Hello", run: () => runtime.triggerAction("wave_hello") },
-      { id: "search", label: "Search (/)", hint: "Full Action Search", run: () => {
-        toggleActionsDrawer(true);
-        if (typeof document !== "undefined") { const el = document.getElementById("rt-search"); if (el) el.focus(); }
-      } },
+      { id: "undress", label: "Undress", hint: "Undress Swimsuit [O]", run: () => runtime.startUndress() },
+      { id: "pickup_on", label: "PickUp / On", hint: "Pick Up / Redress [U / Shift+O]", run: () => runtime.garment.state === "held" ? runtime.startPutOn() : (runtime.garment.state === "on_floor" ? runtime.startPickup(null) : runtime.startUndress()) },
+      { id: "underwear", label: "Underwear", hint: "Toggle Underwear [Shift+U]", run: () => runtime.toggleUnderwear() },
+      { id: "hands", label: "Hands [G]", hint: "10-Finger Tendon Lab [G]", run: () => { if (typeof window !== "undefined" && window.bsHandFingerController) window.bsHandFingerController.toggleActive(); } },
+      { id: "duvet", label: "Duvet", hint: "Cover / Uncover Duvet [Shift+C]", run: () => runtime.toggleDuvetCover() },
+      { id: "brush_hair", label: "Brush Hair", hint: "Brush Hair [B]", run: () => runtime.triggerAction("brush_hair") },
+      { id: "deep_breath", label: "Deep Breath", hint: "Self-Reg Breath [Ctrl+1]", run: () => runtime.triggerAction("deep_breath") },
+      { id: "keys", label: "Keys [?/H]", hint: "Toggle Keybind Reference", run: () => toggleCheatsheet() },
     ];
   }
 
@@ -1124,7 +1291,7 @@
       paths.push('<path class="rt-wheel-wedge" data-widx="' + i + '" d="' + d + '"></path>' +
                  '<text class="rt-wheel-lbl" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '">' + radialState.slices[i].label + "</text>");
     }
-    const ctxTitles = { toilet: "TOILET", kitchen: "KITCHEN", gym: "GYM", general: "BODY" };
+    const ctxTitles = { toilet: "BATHROOM", bed: "BED / DUVET", kitchen: "KITCHEN", gym: "GYM", general: "BODY" };
     radialState.wheel.innerHTML =
       '<svg viewBox="0 0 256 256" aria-label="Radial Action Wheel">' + paths.join("") + "</svg>" +
       '<button type="button" class="rt-wheel-hub" id="rt-wheel-hub"><span class="rt-wheel-hub-tag" id="rt-wheel-tag">' + (ctxTitles[radialState.context] || "BODY") + '</span><span class="rt-wheel-hub-txt" id="rt-wheel-txt">Close</span></button>';
@@ -1175,15 +1342,15 @@
     const anchor = document.getElementById("rt-action-hud");
     if (!anchor) return;
     anchor.innerHTML =
-      '<div class="rt-pill" id="rt-pill"><span class="rt-dot" id="rt-dot"></span><span class="rt-stat"><strong>WASD</strong></span><span class="rt-sep"></span><span class="rt-stat"><strong id="rt-spd">0.0 m/s</strong></span><span class="rt-sep"></span><span class="rt-stat">Base: <strong id="rt-base">Idle Breathe</strong></span><span class="rt-stat upper" id="rt-upper-wrap" style="display:none"> | Up: <strong id="rt-upper"></strong> <button class="rt-pbtn" id="rt-clear-up">x</button></span><span class="rt-sep"></span><span class="rt-stat garm">Suit: <strong id="rt-garm">WORN</strong></span><span class="rt-sep"></span><button class="rt-pbtn" id="rt-hands-btn" title="Toggle 10-Finger Biomechanical Hand Control Layer (Hotkey: G)">Hands [G]</button><button class="rt-pbtn on" id="rt-poise-btn" title="Toggle Living Idle / Natural Poise Animation (Hotkey: `)">Poise [`]</button><button class="rt-pbtn on" id="rt-cam-btn">Follow [Tab]</button><button class="rt-pbtn" id="rt-reset-pos-pill">Origin</button><button class="rt-pbtn" id="rt-cheat-btn">Keys [/]</button><button class="rt-pbtn" id="rt-open-drawer">Actions</button><button class="rt-pbtn exit" id="rt-exit-wasd">Off [P]</button></div>' +
+      '<div class="rt-pill" id="rt-pill"><span class="rt-dot" id="rt-dot"></span><span class="rt-stat"><strong>WASD</strong></span><span class="rt-sep"></span><span class="rt-stat"><strong id="rt-spd">0.0 m/s</strong></span><span class="rt-sep"></span><span class="rt-stat">Base: <strong id="rt-base">Idle Breathe</strong></span><span class="rt-stat upper" id="rt-upper-wrap" style="display:none"> | Up: <strong id="rt-upper"></strong> <button class="rt-pbtn" id="rt-clear-up">x</button></span><span class="rt-stat upper" id="rt-head-wrap" style="display:none"> | Hd: <strong id="rt-head"></strong> <button class="rt-pbtn" id="rt-clear-hd">x</button></span><span class="rt-sep"></span><span class="rt-stat garm">Suit: <strong id="rt-garm">WORN</strong></span><span class="rt-sep"></span><button class="rt-pbtn" id="rt-hands-btn" title="Toggle 10-Finger Biomechanical Hand Control Layer (Hotkey: G, Freeze Grip: Shift+F)">Hands [G]</button><button class="rt-pbtn on" id="rt-poise-btn" title="Toggle Living Idle / Natural Poise Animation (Hotkey: `)">Poise [`]</button><button class="rt-pbtn on" id="rt-cam-btn">Follow [Tab]</button><button class="rt-pbtn" id="rt-reset-pos-pill">Origin</button><button class="rt-pbtn" id="rt-cheat-btn">Keys [?/H]</button><button class="rt-pbtn" id="rt-open-drawer">Actions</button><button class="rt-pbtn exit" id="rt-exit-wasd">Off [P]</button></div>' +
       '<div class="rt-drawer" id="rt-drawer"><div class="rt-dhdr"><div class="rt-dtitle">Human Actions <span>' + BS_HUMAN_ACTIONS.length + '</span></div><div style="display:flex;gap:4px"><button class="rt-pbtn on" id="rt-play-btn">Pause</button><button class="rt-pbtn" id="rt-close-drawer">Close</button></div></div><div class="rt-dctrls"><span>Speed</span><input type="range" id="rt-speed-sl" min="0.25" max="2.0" step="0.05" value="1.0" /><strong id="rt-speed-val" style="min-width:34px;color:#e6edf7">1.00x</strong><button class="rt-pbtn" id="rt-garm-vis" style="margin-left:auto">Suit: On</button></div><div class="rt-dsearch"><input id="rt-search" type="text" placeholder="Search ' + BS_HUMAN_ACTIONS.length + ' actions or hotkey..." /></div><div class="rt-cats" id="rt-cats">' +
       BS_ACTION_CATEGORIES.map(c => '<button class="rt-cat' + (c.id === "all" ? " active" : "") + '" data-cat="' + c.id + '">' + c.label + "</button>").join("") +
-      '</div><div class="rt-grid" id="rt-grid"></div><div class="rt-foot"><div><strong>WASD</strong> Move | <strong>Shift</strong> Run | <strong>Alt+RClick</strong> Wheel | <strong>O</strong> Undress | <strong>U</strong> PickUp | <strong>/</strong> Keys</div><div class="rt-foot-row"><button class="rt-pbtn" id="rt-btn-idle">Idle</button><button class="rt-pbtn" id="rt-btn-reset">Origin</button><button class="rt-pbtn" id="rt-btn-cam">Cam [Tab]</button><button class="rt-pbtn" id="rt-btn-cheat">Keys [/]</button></div></div></div>' +
+      '</div><div class="rt-grid" id="rt-grid"></div><div class="rt-foot"><div><strong>WASD</strong> Move | <strong>G</strong> Hands | <strong>Shift+F</strong> Lock Grip | <strong>O/Shift+U</strong> Suit/Underwear | <strong>Shift+C</strong> Duvet | <strong>?/H</strong> Keys</div><div class="rt-foot-row"><button class="rt-pbtn" id="rt-btn-idle">Idle</button><button class="rt-pbtn" id="rt-btn-reset">Origin</button><button class="rt-pbtn" id="rt-btn-cam">Cam [Tab]</button><button class="rt-pbtn" id="rt-btn-cheat">Keys [?/H]</button></div></div></div>' +
       '<div class="rt-cheat" id="rt-cheat">' + buildCheatsheetHtml() + "</div>" +
       '<div class="rt-wheel-backdrop" id="bs-radial-backdrop"><div class="rt-wheel" id="bs-radial-wheel"></div></div>';
 
     const $ = (id) => document.getElementById(id);
-    hudEls = { pill:$("rt-pill"), dot:$("rt-dot"), spd:$("rt-spd"), base:$("rt-base"), upperWrap:$("rt-upper-wrap"), upper:$("rt-upper"), garm:$("rt-garm"), camBtn:$("rt-cam-btn"), drawer:$("rt-drawer"), grid:$("rt-grid"), playBtn:$("rt-play-btn"), cheat:$("rt-cheat") };
+    hudEls = { pill:$("rt-pill"), dot:$("rt-dot"), spd:$("rt-spd"), base:$("rt-base"), upperWrap:$("rt-upper-wrap"), upper:$("rt-upper"), headWrap:$("rt-head-wrap"), head:$("rt-head"), garm:$("rt-garm"), camBtn:$("rt-cam-btn"), drawer:$("rt-drawer"), grid:$("rt-grid"), playBtn:$("rt-play-btn"), cheat:$("rt-cheat") };
     radialState.backdrop = $("bs-radial-backdrop");
     radialState.wheel = $("bs-radial-wheel");
     if (radialState.backdrop) {
@@ -1213,6 +1380,7 @@
     on("rt-cheat-btn", () => toggleCheatsheet());
     on("rt-btn-cheat", () => toggleCheatsheet()); on("rt-close-cheat", () => toggleCheatsheet(false));
     on("rt-clear-up", () => { runtime.clearUpper(); updatePillDom(true); refreshGridHighlights(); });
+    on("rt-clear-hd", () => { runtime.clearHead(); updatePillDom(true); refreshGridHighlights(); });
     on("rt-btn-idle", () => { if (!runtime.active) toggleWasdMode(true); runtime.returnToIdle(); updatePillDom(true); refreshGridHighlights(); });
     on("rt-reset-pos-pill", doReset); on("rt-btn-reset", doReset); on("rt-cam-btn", doCam); on("rt-btn-cam", doCam);
     on("rt-hands-btn", () => { if (window.bsHandFingerController && typeof window.bsHandFingerController.toggleActive === "function") window.bsHandFingerController.toggleActive(); });
@@ -1271,7 +1439,21 @@
         runtime.toggleLivingIdle();
         return;
       }
-      if (!runtime.active) return;
+      // Compact Keybind Reference Overlay: always toggleable with ? or / (and H unless seated on apartment toilet)
+      if ((e.code === "Slash" || e.key === "?") && !e.ctrlKey && !e.altKey && !e.repeat) {
+        e.preventDefault(); toggleCheatsheet(); return;
+      }
+      if (e.code === "Escape" && !e.repeat && runtime.cheatsheetOpen && !runtime.active) {
+        e.preventDefault(); toggleCheatsheet(false); return;
+      }
+      if (!runtime.active) {
+        if (e.code === "KeyH" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat) {
+          const aptW0 = getAptWorld();
+          const p0 = (aptW0 && aptW0.isEnabled() && typeof aptW0.getPhysiologyState === "function") ? aptW0.getPhysiologyState() : null;
+          if (!(p0 && p0.seatedObject === "toilet")) { e.preventDefault(); toggleCheatsheet(); }
+        }
+        return;
+      }
       if ((e.code === "ContextMenu" || (e.code === "Space" && e.altKey)) && !e.repeat) {
         e.preventDefault(); e.stopImmediatePropagation(); toggleRadialWheel(); return;
       }
@@ -1293,7 +1475,6 @@
       if (e.code === "Space") { e.preventDefault(); if (!e.repeat) { runtime.triggerJump(e.shiftKey); updatePillDom(true); refreshGridHighlights(); } return; }
       if (e.code === "Tab" && !e.repeat) { e.preventDefault(); runtime.followCam = !runtime.followCam; if (runtime.followCam) applyCamPreset(0); updatePillDom(true); return; }
       if (e.code === "Escape" && !e.repeat) { e.preventDefault(); if (radialState.open) closeRadialWheel(); else if (runtime.cheatsheetOpen) toggleCheatsheet(false); else { runtime.returnToIdle(); updatePillDom(true); refreshGridHighlights(); } return; }
-      if (e.code === "Slash" && !e.repeat) { e.preventDefault(); toggleCheatsheet(); return; }
       if (e.code === "Minus" || e.code === "Equal") { e.preventDefault(); runtime.speedMult = clamp(runtime.speedMult + (e.code === "Equal" ? 0.15 : -0.15), 0.25, 2); updatePillDom(true); return; }
       if ((e.code === "BracketLeft" || e.code === "BracketRight") && !e.repeat) {
         e.preventDefault(); const d = e.code === "BracketRight" ? 1 : -1;
@@ -1309,23 +1490,32 @@
       if (/^F[1-6]$/.test(e.code) && !e.repeat) { e.preventDefault(); applyCamPreset(parseInt(e.code.slice(1), 10) - 1); return; }
       if (!e.repeat && e.code.startsWith("Digit")) {
         let id = null;
-        if (e.ctrlKey && CTRL_DIGIT_MAP[e.code]) id = (e.code === "Digit9" && runtime.upperActionId === "inspect_forearm_wound") ? "tamponade_press" : CTRL_DIGIT_MAP[e.code];
+        if (e.ctrlKey && e.shiftKey && CTRL_SHIFT_DIGIT_MAP[e.code]) id = CTRL_SHIFT_DIGIT_MAP[e.code];
+        else if (e.ctrlKey && !e.shiftKey && CTRL_DIGIT_MAP[e.code]) id = (e.code === "Digit9" && runtime.upperActionId === "inspect_forearm_wound") ? "tamponade_press" : CTRL_DIGIT_MAP[e.code];
         else if (e.altKey && ALT_DIGIT_MAP[e.code]) id = ALT_DIGIT_MAP[e.code];
-        else if (e.shiftKey && SHIFT_DIGIT_MAP[e.code]) id = SHIFT_DIGIT_MAP[e.code];
+        else if (e.shiftKey && !e.ctrlKey && SHIFT_DIGIT_MAP[e.code]) id = SHIFT_DIGIT_MAP[e.code];
         else if (!e.ctrlKey && !e.altKey && !e.shiftKey && PLAIN_DIGIT_MAP[e.code]) id = PLAIN_DIGIT_MAP[e.code];
         if (id) { e.preventDefault(); runtime.triggerAction(id); updatePillDom(true); refreshGridHighlights(); return; }
       }
-      if (e.code === "KeyC" && !e.ctrlKey && !e.altKey && !e.repeat) { e.preventDefault(); runtime.toggleCrouch(); updatePillDom(true); refreshGridHighlights(); return; }
+      if (e.code === "KeyC" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat) { e.preventDefault(); runtime.toggleCrouch(); updatePillDom(true); refreshGridHighlights(); return; }
       const aptW = getAptWorld();
       if (aptW && aptW.isEnabled()) {
         const phys = typeof aptW.getPhysiologyState === "function" ? aptW.getPhysiologyState() : null;
-        if (e.code === "KeyH" && phys && phys.seatedObject === "toilet") return;
-        if (e.code === "KeyF") {
+        if (e.code === "KeyH" && !e.shiftKey && phys && phys.seatedObject === "toilet") return;
+        if (e.code === "KeyF" && !e.shiftKey) {
           const near = typeof aptW.getNearestObject === "function" ? aptW.getNearestObject(runtime.worldX, runtime.worldZ) : null;
           if ((phys && phys.seatedObject === "toilet") || (near && near.id === "toilet" && near.inRange)) return;
         }
       }
-      if (!e.ctrlKey && !e.altKey && !e.repeat && LETTER_ACTION_MAP[e.code]) { e.preventDefault(); runtime.triggerAction(LETTER_ACTION_MAP[e.code]); updatePillDom(true); refreshGridHighlights(); }
+      if (e.code === "KeyH" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat) {
+        e.preventDefault(); toggleCheatsheet(); return;
+      }
+      if (!e.ctrlKey && !e.altKey && e.shiftKey && !e.repeat && SHIFT_LETTER_ACTION_MAP[e.code]) {
+        e.preventDefault(); runtime.triggerAction(SHIFT_LETTER_ACTION_MAP[e.code]); updatePillDom(true); refreshGridHighlights(); return;
+      }
+      if (!e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && LETTER_ACTION_MAP[e.code]) {
+        e.preventDefault(); runtime.triggerAction(LETTER_ACTION_MAP[e.code]); updatePillDom(true); refreshGridHighlights();
+      }
     }, true);
 
     window.addEventListener("keyup", e => {
@@ -1338,7 +1528,7 @@
     window.addEventListener("mousemove", e => {
       if (!runtime.active || typeof state === "undefined") return;
       if (isHandLayerActive() && window.bsHandFingerController &&
-          (window.bsHandFingerController.dragMode !== "none" || window.bsHandFingerController.reachHeldSide >= 0)) return;
+          (window.bsHandFingerController.dragMode !== "none" || window.bsHandFingerController.ctrlDragActive || window.bsHandFingerController.reachHeldSide >= 0)) return;
       const cv = document.getElementById("glcanvas"); if (!cv) return;
       const rect = cv.getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
@@ -1451,7 +1641,8 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       BS_HUMAN_ACTIONS, BS_ACTION_CATEGORIES, ACTION_MAP,
-      PLAIN_DIGIT_MAP, SHIFT_DIGIT_MAP, ALT_DIGIT_MAP, CTRL_DIGIT_MAP, LETTER_ACTION_MAP,
+      PLAIN_DIGIT_MAP, SHIFT_DIGIT_MAP, ALT_DIGIT_MAP, CTRL_DIGIT_MAP, CTRL_SHIFT_DIGIT_MAP,
+      LETTER_ACTION_MAP, SHIFT_LETTER_ACTION_MAP,
       createRealtimeActionRuntime, evalActionPose, dampSpringStep, drawRealtimeGarment, runtime,
       evalLivingIdlePoise, stepHairSway, hairSway,
       setRealtimeActionEnabled, getRadialContext, getRadialSlices, openRadialWheel, closeRadialWheel, executeRadialSlice,

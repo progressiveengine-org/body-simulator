@@ -46,6 +46,7 @@ enum class FingerDigit : uint8_t { Thumb = 0u, Index = 1u, Middle = 2u, Ring = 3
 enum class HandGripPreset : uint8_t {
   Relaxed = 0u, PowerFist = 1u, PrecisionPinch = 2u,
   IndexPoint = 3u, FlatTabletop = 4u, HookCarry = 5u,
+  PalmBrace = 6u, CylinderGrip = 7u, DelicateTraction = 8u,
 };
 
 struct FingerControlInput {
@@ -101,6 +102,17 @@ struct ArmIkSolution {
   std::array<float, 3> elbow_world_pos{0.0f, 0.0f, 0.0f};
   std::array<float, 3> wrist_world_pos{0.0f, 0.0f, 0.0f};
   float reach_error_mm = 0.0f;
+  float forearm_pronation_deg = 0.0f;
+  std::array<float, 3> wrist_euler_deg{0.0f, 0.0f, 0.0f};
+  bool wrist_clamped = false;
+};
+
+struct WristForearmIkResult {
+  WristForearmControl wrist{};
+  float forearm_pron_euler_y_deg = 0.0f;           // Progressive radioulnar e[j_el][1]
+  std::array<float, 3> wrist_euler_xyz_deg{0.0f, 0.0f, 0.0f};  // Skin_Hands e[j_wr] = [dev, res_tw, -sgn*flex]
+  float residual_wrist_twist_deg = 0.0f;           // Strictly bounded in [-12..+12] deg
+  bool clamped = false;
 };
 
 struct ArmKinematicsInput {
@@ -126,6 +138,10 @@ struct SolvedHandPose {
   bool pinned = false;
   bool apley_ring_extension_capped = false;
   float max_fdp_free_air_err_deg = 0.0f;
+  float forearm_pron_euler_y_deg = 0.0f;
+  std::array<float, 3> wrist_euler_xyz_deg{0.0f, 0.0f, 0.0f};
+  bool wrist_rom_clamped = false;
+  float max_interfinger_overlap_deg = 0.0f;
 };
 
 struct SolvedDualHandState {
@@ -173,9 +189,12 @@ inline constexpr float kApleyMaxRingGapDeg = 38.0f;
 inline constexpr float kWristFlexMinDeg = -68.0f, kWristFlexMaxDeg = 72.0f;
 inline constexpr float kWristDevMinDeg = -20.0f, kWristDevMaxDeg = 32.0f;
 inline constexpr float kForearmPronMinDeg = -80.0f, kForearmPronMaxDeg = 85.0f;
+inline constexpr float kWristResidualTwistMaxDeg = 12.0f;
 inline constexpr float kElbowSwivelMinDeg = -75.0f, kElbowSwivelMaxDeg = 75.0f;
 
 inline constexpr std::array<float, 4> kMaxDigitSpreadDeg{22.0f, 12.0f, 15.0f, 24.0f};
+inline constexpr std::array<float, 4> kBaseDigitFanDeg{10.5f, 2.5f, -5.0f, -13.5f};
+inline constexpr std::array<float, 4> kUlnarTenodesisCascade{0.84f, 0.98f, 1.12f, 1.26f};
 
 // Inter-finger flexor enslaving matrix [dst][src] (juncturae tendinum + shared FDP belly).
 inline constexpr std::array<std::array<float, kFingersPerHand>, kFingersPerHand>
@@ -257,16 +276,161 @@ inline void damp_spring_step(
   };
 }
 
-[[nodiscard]] inline WristForearmControl sanitize_wrist(const WristForearmControl& in) noexcept {
-  return {
-      clamp_f(in.flexion_deg, kWristFlexMinDeg, kWristFlexMaxDeg),
-      clamp_f(in.deviation_deg, kWristDevMinDeg, kWristDevMaxDeg),
-      clamp_f(in.pronation_deg, kForearmPronMinDeg, kForearmPronMaxDeg),
-      clamp_f(in.tenodesis_gain, 0.0f, 0.25f),
-  };
+[[nodiscard]] inline float smooth01(float e0, float e1, float x) noexcept {
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+[[nodiscard]] inline WristForearmControl sanitize_wrist(
+    const WristForearmControl& in, bool* out_clamped = nullptr) noexcept {
+  const float raw_fl = finite_or(in.flexion_deg, 0.0f);
+  const float raw_dv = finite_or(in.deviation_deg, 0.0f);
+  const float raw_pr = finite_or(in.pronation_deg, 0.0f);
+  float fl = clamp_f(raw_fl, kWristFlexMinDeg, kWristFlexMaxDeg);
+  float dv = clamp_f(raw_dv, kWristDevMinDeg, kWristDevMaxDeg);
+  const float pr = clamp_f(raw_pr, kForearmPronMinDeg, kForearmPronMaxDeg);
+  bool clamped = (std::fabs(fl - raw_fl) > 1e-3f) ||
+                 (std::fabs(dv - raw_dv) > 1e-3f) ||
+                 (std::fabs(pr - raw_pr) > 1e-3f);
+  // Coupled Kapandji dart-thrower elliptical ROM envelope (tightens cleanly at extreme pronation/supination).
+  const float pron_atten = 1.0f - 0.16f * smooth01(60.0f, 85.0f, std::fabs(pr));
+  const float fl_lim = ((fl >= 0.0f) ? kWristFlexMaxDeg : std::fabs(kWristFlexMinDeg)) * pron_atten;
+  const float dv_lim = ((dv >= 0.0f) ? kWristDevMaxDeg : std::fabs(kWristDevMinDeg)) * pron_atten;
+  const float nf = fl / std::max(1.0f, fl_lim);
+  const float nd = dv / std::max(1.0f, dv_lim);
+  const float r2 = nf * nf + nd * nd;
+  if (r2 > 1.0f) {
+    const float inv_r = 1.0f / std::sqrt(r2);
+    fl *= inv_r;
+    dv *= inv_r;
+    clamped = true;
+  }
+  if (out_clamped) *out_clamped = clamped;
+  return {fl, dv, pr, clamp_f(in.tenodesis_gain, 0.0f, 0.25f)};
+}
+
+/// Extracts exact signed axial twist (deg) around +Y from an orthonormal 3x3 basis `(c0, c1, c2)`
+/// via Shepperd quaternion swing-twist decomposition (zero Euler gimbal-lock flips!).
+[[nodiscard]] inline float extract_basis_twist_y_deg(
+    const V3& c0, const V3& c1, const V3& c2) noexcept {
+  const float m00 = c0.x, m10 = c0.y, m20 = c0.z;
+  const float m01 = c1.x, m11 = c1.y, m21 = c1.z;
+  const float m02 = c2.x, m12 = c2.y, m22 = c2.z;
+  const float tr = m00 + m11 + m22;
+  float qw = 1.0f, qy = 0.0f;
+  if (tr > 0.0f) {
+    const float s = std::sqrt(tr + 1.0f) * 2.0f;
+    qw = 0.25f * s; qy = (m02 - m20) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m00 - m11 - m22)) * 2.0f;
+    qw = (m21 - m12) / s; qy = (m01 + m10) / s;
+  } else if (m11 > m22) {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m11 - m00 - m22)) * 2.0f;
+    qw = (m02 - m20) / s; qy = 0.25f * s;
+  } else {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m22 - m00 - m11)) * 2.0f;
+    qw = (m10 - m01) / s; qy = (m12 + m21) / s;
+  }
+  return 2.0f * std::atan2(qy, qw) * kRad2Deg;
 }
 
 }  // namespace hand_biomech_detail
+
+/// Smooth C2 progressive forearm pronation/supination roll distribution along the distal 60% of the
+/// forearm (`t = 0` elbow -> `t = 1` wrist cuff), matching our wrist-to-forearm skinning curve.
+[[nodiscard]] inline float evaluate_progressive_forearm_twist_01(float t_elbow_to_wrist_01) noexcept {
+  if (t_elbow_to_wrist_01 <= 0.36001f) return 0.0f;
+  if (t_elbow_to_wrist_01 >= 0.95999f) return 1.0f;
+  const float u = hand_biomech_detail::clamp01((t_elbow_to_wrist_01 - 0.36f) / 0.60f);
+  return u * u * u * (10.0f - 15.0f * u + 6.0f * u * u);
+}
+
+/// Clamps any anatomical `(flexion, deviation, pronation)` control strictly inside Kapandji's
+/// coupled elliptical physiological wrist & radioulnar ROM envelope.
+[[nodiscard]] inline WristForearmControl clamp_wrist_forearm_physiological(
+    const WristForearmControl& in, bool* out_clamped = nullptr) noexcept {
+  return hand_biomech_detail::sanitize_wrist(in, out_clamped);
+}
+
+/// Solves forearm pronation/supination + radiocarpal wrist flexion/deviation from a desired 3D palm
+/// normal and distal finger direction using true quaternion swing-twist decomposition and strict
+/// Kapandji physiological ROM clamping so hands can NEVER twist backwards or hyper-pronate.
+[[nodiscard]] inline WristForearmIkResult solve_wrist_forearm_ik_clamped(
+    HandSide side,
+    const std::array<float, 3>& forearm_distal_dir_w,
+    const std::array<float, 3>& forearm_dorsal_ref_w,
+    const std::array<float, 3>& desired_palm_normal_w,
+    const std::array<float, 3>& desired_finger_dir_w,
+    float tenodesis_gain = 0.10f) noexcept {
+  using namespace hand_biomech_detail;
+  WristForearmIkResult res{};
+  const float sgn = (side == HandSide::Left) ? 1.0f : -1.0f;
+
+  // Orthonormal neutral forearm frame matching `Skin_Hands` rest axes:
+  //   c0 = +X (sgn * dorsal), c1 = +Y (proximal = -forearm_distal), c2 = +Z (radial/thumb).
+  const V3 f_c1 = norm3(to_v3(forearm_distal_dir_w) * -1.0f, {0.0f, 1.0f, 0.0f});
+  V3 f_dors = to_v3(forearm_dorsal_ref_w);
+  f_dors = f_dors - f_c1 * dot3(f_dors, f_c1);
+  if (len3(f_dors) < 1e-4f) f_dors = cross3(f_c1, V3{0.0f, 0.0f, 1.0f});
+  if (len3(f_dors) < 1e-4f) f_dors = cross3(f_c1, V3{1.0f, 0.0f, 0.0f});
+  const V3 f_c0 = norm3(f_dors) * sgn;
+  const V3 f_c2 = norm3(cross3(f_c0, f_c1));
+
+  // Orthonormal desired hand frame in the identical Skin_Hands convention:
+  //   h_c0 = -sgn * palm_normal (dorsal * sgn), h_c1 = -finger_dir (proximal), h_c2 = cross(h_c0, h_c1).
+  const V3 h_c1 = norm3(to_v3(desired_finger_dir_w) * -1.0f, f_c1);
+  V3 h_palm = to_v3(desired_palm_normal_w);
+  h_palm = h_palm - h_c1 * dot3(h_palm, h_c1);
+  if (len3(h_palm) < 1e-4f) h_palm = f_c0 * -sgn;
+  const V3 h_c0 = norm3(h_palm) * -sgn;
+  const V3 h_c2 = norm3(cross3(h_c0, h_c1));
+
+  // Relative rotation `R_rel = F^T * H` mapping neutral hand into desired hand in forearm-local coords.
+  auto to_fore = [&](const V3& w) noexcept -> V3 {
+    return {dot3(f_c0, w), dot3(f_c1, w), dot3(f_c2, w)};
+  };
+  const V3 r0 = to_fore(h_c0), r1 = to_fore(h_c1), r2 = to_fore(h_c2);
+
+  // True quaternion swing-twist axial roll around forearm +Y:
+  //   `pron_deg = -sgn * raw_ry_deg` (+ pronation, - supination).
+  const float raw_ry_deg = extract_basis_twist_y_deg(r0, r1, r2);
+  const float raw_pron_deg = -sgn * raw_ry_deg;
+  // Transfer 88% of axial twist smoothly onto progressive radioulnar forearm pronation/supination,
+  // clamping strictly inside [-80 supination .. +85 pronation] so hands NEVER flip backwards!
+  const float target_fore_pron = raw_pron_deg * 0.88f;
+  const float fore_pron_deg = clamp_f(target_fore_pron, kForearmPronMinDeg, kForearmPronMaxDeg);
+  bool any_clamped = (std::fabs(fore_pron_deg - target_fore_pron) > 0.25f) ||
+                     (raw_pron_deg < kForearmPronMinDeg - 2.0f) ||
+                     (raw_pron_deg > kForearmPronMaxDeg + 2.0f);
+
+  // Remove applied forearm pronation (`R_swing = R_y(-fore_ry) * R_rel`) to extract pure wrist flexion & deviation.
+  const float fore_ry_deg = -sgn * fore_pron_deg;
+  const V3 y_ax{0.0f, 1.0f, 0.0f};
+  const V3 s0 = rotate_vec_axis(r0, y_ax, -fore_ry_deg * kDeg2Rad);
+  const V3 s1 = rotate_vec_axis(r1, y_ax, -fore_ry_deg * kDeg2Rad);
+  const V3 s2 = rotate_vec_axis(r2, y_ax, -fore_ry_deg * kDeg2Rad);
+  const auto sw_e = basis_to_euler_xyz_deg(s0, s1, s2);
+
+  // In Skin_Hands local convention: sw_e[0] = deviation (+ulnar/-radial), sw_e[1] = residual twist,
+  // -sgn * sw_e[2] = flexion (+palmar/-dorsal).
+  const float raw_res_tw = sw_e[1];
+  const float res_tw = clamp_f(raw_res_tw, -kWristResidualTwistMaxDeg, kWristResidualTwistMaxDeg);
+  if (std::fabs(res_tw - raw_res_tw) > 0.25f) any_clamped = true;
+
+  bool rom_clamped = false;
+  WristForearmControl w_raw{};
+  w_raw.flexion_deg = -sgn * sw_e[2];
+  w_raw.deviation_deg = sw_e[0];
+  w_raw.pronation_deg = fore_pron_deg;
+  w_raw.tenodesis_gain = tenodesis_gain;
+  res.wrist = sanitize_wrist(w_raw, &rom_clamped);
+  res.forearm_pron_euler_y_deg = -sgn * res.wrist.pronation_deg;
+  res.residual_wrist_twist_deg = res_tw;
+  res.wrist_euler_xyz_deg = {res.wrist.deviation_deg, res_tw, -sgn * res.wrist.flexion_deg};
+  res.clamped = any_clamped || rom_clamped;
+  return res;
+}
 
 [[nodiscard]] inline std::array<FingerControlInput, kFingersPerHand> make_hand_grip_preset(
     HandGripPreset preset) noexcept {
@@ -286,6 +450,21 @@ inline void damp_spring_step(
     case HandGripPreset::HookCarry:
       return {{{0.26f, 0.50f, 0.30f, 0, 0}, {0.96f, 1.0f, 0, 0, 0},
                {0.96f, 1.0f, 0, 0, 0}, {0.96f, 1.0f, 0, 0, 0}, {0.96f, 1.0f, 0, 0, 0}}};
+    case HandGripPreset::PalmBrace:
+      // Open thigh/surface bracing posture: relaxed palm arch, subtle radial-ulnar cascade, flat opposed thumb.
+      return {{{0.16f, -0.25f, 0.28f, 0.20f, -4.0f}, {0.14f, -0.35f, 0.14f, 0.20f, -3.0f},
+               {0.18f, -0.35f, 0.04f, 0.20f, -3.0f}, {0.22f, -0.30f, -0.06f, 0.20f, -3.0f},
+               {0.26f, -0.25f, -0.14f, 0.20f, -3.0f}}};
+    case HandGripPreset::CylinderGrip:
+      // Ergonomic cylindrical bar/ankle/wheel grasp with progressive ulnar cascade & strong thumb opposition.
+      return {{{0.62f, 0.05f, 0.84f, 0.30f, -3.0f}, {0.66f, 0.12f, 0.08f, 0.30f, -2.0f},
+               {0.74f, 0.10f, 0.00f, 0.30f, -2.0f}, {0.80f, 0.08f, -0.06f, 0.30f, -2.0f},
+               {0.84f, 0.08f, -0.12f, 0.30f, -2.0f}}};
+    case HandGripPreset::DelicateTraction:
+      // Delicate V-spread thumb+index precision hold while middle/ring/little curl softly out of the sightline.
+      return {{{0.28f, -0.18f, 0.52f, 0.20f, -3.0f}, {0.22f, -0.20f, 0.36f, 0.20f, -2.0f},
+               {0.68f, 0.08f, -0.06f, 0, 0}, {0.78f, 0.05f, -0.08f, 0, 0},
+               {0.84f, 0.05f, -0.12f, 0, 0}}};
     case HandGripPreset::Relaxed:
     default:
       return {{{0.14f, 0, 0.12f, 0, 0}, {0.16f, 0, 0.08f, 0, 0},
@@ -302,6 +481,9 @@ inline void damp_spring_step(
     case HandGripPreset::IndexPoint: return "IndexPoint";
     case HandGripPreset::FlatTabletop: return "FlatTabletop";
     case HandGripPreset::HookCarry: return "HookCarry";
+    case HandGripPreset::PalmBrace: return "PalmBrace";
+    case HandGripPreset::CylinderGrip: return "CylinderGrip";
+    case HandGripPreset::DelicateTraction: return "DelicateTraction";
   }
   return "Relaxed";
 }
@@ -353,10 +535,36 @@ inline void damp_spring_step(
   const V3 z_des = norm3(cross3(x_des, y_des));
 
   out.upper_euler_deg = basis_to_euler_xyz_deg(x_des, y_des, z_des);
+  // Enforce physiological humeral internal/external axial rotation bounds to prevent backward shoulder snap.
+  const float hum_lo = (side == HandSide::Left) ? -70.0f : -85.0f;
+  const float hum_hi = (side == HandSide::Left) ? 85.0f : 70.0f;
+  out.upper_euler_deg[1] = clamp_f(out.upper_euler_deg[1], hum_lo, hum_hi);
   out.elbow_flex_deg = beta_deg;
   out.elbow_world_pos = from_v3(p_el);
   out.wrist_world_pos = from_v3(p_wr);
   out.reach_error_mm = len3(p_wr - p_tgt) * 1000.0f;
+  return out;
+}
+
+/// Combined 2-bone arm IK + physiological clamped forearm pronation & radiocarpal wrist orientation solver.
+[[nodiscard]] inline ArmIkSolution solve_arm_and_wrist_ik(
+    HandSide side, const ArmKinematicsInput& arm,
+    const std::array<float, 3>& target_world_pos,
+    const std::array<float, 3>& desired_palm_normal_w,
+    const std::array<float, 3>& desired_finger_dir_w,
+    float elbow_swivel_deg = 0.0f) noexcept {
+  using namespace hand_biomech_detail;
+  ArmIkSolution out = solve_arm_two_bone_ik(side, arm, target_world_pos, elbow_swivel_deg);
+  const float sgn = (side == HandSide::Left) ? 1.0f : -1.0f;
+  const V3 p_el = to_v3(out.elbow_world_pos);
+  const V3 p_wr = to_v3(out.wrist_world_pos);
+  const V3 f_dist = norm3(p_wr - p_el, {0.0f, -1.0f, 0.0f});
+  const V3 ch_rgt = norm3(to_v3(arm.character_right), {1.0f, 0.0f, 0.0f});
+  const auto wr_ik = solve_wrist_forearm_ik_clamped(
+      side, from_v3(f_dist), from_v3(ch_rgt * sgn), desired_palm_normal_w, desired_finger_dir_w);
+  out.forearm_pronation_deg = wr_ik.wrist.pronation_deg;
+  out.wrist_euler_deg = wr_ik.wrist_euler_xyz_deg;
+  out.wrist_clamped = wr_ik.clamped;
   return out;
 }
 
@@ -368,7 +576,12 @@ inline void damp_spring_step(
   using namespace hand_biomech_detail;
   SolvedHandPose out{};
   out.side = side;
-  out.wrist = sanitize_wrist(raw_wrist);
+  const float sgn = (side == HandSide::Left) ? 1.0f : -1.0f;
+  bool wrist_clamped = false;
+  out.wrist = sanitize_wrist(raw_wrist, &wrist_clamped);
+  out.wrist_rom_clamped = wrist_clamped;
+  out.forearm_pron_euler_y_deg = -sgn * out.wrist.pronation_deg;
+  out.wrist_euler_xyz_deg = {out.wrist.deviation_deg, 0.0f, -sgn * out.wrist.flexion_deg};
 
   std::array<FingerControlInput, kFingersPerHand> inp{};
   for (int i = 0; i < kFingersPerHand; ++i) {
@@ -376,7 +589,7 @@ inline void damp_spring_step(
   }
   const float tenodesis_bias = (-out.wrist.flexion_deg / 68.0f) * out.wrist.tenodesis_gain;
 
-  // Step 1: Inter-finger flexor enslaving (juncturae tendinum + shared FDP belly).
+  // Step 1: Inter-finger flexor enslaving (juncturae tendinum + shared FDP belly) + ulnar tenodesis cascade.
   std::array<float, kFingersPerHand> c_eff{}, b_eff{}, enslave_delta{};
   for (int i = 0; i < kFingersPerHand; ++i) {
     const auto ui = static_cast<size_t>(i);
@@ -391,7 +604,8 @@ inline void damp_spring_step(
       pull += contrib;
       pull_bal_sum += contrib * inp[uj].muscle_balance;
     }
-    const float base_c = (i == 0) ? ci : clamp01(ci + tenodesis_bias * (1.0f - 0.5f * ci));
+    const float teno_scale = (i == 0) ? 0.0f : kUlnarTenodesisCascade[static_cast<size_t>(i - 1)];
+    const float base_c = (i == 0) ? ci : clamp01(ci + tenodesis_bias * teno_scale * (1.0f - 0.5f * ci));
     const float ec = clamp01(base_c + pull);
     c_eff[ui] = ec;
     enslave_delta[ui] = std::max(0.0f, ec - base_c);
@@ -401,20 +615,31 @@ inline void damp_spring_step(
                     : inp[ui].muscle_balance;
   }
 
-  // Step 2: Thumb (0) — 3-DoF CMC saddle + MCP + IP.
+  // Step 2: Thumb (0) — 3-DoF CMC saddle (with Kapandji conical ROM guard) + MCP + IP.
   {
     SolvedFingerPose& th = out.fingers[0];
     th.digit = FingerDigit::Thumb;
     th.is_thumb = true;
     const float c = c_eff[0], b = b_eff[0], sp = inp[0].spread_s11;
     const float opp_base = 34.0f * c;
-    th.cmc_opposition_deg = std::clamp(
+    float cmc_opp = std::clamp(
         (sp >= 0.0f) ? lerp_f(opp_base, kThumbCmcOppMaxDeg, sp) : (opp_base * (1.0f + sp)),
         0.0f, kThumbCmcOppMaxDeg);
     const float abd_base = 12.0f + 26.0f * c;
-    th.cmc_abduction_deg = std::clamp(
+    float cmc_abd = std::clamp(
         (sp >= 0.0f) ? lerp_f(abd_base, kThumbCmcAbdMaxDeg, sp) : lerp_f(abd_base, 4.0f, -sp),
         0.0f, kThumbCmcAbdMaxDeg);
+    // Kapandji CMC saddle elliptical cone prevents hyper-opposition + hyper-abduction web collapse.
+    const float opp_n = cmc_opp / kThumbCmcOppMaxDeg;
+    const float abd_n = (cmc_abd - 24.0f) / 26.0f;
+    const float cmc_r2 = opp_n * opp_n + abd_n * abd_n;
+    if (cmc_r2 > 1.15f) {
+      const float sc = std::sqrt(1.15f / cmc_r2);
+      cmc_opp *= sc;
+      cmc_abd = std::clamp(24.0f + (cmc_abd - 24.0f) * sc, 4.0f, kThumbCmcAbdMaxDeg);
+    }
+    th.cmc_opposition_deg = cmc_opp;
+    th.cmc_abduction_deg = cmc_abd;
     th.cmc_pronation_deg = std::clamp(th.cmc_opposition_deg * kThumbCmcPronRatio, 0.0f, kThumbCmcPronMaxDeg);
     const float mcp_max = (b >= 0.0f) ? lerp_f(kThumbMcpPowerMaxDeg, kThumbMcpHookMaxDeg, b)
                                       : lerp_f(kThumbMcpPowerMaxDeg, kThumbMcpIntrinsicMaxDeg, -b);
@@ -488,6 +713,28 @@ inline void damp_spring_step(
     fp.collateral_spread_scale = collat;
     fp.mcp_spread_deg = inp[uf].spread_s11 * kMaxDigitSpreadDeg[static_cast<size_t>(f - 1)] * collat;
   }
+  // Step 6: Inter-finger splay anti-collision guard (prevents adjacent digits 2..5 from crossing under adduction).
+  constexpr float kMinInterDigitSepDeg = 3.5f;
+  float max_ov = 0.0f;
+  for (int pass = 0; pass < 16; ++pass) {
+    for (int f = 1; f < kFingersPerHand - 1; ++f) {
+      const auto ua = static_cast<size_t>(f), ub = static_cast<size_t>(f + 1);
+      const float fan_a = kBaseDigitFanDeg[static_cast<size_t>(f - 1)] + out.fingers[ua].mcp_spread_deg;
+      const float fan_b = kBaseDigitFanDeg[static_cast<size_t>(f)] + out.fingers[ub].mcp_spread_deg;
+      const float gap = fan_a - fan_b;
+      if (gap < kMinInterDigitSepDeg) {
+        const float fix = 0.5f * (kMinInterDigitSepDeg - gap);
+        out.fingers[ua].mcp_spread_deg += fix;
+        out.fingers[ub].mcp_spread_deg -= fix;
+      }
+    }
+  }
+  for (int f = 1; f < kFingersPerHand - 1; ++f) {
+    const float fan_a = kBaseDigitFanDeg[static_cast<size_t>(f - 1)] + out.fingers[static_cast<size_t>(f)].mcp_spread_deg;
+    const float fan_b = kBaseDigitFanDeg[static_cast<size_t>(f)] + out.fingers[static_cast<size_t>(f + 1)].mcp_spread_deg;
+    max_ov = std::max(max_ov, std::max(0.0f, kMinInterDigitSepDeg - (fan_a - fan_b)));
+  }
+  out.max_interfinger_overlap_deg = max_ov;
   out.max_fdp_free_air_err_deg = max_free_err;
   return out;
 }
@@ -566,6 +813,25 @@ class HandFingerBiomechController {
     WristForearmControl w = target_wrist_[s];
     w.flexion_deg = flex_deg; w.deviation_deg = dev_deg; w.pronation_deg = pron_deg;
     target_wrist_[s] = hand_biomech_detail::sanitize_wrist(w);
+  }
+
+  /// Sets target wrist & forearm orientation from world-space palm normal & finger direction,
+  /// automatically enforcing quaternion swing-twist pronation split & Kapandji elliptical ROM limits.
+  WristForearmIkResult set_wrist_from_world_orientation(
+      HandSide side,
+      const std::array<float, 3>& forearm_distal_dir_w,
+      const std::array<float, 3>& forearm_dorsal_ref_w,
+      const std::array<float, 3>& desired_palm_normal_w,
+      const std::array<float, 3>& desired_finger_dir_w,
+      bool respect_pin = true) noexcept {
+    const auto s = static_cast<size_t>(side);
+    const auto ik = solve_wrist_forearm_ik_clamped(
+        side, forearm_distal_dir_w, forearm_dorsal_ref_w,
+        desired_palm_normal_w, desired_finger_dir_w, target_wrist_[s].tenodesis_gain);
+    if (!(respect_pin && pin_state_[s].pinned)) {
+      target_wrist_[s] = ik.wrist;
+    }
+    return ik;
   }
 
   void set_tenodesis_gain(HandSide side, float gain) noexcept {

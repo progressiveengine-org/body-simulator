@@ -580,18 +580,18 @@ BraMechanicsSpec make_bra_mechanics_spec(BraSupportPreset preset) noexcept {
       s.band_indent_gain = 0.95f;        s.strap_indent_gain = 0.90f;
       return s;
     case BraSupportPreset::SoftBralette:
-      // Fitted European cotton-elastane soft bralette: 24 mm micro-ribbed elastic underband (68% cradle share)
-      // + 9 mm adjustable shoulder straps (32% share), delivering >= 55% running-bounce reduction & gentle uplift.
+      // Fitted European cotton-elastane soft bralette: sleek 20.5 mm micro-ribbed elastic underband (68% cradle share)
+      // + slender 9.2 mm adjustable shoulder straps (32% share), delivering >= 55% running-bounce reduction & gentle uplift.
       s.vertical_stiffness_n_m = 165.0f; s.vertical_damping_n_s_m = 7.6f;
       s.upper_rebound_stiffness_n_m = 156.0f; s.upper_rebound_damping_n_s_m = 7.0f;
       s.lateral_stiffness_n_m = 158.0f;  s.lateral_damping_n_s_m = 7.4f;
       s.ap_stiffness_n_m = 172.0f;       s.ap_damping_n_s_m = 7.6f;
       s.underband_load_share_01 = 0.68f; s.strap_load_share_01 = 0.32f;
       s.target_lift_y_m = -0.0008f;      s.target_medial_shift_m = 0.0040f;
-      s.target_ap_compression_frac = 0.055f; s.lower_pole_rounding_01 = 0.42f;
+      s.target_ap_compression_frac = 0.048f; s.lower_pole_rounding_01 = 0.46f;
       s.posture_constraint_gain = 0.36f; s.underband_preload_n = 2.25f;
-      s.underband_width_m = 0.024f;      s.strap_width_m = 0.012f; s.strap_preload_n = 0.12f;
-      s.band_indent_gain = 1.20f;        s.strap_indent_gain = 0.85f;
+      s.underband_width_m = 0.0205f;     s.strap_width_m = 0.0092f; s.strap_preload_n = 0.12f;
+      s.band_indent_gain = 1.04f;        s.strap_indent_gain = 0.72f;
       return s;
     case BraSupportPreset::WhiteOnePieceSwimsuit:
       s.vertical_stiffness_n_m = 236.0f; s.vertical_damping_n_s_m = 9.4f;
@@ -1226,6 +1226,22 @@ BreastBraDeformReport apply_breast_bra_deformation_to_skeleton(
             Vec3 cl{}, sn{};
             float sc = 0.0f;
             if (grid.query_closest(q, 0.048f, cl, sn, sc)) {
+              // Seat SoftBralette central gore close to the sternum so elastic fabric conforms organically
+              // over the intermammary valley instead of tenting across the breasts like a rigid plank.
+              if (snapshot.active_preset == BraSupportPreset::SoftBralette) {
+                const float ax = std::fabs(p0.x);
+                const float mean_ay = 0.5f * (anchors.apex[0].y + anchors.apex[1].y);
+                if (ax < 0.026f && p0.z > anchors.chest_base_z - 0.010f &&
+                    p0.y > anchors.imf_y - 0.020f && p0.y < mean_ay + 0.020f &&
+                    sc > min_clear + 0.0014f && sc < 0.016f) {
+                  const float w_gore = (1.0f - smootherstep01(0.008f, 0.026f, ax)) *
+                                       smootherstep01(anchors.imf_y - 0.020f, anchors.imf_y + 0.004f, p0.y) *
+                                       (1.0f - smootherstep01(mean_ay - 0.018f, mean_ay + 0.020f, p0.y));
+                  const float target_sc = min_clear + 0.0004f;
+                  q = add3(q, scale3(sn, (target_sc - sc) * (0.62f * w_gore)));
+                  sc = dot3(sub3(q, cl), sn);
+                }
+              }
               if (sc < min_clear) { q = add3(cl, scale3(sn, min_clear)); ++st.push; }
               Vec3 cc{}, cn{};
               float cs = min_clear;

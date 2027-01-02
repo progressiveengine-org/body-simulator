@@ -260,22 +260,12 @@ inline bool intersect_hero_hair_bvh(
         const V3 side = pt_detail::cross3(tang, r.dir) * inv_sin;
         const float h_imp = std::clamp(pt_detail::dot3(qp, side) / rh, -1.0f, 1.0f);
 
-        best_t = th;
-        found = true;
-        out_hit.layer = ImplicitHeroLayerId::Hair;
-        out_hit.eye_index = -1;
-        out_hit.info.hit = true;
-        out_hit.info.front_face = true;
-        out_hit.info.t = th;
-        out_hit.info.tri_idx = 0u;
-        out_hit.info.pos = ph;
-        out_hit.info.n_geom = nc;
-        out_hit.info.n_shade = nc;
-        out_hit.info.fiber = tang;
-        out_hit.info.u_uv = h_imp;
-        out_hit.info.v_uv = 2.0f + sh;  // Signals Chiang azimuthal impact parameter to pt_materials.cpp
-        out_hit.info.ao = mix_h(seg.ao0, seg.ao1, sh);
-        out_hit.info.mat_id = seg.mat_id;
+        best_t = th; found = true;
+        out_hit.layer = ImplicitHeroLayerId::Hair; out_hit.eye_index = -1;
+        out_hit.info.hit = true; out_hit.info.front_face = true; out_hit.info.t = th; out_hit.info.tri_idx = 0u;
+        out_hit.info.pos = ph; out_hit.info.n_geom = nc; out_hit.info.n_shade = nc; out_hit.info.fiber = tang;
+        out_hit.info.u_uv = h_imp; out_hit.info.v_uv = 2.0f + sh;  // Signals Chiang azimuthal impact parameter to pt_materials.cpp
+        out_hit.info.ao = mix_h(seg.ao0, seg.ao1, sh); out_hit.info.mat_id = seg.mat_id;
       }
       if (sp == 0) break;
       cur = st[--sp];
@@ -330,20 +320,11 @@ inline bool intersect_hero_eyes(
           const V3 nc = pt_detail::norm3(pc - cc);
           if (pt_detail::dot3(nc, r.dir) < 0.0f &&
               pt_detail::dot3(pc - ec, gz) > e.sclera_radius * cos_limbus * 0.96f) {
-            best_t = tc;
-            found = true;
-            out_hit.layer = ImplicitHeroLayerId::Eye;
-            out_hit.eye_index = static_cast<int32_t>(i);
-            out_hit.info.hit = true;
-            out_hit.info.front_face = true;
-            out_hit.info.t = tc;
-            out_hit.info.pos = pc;
-            out_hit.info.n_geom = nc;
-            out_hit.info.n_shade = nc;
-            out_hit.info.u_uv = 0.5f;
-            out_hit.info.v_uv = 0.5f;
-            out_hit.info.ao = 1.0f;
-            out_hit.info.mat_id = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome);
+            best_t = tc; found = true;
+            out_hit.layer = ImplicitHeroLayerId::Eye; out_hit.eye_index = static_cast<int32_t>(i);
+            out_hit.info.hit = true; out_hit.info.front_face = true; out_hit.info.t = tc; out_hit.info.pos = pc;
+            out_hit.info.n_geom = nc; out_hit.info.n_shade = nc; out_hit.info.u_uv = 0.5f; out_hit.info.v_uv = 0.5f;
+            out_hit.info.ao = 1.0f; out_hit.info.mat_id = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome);
           }
         }
       }
@@ -409,20 +390,11 @@ inline bool intersect_hero_eyes(
             ao_eye = std::clamp(0.94f - 0.34f * lid_up - 0.14f * canth_c - 0.06f * lid_lo, 0.50f, 0.96f);
           }
 
-          best_t = ts;
-          found = true;
-          out_hit.layer = ImplicitHeroLayerId::Eye;
-          out_hit.eye_index = static_cast<int32_t>(i);
-          out_hit.info.hit = true;
-          out_hit.info.front_face = front;
-          out_hit.info.t = ts;
-          out_hit.info.pos = ps;
-          out_hit.info.n_geom = ns;
-          out_hit.info.n_shade = n_shade;
-          out_hit.info.u_uv = u_eye;
-          out_hit.info.v_uv = v_eye;
-          out_hit.info.ao = ao_eye;
-          out_hit.info.mat_id = mat_eye;
+          best_t = ts; found = true;
+          out_hit.layer = ImplicitHeroLayerId::Eye; out_hit.eye_index = static_cast<int32_t>(i);
+          out_hit.info.hit = true; out_hit.info.front_face = front; out_hit.info.t = ts; out_hit.info.pos = ps;
+          out_hit.info.n_geom = ns; out_hit.info.n_shade = n_shade; out_hit.info.u_uv = u_eye; out_hit.info.v_uv = v_eye;
+          out_hit.info.ao = ao_eye; out_hit.info.mat_id = mat_eye;
         }
       }
     }
@@ -450,20 +422,11 @@ inline bool intersect_hero_eyes(
           V3 nk = pt_detail::norm3({rp.x / (rx * rx), rp.y / (ry * ry), rp.z / (rz * rz)});
           const bool front = (pt_detail::dot3(nk, r.dir) < 0.0f);
           if (!front) nk = neg_v3(nk);
-          best_t = tk;
-          found = true;
-          out_hit.layer = ImplicitHeroLayerId::Eye;
-          out_hit.eye_index = static_cast<int32_t>(i);
-          out_hit.info.hit = true;
-          out_hit.info.front_face = front;
-          out_hit.info.t = tk;
-          out_hit.info.pos = pk;
-          out_hit.info.n_geom = nk;
-          out_hit.info.n_shade = nk;
-          out_hit.info.u_uv = 0.0f;
-          out_hit.info.v_uv = 0.0f;
-          out_hit.info.ao = 0.89f;
-          out_hit.info.mat_id = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::LipMucosa);
+          best_t = tk; found = true;
+          out_hit.layer = ImplicitHeroLayerId::Eye; out_hit.eye_index = static_cast<int32_t>(i);
+          out_hit.info.hit = true; out_hit.info.front_face = front; out_hit.info.t = tk; out_hit.info.pos = pk;
+          out_hit.info.n_geom = nk; out_hit.info.n_shade = nk; out_hit.info.u_uv = 0.0f; out_hit.info.v_uv = 0.0f;
+          out_hit.info.ao = 0.89f; out_hit.info.mat_id = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::LipMucosa);
         }
       }
     }
@@ -527,30 +490,40 @@ inline bool sphere_trace_hero_solid(
     return d;
   };
 
-  float t = t_enter;
-  float prev_r = 0.0f;
-  float step_len = 0.0f;
-  float t_prev = t_enter;
-  const float om = std::clamp(omega, 1.0f, 1.55f);
+  float t = t_enter, prev_r = 0.0f, step_len = 0.0f, t_prev = t_enter, d_prev = 1e6f;
+  const float om = std::clamp(omega, 1.0f, 1.48f);
+  const int b_iters = std::clamp(bisect_steps, 4, 8);
+  auto refine_root = [&](float lo, float hi, float dlo, float dhi, int iters) noexcept -> float {
+    for (int b = 0; b < iters; ++b) {
+      const float alpha = (dlo > 0.0f && dhi < 0.0f) ? std::clamp(dlo / std::max(1e-8f, dlo - dhi), 0.15f, 0.85f) : 0.5f;
+      const float mid = lo + (hi - lo) * alpha;
+      const float dm = eval_d(mid);
+      if (dm > 0.0f) { lo = mid; dlo = dm; } else { hi = mid; dhi = dm; }
+    }
+    return (dlo > 0.0f && dhi < 0.0f) ? (lo + (hi - lo) * std::clamp(dlo / std::max(1e-8f, dlo - dhi), 0.15f, 0.85f)) : (0.5f * (lo + hi));
+  };
 
   for (int k = 0; k < max_steps && t < t_exit; ++k) {
     const float sr = eval_d(t);
     const float r_abs = std::fabs(sr);
     if (om > 1.0f && k > 0 && (prev_r + r_abs) < step_len) {
-      t = t_prev + prev_r;
-      step_len = 0.0f;
-      prev_r = 0.0f;
+      t = t_prev + prev_r; step_len = 0.0f; prev_r = 0.0f;
       continue;
     }
     if (sr < hit_eps) {
-      if (sr < 0.0f && t_prev < t) {
-        float lo = t_prev;
-        float hi = t;
-        for (int b = 0; b < bisect_steps; ++b) {
-          const float mid = 0.5f * (lo + hi);
-          if (eval_d(mid) > 0.0f) lo = mid; else hi = mid;
+      if (sr < 0.0f && t_prev < t && d_prev > 0.0f) {
+        t = refine_root(t_prev, t, d_prev, sr, b_iters);
+      } else if (sr >= 0.0f) {
+        // Grazing positive-approach secant refinement: snap cleanly to d == 0 (zero contour stepping!)
+        float tc = t, dc = sr;
+        for (int a = 0; a < 4 && dc > 3.5e-6f && tc < t_exit; ++a) {
+          const float tn = std::min(t_exit, tc + std::clamp(dc, 2.0e-6f, hit_eps * 2.5f));
+          const float dn = eval_d(tn);
+          if (dn < 0.0f) { tc = refine_root(tc, tn, dc, dn, 4); break; }
+          if (dn > dc * 1.05f) break;
+          tc = tn; dc = dn;
         }
-        t = 0.5f * (lo + hi);
+        t = tc;
       }
       if (t <= r.tmin || t >= tmax) return false;
 
@@ -560,53 +533,59 @@ inline bool sphere_trace_hero_solid(
       ImplicitHeroEvalResult ev{};
       (void)eval_hero_solid_sdf(scene, pa, &ev, true, do_fluids);
 
-      V3 ng = pt_detail::norm3(v3_from_arr(ev.grad));
-      // Fallback 4-tap tetrahedron gradient if hit fell right at an analytical CSG/fluid seam
-      if (ev.cut_blend > 0.05f || ev.fluid_coverage > 0.05f ||
-          pt_detail::len2_3(v3_from_arr(ev.grad)) < 1e-6f) {
-        const float h = 2.0e-4f;
-        const float d0 = eval_hero_solid_sdf(scene, {pa[0] + h, pa[1] - h, pa[2] - h}, nullptr, false, do_fluids);
-        const float d1 = eval_hero_solid_sdf(scene, {pa[0] - h, pa[1] - h, pa[2] + h}, nullptr, false, do_fluids);
-        const float d2 = eval_hero_solid_sdf(scene, {pa[0] - h, pa[1] + h, pa[2] - h}, nullptr, false, do_fluids);
-        const float d3 = eval_hero_solid_sdf(scene, {pa[0] + h, pa[1] + h, pa[2] + h}, nullptr, false, do_fluids);
+      const V3 raw_g = v3_from_arr(ev.grad);
+      const float g_len2 = pt_detail::len2_3(raw_g);
+      V3 ng = pt_detail::norm3(raw_g);
+      // Smooth adaptive tetrahedral central-difference gradient on the MATCHED layer SDF
+      // (zero skin/garment normal cross-bleed at swimsuit hems, zero neck feather or grazing crease steps!)
+      const bool need_tetra = (ev.cut_blend > 0.02f || ev.fluid_coverage > 0.02f || ((ev.flags & 8u) != 0u) ||
+                               ev.layer == ImplicitHeroLayerId::Garment || ev.layer == ImplicitHeroLayerId::BodySkin ||
+                               g_len2 < 0.65f || g_len2 > 1.45f || std::fabs(pt_detail::dot3(ng, r.dir)) < 0.40f);
+      if (need_tetra) {
+        const float l_vs = (ev.layer == ImplicitHeroLayerId::FaceHeadHd && scene.face_head_hd_sdf.valid()) ? scene.face_head_hd_sdf.voxel_size
+                         : ((ev.layer == ImplicitHeroLayerId::Garment && scene.garment_sdf.valid()) ? scene.garment_sdf.voxel_size
+                         : ((ev.layer == ImplicitHeroLayerId::Hair && scene.scalp_cap_sdf.valid()) ? scene.scalp_cap_sdf.voxel_size
+                         : (scene.body_skin_sdf.valid() ? scene.body_skin_sdf.voxel_size : 0.0012f)));
+        const float h = std::clamp(l_vs * 0.42f + 3.5e-5f * t, 1.8e-4f, 6.8e-4f);
+        auto eval_layer = [&](const std::array<float, 3>& q) noexcept -> float {
+          if (ev.fluid_coverage > 0.02f) return eval_hero_solid_sdf(scene, q, nullptr, false, do_fluids);
+          if (ev.layer == ImplicitHeroLayerId::Garment) return eval_hero_garment_sdf(scene, q, nullptr, false);
+          if (ev.layer == ImplicitHeroLayerId::Hair) return eval_hero_scalp_cap_sdf(scene, q, nullptr, false);
+          return eval_hero_skin_sdf(scene, q, nullptr, false);
+        };
+        const float d0 = eval_layer({pa[0] + h, pa[1] - h, pa[2] - h});
+        const float d1 = eval_layer({pa[0] - h, pa[1] - h, pa[2] + h});
+        const float d2 = eval_layer({pa[0] - h, pa[1] + h, pa[2] - h});
+        const float d3 = eval_layer({pa[0] + h, pa[1] + h, pa[2] + h});
         sdf_evals += 4u;
-        ng = pt_detail::norm3({d0 - d1 - d2 + d3,
-                               (0.0f - d0) - d1 + d2 + d3,
-                               (0.0f - d0) + d1 - d2 + d3});
+        const V3 tg{d0 - d1 - d2 + d3, (0.0f - d0) - d1 + d2 + d3, (0.0f - d0) + d1 - d2 + d3};
+        if (pt_detail::len2_3(tg) > 1e-14f) ng = pt_detail::norm3(tg);
       }
       const bool front = (pt_detail::dot3(ng, r.dir) < 0.0f);
       if (!front) ng = neg_v3(ng);
 
-      out_hit.layer = ev.layer;
-      out_hit.eye_index = -1;
-      out_hit.info.hit = true;
-      out_hit.info.front_face = front;
-      out_hit.info.t = t;
-      out_hit.info.tri_idx = 0u;
-      out_hit.info.pos = ph;
-      out_hit.info.n_geom = ng;
-      out_hit.info.n_shade = ng;
-      out_hit.info.fiber = {0.0f, 1.0f, 0.0f};
-      // Strictly gate UV: garment/scalp-cap pass no skin UV; skin passes UV only when has_uv bit is set!
+      out_hit.layer = ev.layer; out_hit.eye_index = -1;
+      out_hit.info.hit = true; out_hit.info.front_face = front; out_hit.info.t = t;
+      out_hit.info.tri_idx = 0u; out_hit.info.pos = ph;
+      out_hit.info.n_geom = ng; out_hit.info.n_shade = ng; out_hit.info.fiber = {0.0f, 1.0f, 0.0f};
       if (ev.layer == ImplicitHeroLayerId::Garment || ev.layer == ImplicitHeroLayerId::Hair || ((ev.flags & 1u) == 0u)) {
-        out_hit.info.u_uv = 0.0f;
-        out_hit.info.v_uv = 0.0f;
+        out_hit.info.u_uv = 0.0f; out_hit.info.v_uv = 0.0f;
       } else {
-        out_hit.info.u_uv = ev.u_uv;
-        out_hit.info.v_uv = ev.v_uv;
+        out_hit.info.u_uv = ev.u_uv; out_hit.info.v_uv = ev.v_uv;
       }
       if (ev.layer == ImplicitHeroLayerId::Hair) {
-        // Tangential posterior crown flow on zero-triangle follicular scalp cap
-        const V3 flow{0.0f, -0.35f, -0.92f};
-        out_hit.info.fiber = pt_detail::norm3(flow - ng * pt_detail::dot3(flow, ng));
+        // Anatomical parted-crown-to-occipital-gather flow aligned with overlying hair strands!
+        const V3 gather{0.5f * (scene.head_bmin[0] + scene.head_bmax[0]),
+                        mix_h(scene.head_bmin[1], scene.head_bmax[1], 0.56f),
+                        scene.head_bmin[2] + 0.025f};
+        const V3 to_g = pt_detail::norm3(gather - ph);
+        const V3 tang = to_g - ng * pt_detail::dot3(to_g, ng);
+        out_hit.info.fiber = (pt_detail::len2_3(tang) > 1e-6f) ? pt_detail::norm3(tang) : pt_detail::norm3(V3{0.0f, -0.35f, -0.92f} - ng * pt_detail::dot3({0.0f, -0.35f, -0.92f}, ng));
       }
-      out_hit.info.ao = ev.ao;
-      out_hit.info.mat_id = ev.mat_id;
+      out_hit.info.ao = ev.ao; out_hit.info.mat_id = ev.mat_id;
       return true;
     }
-    t_prev = t;
-    prev_r = r_abs;
-    step_len = r_abs * om;
+    t_prev = t; d_prev = sr; prev_r = r_abs; step_len = r_abs * om;
     t += std::max(hit_eps * 0.5f, step_len);
   }
   return false;
@@ -681,17 +660,36 @@ inline V3 eval_hero_shadow_transmittance(
     uint64_t& sdf_evals) noexcept {
   const float tmax = std::min(r.tmax, 4.0f);
 
-  // 1. Check solid opaque skin + separate garment SDF (crisp shadows under swimsuit straps & hems!)
+  // 1. Root-refined solid opaque skin + separate garment SDF shadow march (zero grazing self-shadow acne!)
   float s_en = 0.0f, s_ex = 0.0f;
   const bool hit_box = hit_aabb_h(r, scene.bmin, scene.bmax, tmax, s_en, s_ex);
   if (hit_box) {
-    float t = std::max(r.tmin, s_en);
+    float t = std::max(r.tmin, s_en), t_prev = t, d_prev = 1e6f;
     const float t_end = std::min(tmax, s_ex);
-    for (int k = 0; k < 56 && t < t_end; ++k) {
+    for (int k = 0; k < 64 && t < t_end; ++k) {
       ++sdf_evals;
       const float d = eval_hero_solid_sdf(scene, arr_from_v3(r.orig + r.dir * t), nullptr, false, false);
-      if (d < 1.2e-4f) return {0.0f, 0.0f, 0.0f};
-      t += (t < 0.030f) ? std::max(2.0e-4f, d * 0.92f) : std::max(4.0e-4f, d * 1.25f);
+      if (d < 0.0f) {
+        if (k > 0 && d_prev > 0.0f && t_prev < t) {
+          float lo = t_prev, hi = t, dlo = d_prev, dhi = d;
+          for (int b = 0; b < 4; ++b) {
+            const float alpha = std::clamp(dlo / std::max(1e-8f, dlo - dhi), 0.15f, 0.85f);
+            const float mid = lo + (hi - lo) * alpha;
+            ++sdf_evals;
+            const float dm = eval_hero_solid_sdf(scene, arr_from_v3(r.orig + r.dir * mid), nullptr, false, false);
+            if (dm > 0.0f) { lo = mid; dlo = dm; } else { hi = mid; dhi = dm; }
+          }
+          const float th = 0.5f * (lo + hi);
+          if (th > r.tmin + 1.5e-4f && th < t_end) return {0.0f, 0.0f, 0.0f};
+        } else if (t > r.tmin + 0.0012f) {
+          return {0.0f, 0.0f, 0.0f};
+        }
+        t_prev = t; d_prev = 0.0f; t += 0.00055f;
+        continue;
+      }
+      if (d < 2.2e-5f && t > 0.0022f && d < d_prev) return {0.0f, 0.0f, 0.0f};
+      t_prev = t; d_prev = d;
+      t += (t < 0.045f) ? std::max(1.8e-4f, d * 0.90f) : std::max(3.5e-4f, d * 1.00f);
     }
   }
 
@@ -739,10 +737,11 @@ inline V3 eval_hero_shadow_transmittance(
             const float h2 = std::min(1.0f, d2 / std::max(1e-12f, rs * rs));
             const float ao_m = 0.5f * (seg.ao0 + seg.ao1);
             const V3& ft = (ao_m <= 0.168f) ? lash_t : ((ao_m <= 0.320f) ? brow_t : scalp_t);
-            const float ep = 0.18f * h2;
+            const float ep = 0.20f * h2;
             tr = {tr.x * std::min(0.95f, ft.x + ep), tr.y * std::min(0.95f, ft.y + ep), tr.z * std::min(0.95f, ft.z + ep)};
-            if (++crossings >= 4 || std::max({tr.x, tr.y, tr.z}) < 0.05f) return {0.0f, 0.0f, 0.0f};
+            if (++crossings >= 8 || std::max({tr.x, tr.y, tr.z}) < 0.07f) break;
           }
+          if (crossings >= 8 || std::max({tr.x, tr.y, tr.z}) < 0.07f) break;
           if (sp == 0) break;
           cur = st[--sp];
         } else {
@@ -754,6 +753,11 @@ inline V3 eval_hero_shadow_transmittance(
           else if (h0) cur = c0; else if (h1) cur = c1;
           else { if (sp == 0) break; cur = st[--sp]; }
         }
+      }
+      if (crossings > 0) {
+        // Multi-scattering blonde canopy floor: kills harsh black shadow speckles inside layered crown hair!
+        const V3 fl{0.05f + 0.14f * hair_tint.x, 0.04f + 0.13f * hair_tint.y, 0.03f + 0.11f * hair_tint.z};
+        tr = {std::max(tr.x, fl.x), std::max(tr.y, fl.y), std::max(tr.z, fl.z)};
       }
     }
   }
@@ -979,10 +983,33 @@ inline void apply_hero_zero_tri_shading_polish(
     sp.sheen_tint = v3_from_arr(gout.sheen_tint);
     return;
   }
-  if (hhit.layer == ImplicitHeroLayerId::Hair && hit.v_uv < 1.5f) {
-    // Deep follicular scalp under-cap shadow so crown strand gaps read as natural dark ash-blonde roots!
-    sp.albedo = pt_detail::clamp_v3(sp.albedo * V3{0.78f, 0.74f, 0.68f}, 0.008f, 0.90f);
+  if (hhit.layer == ImplicitHeroLayerId::Hair) {
+    if (hit.v_uv < 1.5f) {
+      // Cohesive honey/ash-blonde follicular crown volume under-cap (zero muddy dark hairline patch!).
+      sp.albedo = pt_detail::clamp_v3(sp.albedo * V3{0.89f, 0.86f, 0.80f}, 0.012f, 0.90f);
+      sp.roughness = std::clamp(sp.roughness, 0.24f, 0.36f);
+    } else if (hit.ao >= 0.176f && hit.ao <= 0.335f) {
+      // Warm soft ash-taupe eyebrow harmonization (removes dull olive/grey cast on blonde brows).
+      sp.albedo = pt_detail::clamp_v3(sp.albedo * V3{1.08f, 1.00f, 0.92f}, 0.010f, 0.85f);
+    }
   }
+}
+
+// Smooth variance-clamped Marschner dual-lobe silk hair sheen (primary R + soft golden-tinted TRT + canopy wrap).
+inline V3 eval_hero_hair_silk_sheen(const SurfaceProps& sp, const HitInfo& hit, const V3& wo, const V3& wi) noexcept {
+  const V3 t = hit.fiber;
+  const float si = std::clamp(pt_detail::dot3(wi, t), -0.999f, 0.999f), so = std::clamp(pt_detail::dot3(wo, t), -0.999f, 0.999f);
+  const float th = 0.5f * (std::asin(si) + std::asin(so));
+  const float br = std::clamp(0.19f + 0.18f * sp.roughness, 0.19f, 0.35f);
+  const float r_l = std::exp((0.0f - (th + 0.056f) * (th + 0.056f)) / (br * br));
+  const float trt_l = std::exp((0.0f - (th - 0.084f) * (th - 0.084f)) / (br * br * 2.55f));
+  const float wr = clamp01_h((pt_detail::dot3(hit.n_shade, wi) + 0.55f) / 1.55f);
+  const float crown = pt_detail::smoothstep01(0.28f, 0.62f, hit.ao);
+  const V3 ms{std::sqrt(std::max(0.01f, sp.albedo.x)), std::sqrt(std::max(0.01f, sp.albedo.y)), std::sqrt(std::max(0.01f, sp.albedo.z))};
+  const V3 r_col = pt_detail::lerp3(sp.albedo, V3{0.58f, 0.55f, 0.50f}, 0.52f) * (0.28f * r_l * wr * (0.30f + 0.70f * crown));
+  const V3 trt_col = pt_detail::lerp3(sp.albedo, ms, 0.42f) * (0.46f * trt_l * wr * (0.35f + 0.65f * crown));
+  const V3 diff_c = pt_detail::lerp3(sp.albedo, ms, 0.25f) * (kInvPiH * (0.48f + 0.30f * wr));
+  return pt_detail::clamp_v3(diff_c + r_col + trt_col, 0.0f, 1.85f);
 }
 
 void trace_hero_single_path(
@@ -1016,13 +1043,8 @@ void trace_hero_single_path(
   const V3 hair_shadow_tint = pt_detail::clamp_v3(
       {opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.02f, 0.92f);
 
-  out_direct_spec = {0.0f, 0.0f, 0.0f};
-  out_albedo = {1.0f, 1.0f, 1.0f};
-  out_normal = {0.0f, 0.0f, 1.0f};
-  out_depth = 100.0f;
-  out_hit_mask = 0.0f;
-  out_protect_spec = 0.0f;
-  out_detail_edge = 0.0f;
+  out_direct_spec = {0.0f, 0.0f, 0.0f}; out_albedo = {1.0f, 1.0f, 1.0f}; out_normal = {0.0f, 0.0f, 1.0f};
+  out_depth = 100.0f; out_hit_mask = 0.0f; out_protect_spec = 0.0f; out_detail_edge = 0.0f;
   out_primary_layer = ImplicitHeroLayerId::None;
 
   for (int bounce = 0; bounce < max_bounces; ++bounce) {
@@ -1070,6 +1092,12 @@ void trace_hero_single_path(
     } else {
       sp = pt_detail::evaluate_surface_props(hit, pt_opt, wo);
       apply_hero_zero_tri_shading_polish(hhit, hit, wo, opt, sp);
+      if (bounce == 0 && sp.cls == BsdfClass::SkinSss && scene.garment_sdf.valid()) {
+        const float dg_hem = eval_hero_garment_sdf(scene, arr_from_v3(hit.pos), nullptr, false);
+        if (dg_hem > 0.0f && dg_hem < 0.0048f) {
+          sp.albedo = sp.albedo * sdf_detail::eval_garment_skin_edge_ao(dg_hem);
+        }
+      }
       if (sp.cls == BsdfClass::WetMucosa && (bounce >= 1 || eye_pass_budget < 3)) {
         sp.clearcoat_rough = std::max(sp.clearcoat_rough, 0.095f);
         sp.roughness = std::max(sp.roughness, 0.22f);
@@ -1084,13 +1112,21 @@ void trace_hero_single_path(
       out_albedo = is_eye_sharp ? V3{1.0f, 1.0f, 1.0f} : sp.albedo;
       const float bump_dev = (sp.cls == BsdfClass::SkinSss) ? pt_detail::len3(sp.bump_n - hit.n_shade) : 0.0f;
       const float skin_nw = 0.22f + 0.22f * pt_detail::smoothstep01(0.12f, 0.28f, bump_dev);
-      out_normal = (sp.cls == BsdfClass::SkinSss) ? pt_detail::norm3(pt_detail::lerp3(hit.n_shade, sp.bump_n, skin_nw))
-                                                  : sp.bump_n;
+      if (sp.cls == BsdfClass::SkinSss) {
+        out_normal = pt_detail::norm3(pt_detail::lerp3(hit.n_shade, sp.bump_n, skin_nw));
+      } else if (sp.cls == BsdfClass::HairStrand && hit.v_uv >= 1.5f) {
+        // Coherent view-orthogonal lock normal for A-Trous denoising (kills salt-and-pepper hair grain!).
+        const V3 wo_o = wo - hit.fiber * pt_detail::dot3(wo, hit.fiber);
+        const V3 cyl_m = (pt_detail::len2_3(wo_o) > 1e-6f) ? pt_detail::norm3(wo_o) : hit.n_shade;
+        out_normal = pt_detail::norm3(pt_detail::lerp3(cyl_m, hit.n_shade, 0.15f));
+      } else {
+        out_normal = sp.bump_n;
+      }
       out_depth = hit.t;
       out_hit_mask = (hit.mat_id == 254u) ? 0.5f : 1.0f;
       out_protect_spec = is_eye_sharp ? 1.0f : 0.0f;
       if (sp.cls == BsdfClass::HairStrand) {
-        out_detail_edge = (hit.ao < 0.22f || hit.ao > 0.58f) ? 1.0f : 0.55f;
+        out_detail_edge = (hit.ao < 0.20f) ? 0.82f : ((hit.ao < 0.34f) ? 0.48f : 0.22f);
       } else if (sp.cls == BsdfClass::SkinSss) {
         out_detail_edge = clamp01_h(pt_detail::smoothstep01(0.13f, 0.26f, bump_dev) * 0.80f);
       } else if (hhit.layer == ImplicitHeroLayerId::Garment) {
@@ -1120,12 +1156,16 @@ void trace_hero_single_path(
         const V3 s_tr = eval_hero_shadow_transmittance(
             scene, s_ray, hair_shadow_tint, (bounce <= 1), sdf_evals);
         if (s_tr.x > 1e-4f || s_tr.y > 1e-4f || s_tr.z > 1e-4f) {
-          const V3 f_cos = pt_detail::eval_bsdf_direct(sp, hit, wo, ks.dir, use_rw_sss);
+          V3 f_cos = pt_detail::eval_bsdf_direct(sp, hit, wo, ks.dir, use_rw_sss);
+          if (sp.cls == BsdfClass::HairStrand && hit.ao >= 0.20f) {
+            // Smooth Marschner dual-lobe silk blend with clamped variance (zero sparse glitter speckles!).
+            f_cos = pt_detail::lerp3(f_cos, eval_hero_hair_silk_sheen(sp, hit, wo, ks.dir), 0.34f);
+          }
           float micro_vis = 1.0f;
           if (bounce == 0 && sp.cls == BsdfClass::SkinSss) {
             micro_vis = pt_detail::eval_skin_micro_shadow(hit, pt_opt, ks.dir);
           }
-          const float cap = (bounce == 0) ? 14.0f : 6.0f;
+          const float cap = (sp.cls == BsdfClass::HairStrand) ? ((bounce == 0) ? 4.4f : 2.2f) : ((bounce == 0) ? 14.0f : 6.0f);
           const V3 contrib = pt_detail::clamp_v3(
               throughput * f_cos * ks.radiance * s_tr * (micro_vis / std::max(0.25f, ks.pdf)),
               0.0f, cap);
@@ -1189,8 +1229,13 @@ void trace_hero_single_path(
       if (bounce == 0 && use_rw_sss) started_skin_spec = true;
       const float bias_sign = (pt_detail::dot3(wi, hit.n_geom) >= 0.0f) ? 1.0f : -1.0f;
       const bool refracting_cornea = (sp.cls == BsdfClass::DielectricEye && bias_sign < 0.0f);
-      const float ray_bias = refracting_cornea ? 0.00005f : 0.00055f;
-      ray = make_ray_h(hit.pos + hit.n_geom * (ray_bias * bias_sign), wi, 1.0e-5f, opt.max_distance);
+      if (sp.cls == BsdfClass::HairStrand && hit.v_uv >= 1.5f) {
+        // Local hair multi-scattering step along scatter direction (prevents teleporting past thin strands!).
+        ray = make_ray_h(hit.pos + wi * 0.00014f, wi, 2.0e-5f, opt.max_distance);
+      } else {
+        const float ray_bias = refracting_cornea ? 0.00005f : 0.00055f;
+        ray = make_ray_h(hit.pos + hit.n_geom * (ray_bias * bias_sign), wi, 1.0e-5f, opt.max_distance);
+      }
       prev_was_specular = is_spec;
       prev_was_eye_spec = (sp.cls == BsdfClass::DielectricEye && is_spec && bias_sign > 0.0f);
       if (refracting_cornea) {
@@ -1202,7 +1247,7 @@ void trace_hero_single_path(
       }
     }
 
-    throughput = pt_detail::clamp_v3(throughput, 0.0f, 4.0f);
+    throughput = pt_detail::clamp_v3(throughput, 0.0f, (sp.cls == BsdfClass::HairStrand) ? 2.2f : 4.0f);
     if (bounce >= 2) {
       const float p_surv = std::clamp(std::max({throughput.x, throughput.y, throughput.z}), 0.08f, 0.95f);
       if (rng.next_f() > p_surv) break;
@@ -1296,6 +1341,7 @@ bool render_implicit_hero_pathtraced(
 
         V3 sum_rad{}, sum_spec{}, sum_alb{}, sum_nrm{};
         float sum_dep = 0.0f, sum_mask = 0.0f, sum_prot = 0.0f, sum_det = 0.0f;
+        int hair_hits = 0;
         ImplicitHeroLayerId dom_layer = ImplicitHeroLayerId::None;
 
         auto shoot_one = [&](float jx, float jy) {
@@ -1316,6 +1362,7 @@ bool render_implicit_hero_pathtraced(
                                  prad, pspec, palb, pnrm, pdep, pmask, pprot, pdet, pl, lr, ls);
           sum_rad = sum_rad + prad; sum_spec = sum_spec + pspec; sum_alb = sum_alb + palb; sum_nrm = sum_nrm + pnrm;
           sum_dep += pdep; sum_mask += pmask; sum_prot += pprot; sum_det += pdet;
+          if (pl == ImplicitHeroLayerId::Hair) ++hair_hits;
           if (dom_layer == ImplicitHeroLayerId::None && pl != ImplicitHeroLayerId::None && pl != ImplicitHeroLayerId::Floor) dom_layer = pl;
         };
 
@@ -1329,6 +1376,10 @@ bool render_implicit_hero_pathtraced(
         if (sum_prot > 0.25f * static_cast<float>(spp) && spp >= 4 && spp <= 64) {
           for (int e = 0; e < spp; ++e) shoot_one(rng.next_f(), rng.next_f());
           total_s += spp;
+        } else if (hair_hits > 0 && spp >= 4 && spp <= 24) {
+          const int extra_h = (hair_hits < spp) ? std::min(spp, 8) : ((spp <= 16) ? 4 : 0);
+          for (int e = 0; e < extra_h; ++e) shoot_one(rng.next_f(), rng.next_f());
+          total_s += extra_h;
         }
 
         const float inv_s = 1.0f / static_cast<float>(total_s);

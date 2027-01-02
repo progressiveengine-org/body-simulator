@@ -554,7 +554,8 @@ size_t apply_geriatric_perineal_involution(
   if (ger_p <= 1e-3f || nv < 64u) return 0u;
 
   const float hs = std::clamp(h_scale, 0.72f, 1.32f), inv_hs = 1.0f / hs;
-  const float flat_amp = has_clean_3d_body_target(genome.preset_id) ? 0.0112f : 0.0046f;
+  const float sen90_p = smoothstep01(54.0f, 90.0f, static_cast<float>(genome.age_years));
+  const float flat_amp = (has_clean_3d_body_target(genome.preset_id) ? 0.0112f : 0.0046f) + 0.0034f * sen90_p;
   std::vector<std::vector<uint32_t>> adj;
   std::vector<float> seam_safe, fair_w(nv, 0.0f);
   build_adj_and_seam_safe(torso_sat, adj, seam_safe);
@@ -635,6 +636,8 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
   const float hs = std::clamp(static_cast<float>(genome.height_m) / 1.74f, 0.72f, 1.32f);
   const bool is_female = (genome.sex == BiologicalSex::Female);
   const float pt_sen = smoothstep01(0.20f, 1.00f, ptosis_01);
+  // Strictly 0.0f for all age <= 54y -> guarantees exact 0.000000 mm drift for age <= 35y!
+  const float sen_90 = smoothstep01(54.0f, 90.0f, static_cast<float>(genome.age_years));
 
   const PosedChestFrame frame = estimate_posed_chest_frame(skel, hs);
   if (!frame.valid) return rep;
@@ -703,8 +706,10 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
     }
   }
 
-  const float stoop_w = smoothstep01(0.75f, 0.92f, g_fwd);
-  const float lean_w = smoothstep01(0.82f, 0.97f, g_fwd);
+  const float stoop_w = (1.0f - sen_90) * smoothstep01(0.75f, 0.92f, g_fwd) +
+                        sen_90 * smoothstep01(0.79f, 0.93f, g_fwd);
+  const float lean_w = (1.0f - sen_90) * smoothstep01(0.82f, 0.97f, g_fwd) +
+                       sen_90 * smoothstep01(0.945f, 0.995f, g_fwd);
   const float sup_w = smoothstep01(0.10f, 0.88f, -g_fwd);
   const float lat_w = smoothstep01(0.10f, 0.85f, std::fabs(g_lat));
   const float seat_w = (lap_grid.has_support && sup_w < 0.15f) ? 1.0f : 0.0f;
@@ -726,7 +731,8 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
     // 1. Atrophic upper-mid gluteal flattening (+n_chest) & gravitational lower-pole descent (+g_w)
     const float w_up = std::exp(-sqf((loc.y - 0.878f) / 0.056f)) * std::exp(-sqf((axl - 0.088f) / 0.062f)) * post_w;
     const float w_lo = std::exp(-sqf((loc.y - 0.812f) / 0.044f)) * std::exp(-sqf((axl - 0.086f) / 0.058f)) * post_w;
-    d_gl = d_gl + frame.n_chest * (0.0052f * w_up * hs) + g_w * (0.0064f * w_lo * hs);
+    d_gl = d_gl + frame.n_chest * ((0.0052f + 0.0036f * sen_90) * w_up * hs) +
+           g_w * ((0.0064f + 0.0034f * sen_90) * w_lo * hs);
 
     // 2. Double concentric curved subgluteal lax skin folds (#16 standing back reference)
     const float y_sg1 = 0.774f + 0.018f * smoothstep01(0.040f, 0.132f, axl);
@@ -735,13 +741,20 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
     const float lp1 = std::exp(-sqf((loc.y - (y_sg1 + 0.012f)) / 0.0105f));
     const float cr2 = std::exp(-sqf((loc.y - y_sg2) / 0.0088f));
     const float lp2 = std::exp(-sqf((loc.y - (y_sg2 + 0.012f)) / 0.0110f));
-    const float fold_z = (0.0020f * cr1 - 0.0012f * lp1 + 0.0014f * cr2 - 0.0009f * lp2) * post_w * hs;
+    const float fold_scale = 1.0f + 0.45f * sen_90;
+    const float fold_z = (0.0020f * cr1 - 0.0012f * lp1 + 0.0014f * cr2 - 0.0009f * lp2) * fold_scale * post_w * hs;
     d_gl = d_gl + frame.n_chest * fold_z;
-    out_ao = std::max(out_ao, (16.0f * cr1 + 11.0f * cr2) * post_w);
+    out_ao = std::max(out_ao, (16.0f * cr1 + 11.0f * cr2) * (1.0f + 0.25f * sen_90) * post_w);
     return d_gl;
   };
 
+  const bool has_skin_tor = (find_part_const(skel, "Skin_IntegumentTorso") != nullptr ||
+                             find_part_const(skel, "Skin_Torso") != nullptr);
+  const bool has_skin_lmb = (find_part_const(skel, "Skin_IntegumentLimbs") != nullptr ||
+                             find_part_const(skel, "Skin_Limbs") != nullptr);
+
   auto eval_torso = [&](ProceduralBoneMesh& part, bool is_skin, bool is_mam) {
+    const bool track_rep = is_skin || (!has_skin_tor && !is_mam);
     const size_t nv = part.positions.size() / 3u;
     if (nv < 3u) return;
     std::vector<std::vector<uint32_t>> adj;
@@ -795,13 +808,13 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
         // - Forward-leaning perpendicular pendulum (`lean_w = 1`): centered on live posed breast apex
         //   (`by_live ~ 1.246, ry = 0.074`) so upper (+uy) and lower (-uy) walls inflate symmetrically
         //   into a full 3D oval-pear teardrop hanging perpendicular to the chest wall!
-        const float by_drop = 1.196f * (1.0f - lean_w) + by_live[si] * lean_w;
-        // Center anterior teardrop belly above `by_drop` so the lower-anterior cap curves smoothly
-        // downward through the NAC (`ny_nac < -0.10`, `above_mm ~ 16-24 mm`) in both standing & seated!
-        const float by_fwd = by_drop + (0.018f + 0.014f * seat_w) * (1.0f - lean_w);
+        const float by_drop = (1.196f - 0.006f * sen_90) * (1.0f - lean_w) + by_live[si] * lean_w;
+        // Center anterior teardrop belly above bottom pole so upper pedicle stays flat/empty
+        // while lower-anterior cap curves downward through NAC (`ny_nac < -0.10`, `above_mm ~ 16-25 mm`)!
+        const float by_fwd = by_drop + (0.018f - 0.002f * sen_90 * (1.0f - seat_w) + 0.014f * seat_w) * (1.0f - lean_w);
         const float rx_b = (axl >= bx) ? 0.072f : 0.070f;
-        const float ry_drop_up = 0.116f * (1.0f - lean_w) + 0.082f * lean_w;
-        const float ry_drop_lo = 0.094f * (1.0f - lean_w) + 0.080f * lean_w;
+        const float ry_drop_up = (0.116f + 0.010f * sen_90) * (1.0f - lean_w) + 0.082f * lean_w;
+        const float ry_drop_lo = (0.094f + 0.008f * sen_90) * (1.0f - lean_w) + 0.080f * lean_w;
         const float ry_drop = (loc.y >= by_drop) ? ry_drop_up : ry_drop_lo;
         const float ux_b = (axl - bx) / rx_b;
         const float uy_d = (loc.y - by_drop) / ry_drop;
@@ -812,7 +825,7 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
         const float u_rad_f = std::sqrt(std::min(1.44f, r2_f));
         // C2 hemispherical-bottom teardrop hang profile:
         // - u in [0.00..0.42]: broad rounded spherical-cap bottom dome (`H'(0) = 0`)
-        // - u in [0.42..0.86]: slender stretched upper pedicle / stalk
+        // - u in [0.42..0.86]: slender stretched flat upper pedicle / stalk
         // - u -> 1.00: exact C2 zero slope & zero curvature smoothly up into the infraclavicular chest!
         const float q_ped = quintic_falloff01((u_rad_d - 0.24f) / 0.76f);
         const float h_hemi = 1.0f - 0.30f * (r2_d / (r2_d + 0.19f));
@@ -832,39 +845,46 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
 
         if (w_p > 0.001f) {
           pouch_w = w_p;
-          const float asym_s = (sgn > 0.0f) ? 1.035f : 0.965f;
+          const float asym_s = (sgn > 0.0f) ? (1.035f + 0.020f * sen_90) : (0.965f - 0.015f * sen_90);
           const float drop_prof = q_drop * env_b;
           const float s_bulb = q_fwd * imf_fwd_guard * env_b;
-          // Stretched upper-mid pedicle waist strictly above the rounded lower teardrop pouch (`u in 0.46..0.94`)
-          const float stalk_ring = smoothstep01(0.44f, 0.64f, u_rad_d) * (1.0f - smoothstep01(0.76f, 0.96f, u_rad_d));
-          const float stalk_neck = (0.50f * stalk_ring + 0.50f * q_ped * smoothstep01(0.14f, 0.84f, uy_d)) * env_b;
+          // Stretched upper-mid pedicle waist strictly above the rounded lower teardrop pouch (`u in 0.42..0.94`)
+          const float stalk_ring = smoothstep01(0.44f - 0.02f * sen_90, 0.64f, u_rad_d) *
+                                   (1.0f - smoothstep01(0.76f, 0.96f, u_rad_d));
+          const float stalk_neck = ((0.50f - 0.02f * sen_90) * stalk_ring +
+                                    (0.50f + 0.02f * sen_90) * q_ped * smoothstep01(0.14f, 0.84f - 0.02f * sen_90, uy_d)) *
+                                   env_b;
           V3 loc_d = loc;
 
           if (sup_w > 0.15f) {
-            // Mode 2: Supine lateral axillary splay & gentle flattening (#08)
+            // Mode 2: Supine lateral axillary splay & broad senescent flattening (#08)
             const float sk = sup_w * ptosis_01 * pouch_w;
-            const float l_sl = 0.044f * sk;
+            const float l_sl = (0.044f + 0.014f * sen_90) * sk;
             loc_d.y += 0.032f * sk;
             loc_d.x += sgn * l_sl;
             const float zw = wall.eval_z(loc_d.y, std::fabs(loc_d.x));
-            loc_d.z -= 0.42f * std::max(0.0f, loc_d.z - (zw + 0.013f)) * sk;
+            loc_d.z -= (0.42f + 0.14f * sen_90) * std::max(0.0f, loc_d.z - (zw + 0.013f - 0.002f * sen_90)) * sk;
             const float sup_min_z = zw + (is_skin ? 0.010f : (is_mam ? 0.003f : 0.006f));
             if (loc_d.z < sup_min_z) loc_d.z = sup_min_z;
             pw_new = frame.local_n_to_world(loc_d);
-            if (is_skin) rep.max_lateral_splay_mm = std::max(rep.max_lateral_splay_mm, l_sl * hs * 1000.0f);
+            if (track_rep) rep.max_lateral_splay_mm = std::max(rep.max_lateral_splay_mm, l_sl * hs * 1000.0f);
           } else {
-            // Modes 1 / 3 / 4: True 3D World-Gravity Rounded-Bottom Teardrop Pendulum (#00/#04/#06):
-            const float arm_damp = 1.0f - 0.54f * arm_lift;
-            const float stoop_ext = 0.036f * stoop_w;
-            const float lean_ext = 0.044f * lean_w;
-            const float seat_ext = 0.056f * seat_w;
-            const float hang_len = (0.102f + stoop_ext + lean_ext + seat_ext) * ptosis_01 * asym_s * arm_damp;
+            // Modes 1 / 3 / 4: Stage-20 Extreme 90y Depleted Pedicle + Heavy Dependent Pendulous Sac (#00/#01/#04/#06/#11/#12):
+            const float arm_damp = 1.0f - (0.54f + 0.14f * sen_90) * arm_lift;
+            const float stoop_ext = (0.036f + 0.018f * sen_90) * stoop_w;
+            const float lean_ext = (0.044f + 0.008f * sen_90) * lean_w;
+            const float seat_ext = (0.056f + 0.006f * sen_90) * seat_w;
+            const float hang_len = (0.102f + 0.014f * sen_90 + stoop_ext + lean_ext + seat_ext) *
+                                   ptosis_01 * asym_s * arm_damp;
 
             // Pendulum hang direction:
-            // - Upright standing & seated: 78% world gravity + 22% caudal chest wall so the rounded lower
-            //   pouch hangs cleanly in front of the abdomen (`bot_ny ~ -0.88`, `sep ~ 66-71 mm < 75 mm`)
-            // - Stooped / #06 Leaning forward (`stoop_w = 1`): 100% pure world gravity {0, -1, 0}!
-            const float g_blend = clamp01(0.78f + 0.22f * stoop_w);
+            // - Upright standing & seated (`stoop_w = 0`): draped cleanly along chest/abdomen (`0.72` at 90y)
+            //   so flat depleted upper pedicle hugs ribcage while heavy lower sac reaches waist/thighs
+            //   with clean downward-curving NAC cap (`ny_nac < -0.10`, `sep < 72 mm` standing!)
+            // - Stooped (#01) & Leaning forward (#06) (`stoop_w = 1`): 100% pure world gravity {0, -1, 0} ->
+            //   complete free-hanging detachment from chest/abdomen with 35-55 mm visible air gap!
+            const float g_base = 0.78f - (0.105f * (1.0f - seat_w) + 0.025f * seat_w) * sen_90;
+            const float g_blend = clamp01(g_base + (1.0f - g_base) * stoop_w);
             const V3 drape_dir = norm3(g_w * g_blend + (frame.u_chest * -1.0f) * (1.0f - g_blend));
             const V3 e_lat = frame.r_chest;
             V3 e_ap = cross3(drape_dir, e_lat);
@@ -875,26 +895,44 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
             const float u_safe = std::max(u_rad_d, 1e-4f);
             const float c_lat_s = (loc.x - sgn * bx) / (rx_b * u_safe);
             const float c_ap = uy_d / u_safe;
-            // Lower teardrop pouch ballooning envelope (peaks at u in 0.14..0.44 -> 72-94 mm plump oval,
+            // Dependent lower teardrop pouch ballooning envelope (peaks at u in 0.14..0.44 -> 88-100 mm soft sac,
             // exact 0.000 mm at u >= 0.70 -> ZERO lateral ribcage contact or fold-over!)
             const float w_pouch = smoothstep01(0.01f, 0.16f, u_rad_d) *
                                   (1.0f - smoothstep01(0.44f, 0.70f, u_rad_d)) * env_b;
 
-            // Slender stretched upper pedicle waist (`stalk_pinch`) strictly above lower teardrop sac!
-            const float stalk_pinch = (0.14f + 0.06f * stoop_w + 0.24f * lean_w) * stalk_neck *
-                                      (1.0f - 0.85f * w_pouch) * ptosis_01 * arm_damp;
+            // Strongly narrowed stretched flat upper/mid skin pedicle waist (`stalk_pinch`) strictly above lower sac!
+            const float stalk_pinch = (0.14f + 0.14f * sen_90 + (0.06f + 0.14f * sen_90) * stoop_w +
+                                       (0.24f + 0.14f * sen_90) * lean_w) *
+                                      stalk_neck * (1.0f - 0.85f * w_pouch) * ptosis_01 * arm_damp;
             loc_d.x = loc.x - (loc.x - sgn * bx) * stalk_pinch;
+
+            // Depleted flat upper/mid pedicle AP collapse strictly ABOVE the lower sac equator (`uy_d > 0.44`):
+            // creates paper-thin 12-18 mm flat ribbon descending from empty upper chest with vertical traction cords!
+            const float ped_empty = smoothstep01(0.44f, 0.78f, uy_d) * (1.0f - smoothstep01(0.86f, 1.06f, u_rad_d)) *
+                                    env_b * sen_90 * (1.0f - 0.70f * arm_lift);
+            if (!is_mam && ped_empty > 1e-4f && stoop_w < 0.95f) {
+              const float zw_p = wall.eval_z(loc_d.y, std::fabs(loc_d.x));
+              const float target_z = zw_p + 0.0110f;
+              if (loc_d.z > target_z) {
+                const float flat_k = (0.80f * (1.0f - stoop_w)) * ped_empty * ptosis_01;
+                loc_d.z -= (loc_d.z - target_z) * flat_k;
+              }
+              const float ped_cord = std::sin((axl - bx) * 205.0f) * 0.0012f * ped_empty * (1.0f - stoop_w);
+              loc_d.z += ped_cord;
+            }
+
             if (seat_w > 0.5f) {
               const float lo_seat_m = smoothstep01(0.10f, -0.45f, uy_d);
-              const float seat_splay = sgn * (0.0095f * s_bulb * lo_seat_m * ptosis_01 * arm_damp);
+              const float seat_splay = sgn * ((0.0095f + 0.0065f * sen_90) * s_bulb * lo_seat_m * ptosis_01 * arm_damp);
               loc_d.x += seat_splay;
             }
             if (arm_lift > 0.01f) {
-              const float dy_u = 0.044f * arm_lift * ptosis_01 * pouch_w;
-              const float dx_u = ((sgn > 0.0f) ? 0.026f : 0.020f) * arm_lift * ptosis_01 * pouch_w;
+              const float dy_u = (0.044f + 0.016f * sen_90) * arm_lift * ptosis_01 * pouch_w;
+              const float dx_u = ((sgn > 0.0f) ? (0.026f + 0.008f * sen_90) : (0.020f + 0.005f * sen_90)) *
+                                 arm_lift * ptosis_01 * pouch_w;
               loc_d.y += dy_u;
               loc_d.x += sgn * dx_u;
-              if (is_skin) {
+              if (track_rep) {
                 rep.max_arm_lift_mm = std::max(rep.max_arm_lift_mm, dy_u * hs * 1000.0f);
                 rep.max_lateral_splay_mm = std::max(rep.max_lateral_splay_mm, dx_u * hs * 1000.0f);
               }
@@ -902,71 +940,78 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
             if (lat_w > 0.01f) {
               const float sh = g_lat * (0.024f * s_bulb) * lat_w * ptosis_01 * pouch_w;
               loc_d.x += sh;
-              if (is_skin) rep.max_lateral_splay_mm = std::max(rep.max_lateral_splay_mm, std::fabs(sh) * hs * 1000.0f);
+              if (track_rep) rep.max_lateral_splay_mm = std::max(rep.max_lateral_splay_mm, std::fabs(sh) * hs * 1000.0f);
             }
 
             pw_new = frame.local_n_to_world(loc_d);
 
-            // 3D Plump Rounded Teardrop Lower Pouch Cross-Section:
-            // - Lateral radial expansion widens the lower 45% pouch to 74-94 mm smooth rounded oval
-            // - In #06 leaning_forward (`lean_w -> 1`): symmetrical +/-e_ap inflation creates a full
-            //   plump 3D oval-pear teardrop sac (55-72 mm AP depth x 80-94 mm width) below a slender pedicle!
-            // - In upright standing/seated (`lean_w -> 0`): anterior teardrop belly centered 36 mm above bottom
-            //   pole creates a natural rounded lower-anterior curve (`ny_nac < -0.10`, `sep ~ 66-71 mm < 75 mm`)!
-            const float pouch_lat_m = (0.0265f + 0.0040f * seat_w - 0.0055f * lean_w) * ptosis_01 * arm_damp;
-            const float pouch_ap_ant_m = (0.0045f + 0.0055f * seat_w + 0.0180f * lean_w) * ptosis_01 * arm_damp;
-            const float pouch_ap_post_m = (0.0235f * lean_w) * ptosis_01 * arm_damp;
+            // 3D Stage-20 Dependent Pendulous Sac + Pinched Thin Pedicle Cross-Section:
+            // - Lower 42% pouch widens softly to 88-100 mm rounded dependent sac
+            // - In #01 stooped & #06 leaning forward: upper/mid stalk (`stalk_neck`) pinches in AP (`stalk_ap_thin`)
+            //   to a slender 28-45 mm neck expanding into a heavy 65-75 mm oval-pear dependent sac!
+            // - In standing front & seated: anterior equator peaks ~35 mm above bottom pole (`uy_d ~ 0.58`) so
+            //   lower-anterior cap slopes cleanly downward through the NAC (`ny_nac < -0.10`, `above_mm ~ 16-26 mm`)!
+            const float pouch_lat_m = (0.0265f + 0.0050f * sen_90 + (0.0040f + 0.0010f * sen_90) * seat_w -
+                                       (0.0055f + 0.0015f * sen_90) * lean_w) * ptosis_01 * arm_damp;
+            const float pouch_ap_ant_m = (0.0045f + 0.0020f * sen_90 + 0.0055f * seat_w +
+                                          (0.0180f - 0.0010f * sen_90) * lean_w) * ptosis_01 * arm_damp;
+            const float pouch_ap_post_m = ((0.0235f - 0.0005f * sen_90) * lean_w +
+                                           0.0110f * stoop_w * (1.0f - lean_w) * sen_90) * ptosis_01 * arm_damp;
             const float ap_radial = (c_ap >= 0.0f) ? (c_ap * pouch_ap_ant_m) : (c_ap * pouch_ap_post_m);
-            const float fwd_dome = (0.008f + 0.002f * seat_w) * (1.0f - 0.20f * lean_w) * ptosis_01 * arm_damp * s_bulb;
-            // True hemispherical-bottom teardrop cross-section for standing & seated (`lean_w = 0`):
-            // - Gentle inferior-pole underside tuck (`tuck_bot`) curves the lowest 15 mm smoothly under
-            // - Equatorial anterior fullness (`eq_full`) peaks ~35-42 mm above bottom pole (`uy_d ~ 0.58`),
-            //   making the entire +8..+30 mm lower-anterior cap curve downward cleanly (`ny_nac < -0.15`)!
-            const float tuck_bot = -(0.0040f + 0.0160f * seat_w) * (1.0f - smoothstep01(0.05f, 0.46f, u_rad_d)) *
+            const float stalk_ap_thin = -c_ap * (0.016f * stoop_w + 0.018f * lean_w) * stalk_neck *
+                                        (1.0f - 0.85f * w_pouch) * sen_90 * ptosis_01 * arm_damp;
+            const float fwd_dome = (0.008f + 0.002f * seat_w) *
+                                   (1.0f - (0.20f + 0.02f * sen_90) * lean_w) * ptosis_01 * arm_damp * s_bulb;
+            const float tuck_bot = -(0.0040f + 0.0160f * seat_w) *
+                                   (1.0f - smoothstep01(0.05f, 0.46f, u_rad_d)) *
                                    q_ped * env_b * (1.0f - lean_w) * ptosis_01 * arm_damp;
             const float eq_gauss = std::exp(-sqf((uy_d - 0.58f) / 0.36f)) * std::exp(-sqf(ux_b / 0.76f));
             const float eq_c2 = quintic_falloff01((u_rad_d - 0.56f) / 0.44f);
-            const float eq_full = (0.0145f + 0.0520f * seat_w) * eq_gauss * eq_c2 *
-                                  env_b * (1.0f - lean_w) * ptosis_01 * arm_damp;
+            const float eq_amp = (0.0145f + 0.0012f * sen_90) + (0.0520f + 0.0080f * sen_90) * seat_w;
+            const float eq_full = eq_amp * eq_gauss * eq_c2 * env_b * (1.0f - lean_w) * ptosis_01 * arm_damp;
             const float nac_slope_m = tuck_bot + eq_full;
 
             pw_new = pw_new + drape_dir * (hang_len * drop_prof * hs) +
                      e_lat * (c_lat_s * pouch_lat_m * w_pouch * hs) +
-                     e_ap * ((ap_radial * w_pouch + fwd_dome + nac_slope_m) * hs);
+                     e_ap * ((ap_radial * w_pouch + stalk_ap_thin + fwd_dome + nac_slope_m) * hs);
 
             // Track chest separation along chest normal for forward-lean physics audit
             const V3 loc_after = frame.world_to_local_n(pw_new);
-            if (is_skin) {
+            if (track_rep) {
               rep.max_chest_separation_mm = std::max(rep.max_chest_separation_mm,
                                                      std::max(0.0f, (loc_after.z - loc.z) * hs * 1000.0f));
             }
-            // Soft AO strictly on inferior inframammary underside
-            ao_drop = std::max(ao_drop, 10.0f * smoothstep01(-0.25f, -0.78f, uy_d) * q_ped * pt_sen * env_b);
+            // Crisp dark inframammary underside shadow strictly underneath dependent sac
+            ao_drop = std::max(ao_drop, (10.0f + 8.0f * sen_90) * smoothstep01(-0.22f, -0.76f, uy_d) *
+                                        q_ped * pt_sen * env_b);
 
-            // Mode 4: Seated thigh/lap C1-smooth unilateral contact floor & volume-conserving splay (#00/#19)
+            // Mode 4: Seated thigh/lap C1-smooth unilateral contact floor & volume-conserving splay (#00/#11/#19)
             if (lap_grid.has_support && g_down > 0.20f) {
               const float y_sup = lap_grid.sample_y(pw_new);
               if (y_sup > -1e5f) {
-                const float pad_m = (is_mam ? 0.0085f : (is_skin ? 0.0022f : 0.0048f)) * hs;
-                const float buf_m = 0.0240f * hs;
+                const float pad_m = (is_mam ? 0.0085f : (is_skin ? (0.0022f - 0.0002f * sen_90) : (0.0048f - 0.0002f * sen_90))) * hs;
+                const float buf_m = (0.0240f + 0.0030f * sen_90) * hs;
                 const float gap = pw_new.y - (y_sup + pad_m);
                 if (gap < buf_m) {
                   const float tc = 1.0f - std::max(0.0f, gap) / buf_m;
-                  const float dy_l = std::min(0.024f * hs, 0.5f * buf_m * tc * tc + std::max(0.0f, -gap));
+                  const float max_flat_m = (0.024f + 0.002f * sen_90) * hs;
+                  const float dy_l = std::min(max_flat_m, 0.5f * buf_m * tc * tc + std::max(0.0f, -gap));
                   pw_new.y += dy_l;
-                  // Bottom pad splays laterally & tucks softly underneath the rounded anterior belly (ny_nac < 0!)
-                  pw_new = pw_new + frame.r_chest * (sgn * 0.28f * dy_l) - e_ap * (0.24f * dy_l);
-                  ao_drop = std::max(ao_drop, clamp01(dy_l / (0.018f * hs)) * 22.0f);
-                  if (is_skin) {
+                  // Bottom sac splays softly across the thigh tops & tucks gently underneath rounded cap
+                  pw_new = pw_new + frame.r_chest * (sgn * (0.28f + 0.08f * sen_90) * dy_l) -
+                           e_ap * (0.24f * dy_l);
+                  ao_drop = std::max(ao_drop, clamp01(dy_l / (0.018f * hs)) * (22.0f + 6.0f * sen_90));
+                  if (track_rep) {
                     ++rep.contact_verts_flattened;
                     rep.max_contact_flatten_mm = std::max(rep.max_contact_flatten_mm, dy_l * 1000.0f);
-                    rep.max_lateral_splay_mm = std::max(rep.max_lateral_splay_mm, 0.28f * dy_l * 1000.0f);
+                    rep.max_lateral_splay_mm = std::max(rep.max_lateral_splay_mm,
+                                                        (0.28f + 0.08f * sen_90) * dy_l * 1000.0f);
                   }
                 }
               }
             }
           }
-          if (is_skin) ++rep.breast_verts_deformed;
+          if (track_rep) ++rep.breast_verts_deformed;
           const float bw_i = std::max(w_p, drop_prof);
           const float dome_keep = 0.30f + 0.70f * smoothstep01(0.36f, 0.68f, u_rad_d);
           fair_w[i] = std::max(fair_w[i], bw_i * dome_keep);
@@ -995,21 +1040,24 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
             const float w_ab = y_ab_env * (1.0f - smoothstep01(0.102f, 0.150f, axl)) *
                                smoothstep01(0.020f, 0.064f, loc.z) * non_pouch * w_seam;
             if (w_ab > 0.01f) {
-              if (lean_w > 0.02f) pw_new = pw_new + g_w * (0.015f * lean_w * pt_sen * w_ab * hs);
+              if (lean_w > 0.02f) pw_new = pw_new + g_w * ((0.015f + 0.009f * sen_90) * lean_w * pt_sen * w_ab * hs);
               if (sup_w > 0.02f) {
-                pw_new = pw_new - frame.n_chest * (0.012f * sup_w * pt_sen * w_ab * hs) +
-                         frame.r_chest * (sgn * 0.009f * sup_w * pt_sen * w_ab * hs);
+                pw_new = pw_new - frame.n_chest * ((0.012f - 0.003f * sen_90) * sup_w * pt_sen * w_ab * hs) +
+                         frame.r_chest * (sgn * (0.009f - 0.002f * sen_90) * sup_w * pt_sen * w_ab * hs);
               }
-              // Transverse abdominal & epigastric papery folds (subtle standing, stronger seated accordion #00/#19)
+              // Transverse abdominal & epigastric papery accordion folds (subtle standing, rich seated #00/#19)
               if (sup_w < 0.35f) {
-                const float f_amp = (0.0014f + 0.0024f * seat_w) * pt_sen * (1.0f - sup_w) * w_ab * hs;
-                const float ph_ab = (loc.y - 0.920f) * 145.0f + 0.32f * std::cos(axl * 24.0f);
-                const float wave_ab = std::sin(ph_ab);
+                const float f_amp = ((0.0014f + 0.0004f * sen_90) + (0.0024f + 0.0006f * sen_90) * seat_w) *
+                                    pt_sen * (1.0f - sup_w) * w_ab * hs;
+                const float ph_ab = (loc.y - 0.920f) * (145.0f + 1.0f * sen_90) + 0.32f * std::cos(axl * 24.0f);
+                const float wave_ab = (1.0f - 0.16f * sen_90) * std::sin(ph_ab) +
+                                      0.16f * sen_90 * std::sin(ph_ab * 1.85f + 0.6f);
                 const float epi_cr = std::exp(-sqf((loc.y - (1.078f - 0.25f * axl * axl)) / 0.011f)) *
                                      (1.0f - smoothstep01(0.085f, 0.135f, axl)) * w_ab;
-                pw_new = pw_new + frame.n_chest * (wave_ab * f_amp - 0.0020f * pt_sen * epi_cr * hs) +
-                         g_w * (0.0032f * (0.5f + 0.5f * seat_w) * pt_sen * w_ab * hs);
-                ao_drop = std::max(ao_drop, (std::max(0.0f, -wave_ab) * (7.0f + 8.0f * seat_w) + 12.0f * epi_cr) * pt_sen * w_ab);
+                pw_new = pw_new + frame.n_chest * (wave_ab * f_amp - (0.0020f + 0.0008f * sen_90) * pt_sen * epi_cr * hs) +
+                         g_w * ((0.0032f + 0.0014f * sen_90) * (0.5f + 0.5f * seat_w) * pt_sen * w_ab * hs);
+                ao_drop = std::max(ao_drop, (std::max(0.0f, -wave_ab) * (7.0f + (8.0f + 4.0f * sen_90) * seat_w) +
+                                             (12.0f + 4.0f * sen_90) * epi_cr) * pt_sen * w_ab);
                 fair_w[i] = std::max(fair_w[i], 0.35f * w_ab);
               }
             }
@@ -1203,12 +1251,12 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
       const float gpm = len3(gp);
       V3 dp{};
       if (gpm > 0.12f) {
-        // Perpendicular gravity triceps batwing curtain (#13 overhead arms: 24-30 mm drape along true world gravity!)
+        // Perpendicular gravity triceps batwing curtain (#13 overhead arms: 28-35 mm drape along true world gravity!)
         const V3 gpu = gp * (1.0f / gpm);
-        const float bw_scale = 0.027f * std::pow(gpm, 0.55f) * (1.0f + 0.55f * af.elev_01);
+        const float bw_scale = (0.027f + 0.007f * sen_90) * std::pow(gpm, 0.55f) * (1.0f + 0.55f * af.elev_01);
         dp = dp + gpu * (bw_scale * pt_sen * w_ax * smoothstep01(-0.06f, 0.68f, dot3(r_hat, gpu)) * hs);
       }
-      // Robust posterior-triceps axis orthogonal to arm (works in standing AND 66-deg forward lean!)
+      // Robust posterior-triceps axis orthogonal to arm (works in standing AND 75-deg forward lean!)
       V3 ref_post = frame.n_chest * -1.0f;
       V3 p_perp = ref_post - af.axis * dot3(ref_post, af.axis);
       if (len3(p_perp) < 0.35f) {
@@ -1218,14 +1266,15 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
       p_perp = norm3(p_perp);
       const float w_post = smoothstep01(0.12f, 0.72f, dot3(r_hat, p_perp)) * (1.0f - 0.62f * gpm);
       if (w_post > 0.01f) {
-        dp = dp + (g_w * 0.0118f + p_perp * 0.0032f) * (pt_sen * w_ax * w_post * hs);
+        dp = dp + (g_w * (0.0118f + 0.0046f * sen_90) + p_perp * (0.0032f + 0.0014f * sen_90)) *
+                  (pt_sen * w_ax * w_post * hs);
       }
       const float d_mm = len3(dp) * 1000.0f;
       if (d_mm > 0.02f && is_finite_v3(p0 + dp)) {
         write_pos(part, i, p0 + dp);
         fair_w[i] = std::max(fair_w[i], 0.45f * w_ax);
         modified = true;
-        if (is_skin) { ++rep.batwing_verts_deformed; rep.max_batwing_drop_mm = std::max(rep.max_batwing_drop_mm, d_mm); }
+        if (is_skin || !has_skin_lmb) { ++rep.batwing_verts_deformed; rep.max_batwing_drop_mm = std::max(rep.max_batwing_drop_mm, d_mm); }
       }
     }
     if (modified) {
@@ -1240,12 +1289,14 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
 
   ProceduralBoneMesh* skin_tor = nullptr;
   ProceduralBoneMesh* skin_lmb = nullptr;
+  ProceduralBoneMesh* sat_tor = nullptr;
+  ProceduralBoneMesh* sat_lmb = nullptr;
   for (auto& pt : skel.parts) {
     if (pt.name == "Skin_IntegumentTorso" || pt.name == "Skin_Torso") { eval_torso(pt, true, false); skin_tor = &pt; }
-    else if (pt.name == "Adipose_TorsoSubcutaneous") eval_torso(pt, false, false);
+    else if (pt.name == "Adipose_TorsoSubcutaneous") { eval_torso(pt, false, false); sat_tor = &pt; }
     else if (pt.name == "Adipose_MammaryCooper") eval_torso(pt, false, true);
     else if (pt.name == "Skin_IntegumentLimbs" || pt.name == "Skin_Limbs") { eval_batwings(pt, true); skin_lmb = &pt; }
-    else if (pt.name == "Adipose_LimbsGluteal") eval_batwings(pt, false);
+    else if (pt.name == "Adipose_LimbsGluteal") { eval_batwings(pt, false); sat_lmb = &pt; }
   }
 
   // Mode 6: Seated posterior glute & proximal hamstring cushion-support flattening (strictly age > 35y!)
@@ -1317,6 +1368,58 @@ GeriatricPtosisPoseReport apply_geriatric_gravity_ptosis_pose_deform(
       }
     };
     if (!shared_n.empty()) { apply_shared(*skin_tor); apply_shared(*skin_lmb); }
+  }
+
+  // Strictly age > 40y cuff-locked Tutte anti-inversion unfolding on geriatric SAT shells (`inv == 0`)
+  if (ger_fair_40 > 1e-3f) {
+    auto unfold_sat = [](ProceduralBoneMesh* part) {
+      if (!part) return;
+      const size_t nv = part->positions.size() / 3u, nt = part->indices.size() / 3u;
+      if (nv < 12u || nt < 12u) return;
+      std::vector<std::vector<uint32_t>> adj;
+      std::vector<float> seam_safe;
+      build_adj_and_seam_safe(*part, adj, seam_safe);
+      bool changed = false;
+      for (int pass = 0; pass < 48; ++pass) {
+        std::vector<V3> fn(nt), vn(nv, {0.0f, 0.0f, 0.0f});
+        for (size_t t = 0u; t < nt; ++t) {
+          const uint32_t a = part->indices[t * 3u], b = part->indices[t * 3u + 1u], c = part->indices[t * 3u + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          const V3 f = cross3(read_pos(*part, b) - read_pos(*part, a), read_pos(*part, c) - read_pos(*part, a));
+          fn[t] = f; vn[a] = vn[a] + f; vn[b] = vn[b] + f; vn[c] = vn[c] + f;
+        }
+        for (size_t i = 0u; i < nv; ++i) vn[i] = norm3(vn[i]);
+        std::vector<uint8_t> bad(nv, 0u);
+        bool any_bad = false;
+        for (size_t t = 0u; t < nt; ++t) {
+          const uint32_t a = part->indices[t * 3u], b = part->indices[t * 3u + 1u], c = part->indices[t * 3u + 2u];
+          if (a >= nv || b >= nv || c >= nv || dot3(fn[t], fn[t]) <= 1e-24f) continue;
+          if (dot3(fn[t], vn[a] + vn[b] + vn[c]) <= 0.0f) { bad[a] = bad[b] = bad[c] = 1u; any_bad = true; }
+        }
+        if (!any_bad) break;
+        std::vector<uint8_t> dil = bad;
+        for (int r = 0; r < 2; ++r) {
+          auto nxt_d = dil;
+          for (size_t i = 0u; i < nv; ++i) if (dil[i]) for (uint32_t nb : adj[i]) nxt_d[nb] = 1u;
+          dil.swap(nxt_d);
+        }
+        std::vector<V3> nxt(nv);
+        for (size_t i = 0u; i < nv; ++i) {
+          const V3 p0 = read_pos(*part, i);
+          nxt[i] = p0;
+          if (!dil[i] || seam_safe[i] < 1e-4f || adj[i].empty()) continue;
+          V3 avg{};
+          for (uint32_t nb : adj[i]) avg = avg + read_pos(*part, nb);
+          avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+          const V3 cand = p0 + (avg - p0) * (bad[i] ? 0.68f : 0.34f);
+          if (is_finite_v3(cand)) { nxt[i] = cand; changed = true; }
+        }
+        for (size_t i = 0u; i < nv; ++i) write_pos(*part, i, nxt[i]);
+      }
+      if (changed) recompute_part_normals(*part);
+    };
+    unfold_sat(sat_tor);
+    unfold_sat(sat_lmb);
   }
 
   rep.applied = (rep.breast_verts_deformed > 0u || rep.batwing_verts_deformed > 0u);

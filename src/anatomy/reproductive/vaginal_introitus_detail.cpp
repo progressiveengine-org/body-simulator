@@ -194,10 +194,10 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
   // Low-profile, silky-smooth scalloped hymenal carunculae relief scale (1.7..2.5 mm, zero detached tags!).
   const float carunc_base_m = (0.00192f + 0.00040f * (1.0f - parity) + 0.00022f * ar_eff) * carunc_age * st;
 
-  // Luminous warm rose-peach Hart's line -> vestibule -> hymenal rim -> soft warm recessed canal palette.
-  const RGB col_harts = eval_mucosa_rgb({0.89f, 0.65f, 0.62f}, {0.75f, 0.30f, 0.33f}, ar_eff, ger_p);
-  const RGB col_vest = eval_mucosa_rgb({0.87f, 0.56f, 0.56f}, {0.70f, 0.21f, 0.26f}, ar_eff, ger_p);
-  const RGB col_hymen = eval_mucosa_rgb({0.86f, 0.53f, 0.54f}, {0.68f, 0.19f, 0.24f}, ar_eff, ger_p);
+  // Luminous warm skin-blended Hart's line -> velvety rose vestibule -> hymenal rim -> deep canal palette.
+  const RGB col_harts = eval_mucosa_rgb({0.89f, 0.67f, 0.62f}, {0.76f, 0.32f, 0.34f}, ar_eff, ger_p);
+  const RGB col_vest = eval_mucosa_rgb({0.87f, 0.58f, 0.57f}, {0.71f, 0.22f, 0.27f}, ar_eff, ger_p);
+  const RGB col_hymen = eval_mucosa_rgb({0.86f, 0.54f, 0.55f}, {0.68f, 0.19f, 0.24f}, ar_eff, ger_p);
   const RGB col_canal_mid = eval_mucosa_rgb({0.76f, 0.39f, 0.41f}, {0.56f, 0.13f, 0.18f}, ar_eff, ger_p);
   const RGB col_canal_deep = eval_mucosa_rgb({0.52f, 0.20f, 0.24f}, {0.36f, 0.06f, 0.10f}, ar_eff, ger_p);
 
@@ -372,14 +372,16 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         eval_lumen_xy(fd, ang, lx, lt, axial_rim, rug_sig);
 
         const V3 e_rad = norm3(V3{ca, 0.0f, 0.0f} + etc * sa);
-        // Smooth radial wall thickness (gently flared collar at fd=0 to weld flush into vestibule floor).
-        const float rim_flare = 0.0014f * std::exp(-std::pow(fd / 0.10f, 2.0f)) * st;
+        // Smooth radial wall thickness (gently flared C2 collar at fd=0 to weld flush into vestibule floor).
+        const float rim_flare = (0.00155f + 0.00018f * std::sin(2.0f * ang + 0.45f)) *
+                                std::exp(-std::pow(fd / 0.105f, 2.0f)) * st;
         const float r_thick = (wall_thick_m + rim_flare) * w_out;
-        // C1 continuous axial carunculae blend across outer wall -> rounded lip -> inner lumen (0 jump!).
-        const float outer_ax_w = 0.18f * std::exp(-std::pow(fd / 0.08f, 2.0f));
+        // C2 continuous axial carunculae blend across outer wall -> softly rolled lip -> inner lumen (0 jump!).
+        const float outer_ax_w = 0.20f * std::exp(-std::pow(fd / 0.085f, 2.0f));
+        const float lip_blend = perineal_sculpt::smootherstep(0.0f, 1.0f, w_out);
         const float ax_shift = is_inner
                                    ? axial_rim
-                                   : (is_lip ? (axial_rim * (0.18f * w_out + (1.0f - w_out)))
+                                   : (is_lip ? (axial_rim * (0.20f * lip_blend + (1.0f - lip_blend)))
                                              : (axial_rim * outer_ax_w));
 
         const V3 local = V3{lx, 0.0f, 0.0f} + etc * lt + e_rad * r_thick + dc * (ax_shift + turn_cap);
@@ -555,21 +557,28 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         V3 pa{}, na{}, ta{};
         eval_arch_frame(arch, u_k, pa, na, ta);
 
-        // Concave organic vestibular sculpting:
-        //   - Inner funnel descends smoothly by -1.85 mm to weld flush onto introital carunculae!
-        //   - Outer Hart's-line rim rises gently beneath labia minora roots with horizontal outer tangent!
-        //   - Anterior Urethral Carina cushion rises softly between introitus & urethral meatus!
-        //   - Posterior Fossa Navicularis forms a smooth boat-shaped moist concavity before fourchette!
-        const float inner_dip = -intro_funnel_dip * std::pow(1.0f - s_rad, 1.75f);
-        const float outer_rim_lift = 0.00095f * smoothstep_f(0.18f, 0.86f, s_rad) * st;
+        // Concave organic vestibular sculpting with subtle living micro-asymmetry & C2 outer sulcus cradle:
+        //   - Inner funnel descends smoothly by -1.48 mm to weld flush onto introital carunculae.
+        //   - Outer Hart's-line sulcus cradle lifts softly and curls gently beneath labia minora roots
+        //     with asymptotic horizontal tangent so parting never reveals a blocky step or edge!
+        //   - Anterior Urethral Carina cushion rises softly between introitus & urethral meatus,
+        //     flanked by subtle paraurethral Skene's cushions.
+        //   - Posterior Fossa Navicularis forms a smooth boat-shaped moist concavity before fourchette.
+        const float inner_dip = -intro_funnel_dip * std::pow(1.0f - s_rad, 1.80f);
+        const float outer_cradle = (0.00092f * perineal_sculpt::smootherstep(0.16f, 0.84f, s_rad) -
+                                    0.00024f * perineal_sculpt::smootherstep(0.80f, 1.0f, s_rad)) * st;
+        const float asym_v = 1.0f + 0.036f * ca + 0.018f * std::sin(3.0f * ang - 0.55f);
         const float carina_u = std::exp(-std::pow((s_rad - 0.36f) / 0.25f, 2.0f));
-        const float carina_bump = carina_peak_m * carina_u * std::pow(w_ant, 2.2f);
+        const float carina_bump = carina_peak_m * carina_u * std::pow(w_ant, 2.2f) * asym_v;
+        const float skene_w = std::exp(-std::pow((u_k - params.u_meatus) / 0.028f, 2.0f)) *
+                              std::exp(-std::pow((std::fabs(x_k) - 0.0036f * st) / (0.0022f * st), 2.0f));
+        const float skene_pillow = 0.00026f * skene_w * st;
         const float fossa_u = std::exp(-std::pow((s_rad - 0.48f) / 0.27f, 2.0f));
-        const float fossa_dip = -fossa_depth_m * fossa_u * std::pow(w_post, 2.0f);
-        const float meatus_bed = -0.00055f * std::exp(-std::pow((u_k - params.u_meatus) / 0.024f, 2.0f)) *
-                                 std::exp(-std::pow(x_k / (0.0046f * st), 2.0f)) * st;
-        const float n_off = vest_base_n + inner_dip + outer_rim_lift +
-                            carina_bump + fossa_dip + meatus_bed + thick_off;
+        const float fossa_dip = -fossa_depth_m * fossa_u * std::pow(w_post, 2.0f) * (1.0f - 0.025f * ca);
+        const float meatus_bed = -0.00058f * std::exp(-std::pow((u_k - params.u_meatus) / 0.023f, 2.0f)) *
+                                 std::exp(-std::pow(x_k / (0.0042f * st), 2.0f)) * st;
+        const float n_off = vest_base_n + inner_dip + outer_cradle +
+                            carina_bump + skene_pillow + fossa_dip + meatus_bed + thick_off;
 
         const V3 wp = pa + V3{x_k, 0.0f, 0.0f} + na * n_off;
         const size_t idx = ia_s * static_cast<size_t>(kRad) + static_cast<size_t>(ir);
@@ -578,13 +587,14 @@ VaginalIntroitusDetailResult build_vaginal_introitus_detail(
         const V3 e_r = norm3(V3{ca, 0.0f, 0.0f} + ta * sa);
         vb.out_refs[idx] = to_arr3(norm3(na * s_psi - e_r * (c_psi * 0.55f)));
 
-        // Smooth luminous warm rose-peach Hart's-line gradient (ao >= 0.89 prevents murky darkening!).
-        vb.rgbs[idx] = lerp_rgb(col_hymen, col_harts, smoothstep_f(0.15f, 0.95f, s_rad));
-        vb.wets[idx] = clamp01_f((0.68f - 0.22f * s_rad + 0.34f * ar_eff) * dry_age);
-        const float ao_top = 0.945f - 0.045f * std::pow(1.0f - s_rad, 1.5f) +
-                             0.025f * carina_u * std::pow(w_ant, 2.0f) -
-                             0.035f * fossa_u * std::pow(w_post, 2.0f);
-        vb.aos[idx] = is_top ? ao_u8(ao_top, 227L, 246L) : 226u;
+        // Smooth C2 luminous rose-coral -> warm peach-rose Hart's-line gradient (ao >= 0.895 prevents darkening!).
+        const RGB mid_col = lerp_rgb(col_hymen, col_vest, perineal_sculpt::smootherstep(0.06f, 0.46f, s_rad));
+        vb.rgbs[idx] = lerp_rgb(mid_col, col_harts, perineal_sculpt::smootherstep(0.42f, 0.96f, s_rad));
+        vb.wets[idx] = clamp01_f((0.68f - 0.24f * perineal_sculpt::smootherstep(0.10f, 0.96f, s_rad) + 0.34f * ar_eff) * dry_age);
+        const float ao_top = 0.948f - 0.042f * std::pow(1.0f - s_rad, 1.55f) +
+                             0.024f * carina_u * std::pow(w_ant, 2.0f) -
+                             0.032f * fossa_u * std::pow(w_post, 2.0f);
+        vb.aos[idx] = is_top ? ao_u8(ao_top, 228L, 246L) : 228u;
         vb.uvs[idx] = {rf, af};
       }
     });

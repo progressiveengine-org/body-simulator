@@ -497,20 +497,40 @@ inline ClothMicroYarnEval eval_cloth_microyarn(const ClothMicroYarnParams& p) no
       break;
     }
     case ClothWeaveTopology::SwimwearLycraTricot: {
-      period_u = 0.00028f; period_v = 0.00018f; h_amp_m = 0.000044f * w_sc;
+      // 2-bar stretched 210 g/m^2 polyamide/elastane warp-knit tricot:
+      // raised cylindrical pillar wales with alternating diagonal underlap zig-zag, recessed
+      // inter-wale pores, cross-course interlock ribs & band-limited macro stretch rib grain.
+      period_u = 0.00056f; period_v = 0.00046f; h_amp_m = 0.000128f * w_sc;
       const float pu = u / period_u, pv = v / period_v;
       const float fu = pu - std::floor(pu) - 0.5f, fv = pv - std::floor(pv) - 0.5f;
-      const float zig = 0.22f * std::sin(kTwoPi * (0.5f * pv + 0.12f * std::floor(pu)));
-      const float su = std::clamp((fu + zig) * 1.85f, -0.92f, 0.92f), prof = std::sqrt(std::max(0.08f, 1.0f - su * su));
-      h_norm = clamp01(0.55f + 0.34f * prof + 0.11f * std::cos(kTwoPi * fv));
-      grad_u = (-su / prof) * 0.34f * (h_amp_m / period_u) * w_sc;
-      grad_v = (-std::sin(kTwoPi * fv) * kTwoPi * 0.11f) * (h_amp_m / period_v) * w_sc;
-      ao_raw = 0.88f + 0.12f * prof; ao_mean = 0.95f; shadow_raw = 0.95f + 0.05f * prof;
-      col = p.base_color * (0.97f + 0.03f * prof + (micro_noise1(v / 0.0042f + 0.3f) - 0.5f) * 0.04f);
-      macro_col = p.base_color * 0.985f;
-      warp_frac = 0.85f; yarn_along_v = true; ply_s_along = v; ply_s_cross = su * 1.6f;
-      ply_pitch = 0.00016f / tw_sc; yarn_rad = 0.00004f; twist_str = 0.55f;
-      base_rough = 0.38f; base_aniso = 0.42f; base_spec = 0.46f; base_fuzz = 0.14f; fuzz_rough = 0.44f;
+      const float zig_ph = kTwoPi * (0.5f * pv + 0.25f * std::floor(pu));
+      const float zig = 0.20f * std::sin(zig_ph);
+      const float dzig_dv = (0.20f * kPi / period_v) * std::cos(zig_ph);
+      const float su = std::clamp((fu + zig) * 1.92f, -0.94f, 0.94f);
+      const float prof = std::sqrt(std::max(0.06f, 1.0f - su * su));
+      const float dprof_dsu = -su / prof;
+      const float course_c = std::cos(kTwoPi * fv), course_s = std::sin(kTwoPi * fv);
+      const float interlock = 0.5f + 0.5f * course_c;
+      const float pore_open = smoothstep01(0.18f, 0.84f, prof);
+      h_norm = clamp01(0.24f + 0.58f * prof + 0.18f * interlock * (0.42f + 0.58f * prof));
+      grad_u = (dprof_dsu * 1.92f / period_u) * (0.58f + 0.104f * interlock) * h_amp_m * w_sc;
+      grad_v = (dprof_dsu * 1.92f * dzig_dv * (0.58f + 0.104f * interlock) -
+                (course_s * kPi / period_v) * 0.18f * (0.42f + 0.58f * prof)) * h_amp_m * w_sc;
+      const float warp_var = (micro_noise1(u / 0.0022f + 0.7f) - 0.5f) * 0.05f;
+      const float course_var = (micro_noise1(v / 0.0038f + 1.3f) - 0.5f) * 0.04f;
+      ao_raw = 0.80f + 0.20f * pore_open;
+      ao_mean = 0.95f;
+      shadow_raw = 0.88f + 0.12f * pore_open;
+      col = lerp3(weft_col, warp_col, 0.30f + 0.66f * pore_open) *
+            (0.94f + 0.09f * h_norm + warp_var + course_var);
+      macro_col = lerp3(weft_col, warp_col, 0.72f) * 0.985f;
+      warp_frac = 0.35f + 0.55f * pore_open;
+      yarn_along_v = true; ply_s_along = v; ply_s_cross = su * 1.75f;
+      ply_pitch = 0.00024f / tw_sc; yarn_rad = 0.000075f; twist_str = 0.78f;
+      base_rough = pt_micro_lerp(0.37f, 0.24f, pore_open);
+      base_aniso = 0.54f;
+      base_spec = 0.50f + 0.12f * pore_open;
+      base_fuzz = 0.24f; fuzz_rough = 0.42f;
       break;
     }
     case ClothWeaveTopology::WovenNylonWebbing: {
@@ -551,6 +571,29 @@ inline ClothMicroYarnEval eval_cloth_microyarn(const ClothMicroYarnParams& p) no
   col = lerp3(col, macro_col, fade_dom);
   warp_frac = pt_micro_lerp(warp_frac, 0.50f, fade_dom);
 
+  // Secondary band-limited stretched tricot warp-column rib & diagonal locknit grain (~1.55 mm pitch)
+  // so macro portraits (`fp ~ 0.20..0.48 mm`) resolve authentic fine woven texture with zero moire.
+  float tricot_pore_bias = 0.0f;
+  if (p.topology == ClothWeaveTopology::SwimwearLycraTricot) {
+    constexpr float kRibU = 0.00155f, kRibV = 0.00130f;
+    const float att_ru = 1.0f - micro_lod_fade(kRibU, fp, 0.14f, 0.62f);
+    const float att_rv = 1.0f - micro_lod_fade(kRibV, fp, 0.14f, 0.62f);
+    const float ph_u = kTwoPi * (u / kRibU);
+    const float ph_v = kTwoPi * (v / kRibV);
+    const float ph_d = kTwoPi * ((u * 0.85f + v * 0.52f) / 0.00185f);
+    const float rib_c = std::cos(ph_u), rib_s = std::sin(ph_u);
+    const float crs_c = std::cos(ph_v), crs_s = std::sin(ph_v);
+    const float diag_c = std::cos(ph_d), diag_s = std::sin(ph_d);
+    const float amp_ru = 0.088f * att_ru * w_sc;
+    const float amp_rv = 0.048f * att_rv * w_sc;
+    const float amp_d  = 0.036f * std::min(att_ru, att_rv) * w_sc;
+    grad_u += (-rib_s * amp_ru - diag_s * amp_d * 0.85f);
+    grad_v += (-crs_s * amp_rv - diag_s * amp_d * 0.52f);
+    const float grain_l = 0.026f * rib_c * att_ru + 0.014f * crs_c * att_rv + 0.010f * diag_c * std::min(att_ru, att_rv);
+    col = col * (1.0f + grain_l);
+    tricot_pore_bias = clamp01(0.5f - 0.5f * rib_c) * att_ru * 0.35f;
+  }
+
   const float grad_mag2 = clamp01(grad_u * grad_u + grad_v * grad_v);
   const V3 bump_n = norm3(n - tu * grad_u - tv * grad_v);
   const V3 t_axis = yarn_along_v ? tv : tu;
@@ -559,7 +602,7 @@ inline ClothMicroYarnEval eval_cloth_microyarn(const ClothMicroYarnParams& p) no
   out.ao_crevice = std::clamp(pt_micro_lerp(ao_raw, ao_mean, fade_dom) * ply.ao_mod, 0.28f, 1.0f);
   out.inter_yarn_shadow = std::clamp(pt_micro_lerp(shadow_raw, 0.88f, fade_dom), 0.56f, 1.0f);
   out.height_m = (h_norm - 0.5f) * h_amp_m * (1.0f - fade_dom) + 0.14f * yarn_rad * w_sc;
-  out.micro_height_norm = pt_micro_lerp(h_norm, 0.55f, fade_dom);
+  out.micro_height_norm = clamp01(pt_micro_lerp(h_norm, 0.55f, fade_dom) - tricot_pore_bias);
 
   const float ply_tone = pt_micro_lerp(1.0f, 0.95f + 0.10f * ply.ply_hash, 0.7f * (1.0f - fade_dom));
   const float crevice_dye = pt_micro_lerp(0.88f + 0.12f * ao_raw, ao_mean, fade_dom);
@@ -676,6 +719,60 @@ inline ClothSeamEval eval_cloth_lockstitch_seam(const ClothSeamInput& in) noexce
   out.albedo = clamp_v3(lerp3(in.base_albedo, in.thread_color * twist_tone, out.thread_mask) * out.ao, 0.008f, 0.94f);
   out.roughness_delta = -0.16f * out.thread_mask;
   out.spec_delta = 0.22f * out.thread_mask;
+  return out;
+}
+
+/// Twin-needle swimwear flat-lock coverstitch border evaluator (parallel 2.1 mm stitch rows +
+/// delicate interlocking looper cross-threads, Nyquist band-limited with zero moire).
+struct SwimwearCoverstitchEval {
+  float grad_u = 0.0f;
+  float grad_v = 0.0f;
+  float stitch_mask = 0.0f;
+  float groove_ao = 1.0f;
+  float sheen_boost = 0.0f;
+};
+
+inline SwimwearCoverstitchEval eval_swimwear_flatlock_coverstitch(
+    float u_m, float v_m, float band_01, float pixel_footprint_m) noexcept {
+  using namespace micro_detail;
+  SwimwearCoverstitchEval out{};
+  const float bw = clamp01(band_01);
+  if (bw < 1e-3f) return out;
+
+  const float fp = std::max(0.0f, pixel_footprint_m);
+  // Twin parallel needle rows (2.1 mm lateral spacing) + 2.6 mm longitudinal stitch pitch
+  constexpr float kRowSpan = 0.0021f;
+  constexpr float kStPitch = 0.0026f;
+  const float att_row = 1.0f - micro_lod_fade(kRowSpan, fp, 0.14f, 0.65f);
+  const float att_st  = 1.0f - micro_lod_fade(kStPitch, fp, 0.14f, 0.62f);
+
+  const float ru = u_m / kRowSpan;
+  const float fu = ru - std::floor(ru + 0.5f);  // [-0.5..0.5] across needle-row pair
+  const float d_n1 = fu - 0.28f;
+  const float d_n2 = fu + 0.28f;
+  const float g_n1 = std::exp(-0.5f * (d_n1 / 0.095f) * (d_n1 / 0.095f));
+  const float g_n2 = std::exp(-0.5f * (d_n2 / 0.095f) * (d_n2 / 0.095f));
+
+  const float sv = v_m / kStPitch;
+  const float dash_c = std::cos(kTwoPi * sv);
+  const float dash_s = std::sin(kTwoPi * sv);
+  const float dash = smoothstep01(-0.15f, 0.72f, dash_c);
+  const float looper_z = std::cos(kTwoPi * (sv + fu * 1.4f));
+  const float looper = smoothstep01(0.20f, 0.85f, looper_z) * smoothstep01(0.32f, 0.08f, std::fabs(fu));
+
+  const float needle_mask = (g_n1 + g_n2) * (0.28f + 0.72f * dash) * att_row;
+  const float looper_mask = 0.32f * looper * att_st;
+  const float mask = clamp01((needle_mask + looper_mask) * bw);
+
+  // Cylindrical raised polyester thread cross-section + delicate stitch puncture dimples
+  const float dg_u = (-d_n1 * g_n1 - d_n2 * g_n2) * (1.0f / (0.095f * 0.095f)) * 0.011f * (0.28f + 0.72f * dash) * att_row;
+  const float dg_v = (-dash_s * 0.075f * (g_n1 + g_n2) - std::sin(kTwoPi * (sv + fu * 1.4f)) * 0.025f) * att_st;
+
+  out.grad_u = dg_u * bw;
+  out.grad_v = dg_v * bw;
+  out.stitch_mask = mask;
+  out.groove_ao = std::clamp(1.0f - bw * (0.036f * (g_n1 + g_n2) * (1.0f - 0.55f * dash) * att_row + 0.018f), 0.90f, 1.0f);
+  out.sheen_boost = mask * 0.14f;
   return out;
 }
 

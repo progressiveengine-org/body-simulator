@@ -631,4 +631,679 @@ inline void append_twin_guest_dressing_suite(ApartmentMeshBuilder& mb) {
                                               kLinenFabric, 0.84f, 238u);
 }
 
+// ============================================================================
+// 5. Independent Apartment Security Entrance Doors (Whg. 3A & Whg. 3B)
+// ============================================================================
+
+/// Heavy German oak security apartment front door (`Wohnungseingangstuer`) spanning the
+/// full North wall depth (`z = 0.00..0.14`, opening `x0..x1, y = fy..fy+2.10`).
+/// Features a wrap-around dark-anodized + oiled-oak security frame (`Zarge`), 56 mm solid
+/// recessed-panel oak leaf, brass peephole (`Tuerspion`), stairwell-side fixed security
+/// doorknob (`Knauf`) + security escutcheon, interior brushed-brass lever handle, 3 steel
+/// barrel hinges, and brushed-brass weather threshold bar.
+inline void append_security_entry_door_z(ApartmentMeshBuilder& mb,
+                                         float x0,
+                                         float x1,
+                                         bool hinge_on_west) {
+  using namespace apartment_mat;
+  const float fy = kApartmentFloorSurfaceY;
+  const float wt = kApartmentExteriorWallThick;
+  const float dh = fy + kApartmentDoorHeightM;
+  const float leaf_w = x1 - x0;
+  if (leaf_w < 0.60f) return;
+
+  // 1. Wrap-around dark anodized security sub-frame + interior/exterior oak architrave casings.
+  mb.add_box(x0 - 0.044f, fy, 0.000f, x0, dh + 0.044f, wt + 0.022f, kTurnedOakWood, 0.24f, 232u);
+  mb.add_box(x1, fy, 0.000f, x1 + 0.044f, dh + 0.044f, wt + 0.022f, kTurnedOakWood, 0.24f, 232u);
+  mb.add_box(x0 - 0.044f, dh, 0.000f, x1 + 0.044f, dh + 0.046f, wt + 0.022f, kTurnedOakWood, 0.24f, 234u);
+  // Crisp inner dark-steel acoustic/fire perimeter gasket liner inside jamb reveal.
+  mb.add_box(x0, fy + 0.010f, 0.014f, x0 + 0.018f, dh, wt - 0.014f, kDarkAnodizedMetal, 0.28f, 218u);
+  mb.add_box(x1 - 0.018f, fy + 0.010f, 0.014f, x1, dh, wt - 0.014f, kDarkAnodizedMetal, 0.28f, 218u);
+  mb.add_box(x0 + 0.018f, dh - 0.018f, 0.014f, x1 - 0.018f, dh, wt - 0.014f, kDarkAnodizedMetal, 0.28f, 218u);
+  // Brushed-brass + dark-steel weather threshold bar across full North wall depth.
+  mb.add_box(x0, fy, 0.000f, x1, fy + 0.010f, wt, kDarkAnodizedMetal, 0.28f, 224u);
+  mb.add_box(x0 + 0.010f, fy + 0.010f, 0.022f, x1 - 0.010f, fy + 0.015f, wt - 0.022f,
+             kBrushedChromeBrass, 0.24f, 242u);
+
+  // 2. Heavy 56 mm solid oiled-oak security door leaf (`z = 0.042..0.098`, deeper walnut-oak tone).
+  const float lx0 = x0 + 0.018f, lx1 = x1 - 0.018f;
+  const float ly0 = fy + 0.015f, ly1 = dh - 0.018f;
+  const float z_mid = 0.070f;
+  const float st = 0.105f;
+  // Core inner recessed panel slab (32 mm thick).
+  mb.add_box(lx0 + st, ly0 + 0.01f, z_mid - 0.016f, lx1 - st, ly1 - 0.01f, z_mid + 0.016f,
+             kTurnedOakWood, 0.22f, 230u);
+  // Heavy outer vertical stiles (56 mm thick).
+  mb.add_box(lx0, ly0, z_mid - 0.028f, lx0 + st, ly1, z_mid + 0.028f, kTurnedOakWood, 0.25f, 234u);
+  mb.add_box(lx1 - st, ly0, z_mid - 0.028f, lx1, ly1, z_mid + 0.028f, kTurnedOakWood, 0.25f, 234u);
+  // Heavy horizontal bottom kick-rail, mid lock-rail, upper rail & top rail (56 mm thick).
+  mb.add_box(lx0 + st, ly0, z_mid - 0.028f, lx1 - st, ly0 + 0.18f, z_mid + 0.028f, kTurnedOakWood, 0.25f, 232u);
+  mb.add_box(lx0 + st, 0.88f, z_mid - 0.028f, lx1 - st, 1.02f, z_mid + 0.028f, kTurnedOakWood, 0.25f, 234u);
+  mb.add_box(lx0 + st, 1.44f, z_mid - 0.028f, lx1 - st, 1.54f, z_mid + 0.028f, kTurnedOakWood, 0.25f, 234u);
+  mb.add_box(lx0 + st, ly1 - 0.13f, z_mid - 0.028f, lx1 - st, ly1, z_mid + 0.028f, kTurnedOakWood, 0.25f, 234u);
+  // Raised chamfered oak floating panel bosses on BOTH stairwell (`-Z`) & interior (`+Z`) faces.
+  for (float sgn : {-1.0f, 1.0f}) {
+    const float pz0 = (sgn > 0.0f) ? (z_mid + 0.016f) : (z_mid - 0.024f);
+    const float pz1 = (sgn > 0.0f) ? (z_mid + 0.024f) : (z_mid - 0.016f);
+    mb.add_box(lx0 + st + 0.022f, ly0 + 0.205f, pz0, lx1 - st - 0.022f, 0.855f, pz1, kTurnedOakWood, 0.27f, 236u);
+    mb.add_box(lx0 + st + 0.022f, 1.045f, pz0, lx1 - st - 0.022f, 1.415f, pz1, kTurnedOakWood, 0.27f, 236u);
+    mb.add_box(lx0 + st + 0.022f, 1.565f, pz0, lx1 - st - 0.022f, ly1 - 0.155f, pz1, kTurnedOakWood, 0.27f, 236u);
+  }
+  // Brushed-brass bottom kick-plate on exterior stairwell face (`-Z`).
+  mb.add_box(lx0 + 0.012f, ly0 + 0.008f, z_mid - 0.031f, lx1 - 0.012f, ly0 + 0.145f, z_mid - 0.028f,
+             kBrushedChromeBrass, 0.24f, 240u);
+
+  // 3. Brass optical peephole (`Tuerspion`) centered at `y = 1.51 m` through door leaf.
+  const float cx = 0.5f * (lx0 + lx1);
+  mb.add_lathe_oriented({cx, 1.49f, z_mid}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f},
+                        {{-0.034f, 0.0f, 0.0f}, {-0.034f, 0.016f, 0.016f}, {-0.028f, 0.018f, 0.018f},
+                         {0.028f, 0.018f, 0.018f}, {0.034f, 0.014f, 0.014f}, {0.034f, 0.0f, 0.0f}},
+                        16, kBrushedChromeBrass, 0.24f, 246u);
+  mb.add_ellipsoid({cx, 1.49f, z_mid - 0.035f}, 0.009f, 0.009f, 0.004f, 6, 12,
+                   kDarkAnodizedMetal, 0.86f, 240u);
+
+  // 4. German security lock escutcheon (`Schutzbeschlag`), exterior fixed brass knob & interior lever.
+  const float hx = hinge_on_west ? (lx1 - 0.062f) : (lx0 + 0.062f);
+  const float ldir = hinge_on_west ? -1.0f : 1.0f;
+  const float hy = 1.035f;
+  // Long vertical brushed-brass security backplates on both faces (covers handle + profile cylinder).
+  mb.add_rounded_box(hx - 0.025f, hy - 0.145f, z_mid - 0.038f, hx + 0.025f, hy + 0.055f, z_mid + 0.038f,
+                     0.008f, 0.003f, 2, kBrushedChromeBrass, 0.24f, 244u);
+  // Euro profile cylinder lock barrel below handle (`hy - 0.072`).
+  mb.add_lathe_oriented({hx, hy - 0.072f, z_mid}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f},
+                        {{-0.043f, 0.0f, 0.0f}, {-0.043f, 0.011f, 0.011f},
+                         {0.043f, 0.011f, 0.011f}, {0.043f, 0.0f, 0.0f}},
+                        12, kBrushedChromeBrass, 0.72f, 246u);
+  // Exterior stairwell face (`-Z`): authentic fixed round brushed-brass security doorknob (`Knauf`).
+  mb.add_lathe_oriented({hx, hy, z_mid - 0.038f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f},
+                        {{0.000f, 0.0f, 0.0f}, {0.000f, 0.014f, 0.014f}, {0.026f, 0.013f, 0.013f},
+                         {0.044f, 0.032f, 0.032f}, {0.058f, 0.030f, 0.030f}, {0.064f, 0.016f, 0.016f},
+                         {0.064f, 0.0f, 0.0f}},
+                        18, kBrushedChromeBrass, 0.24f, 248u);
+  // Interior apartment face (`+Z`): ergonomic horizontal satin-brass lever handle.
+  mb.add_box(hx - 0.011f, hy - 0.011f, z_mid + 0.034f, hx + 0.011f, hy + 0.011f, z_mid + 0.088f,
+             kBrushedChromeBrass, 0.24f, 246u);
+  const float la0 = std::min(hx + ldir * 0.125f, hx - ldir * 0.012f);
+  const float la1 = std::max(hx + ldir * 0.125f, hx - ldir * 0.012f);
+  mb.add_rounded_box(la0, hy - 0.012f, z_mid + 0.072f, la1, hy + 0.012f, z_mid + 0.092f,
+                     0.006f, 0.003f, 2, kBrushedChromeBrass, 0.24f, 248u);
+
+  // 5. Three heavy brushed-steel security barrel hinges (`Tuerbaender`) on interior hinge edge.
+  const float hgx = hinge_on_west ? (lx0 + 0.006f) : (lx1 - 0.006f);
+  for (float y_h : {0.34f, 1.05f, 1.78f}) {
+    mb.add_vertical_frustum(hgx, z_mid + 0.032f, fy + y_h - 0.044f, fy + y_h + 0.044f,
+                            0.010f, 0.010f, 10, kBrushedChromeBrass, 0.72f, 242u);
+  }
+}
+
+// ============================================================================
+// 6. Independent Interior Entry Vestibules (Flur 3A West & Flur 3B East)
+// ============================================================================
+
+/// Helper: compact wall-mounted German apartment intercom handset (`Tuersprechanlage`)
+/// with speaker grille, door-release buzzer button & coiled receiver cord.
+inline void append_interior_intercom_x(ApartmentMeshBuilder& mb,
+                                       float x_wall,
+                                       float cz,
+                                       float cy,
+                                       bool faces_pos_x) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_x ? 1.0f : -1.0f;
+  const float x0 = std::min(x_wall, x_wall + dir * 0.032f);
+  const float x1 = std::max(x_wall, x_wall + dir * 0.032f);
+  mb.add_rounded_box(x0, cy - 0.095f, cz - 0.048f, x1, cy + 0.095f, cz + 0.048f,
+                     0.008f, 0.003f, 2, kGlazedPorcelain, 0.92f, 242u);
+  const float xf0 = std::min(x_wall + dir * 0.030f, x_wall + dir * 0.046f);
+  const float xf1 = std::max(x_wall + dir * 0.030f, x_wall + dir * 0.046f);
+  // Handset grip cradle on one side + blue-grey illuminated buzzer release button.
+  mb.add_rounded_box(xf0, cy - 0.082f, cz - 0.040f, xf1, cy + 0.082f, cz - 0.006f,
+                     0.006f, 0.002f, 2, kGlazedPorcelain, 0.95f, 246u);
+  mb.add_box(xf0, cy - 0.050f, cz + 0.010f, xf1, cy - 0.028f, cz + 0.032f,
+             kPebbledGymVinyl, 0.18f, 244u);
+  mb.add_box(xf0, cy + 0.015f, cz + 0.008f, xf1, cy + 0.068f, cz + 0.036f,
+             kDarkAnodizedMetal, 0.28f, 224u);
+}
+
+inline void append_interior_intercom_z(ApartmentMeshBuilder& mb,
+                                       float cx,
+                                       float z_wall,
+                                       float cy,
+                                       bool faces_pos_z) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_z ? 1.0f : -1.0f;
+  const float z0 = std::min(z_wall, z_wall + dir * 0.032f);
+  const float z1 = std::max(z_wall, z_wall + dir * 0.032f);
+  mb.add_rounded_box(cx - 0.048f, cy - 0.095f, z0, cx + 0.048f, cy + 0.095f, z1,
+                     0.008f, 0.003f, 2, kGlazedPorcelain, 0.92f, 242u);
+  const float zf0 = std::min(z_wall + dir * 0.030f, z_wall + dir * 0.046f);
+  const float zf1 = std::max(z_wall + dir * 0.030f, z_wall + dir * 0.046f);
+  mb.add_rounded_box(cx - 0.040f, cy - 0.082f, zf0, cx - 0.006f, cy + 0.082f, zf1,
+                     0.006f, 0.002f, 2, kGlazedPorcelain, 0.95f, 246u);
+  mb.add_box(cx + 0.010f, cy - 0.050f, zf0, cx + 0.032f, cy - 0.028f, zf1,
+             kPebbledGymVinyl, 0.18f, 244u);
+  mb.add_box(cx + 0.008f, cy + 0.015f, zf0, cx + 0.036f, cy + 0.068f, zf1,
+             kDarkAnodizedMetal, 0.28f, 224u);
+}
+
+/// Appends BOTH independent apartment entry vestibules inside `[0..17.2] x [0..2.80] x [0..7.5]`:
+///   - West Flur 3A (`x = 5.68..6.62, z = 0.14..0.82`): interior doormat, slim wall-mounted oak
+///     coat hook bar + top shelf, intercom handset & low oak shoe tray flush along Kitchen pier
+///     (zero intrusion into the 4.5 m x 4.0 m gymnastics clear zone!).
+///   - East Flur 3B (`x = 10.14..11.66, z = 0.14..1.36`): interior doormat, oiled-oak shoe bench
+///     with white sneakers, vertical slatted oak coat panel + 5 brass hooks + framed entry mirror
+///     flush along 28 cm party wall, intercom handset beside Door 3B, and vertical oak-slat Flur
+///     room-divider screen (`x = 11.58..11.64, z = 0.28..1.22`).
+inline void append_entry_vestibules_3a_and_3b(ApartmentMeshBuilder& mb) {
+  using namespace apartment_mat;
+  const float fy = kApartmentFloorSurfaceY;
+  const float cy = kApartmentInteriorCeilingY;
+
+  // --- A. WEST APARTMENT VESTIBULE (Flur 3A: x = 5.68..6.62, z = 0.14..0.82) ---
+  // Walkable flat woven entry doormat directly inside West Entry Door 3A.
+  mb.add_rounded_box(5.74f, fy, 0.18f, 6.48f, fy + 0.011f, 0.62f, 0.018f, 0.003f, 2,
+                     kPebbledGymVinyl, 0.34f, 228u);
+  mb.add_box(5.77f, fy + 0.011f, 0.21f, 6.45f, fy + 0.014f, 0.59f, kWovenRugTowel, 0.44f, 234u);
+  // Wall-mounted oak coat rail, 4 satin-brass coat hooks & slim hat/key ledge on Kitchen pier (`x = 6.62`).
+  mb.add_rounded_box(6.592f, 1.56f, 0.20f, 6.620f, 1.72f, 0.78f, 0.008f, 0.003f, 2,
+                     kTurnedOakWood, 0.52f, 234u);
+  mb.add_rounded_box(6.48f, 1.76f, 0.20f, 6.620f, 1.792f, 0.78f, 0.008f, 0.003f, 2,
+                     kTurnedOakWood, 0.56f, 238u);
+  for (float hz : {0.28f, 0.42f, 0.56f, 0.70f}) {
+    mb.add_tube_path({{6.592f, 1.64f, hz}, {6.555f, 1.64f, hz}, {6.550f, 1.675f, hz}},
+                     0.007f, 8, kBrushedChromeBrass, 0.24f, 244u);
+  }
+  // Slim oak shoe tray tucked flush along the Kitchen pier (`x = 6.42..6.62, z = 0.22..0.76`) + sneakers.
+  mb.add_rounded_box(6.42f, fy, 0.22f, 6.618f, fy + 0.026f, 0.76f, 0.010f, 0.003f, 2,
+                     kTurnedOakWood, 0.48f, 230u);
+  append_guest_white_sneaker(mb, 6.515f, fy + 0.026f, 0.42f, kHalfPi + 0.08f);
+  append_guest_white_sneaker(mb, 6.515f, fy + 0.026f, 0.58f, kHalfPi - 0.12f);
+  // German wall intercom handset (`Tuersprechanlage`) on Kitchen pier facing `-X`.
+  append_interior_intercom_x(mb, 6.620f, 0.30f, 1.34f, false);
+
+  // --- B. EAST APARTMENT VESTIBULE (Flur 3B: x = 10.14..11.66, z = 0.14..1.22) ---
+  // Walkable flat woven entry doormat directly inside East Entry Door 3B (`x = 10.28..11.14`).
+  mb.add_rounded_box(10.34f, fy, 0.18f, 11.08f, fy + 0.011f, 0.64f, 0.018f, 0.003f, 2,
+                     kPebbledGymVinyl, 0.34f, 228u);
+  mb.add_box(10.37f, fy + 0.011f, 0.21f, 11.05f, fy + 0.014f, 0.61f, kWovenRugTowel, 0.44f, 234u);
+  // Slim oiled-oak Flur shoe bench (`x = 10.15..10.46, z = 0.24..1.20, y = fy..0.44`) along 28 cm party wall.
+  for (float lx : {10.18f, 10.42f}) {
+    for (float lz : {0.28f, 1.16f}) {
+      mb.add_vertical_frustum(lx, lz, fy, 0.415f, 0.014f, 0.017f, 10, kTurnedOakWood, 0.44f, 226u);
+    }
+  }
+  mb.add_rounded_box(10.15f, 0.410f, 0.24f, 10.46f, 0.445f, 1.20f, 0.014f, 0.005f, 2,
+                     kTurnedOakWood, 0.56f, 238u);
+  // Slatted lower shoe rack (`y = 0.135..0.155`) holding white sneakers & woven key/scarf basket.
+  for (int sl = 0; sl < 4; ++sl) {
+    const float sx = 10.175f + static_cast<float>(sl) * 0.072f;
+    mb.add_box(sx, 0.135f, 0.27f, sx + 0.048f, 0.154f, 1.17f, kTurnedOakWood, 0.50f, 230u);
+  }
+  append_guest_white_sneaker(mb, 10.31f, 0.154f, 0.50f, 0.08f);
+  append_guest_white_sneaker(mb, 10.31f, 0.154f, 0.63f, -0.06f);
+  mb.add_rounded_box(10.18f, 0.154f, 0.82f, 10.44f, 0.355f, 1.14f, 0.018f, 0.006f, 2,
+                     kWovenRugTowel, 0.54f, 232u);
+  // Vertical slatted oak coat panel (`x = 10.14..10.185, z = 0.26..1.18, y = 0.45..1.98`) + brass hooks + shelf.
+  mb.add_box(10.142f, 0.45f, 0.26f, 10.162f, 1.98f, 1.18f, kDarkAnodizedMetal, 0.28f, 214u);
+  for (int sl = 0; sl < 11; ++sl) {
+    const float sz = 0.28f + static_cast<float>(sl) * 0.082f;
+    mb.add_box(10.162f, 0.46f, sz, 10.186f, 1.97f, sz + 0.052f, kTurnedOakWood, 0.54f, 234u);
+  }
+  mb.add_rounded_box(10.162f, 1.94f, 0.26f, 10.36f, 1.975f, 1.18f, 0.010f, 0.004f, 2,
+                     kTurnedOakWood, 0.56f, 238u);
+  for (float hz : {0.80f, 0.91f, 1.02f, 1.13f}) {
+    mb.add_tube_path({{10.184f, 1.66f, hz}, {10.228f, 1.66f, hz}, {10.234f, 1.695f, hz}},
+                     0.0075f, 8, kBrushedChromeBrass, 0.24f, 244u);
+  }
+  // Framed vestibule entry mirror mounted on the coat panel (`z = 0.30..0.72, y = 0.86..1.84`).
+  mb.add_box(10.184f, 0.86f, 0.30f, 10.208f, 1.84f, 0.72f, kTurnedOakWood, 0.26f, 232u);
+  mb.add_box(10.208f, 0.89f, 0.33f, 10.215f, 1.81f, 0.69f, kSilveredMirror, 0.50f, 252u);
+  // German wall intercom handset beside East Entry Door 3B (`x = 11.23, z = 0.14`).
+  append_interior_intercom_z(mb, 11.23f, kApartmentExteriorWallThick, 1.34f, true);
+  // Architectural vertical oiled-oak slat Flur divider screen (`x = 11.58..11.64, z = 0.20..1.10`)
+  // delineating East Apartment's independent entry hallway while leaving wide circulation to Study & Wanddurchbruch.
+  mb.add_box(11.58f, fy, 0.20f, 11.64f, fy + 0.042f, 1.10f, kTurnedOakWood, 0.28f, 232u);
+  mb.add_box(11.58f, cy - 0.042f, 0.20f, 11.64f, cy, 1.10f, kTurnedOakWood, 0.28f, 232u);
+  for (int i = 0; i < 7; ++i) {
+    const float sz = 0.215f + static_cast<float>(i) * 0.138f;
+    mb.add_rounded_box(11.584f, fy + 0.042f, sz, 11.636f, cy - 0.042f, sz + 0.042f,
+                       0.005f, 0.002f, 2, kTurnedOakWood, 0.54f, 236u);
+  }
+}
+
+// ============================================================================
+// 7. Shared German Stairwell & Landing (Treppenhaus / Podest, z in [-2.85..0])
+// ============================================================================
+
+/// Helper: 3D dark anodized slate apartment number plaque (`Whg. 3A` or `Whg. 3B`) with
+/// brushed-brass frame & raised 3D vector-stroke brass characters oriented left-to-right
+/// when viewed from the stairwell (`z < 0`, looking `+Z`, where `+X` is left and `-X` is right).
+inline void append_stairwell_unit_plaque_z(ApartmentMeshBuilder& mb,
+                                           float cx,
+                                           float cy,
+                                           float z_wall,
+                                           bool is_unit_b) {
+  using namespace apartment_mat;
+  const float hw = 0.135f, hh = 0.072f;
+  const float z0 = z_wall - 0.014f, z1 = z_wall;
+  // Dark slate backing plaque + brushed-brass perimeter trim border.
+  mb.add_rounded_box(cx - hw, cy - hh, z0, cx + hw, cy + hh, z1, 0.008f, 0.003f, 2,
+                     kDarkAnodizedMetal, 0.28f, 224u);
+  const float zf0 = z0 - 0.006f, zf1 = z0;
+  mb.add_box(cx - hw + 0.008f, cy + hh - 0.015f, zf0, cx + hw - 0.008f, cy + hh - 0.008f, zf1, kBrushedChromeBrass, 0.24f, 246u);
+  mb.add_box(cx - hw + 0.008f, cy - hh + 0.008f, zf0, cx + hw - 0.008f, cy - hh + 0.015f, zf1, kBrushedChromeBrass, 0.24f, 246u);
+  mb.add_box(cx - hw + 0.008f, cy - hh + 0.015f, zf0, cx - hw + 0.015f, cy + hh - 0.015f, zf1, kBrushedChromeBrass, 0.24f, 246u);
+  mb.add_box(cx + hw - 0.015f, cy - hh + 0.015f, zf0, cx + hw - 0.008f, cy + hh - 0.015f, zf1, kBrushedChromeBrass, 0.24f, 246u);
+
+  // Subtle horizontal upper header bar representing "Whg." caption above the large "3A" / "3B".
+  mb.add_box(cx - 0.045f, cy + 0.036f, zf0, cx + 0.045f, cy + 0.046f, zf1, kBrushedChromeBrass, 0.24f, 244u);
+
+  // Raised 3D brass digit '3' on viewer-left (`+X` side: x in [cx + 0.010 .. cx + 0.082]).
+  const float g_y0 = cy - 0.048f, g_y1 = cy + 0.024f, g_ym = 0.5f * (g_y0 + g_y1), st = 0.012f;
+  const float d_r = cx + 0.012f, d_l = cx + 0.076f;  // Viewer-left is higher X, viewer-right is lower X.
+  mb.add_box(d_r, g_y1 - st, zf0, d_l, g_y1, zf1, kBrushedChromeBrass, 0.24f, 248u);  // Top bar of '3'
+  mb.add_box(d_r, g_ym - 0.5f * st, zf0, d_l - 0.012f, g_ym + 0.5f * st, zf1, kBrushedChromeBrass, 0.24f, 248u);  // Mid bar
+  mb.add_box(d_r, g_y0, zf0, d_l, g_y0 + st, zf1, kBrushedChromeBrass, 0.24f, 248u);  // Bottom bar of '3'
+  mb.add_box(d_r, g_y0 + st, zf0, d_r + st, g_y1 - st, zf1, kBrushedChromeBrass, 0.24f, 248u);  // Right vertical spine of '3'
+
+  // Raised 3D brass letter 'A' or 'B' on viewer-right (`-X` side: x in [cx - 0.078 .. cx - 0.012]).
+  const float c_r = cx - 0.076f, c_l = cx - 0.012f;
+  if (!is_unit_b) {
+    // Letter 'A': left leg (`c_l`), right leg (`c_r`), top apex bridge & crossbar.
+    mb.add_box(c_l - st, g_y0, zf0, c_l, g_y1 - st, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r, g_y0, zf0, c_r + st, g_y1 - st, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r + 0.006f, g_y1 - st, zf0, c_l - 0.006f, g_y1, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r + st, g_ym - 0.010f, zf0, c_l - st, g_ym + 0.002f, zf1, kBrushedChromeBrass, 0.24f, 248u);
+  } else {
+    // Letter 'B': left vertical spine (`c_l`), top/mid/bottom bars & dual right lobes (`c_r`).
+    mb.add_box(c_l - st, g_y0, zf0, c_l, g_y1, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r + 0.008f, g_y1 - st, zf0, c_l - st, g_y1, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r + 0.008f, g_ym - 0.5f * st, zf0, c_l - st, g_ym + 0.5f * st, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r + 0.008f, g_y0, zf0, c_l - st, g_y0 + st, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r, g_ym + 0.5f * st, zf0, c_r + st, g_y1 - st, zf1, kBrushedChromeBrass, 0.24f, 248u);
+    mb.add_box(c_r, g_y0 + st, zf0, c_r + st, g_ym - 0.5f * st, zf1, kBrushedChromeBrass, 0.24f, 248u);
+  }
+}
+
+/// Helper: brushed-stainless stairwell doorbell & intercom panel (`Klingeltableau`) facing `-Z`.
+inline void append_stairwell_bell_panel_z(ApartmentMeshBuilder& mb,
+                                          float cx,
+                                          float cy,
+                                          float z_wall) {
+  using namespace apartment_mat;
+  const float z0 = z_wall - 0.022f, z1 = z_wall;
+  mb.add_rounded_box(cx - 0.075f, cy - 0.125f, z0, cx + 0.075f, cy + 0.125f, z1,
+                     0.008f, 0.003f, 2, kBrushedChromeBrass, 0.62f, 242u);
+  // Perforated speaker grille bars in upper half.
+  for (int i = 0; i < 4; ++i) {
+    const float gy = cy + 0.042f + static_cast<float>(i) * 0.016f;
+    mb.add_box(cx - 0.046f, gy, z0 - 0.005f, cx + 0.046f, gy + 0.006f, z0, kDarkAnodizedMetal, 0.28f, 218u);
+  }
+  // Illuminated amber doorbell button + brushed-brass nameplate bar in lower half.
+  mb.add_box(cx - 0.048f, cy - 0.055f, z0 - 0.006f, cx + 0.016f, cy - 0.020f, z0, kGlazedPorcelain, 0.92f, 246u);
+  mb.add_box(cx + 0.024f, cy - 0.050f, z0 - 0.010f, cx + 0.052f, cy - 0.024f, z0, kWarmPracticalLamp, 0.88f, 255u);
+  mb.add_box(cx - 0.046f, cy - 0.095f, z0 - 0.006f, cx + 0.046f, cy - 0.075f, z0, kDarkAnodizedMetal, 0.28f, 224u);
+}
+
+/// Helper: merges `src` mesh into `dst` preserving all attributes & watertight topology.
+inline void merge_bone_mesh_into(bs::anatomy::ProceduralBoneMesh& dst,
+                                 const bs::anatomy::ProceduralBoneMesh& src) {
+  const uint32_t base_v = static_cast<uint32_t>(dst.positions.size() / 3u);
+  dst.positions.insert(dst.positions.end(), src.positions.begin(), src.positions.end());
+  dst.normals.insert(dst.normals.end(), src.normals.begin(), src.normals.end());
+  dst.vertex_material.insert(dst.vertex_material.end(), src.vertex_material.begin(), src.vertex_material.end());
+  dst.vertex_uv.insert(dst.vertex_uv.end(), src.vertex_uv.begin(), src.vertex_uv.end());
+  dst.vertex_ao.insert(dst.vertex_ao.end(), src.vertex_ao.begin(), src.vertex_ao.end());
+  dst.indices.reserve(dst.indices.size() + src.indices.size());
+  for (uint32_t idx : src.indices) dst.indices.push_back(base_v + idx);
+}
+
+/// Builds the strictly watertight (`open_edges == 0`) Shared German Apartment Stairwell &
+/// Landing (`Treppenhaus` / Podest) outside the North entry facade:
+///   - Footprint: `x in [5.35..11.45]` (6.10 m), `z in [-2.85..0.00]` (2.85 m),
+///     vertical `y in [-1.55..2.80]` (2.64 m cut walls when `cutaway_ceiling == true`).
+///   - Serves BOTH independent front doors: West `Whg. 3A` (`x = 5.68..6.54`) and
+///     East `Whg. 3B` (`x = 10.28..11.14`), each with coir welcome mat, 3D brass plaque
+///     (`3A`/`3B`), and doorbell/intercom panel.
+///   - Honed dove-grey terrazzo landing (`z = -1.35..0.00`), West descending flight
+///     (`7` steps + lower half-landing `y = -1.40`), East ascending flight (`7` steps +
+///     upper half-landing `y = +1.40`), matte-charcoal anti-slip stair nosing on every tread,
+///     steel balusters & oiled-oak handrails, tall North stairwell daylight window flanked by
+///     twin 3x10 German glass-block (`Glasbausteine`) bays, shared dual stainless mailbox bank
+///     + notice board, wall sconces, radiator & corner stairwell greenery.
+inline bs::anatomy::ProceduralBoneMesh build_shared_stairwell_mesh_impl(bool cutaway_ceiling) {
+  using namespace apartment_mat;
+  // Two positive-space sub-builders keep every vertex strictly interior to
+  // `[0..17.2] x [0..2.80] x [0..7.5]` before rigid translation (ZERO clamping, ZERO open edges!).
+  constexpr float kShiftZ = 3.50f;
+  constexpr float kShiftYLo = 1.60f;
+  const float fy = kApartmentFloorSurfaceY;
+  const float wall_top = cutaway_ceiling ? 2.64f : kApartmentInteriorCeilingY;
+  const float sw_x0 = kStairwellMinX, sw_x1 = kStairwellMaxX;
+  const float sw_wt = kStairwellWallThickM;
+  const float ix0 = sw_x0 + sw_wt;         // 5.53 m (inner West stairwell wall face)
+  const float ix1 = sw_x1 - sw_wt;         // 11.27 m (inner East stairwell wall face)
+  const float sw_z0 = kStairwellMinZ;      // -2.85 m (outer North facade of stairwell)
+  const float iz0 = sw_z0 + sw_wt;         // -2.67 m (inner North stairwell wall face)
+  const float lz0 = kStairwellLandingMinZ; // -1.35 m (North edge of main Podest landing)
+  const float pit_y = kStairwellPitMinY;   // -1.55 m (bottom of lower stair shaft pit)
+
+  ApartmentMeshBuilder mb_up;
+  mb_up.init("APT:SHARED_STAIRWELL", "Apt_SharedStairwell", MatKind::DentalCeramicCrown, 320.0f);
+  ApartmentMeshBuilder mb_lo;
+  mb_lo.init("APT:SHARED_STAIRWELL_LO", "Apt_SharedStairwellLo", MatKind::DentalCeramicCrown, 320.0f);
+
+  auto Z = [](float z) noexcept -> float { return z + kShiftZ; };
+  auto YL = [](float y) noexcept -> float { return y + kShiftYLo; };
+
+  // ==========================================================================
+  // PART 1 (mb_lo): Sub-Floor Landing Slabs, Deep Pit Walls & West Descending Flight
+  // ==========================================================================
+  // Structural concrete landing sub-slab (`y = -0.18..0.00`) + honed terrazzo top slab (`0.00..fy` in mb_up).
+  mb_lo.add_box(sw_x0, YL(-0.18f), Z(lz0), sw_x1, YL(0.00f), Z(0.00f), kWallPlasterFine, 0.86f, 224u);
+  // East stair shaft base floor slab under ascending flight (`x = 8.40..sw_x1, y = -0.18..0.00`).
+  mb_lo.add_box(8.40f, YL(-0.18f), Z(sw_z0), sw_x1, YL(0.00f), Z(lz0), kWallPlasterFine, 0.86f, 220u);
+  // Descending stairwell pit enclosure walls (`y = pit_y..0.00`) framing West drop cleanly.
+  mb_lo.add_box(sw_x0, YL(pit_y), Z(sw_z0), ix0, YL(-0.18f), Z(lz0), kWallPlasterFine, 0.86f, 214u);
+  mb_lo.add_box(sw_x0, YL(-0.18f), Z(sw_z0), ix0, YL(0.00f), Z(lz0), kWallPlasterFine, 0.86f, 222u);
+  mb_lo.add_box(ix0, YL(pit_y), Z(sw_z0), 8.40f, YL(0.00f), Z(iz0), kWallPlasterFine, 0.86f, 216u);
+  mb_lo.add_box(ix0, YL(pit_y), Z(lz0), 8.40f, YL(-0.18f), Z(lz0 + 0.14f), kWallPlasterFine, 0.86f, 212u);
+  mb_lo.add_box(8.15f, YL(pit_y), Z(iz0), 8.40f, YL(0.00f), Z(lz0), kWallPlasterFine, 0.86f, 214u);
+
+  // West Descending Stair Flight (`Abgang` to 2. OG): 7 concrete/terrazzo steps (`x = 8.15 -> 6.26`,
+  // step run = 0.27 m, step rise = 0.175 m) terminating on lower Zwischenpodest at `y = -1.400 m`.
+  constexpr int kSteps = 7;
+  constexpr float kStepRun = 0.27f;
+  constexpr float kStepRise = 0.175f;
+  const float desc_x_start = 8.15f;
+  const float stair_z0 = iz0 + 0.02f;   // -2.65 m
+  const float stair_z1 = lz0 - 0.04f;   // -1.39 m (1.26 m wide flight!)
+  for (int s = 0; s < kSteps; ++s) {
+    const float sx1 = desc_x_start - static_cast<float>(s) * kStepRun;
+    const float sx0 = sx1 - kStepRun;
+    const float yt = -static_cast<float>(s + 1) * kStepRise;
+    // Solid structural concrete riser/carriage block down to pit floor.
+    mb_lo.add_box(sx0, YL(pit_y), Z(stair_z0), sx1, YL(yt - 0.036f), Z(stair_z1),
+                  kWallPlasterFine, 0.86f, 218u);
+    // Honed dove-grey terrazzo tread slab (`36 mm` thick) overhanging `+12 mm` toward `+X`.
+    mb_lo.add_box(sx0, YL(yt - 0.036f), Z(stair_z0), sx1 + 0.012f, YL(yt), Z(stair_z1),
+                  kLimestoneTile, 0.54f, 236u);
+    // Crisp matte-charcoal anti-slip stair nosing inlay along the leading step edge.
+    mb_lo.add_box(sx1 - 0.024f, YL(yt), Z(stair_z0 + 0.025f), sx1 + 0.008f, YL(yt + 0.005f), Z(stair_z1 - 0.025f),
+                  kDarkAnodizedMetal, 0.28f, 224u);
+  }
+  // Lower Half-Landing (`Zwischenpodest unten`) at `x = 5.53..6.26, y = -1.400 m`.
+  const float desc_land_x1 = desc_x_start - static_cast<float>(kSteps) * kStepRun;  // 6.26 m
+  mb_lo.add_box(ix0, YL(pit_y), Z(stair_z0), desc_land_x1, YL(-1.436f), Z(stair_z1),
+                kWallPlasterFine, 0.86f, 214u);
+  mb_lo.add_box(ix0, YL(-1.436f), Z(stair_z0), desc_land_x1 + 0.012f, YL(-1.400f), Z(stair_z1),
+                kLimestoneTile, 0.54f, 232u);
+  mb_lo.add_box(desc_land_x1 - 0.024f, YL(-1.400f), Z(stair_z0 + 0.025f), desc_land_x1 + 0.008f, YL(-1.395f),
+                Z(stair_z1 - 0.025f), kDarkAnodizedMetal, 0.28f, 222u);
+
+  // Sloped wall-mounted oak handrail on North wall (`z = -2.61`) descending with the West flight.
+  mb_lo.add_tube_path({{desc_x_start, YL(0.90f), Z(iz0 + 0.06f)},
+                       {desc_land_x1, YL(-0.50f), Z(iz0 + 0.06f)},
+                       {ix0 + 0.14f, YL(-0.50f), Z(iz0 + 0.06f)}},
+                      0.022f, 12, kTurnedOakWood, 0.44f, 236u);
+  for (int br = 0; br < 4; ++br) {
+    const float f = static_cast<float>(br) / 3.0f;
+    const float bx = desc_x_start + (desc_land_x1 - desc_x_start) * f;
+    const float by = 0.90f + (-0.50f - 0.90f) * f;
+    mb_lo.add_tube_path({{bx, YL(by - 0.02f), Z(iz0)}, {bx, YL(by - 0.02f), Z(iz0 + 0.06f)}},
+                        0.009f, 8, kDarkAnodizedMetal, 0.28f, 226u);
+  }
+
+  // ==========================================================================
+  // PART 2 (mb_up): Main Terrazzo Landing, Perimeter Walls, Window + Glass Blocks
+  // ==========================================================================
+  // 1. Honed dove-grey terrazzo/limestone Main Landing (`Hauptpodest`, `z = -1.35..0.00, y = 0..fy`).
+  mb_up.add_box(ix0, 0.000f, Z(lz0), ix1, fy, Z(0.00f), kLimestoneTile, 0.54f, 242u);
+  // Crisp leading nosing bar at top of West descending drop (`x = 8.15`).
+  mb_up.add_box(8.146f, 0.000f, Z(stair_z0 + 0.025f), 8.180f, fy + 0.005f, Z(stair_z1 - 0.025f),
+                kDarkAnodizedMetal, 0.28f, 226u);
+  // Honed stone top surface on central landing spine between UP and DOWN flights (`x = 8.15..8.65`).
+  mb_up.add_box(8.15f, 0.000f, Z(iz0), 8.65f, fy, Z(lz0), kLimestoneTile, 0.54f, 238u);
+
+  // 2. Stairwell West & East Structural Enclosure Walls (`18 cm` masonry plaster) + recessed
+  //    cutaway wall-top stone cap strips (`y = 2.635..2.655`, visible when `y > 2.66` ceiling is stripped).
+  mb_up.add_box(sw_x0, 0.000f, Z(sw_z0), ix0, wall_top, Z(0.00f), kWallPlasterFine, 0.88f, 234u);
+  mb_up.add_box(ix1, 0.000f, Z(sw_z0), sw_x1, wall_top, Z(0.00f), kWallPlasterFine, 0.88f, 234u);
+  if (!cutaway_ceiling) {
+    mb_up.add_box(sw_x0 + 0.022f, 2.635f, Z(sw_z0 + 0.022f), ix0 - 0.022f, 2.655f, Z(-0.022f),
+                  kLimestoneTile, 0.50f, 226u);
+    mb_up.add_box(ix1 + 0.022f, 2.635f, Z(sw_z0 + 0.022f), sw_x1 - 0.022f, 2.655f, Z(-0.022f),
+                  kLimestoneTile, 0.50f, 226u);
+    mb_up.add_box(ix0, 2.635f, Z(sw_z0 + 0.022f), ix1, 2.655f, Z(iz0 - 0.022f),
+                  kLimestoneTile, 0.50f, 226u);
+  }
+  // Stone skirting baseboards on West & East stairwell landing walls.
+  mb_up.add_box(ix0, fy, Z(lz0), ix0 + 0.014f, fy + 0.085f, Z(0.00f), kLimestoneTile, 0.52f, 228u);
+  mb_up.add_box(ix1 - 0.014f, fy, Z(lz0), ix1, fy + 0.085f, Z(0.00f), kLimestoneTile, 0.52f, 228u);
+
+  // 3. North Stairwell Exterior Facade Wall (`z = -2.85..-2.67`) with Tall Clear Window Bay +
+  //    Flanking Architectural German Glass-Block Columns (`Glasbausteine`)!
+  const float win_y0 = 0.68f, win_y1 = std::min(2.48f, wall_top - 0.14f);
+  const float gb_y0 = 0.46f, gb_y1 = win_y1;
+  // Solid wall piers around West glass blocks (`5.75..6.35`), Center window (`6.50..10.30`), East glass blocks (`10.45..11.05`).
+  mb_up.add_box(ix0, 0.000f, Z(sw_z0), 5.75f, wall_top, Z(iz0), kWallPlasterFine, 0.88f, 234u);
+  mb_up.add_box(6.35f, 0.000f, Z(sw_z0), 6.50f, wall_top, Z(iz0), kWallPlasterFine, 0.88f, 234u);
+  mb_up.add_box(10.30f, 0.000f, Z(sw_z0), 10.45f, wall_top, Z(iz0), kWallPlasterFine, 0.88f, 234u);
+  mb_up.add_box(11.05f, 0.000f, Z(sw_z0), ix1, wall_top, Z(iz0), kWallPlasterFine, 0.88f, 234u);
+  // Spandrel aprons below & lintel headers above window and glass-block columns.
+  mb_up.add_box(5.75f, 0.000f, Z(sw_z0), 6.35f, gb_y0, Z(iz0), kWallPlasterFine, 0.88f, 232u);
+  mb_up.add_box(5.75f, gb_y1, Z(sw_z0), 6.35f, wall_top, Z(iz0), kWallPlasterFine, 0.88f, 232u);
+  mb_up.add_box(6.50f, 0.000f, Z(sw_z0), 10.30f, win_y0, Z(iz0), kWallPlasterFine, 0.88f, 232u);
+  mb_up.add_box(6.50f, win_y1, Z(sw_z0), 10.30f, wall_top, Z(iz0), kWallPlasterFine, 0.88f, 232u);
+  mb_up.add_box(10.45f, 0.000f, Z(sw_z0), 11.05f, gb_y0, Z(iz0), kWallPlasterFine, 0.88f, 232u);
+  mb_up.add_box(10.45f, gb_y1, Z(sw_z0), 11.05f, wall_top, Z(iz0), kWallPlasterFine, 0.88f, 232u);
+
+  // Central 3-pane German stairwell daylight window (`x = 6.50..10.30, y = 0.68..2.48`) w/ limestone sill.
+  const float fw = 0.042f, zm_w = Z(sw_z0 + 0.068f);
+  mb_up.add_box(6.50f, win_y0, Z(sw_z0 + 0.02f), 10.30f, win_y0 + fw, Z(iz0 - 0.02f), kDarkAnodizedMetal, 0.28f, 226u);
+  mb_up.add_box(6.50f, win_y1 - fw, Z(sw_z0 + 0.02f), 10.30f, win_y1, Z(iz0 - 0.02f), kDarkAnodizedMetal, 0.28f, 226u);
+  mb_up.add_box(6.50f, win_y0 + fw, Z(sw_z0 + 0.02f), 6.50f + fw, win_y1 - fw, Z(iz0 - 0.02f), kDarkAnodizedMetal, 0.28f, 226u);
+  mb_up.add_box(10.30f - fw, win_y0 + fw, Z(sw_z0 + 0.02f), 10.30f, win_y1 - fw, Z(iz0 - 0.02f), kDarkAnodizedMetal, 0.28f, 226u);
+  mb_up.add_rounded_box(6.46f, win_y0 - 0.026f, Z(iz0 - 0.04f), 10.34f, win_y0 + 0.010f, Z(iz0 + 0.042f),
+                        0.008f, 0.004f, 2, kLimestoneTile, 0.62f, 238u);
+  for (int p = 0; p < 3; ++p) {
+    const float px0 = (p == 0) ? (6.50f + fw) : (6.50f + (10.30f - 6.50f) * static_cast<float>(p) / 3.0f + 0.014f);
+    const float px1 = (p == 2) ? (10.30f - fw) : (6.50f + (10.30f - 6.50f) * static_cast<float>(p + 1) / 3.0f - 0.014f);
+    mb_up.add_box(px0, win_y0 + fw, zm_w - 0.005f, px1, win_y1 - fw, zm_w + 0.005f, kClearArchGlass, 0.50f, 250u);
+    if (p < 2) {
+      const float mx = 6.50f + (10.30f - 6.50f) * static_cast<float>(p + 1) / 3.0f;
+      mb_up.add_box(mx - 0.014f, win_y0 + fw, Z(sw_z0 + 0.03f), mx + 0.014f, win_y1 - fw, Z(iz0 - 0.03f),
+                    kDarkAnodizedMetal, 0.28f, 224u);
+    }
+  }
+  // Horizontal transom bar across upper third of stairwell window.
+  const float tr_y = win_y0 + (win_y1 - win_y0) * 0.68f;
+  mb_up.add_box(6.50f + fw, tr_y - 0.013f, Z(sw_z0 + 0.03f), 10.30f - fw, tr_y + 0.013f, Z(iz0 - 0.03f),
+                kDarkAnodizedMetal, 0.28f, 224u);
+
+  // Twin flanking architectural German Glass-Block Bays (`Glasbausteine`: 3 cols x 10 rows each!).
+  auto add_glass_block_bay = [&](float bx0, float bx1) {
+    constexpr int kCols = 3, kRows = 10;
+    const float cw = (bx1 - bx0) / static_cast<float>(kCols);
+    const float ch = (gb_y1 - gb_y0) / static_cast<float>(kRows);
+    const float m_half = 0.009f;
+    // Mortar grid bars between glass blocks.
+    for (int c = 1; c < kCols; ++c) {
+      const float mx = bx0 + static_cast<float>(c) * cw;
+      mb_up.add_box(mx - m_half, gb_y0, Z(sw_z0 + 0.035f), mx + m_half, gb_y1, Z(iz0 - 0.035f),
+                    kWallPlasterFine, 0.90f, 228u);
+    }
+    for (int r = 1; r < kRows; ++r) {
+      const float my = gb_y0 + static_cast<float>(r) * ch;
+      mb_up.add_box(bx0, my - m_half, Z(sw_z0 + 0.035f), bx1, my + m_half, Z(iz0 - 0.035f),
+                    kWallPlasterFine, 0.90f, 228u);
+    }
+    // Thick architectural molded glass blocks seated cleanly inside mortar cells.
+    for (int r = 0; r < kRows; ++r) {
+      const float cy0 = gb_y0 + static_cast<float>(r) * ch + m_half;
+      const float cy1 = gb_y0 + static_cast<float>(r + 1) * ch - m_half;
+      for (int c = 0; c < kCols; ++c) {
+        const float cx0 = bx0 + static_cast<float>(c) * cw + m_half;
+        const float cx1 = bx0 + static_cast<float>(c + 1) * cw - m_half;
+        mb_up.add_box(cx0, cy0, Z(sw_z0 + 0.048f), cx1, cy1, Z(iz0 - 0.048f),
+                      kClearArchGlass, 0.50f, 246u);
+      }
+    }
+  };
+  add_glass_block_bay(5.75f, 6.35f);
+  add_glass_block_bay(10.45f, 11.05f);
+
+  // ==========================================================================
+  // PART 3 (mb_up): East Ascending Stair Flight (`Aufgang`) + Balustrades & Handrails
+  // ==========================================================================
+  const float asc_x_start = 8.65f;
+  for (int s = 0; s < kSteps; ++s) {
+    const float sx0 = asc_x_start + static_cast<float>(s) * kStepRun;
+    const float sx1 = sx0 + kStepRun;
+    const float yt = static_cast<float>(s + 1) * kStepRise;
+    // Solid architectural concrete stair carriage/riser grounded cleanly to y = 0.00.
+    mb_up.add_box(sx0, 0.000f, Z(stair_z0), sx1, yt - 0.036f, Z(stair_z1),
+                  kWallPlasterFine, 0.88f, 232u);
+    // Honed dove-grey terrazzo tread slab overhanging `-12 mm` toward `-X`.
+    mb_up.add_box(sx0 - 0.012f, yt - 0.036f, Z(stair_z0), sx1, yt, Z(stair_z1),
+                  kLimestoneTile, 0.54f, 240u);
+    // Matte-charcoal anti-slip stair nosing inlay bar on every ascending step.
+    mb_up.add_box(sx0 - 0.008f, yt, Z(stair_z0 + 0.025f), sx0 + 0.024f, yt + 0.005f, Z(stair_z1 - 0.025f),
+                  kDarkAnodizedMetal, 0.28f, 224u);
+  }
+  // Upper Half-Landing (`Zwischenpodest oben`) at `x = 10.54..11.27, y = +1.400 m`.
+  const float asc_land_x0 = asc_x_start + static_cast<float>(kSteps) * kStepRun;  // 10.54 m
+  mb_up.add_box(asc_land_x0, 0.000f, Z(stair_z0), ix1, 1.364f, Z(stair_z1),
+                kWallPlasterFine, 0.88f, 228u);
+  mb_up.add_box(asc_land_x0 - 0.012f, 1.364f, Z(stair_z0), ix1, 1.400f, Z(stair_z1),
+                kLimestoneTile, 0.54f, 242u);
+  mb_up.add_box(asc_land_x0 - 0.008f, 1.400f, Z(stair_z0 + 0.025f), asc_land_x0 + 0.024f, 1.405f,
+                Z(stair_z1 - 0.025f), kDarkAnodizedMetal, 0.28f, 224u);
+
+  // Protective Horizontal Landing Balustrade guarding the West descending stair drop (`z = -1.37`).
+  const float r_z = Z(lz0 - 0.025f);
+  for (float px : {ix0 + 0.04f, 6.84f, 8.13f}) {
+    mb_up.add_box(px - 0.018f, fy, r_z - 0.018f, px + 0.018f, 0.945f, r_z + 0.018f,
+                  kDarkAnodizedMetal, 0.28f, 228u);
+  }
+  mb_up.add_box(ix0 + 0.04f, 0.075f, r_z - 0.012f, 8.13f, 0.105f, r_z + 0.012f, kDarkAnodizedMetal, 0.28f, 224u);
+  mb_up.add_box(ix0 + 0.04f, 0.910f, r_z - 0.014f, 8.13f, 0.942f, r_z + 0.014f, kDarkAnodizedMetal, 0.28f, 228u);
+  mb_up.add_rounded_box(ix0 + 0.01f, 0.942f, r_z - 0.028f, 8.16f, 0.988f, r_z + 0.028f,
+                        0.010f, 0.005f, 2, kTurnedOakWood, 0.44f, 240u);
+  for (float bx = ix0 + 0.18f; bx < 8.05f; bx += 0.145f) {
+    if (std::fabs(bx - 6.84f) < 0.05f) continue;
+    mb_up.add_box(bx - 0.007f, 0.105f, r_z - 0.007f, bx + 0.007f, 0.910f, r_z + 0.007f,
+                  kDarkAnodizedMetal, 0.28f, 226u);
+  }
+
+  // Ascending Sloped Steel & Oiled-Oak Balustrade climbing East flight (`x = 8.65..11.24, z = -1.39`).
+  const float ar_z = Z(stair_z1);
+  // Major stanchion newel posts (bottom, mid-flight, upper-landing corner & East wall anchor).
+  mb_up.add_box(8.65f - 0.018f, fy, ar_z - 0.018f, 8.65f + 0.018f, 0.96f, ar_z + 0.018f, kDarkAnodizedMetal, 0.28f, 228u);
+  mb_up.add_box(9.60f - 0.016f, 0.62f, ar_z - 0.016f, 9.60f + 0.016f, 1.66f, ar_z + 0.016f, kDarkAnodizedMetal, 0.28f, 228u);
+  mb_up.add_box(asc_land_x0 - 0.018f, 1.40f, ar_z - 0.018f, asc_land_x0 + 0.018f, 2.34f, ar_z + 0.018f, kDarkAnodizedMetal, 0.28f, 228u);
+  mb_up.add_box(ix1 - 0.05f, 1.40f, ar_z - 0.016f, ix1 - 0.018f, 2.34f, ar_z + 0.016f, kDarkAnodizedMetal, 0.28f, 228u);
+  // Vertical steel balusters rising from every ascending step & across upper landing.
+  for (int s = 0; s < kSteps; ++s) {
+    const float bx = asc_x_start + (static_cast<float>(s) + 0.5f) * kStepRun;
+    const float yb = static_cast<float>(s + 1) * kStepRise;
+    const float yt = 0.96f + ((bx - asc_x_start) / (asc_land_x0 - asc_x_start)) * (2.34f - 0.96f);
+    mb_up.add_box(bx - 0.007f, yb, ar_z - 0.007f, bx + 0.007f, yt, ar_z + 0.007f, kDarkAnodizedMetal, 0.28f, 226u);
+  }
+  for (float bx = asc_land_x0 + 0.14f; bx < ix1 - 0.08f; bx += 0.145f) {
+    mb_up.add_box(bx - 0.007f, 1.40f, ar_z - 0.007f, bx + 0.007f, 2.34f, ar_z + 0.007f, kDarkAnodizedMetal, 0.28f, 226u);
+  }
+  // Continuous sloped oiled-oak ascending handrail + steel sub-rail.
+  mb_up.add_tube_path({{asc_x_start, 0.97f, ar_z}, {asc_land_x0, 2.35f, ar_z}, {ix1 - 0.03f, 2.35f, ar_z}},
+                      0.024f, 12, kTurnedOakWood, 0.44f, 240u);
+  mb_up.add_tube_path({{asc_x_start, 0.92f, ar_z}, {asc_land_x0, 2.30f, ar_z}, {ix1 - 0.03f, 2.30f, ar_z}},
+                      0.011f, 10, kDarkAnodizedMetal, 0.28f, 226u);
+  // Wall-mounted oak handrail on North wall (`z = -2.61`) climbing parallel to East ascending flight.
+  mb_up.add_tube_path({{asc_x_start, 0.92f, Z(iz0 + 0.06f)},
+                       {asc_land_x0, 2.30f, Z(iz0 + 0.06f)},
+                       {ix1 - 0.12f, 2.30f, Z(iz0 + 0.06f)}},
+                      0.022f, 12, kTurnedOakWood, 0.44f, 238u);
+  // Central dividing bridge rail between West descending & East ascending stair throats (`x = 8.15..8.65`).
+  mb_up.add_box(8.15f, fy, Z(lz0 - 0.04f), 8.65f, 0.94f, Z(lz0 - 0.01f), kDarkAnodizedMetal, 0.28f, 224u);
+  mb_up.add_rounded_box(8.13f, 0.94f, Z(lz0 - 0.055f), 8.67f, 0.988f, Z(lz0 + 0.005f),
+                        0.008f, 0.004f, 2, kTurnedOakWood, 0.44f, 240u);
+
+  // ==========================================================================
+  // PART 4 (mb_up): Welcome Mats, Whg. 3A & 3B Plaques, Bells, Mailboxes & Sconces
+  // ==========================================================================
+  // 1. Dark woven coir welcome mats outside BOTH independent apartment entry doors!
+  auto add_welcome_mat = [&](float mx0, float mx1) {
+    mb_up.add_rounded_box(mx0, fy, Z(-0.56f), mx1, fy + 0.014f, Z(-0.08f), 0.018f, 0.004f, 2,
+                          kPebbledGymVinyl, 0.34f, 224u);
+    mb_up.add_box(mx0 + 0.036f, fy + 0.014f, Z(-0.525f), mx1 - 0.036f, fy + 0.018f, Z(-0.115f),
+                  kWovenRugTowel, 0.42f, 232u);
+  };
+  add_welcome_mat(kWestEntryDoorMinX + 0.06f, kWestEntryDoorMaxX - 0.06f);  // Outside Whg. 3A
+  add_welcome_mat(kEastEntryDoorMinX + 0.06f, kEastEntryDoorMaxX - 0.06f);  // Outside Whg. 3B
+
+  // 2. 3D Apartment Number Plaques (`Whg. 3A` & `Whg. 3B`) + Doorbell/Intercom Panels (`Klingeltableaus`).
+  append_stairwell_unit_plaque_z(mb_up, 6.76f, 1.66f, Z(0.00f), false);   // Whg. 3A beside West door
+  append_stairwell_unit_plaque_z(mb_up, 10.04f, 1.66f, Z(0.00f), true);   // Whg. 3B beside East door
+  append_stairwell_bell_panel_z(mb_up, 6.76f, 1.35f, Z(0.00f));           // West door bell/intercom
+  append_stairwell_bell_panel_z(mb_up, 10.04f, 1.35f, Z(0.00f));          // East door bell/intercom
+
+  // 3. Shared Dual Brushed-Stainless German Mailbox Bank (`Briefkastenanlage 3A | 3B`) & Notice Board
+  //    mounted on solid landing pier (`x = 8.94..9.74`, strictly clear of Kitchen window `x <= 8.80`!).
+  mb_up.add_rounded_box(8.94f, 1.12f, Z(-0.135f), 9.74f, 1.48f, Z(0.00f), 0.008f, 0.003f, 2,
+                        kBrushedChromeBrass, 0.62f, 240u);
+  mb_up.add_box(9.335f, 1.13f, Z(-0.140f), 9.345f, 1.47f, Z(-0.132f), kDarkAnodizedMetal, 0.28f, 214u);
+  for (float mx : {9.14f, 9.54f}) {
+    // Mail flap slot, nameplate holder & brass lock cylinder per apartment unit.
+    mb_up.add_box(mx - 0.145f, 1.38f, Z(-0.142f), mx + 0.145f, 1.425f, Z(-0.134f), kDarkAnodizedMetal, 0.28f, 222u);
+    mb_up.add_box(mx - 0.085f, 1.29f, Z(-0.140f), mx + 0.085f, 1.33f, Z(-0.134f), kGlazedPorcelain, 0.94f, 246u);
+    mb_up.add_lathe_oriented({mx + 0.12f, 1.22f, Z(-0.136f)}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f},
+                             {0.0f, 1.0f, 0.0f}, {{0.0f, 0.0f, 0.0f}, {0.0f, 0.010f, 0.010f},
+                             {0.008f, 0.009f, 0.009f}, {0.008f, 0.0f, 0.0f}}, 10, kBrushedChromeBrass, 0.24f, 246u);
+  }
+  // Framed stairwell building notice board (`Hausordnung / Schwarzes Brett`) above mailbox bank.
+  mb_up.add_box(8.98f, 1.56f, Z(-0.032f), 9.70f, 2.02f, Z(0.00f), kDarkAnodizedMetal, 0.28f, 226u);
+  mb_up.add_box(9.01f, 1.59f, Z(-0.036f), 9.67f, 1.99f, Z(-0.030f), kGlazedPorcelain, 0.92f, 242u);
+  mb_up.add_box(9.06f, 1.66f, Z(-0.040f), 9.31f, 1.94f, Z(-0.036f), kWallPlasterFine, 0.96f, 246u);
+  mb_up.add_box(9.37f, 1.70f, Z(-0.040f), 9.62f, 1.94f, Z(-0.036f), kLinenFabric, 0.84f, 244u);
+
+  // 4. Warm Architectural Stairwell Wall Sconces + Compact Landing Corner Planter.
+  auto add_sconce_x = [&](float x_wall, float cz, float cy, bool faces_pos_x) {
+    const float d = faces_pos_x ? 1.0f : -1.0f;
+    mb_up.add_box(std::min(x_wall, x_wall + d * 0.024f), cy - 0.14f, cz - 0.045f,
+                  std::max(x_wall, x_wall + d * 0.024f), cy + 0.14f, cz + 0.045f, kDarkAnodizedMetal, 0.28f, 228u);
+    mb_up.add_rounded_box(std::min(x_wall + d * 0.024f, x_wall + d * 0.088f), cy - 0.11f, cz - 0.036f,
+                          std::max(x_wall + d * 0.024f, x_wall + d * 0.088f), cy + 0.11f, cz + 0.036f,
+                          0.012f, 0.005f, 2, kWarmPracticalLamp, 0.88f, 255u);
+  };
+  add_sconce_x(ix0, Z(-0.68f), 2.08f, true);
+  add_sconce_x(ix1, Z(-0.68f), 2.08f, false);
+  // Potted stairwell landing greenery cleanly in SE corner (11.06, -1.08), clear of Door 3B & stairs.
+  botanical::append_lush_monstera_ficus_plant(mb_up, 11.04f, fy, Z(-1.08f), 0.56f, false, kTerracottaPot);
+
+  // 5. Optional Closed Stairwell Ceiling Slab & Downlights (omitted when `cutaway_ceiling == true`).
+  if (!cutaway_ceiling) {
+    mb_up.add_box(sw_x0, kApartmentInteriorCeilingY, Z(sw_z0), sw_x1, kApartmentCeilingY, Z(0.00f),
+                  kWallPlasterFine, 0.94f, 244u);
+    for (float lx : {6.45f, 8.40f, 10.35f}) {
+      mb_up.add_oval_ring_oriented({lx, kApartmentInteriorCeilingY - 0.014f, Z(-0.68f)},
+                                   {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                                   0.0f, 0.0f, 0.014f, 0.068f, 0.068f, 0.048f, 0.048f, 18,
+                                   kDarkAnodizedMetal, 0.28f);
+      mb_up.add_vertical_frustum(lx, Z(-0.68f), kApartmentInteriorCeilingY - 0.012f,
+                                 kApartmentInteriorCeilingY, 0.047f, 0.047f, 16,
+                                 kWarmPracticalLamp, 0.88f, 255u);
+    }
+  }
+
+  // Translate `mb_up` back by `-kShiftZ` and `mb_lo` back by `(-kShiftYLo, -kShiftZ)`, then merge!
+  const size_t nv_up = mb_up.mesh.positions.size() / 3u;
+  for (size_t i = 0u; i < nv_up; ++i) mb_up.mesh.positions[i * 3u + 2u] -= kShiftZ;
+  const size_t nv_lo = mb_lo.mesh.positions.size() / 3u;
+  for (size_t i = 0u; i < nv_lo; ++i) {
+    mb_lo.mesh.positions[i * 3u + 1u] -= kShiftYLo;
+    mb_lo.mesh.positions[i * 3u + 2u] -= kShiftZ;
+  }
+  merge_bone_mesh_into(mb_up.mesh, mb_lo.mesh);
+  return std::move(mb_up.mesh);
+}
+
 }  // namespace bs::scene::detail::guest_wardrobe

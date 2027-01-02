@@ -417,7 +417,7 @@ document.querySelectorAll(".cam-btns button[data-cam]").forEach(btn => {
   });
 });
 
-const APP_VERSION = "v265";
+const APP_VERSION = "v266";
 const btnFastGpu = document.getElementById("btn-fast-gpu");
 if (btnFastGpu) {
   setElClass(btnFastGpu, "active", state.fastGpuMode);

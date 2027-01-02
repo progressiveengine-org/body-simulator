@@ -190,28 +190,54 @@ struct OpenLoopGeom {
   std::vector<V3> verts;
 };
 
-/// Extracts open boundary vertices of a mesh (optionally filtered by X sign, Y band,
-/// joint mask, and -- when `anchor_ctr != nullptr` -- isolates ONLY the single connected open loop
-/// closest to `*anchor_ctr` so stray proximal shoulder/hip loops can never pollute wrist/ankle checks!).
-OpenLoopGeom extract_open_loop_geom(
+/// Extracts all undirected open boundary edges `(u, v)` of `mesh` once (parallel edge key generation).
+std::vector<std::pair<uint32_t, uint32_t>> extract_all_open_edges(const ProceduralBoneMesh& mesh) {
+  const size_t nv = mesh.positions.size() / 3u, nt = mesh.indices.size() / 3u;
+  if (nv == 0u || nt == 0u) return {};
+  // Weld identical/sub-0.05mm UV-split seam twins so periodic UV seams never masquerade as open cuffs.
+  std::vector<uint32_t> canon(nv);
+  std::unordered_map<int64_t, uint32_t> pos_id;
+  pos_id.reserve(nv);
+  for (size_t i = 0u; i < nv; ++i) {
+    const int64_t ix = static_cast<int64_t>(std::llround(mesh.positions[i * 3u] * 20000.0f)) + 1000000LL;
+    const int64_t iy = static_cast<int64_t>(std::llround(mesh.positions[i * 3u + 1u] * 20000.0f)) + 1000000LL;
+    const int64_t iz = static_cast<int64_t>(std::llround(mesh.positions[i * 3u + 2u] * 20000.0f)) + 1000000LL;
+    const int64_t pk = ((ix & 0x1FFFFFLL) << 42) | ((iy & 0x1FFFFFLL) << 21) | (iz & 0x1FFFFFLL);
+    canon[i] = pos_id.emplace(pk, static_cast<uint32_t>(i)).first->second;
+  }
+  constexpr uint64_t kBad = ~uint64_t{0};
+  std::vector<uint64_t> edges(nt * 3u, kBad);
+  bs::parallel_for_range(0u, nt, [&](size_t beg, size_t end) {
+    for (size_t t = beg; t < end; ++t) {
+      const uint32_t a = mesh.indices[t * 3u], b = mesh.indices[t * 3u + 1u], c = mesh.indices[t * 3u + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      const uint32_t ca = canon[a], cb = canon[b], cc = canon[c];
+      if (ca == cb || cb == cc || cc == ca) continue;
+      edges[t * 3u] = edge_key(ca, cb); edges[t * 3u + 1u] = edge_key(cb, cc); edges[t * 3u + 2u] = edge_key(cc, ca);
+    }
+  }, 2048u);
+  std::sort(edges.begin(), edges.end());
+  std::vector<std::pair<uint32_t, uint32_t>> out;
+  for (size_t i = 0u; i < edges.size() && edges[i] != kBad;) {
+    size_t j = i + 1u;
+    while (j < edges.size() && edges[j] == edges[i]) ++j;
+    if (j - i == 1u) out.emplace_back(static_cast<uint32_t>(edges[i] >> 32u), static_cast<uint32_t>(edges[i] & 0xFFFFFFFFu));
+    i = j;
+  }
+  return out;
+}
+
+/// Filters pre-extracted open boundary edges of a mesh by X sign, Y band, joint mask, and optional anchor loop.
+OpenLoopGeom extract_open_loop_from_edges(
     const ProceduralBoneMesh& mesh,
-    int x_sign_filter,  // 0 = all, +1 = x > 0.01, -1 = x < -0.01
+    const std::vector<std::pair<uint32_t, uint32_t>>& all_open_edges,
+    int x_sign_filter,
     float y_min_f,
     float y_max_f,
     uint32_t valid_joint_mask,
     const V3* anchor_ctr = nullptr) {
   const size_t nv = mesh.positions.size() / 3u;
   const bool has_j = (mesh.vertex_joint_id.size() == nv);
-  std::vector<uint64_t> edges;
-  edges.reserve(mesh.indices.size());
-  for (size_t t = 0u; t + 2u < mesh.indices.size(); t += 3u) {
-    const uint32_t a = mesh.indices[t], b = mesh.indices[t + 1u], c = mesh.indices[t + 2u];
-    if (a >= nv || b >= nv || c >= nv) continue;
-    edges.push_back(edge_key(a, b));
-    edges.push_back(edge_key(b, c));
-    edges.push_back(edge_key(c, a));
-  }
-  std::sort(edges.begin(), edges.end());
   auto vert_ok = [&](uint32_t idx) -> bool {
     if (idx >= nv) return false;
     if (has_j && valid_joint_mask != 0u) {
@@ -226,15 +252,8 @@ OpenLoopGeom extract_open_loop_geom(
     return true;
   };
   std::vector<std::pair<uint32_t, uint32_t>> open_edges;
-  for (size_t i = 0u; i < edges.size();) {
-    size_t j = i + 1u;
-    while (j < edges.size() && edges[j] == edges[i]) ++j;
-    if (j - i == 1u) {
-      const uint32_t u = static_cast<uint32_t>(edges[i] >> 32u);
-      const uint32_t v = static_cast<uint32_t>(edges[i] & 0xFFFFFFFFu);
-      if (vert_ok(u) && vert_ok(v)) open_edges.emplace_back(u, v);
-    }
-    i = j;
+  for (const auto& [u, v] : all_open_edges) {
+    if (vert_ok(u) && vert_ok(v)) open_edges.emplace_back(u, v);
   }
   if (open_edges.empty()) return {};
 
@@ -282,6 +301,12 @@ OpenLoopGeom extract_open_loop_geom(
     if (!seen[v]) { seen[v] = 1u; out.verts.push_back({mesh.positions[v * 3u], mesh.positions[v * 3u + 1u], mesh.positions[v * 3u + 2u]}); }
   }
   return out;
+}
+
+OpenLoopGeom extract_open_loop_geom(
+    const ProceduralBoneMesh& mesh, int x_sign_filter, float y_min_f, float y_max_f,
+    uint32_t valid_joint_mask, const V3* anchor_ctr = nullptr) {
+  return extract_open_loop_from_edges(mesh, extract_all_open_edges(mesh), x_sign_filter, y_min_f, y_max_f, valid_joint_mask, anchor_ctr);
 }
 
 V3 centroid_of(const std::vector<V3>& pts) noexcept {
@@ -470,37 +495,48 @@ AnatomyRealismReport audit_anatomy_realism(
     rep.interpupillary_dist_mm = hf.ipd_mm;
     rep.crown_above_eye_mm = (hf.y_max - hf.eye_y) * 1000.0f;
 
-    // Precompute triangle cache + face normals + vertex normals once
+    // Precompute triangle cache + face normals in parallel + 1D Y-bucket index for O(1) slice lookups
     std::vector<TriCache> tcache(nt);
+    std::vector<V3> fn_raw(nt, {0.0f, 0.0f, 0.0f});
     std::vector<V3> fn_u(nt, {0.0f, 0.0f, 1.0f});
     std::vector<V3> vn_u(nv, {0.0f, 0.0f, 0.0f});
-    for (size_t ti = 0u; ti < nt; ++ti) {
-      const uint32_t i0 = face->indices[ti * 3u];
-      const uint32_t i1 = face->indices[ti * 3u + 1u];
-      const uint32_t i2 = face->indices[ti * 3u + 2u];
+    bs::parallel_for_range(0u, nt, [&](size_t beg, size_t end) {
+      for (size_t ti = beg; ti < end; ++ti) {
+        const uint32_t i0 = face->indices[ti * 3u], i1 = face->indices[ti * 3u + 1u], i2 = face->indices[ti * 3u + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+        const V3 a = pts[i0], b = pts[i1], c = pts[i2];
+        tcache[ti].v0 = a;
+        tcache[ti].e1 = b - a;
+        tcache[ti].e2 = c - a;
+        tcache[ti].y_min = std::min({a.y, b.y, c.y});
+        tcache[ti].y_max = std::max({a.y, b.y, c.y});
+        const V3 fn = cross3(tcache[ti].e1, tcache[ti].e2);
+        fn_raw[ti] = fn;
+        fn_u[ti] = norm3(fn);
+      }
+    }, 2048u);
+    constexpr size_t kYBuckets = 128u;
+    const float yb_lo = hf.y_min - 2e-4f, yb_inv = static_cast<float>(kYBuckets) / std::max(1e-4f, (hf.y_max + 2e-4f) - yb_lo);
+    std::array<std::vector<uint32_t>, kYBuckets> y_buckets;
+    for (uint32_t ti = 0u; ti < static_cast<uint32_t>(nt); ++ti) {
+      const uint32_t i0 = face->indices[ti * 3u], i1 = face->indices[ti * 3u + 1u], i2 = face->indices[ti * 3u + 2u];
       if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-      const V3 a = pts[i0], b = pts[i1], c = pts[i2];
-      tcache[ti].v0 = a;
-      tcache[ti].e1 = b - a;
-      tcache[ti].e2 = c - a;
-      tcache[ti].y_min = std::min({a.y, b.y, c.y});
-      tcache[ti].y_max = std::max({a.y, b.y, c.y});
-      const V3 fn = cross3(tcache[ti].e1, tcache[ti].e2);
-      fn_u[ti] = norm3(fn);
-      vn_u[i0] = vn_u[i0] + fn;
-      vn_u[i1] = vn_u[i1] + fn;
-      vn_u[i2] = vn_u[i2] + fn;
+      const V3& fn = fn_raw[ti];
+      vn_u[i0] = vn_u[i0] + fn; vn_u[i1] = vn_u[i1] + fn; vn_u[i2] = vn_u[i2] + fn;
+      const int b0 = std::clamp(static_cast<int>((tcache[ti].y_min - 1e-4f - yb_lo) * yb_inv), 0, static_cast<int>(kYBuckets) - 1);
+      const int b1 = std::clamp(static_cast<int>((tcache[ti].y_max + 1e-4f - yb_lo) * yb_inv), 0, static_cast<int>(kYBuckets) - 1);
+      for (int b = b0; b <= b1; ++b) y_buckets[static_cast<size_t>(b)].push_back(ti);
     }
     bs::parallel_for(0u, nv, [&](size_t i) { vn_u[i] = norm3(vn_u[i]); }, 512u);
 
-    // Helper: collect triangles overlapping horizontal slice `y_slice`
+    // Helper: collect exact triangles overlapping horizontal slice `y_slice` via 1D Y-bucket index
     auto gather_yband = [&](float y_slice) {
       std::vector<uint32_t> ids;
-      ids.reserve(512u);
-      for (uint32_t ti = 0u; ti < static_cast<uint32_t>(nt); ++ti) {
-        if (tcache[ti].y_min <= y_slice + 1e-4f && tcache[ti].y_max >= y_slice - 1e-4f) {
-          ids.push_back(ti);
-        }
+      const int b = std::clamp(static_cast<int>((y_slice - yb_lo) * yb_inv), 0, static_cast<int>(kYBuckets) - 1);
+      const auto& buck = y_buckets[static_cast<size_t>(b)];
+      ids.reserve(buck.size());
+      for (uint32_t ti : buck) {
+        if (tcache[ti].y_min <= y_slice + 1e-4f && tcache[ti].y_max >= y_slice - 1e-4f) ids.push_back(ti);
       }
       return ids;
     };
@@ -1007,32 +1043,39 @@ AnatomyRealismReport audit_anatomy_realism(
             if (zone[s] == target_z && (stride_cnt++ & 3u) == 0u) seeds.push_back(s);
           }
           const MaxHit res = parallel_reduce_blocks(
-              seeds.size(), 32u, MaxHit{1.0f, {}},
+              seeds.size(), 64u, MaxHit{1.0f, {}},
               [&](size_t beg, size_t end, MaxHit& acc) {
-                std::unordered_map<uint32_t, float> dist;
-                dist.reserve(64u);
+                std::vector<uint32_t> stamp(nv, 0u), visited, fr, nf;
+                std::vector<float> dist(nv, 0.0f);
+                visited.reserve(96u); fr.reserve(64u); nf.reserve(64u);
+                uint32_t cur_tag = 0u;
                 for (size_t si = beg; si < end; ++si) {
                   const uint32_t s = seeds[si];
-                  dist.clear();
-                  dist[s] = 0.0f;
-                  std::vector<uint32_t> fr{s};
+                  if (++cur_tag == 0u) { std::fill(stamp.begin(), stamp.end(), 0u); cur_tag = 1u; }
+                  visited.clear(); fr.clear();
+                  stamp[s] = cur_tag; dist[s] = 0.0f;
+                  visited.push_back(s); fr.push_back(s);
                   for (int hop = 0; hop < 4; ++hop) {
-                    std::vector<uint32_t> nf;
+                    nf.clear();
                     for (uint32_t u : fr) {
                       const float du = dist[u];
                       for (uint32_t v : adj[u]) {
                         const float nd = du + len3(pts[v] - pts[u]);
-                        auto it = dist.find(v);
-                        if (it == dist.end() || nd < it->second) { dist[v] = nd; nf.push_back(v); }
+                        if (stamp[v] != cur_tag) {
+                          stamp[v] = cur_tag; dist[v] = nd;
+                          visited.push_back(v); nf.push_back(v);
+                        } else if (nd < dist[v]) {
+                          dist[v] = nd; nf.push_back(v);
+                        }
                       }
                     }
                     fr.swap(nf);
                     if (fr.empty()) break;
                   }
-                  for (const auto& [v, lg] : dist) {
+                  for (uint32_t v : visited) {
                     if (zone[v] != target_z) continue;
                     const float le = len3(pts[v] - pts[s]);
-                    if (le >= 0.014f * h_scale) acc.update(lg / le, pts[s]);
+                    if (le >= 0.014f * h_scale) acc.update(dist[v] / le, pts[s]);
                   }
                 }
               },
@@ -1117,17 +1160,20 @@ AnatomyRealismReport audit_anatomy_realism(
       }
     }
 
+    const auto limbs_open_edges = (limbs != nullptr && (hands != nullptr || feet != nullptr))
+                                      ? extract_all_open_edges(*limbs)
+                                      : std::vector<std::pair<uint32_t, uint32_t>>{};
     if (hands != nullptr && limbs != nullptr) {
       rep.audited_seams = true;
       const uint32_t j_arm_l = bit(RigJointId::ForearmL) | bit(RigJointId::HandL) | bit(RigJointId::UpperArmL);
       const uint32_t j_arm_r = bit(RigJointId::ForearmR) | bit(RigJointId::HandR) | bit(RigJointId::UpperArmR);
-      const auto hl = extract_open_loop_geom(*hands, +1, 0.55f * h_scale, 1.35f * h_scale, 0u);
-      const auto hr = extract_open_loop_geom(*hands, -1, 0.55f * h_scale, 1.35f * h_scale, 0u);
+      const auto hands_open = extract_all_open_edges(*hands);
+      const auto hl = extract_open_loop_from_edges(*hands, hands_open, +1, 0.55f * h_scale, 1.35f * h_scale, 0u);
+      const auto hr = extract_open_loop_from_edges(*hands, hands_open, -1, 0.55f * h_scale, 1.35f * h_scale, 0u);
       if (!hl.verts.empty()) {
         const V3 hc = centroid_of(hl.verts);
-        const auto ll = extract_open_loop_geom(*limbs, +1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_l, &hc);
+        const auto ll = extract_open_loop_from_edges(*limbs, limbs_open_edges, +1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_l, &hc);
         if (!ll.verts.empty()) {
-          // Strict exterior forearm rim (`g_l2h <= 4.8 mm`) + internal overlap skirt check (`g_h2l <= 8.2 mm`)!
           const float g_l2h = rim_to_surface_max_gap_mm(ll.verts, *hands, +1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
           const float g_h2l = rim_to_surface_max_gap_mm(hl.verts, *limbs, +1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
           rep.wrist_l_max_gap_mm = g_l2h;
@@ -1140,7 +1186,7 @@ AnatomyRealismReport audit_anatomy_realism(
       }
       if (!hr.verts.empty()) {
         const V3 hc = centroid_of(hr.verts);
-        const auto lr = extract_open_loop_geom(*limbs, -1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_r, &hc);
+        const auto lr = extract_open_loop_from_edges(*limbs, limbs_open_edges, -1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_r, &hc);
         if (!lr.verts.empty()) {
           const float g_l2h = rim_to_surface_max_gap_mm(lr.verts, *hands, -1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
           const float g_h2l = rim_to_surface_max_gap_mm(hr.verts, *limbs, -1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
@@ -1158,11 +1204,12 @@ AnatomyRealismReport audit_anatomy_realism(
       rep.audited_seams = true;
       const uint32_t j_leg_l = bit(RigJointId::LowerLegL) | bit(RigJointId::FootL) | bit(RigJointId::ThighL);
       const uint32_t j_leg_r = bit(RigJointId::LowerLegR) | bit(RigJointId::FootR) | bit(RigJointId::ThighR);
-      const auto fl = extract_open_loop_geom(*feet, +1, -0.05f, 0.30f * h_scale, 0u);
-      const auto fr = extract_open_loop_geom(*feet, -1, -0.05f, 0.30f * h_scale, 0u);
+      const auto feet_open = extract_all_open_edges(*feet);
+      const auto fl = extract_open_loop_from_edges(*feet, feet_open, +1, -0.05f, 0.30f * h_scale, 0u);
+      const auto fr = extract_open_loop_from_edges(*feet, feet_open, -1, -0.05f, 0.30f * h_scale, 0u);
       if (!fl.verts.empty()) {
         const V3 fc = centroid_of(fl.verts);
-        const auto ll = extract_open_loop_geom(*limbs, +1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_l, &fc);
+        const auto ll = extract_open_loop_from_edges(*limbs, limbs_open_edges, +1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_l, &fc);
         if (!ll.verts.empty()) {
           const float g_l2f = rim_to_surface_max_gap_mm(ll.verts, *feet, +1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
           const float g_f2l = rim_to_surface_max_gap_mm(fl.verts, *limbs, +1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
@@ -1176,7 +1223,7 @@ AnatomyRealismReport audit_anatomy_realism(
       }
       if (!fr.verts.empty()) {
         const V3 fc = centroid_of(fr.verts);
-        const auto lr = extract_open_loop_geom(*limbs, -1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_r, &fc);
+        const auto lr = extract_open_loop_from_edges(*limbs, limbs_open_edges, -1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_r, &fc);
         if (!lr.verts.empty()) {
           const float g_l2f = rim_to_surface_max_gap_mm(lr.verts, *feet, -1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
           const float g_f2l = rim_to_surface_max_gap_mm(fr.verts, *limbs, -1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
@@ -1244,47 +1291,53 @@ AnatomyRealismReport audit_anatomy_realism(
     V3 worst_sp_p{};
     auto scan_body_spikes = [&](const ProceduralBoneMesh* m) {
       if (!m || m->positions.empty() || m->indices.size() < 9u) return;
-      const size_t mnv = m->positions.size() / 3u;
-      const size_t mnt = m->indices.size() / 3u;
-      std::vector<std::vector<uint32_t>> adj(mnv);
-      std::vector<uint8_t> bnd(mnv, 0u);
-      std::vector<uint64_t> eds;
-      eds.reserve(mnt * 3u);
-      for (size_t t = 0u; t < mnt; ++t) {
-        const uint32_t a = m->indices[t * 3u], b = m->indices[t * 3u + 1u], c = m->indices[t * 3u + 2u];
-        if (a >= mnv || b >= mnv || c >= mnv) continue;
-        adj[a].push_back(b); adj[a].push_back(c);
-        adj[b].push_back(a); adj[b].push_back(c);
-        adj[c].push_back(a); adj[c].push_back(b);
-        eds.push_back(edge_key(a, b)); eds.push_back(edge_key(b, c)); eds.push_back(edge_key(c, a));
-      }
+      const size_t mnv = m->positions.size() / 3u, mnt = m->indices.size() / 3u;
+      constexpr uint64_t kBad = ~uint64_t{0};
+      std::vector<uint64_t> eds(mnt * 3u, kBad);
+      bs::parallel_for_range(0u, mnt, [&](size_t beg, size_t end) {
+        for (size_t t = beg; t < end; ++t) {
+          const uint32_t a = m->indices[t * 3u], b = m->indices[t * 3u + 1u], c = m->indices[t * 3u + 2u];
+          if (a >= mnv || b >= mnv || c >= mnv) continue;
+          eds[t * 3u] = edge_key(a, b); eds[t * 3u + 1u] = edge_key(b, c); eds[t * 3u + 2u] = edge_key(c, a);
+        }
+      }, 2048u);
       std::sort(eds.begin(), eds.end());
-      for (size_t e = 0u; e < eds.size();) {
+      std::vector<uint8_t> bnd(mnv, 0u);
+      std::vector<uint32_t> off(mnv + 1u, 0u);
+      std::vector<uint64_t> ueds;
+      ueds.reserve(mnt * 3u / 2u);
+      for (size_t e = 0u; e < eds.size() && eds[e] != kBad;) {
         size_t e2 = e + 1u;
         while (e2 < eds.size() && eds[e2] == eds[e]) ++e2;
-        if (e2 - e == 1u) {
-          bnd[static_cast<uint32_t>(eds[e] >> 32u)] = 1u;
-          bnd[static_cast<uint32_t>(eds[e] & 0xFFFFFFFFu)] = 1u;
-        }
+        const uint32_t u = static_cast<uint32_t>(eds[e] >> 32u), v = static_cast<uint32_t>(eds[e] & 0xFFFFFFFFu);
+        ueds.push_back(eds[e]);
+        ++off[u + 1u]; ++off[v + 1u];
+        if (e2 - e == 1u) { bnd[u] = 1u; bnd[v] = 1u; }
         e = e2;
+      }
+      for (size_t i = 0u; i < mnv; ++i) off[i + 1u] += off[i];
+      std::vector<uint32_t> nbr(off[mnv]), cur(off.begin(), off.begin() + static_cast<ptrdiff_t>(mnv));
+      for (uint64_t ek : ueds) {
+        const uint32_t u = static_cast<uint32_t>(ek >> 32u), v = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
+        nbr[cur[u]++] = v; nbr[cur[v]++] = u;
       }
       const MaxHit sp_hit = parallel_reduce_blocks(
           mnv, 1024u, MaxHit{},
           [&](size_t beg, size_t end, MaxHit& acc) {
             for (size_t i = beg; i < end; ++i) {
-              if (bnd[i] || adj[i].size() < 6u) continue;
+              const uint32_t b0 = off[i], b1 = off[i + 1u], deg = b1 - b0;
+              if (bnd[i] || deg < 4u) continue;
               const V3 pi{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
-              // Exclude anatomical deep creases (axilla vault, gluteal/crotch fork, ankles)
               const bool in_crotch = (pi.y > 0.72f * h_scale && pi.y < 0.86f * h_scale && std::fabs(pi.x) < 0.08f * h_scale);
               const bool in_axilla = (pi.y > 1.24f * h_scale && pi.y < 1.40f * h_scale &&
                                       std::fabs(pi.x) > 0.09f * h_scale && std::fabs(pi.x) < 0.18f * h_scale);
               if (pi.y < 0.16f * h_scale || in_crotch || in_axilla) continue;
-              std::sort(adj[i].begin(), adj[i].end());
-              adj[i].erase(std::unique(adj[i].begin(), adj[i].end()), adj[i].end());
-              if (adj[i].size() < 4u) continue;
               V3 avg{};
-              for (uint32_t nb : adj[i]) avg = avg + V3{m->positions[nb * 3u], m->positions[nb * 3u + 1u], m->positions[nb * 3u + 2u]};
-              avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+              for (uint32_t k = b0; k < b1; ++k) {
+                const uint32_t nb = nbr[k];
+                avg = avg + V3{m->positions[nb * 3u], m->positions[nb * 3u + 1u], m->positions[nb * 3u + 2u]};
+              }
+              avg = avg * (1.0f / static_cast<float>(deg));
               acc.update(len3(pi - avg) * 1000.0f, pi);
             }
           },
@@ -1350,78 +1403,62 @@ size_t apply_smooth_zone_realism_guard(
   if (nv < 100u || nt < 100u) return 0u;
 
   std::vector<V3> pts(nv);
-  for (size_t i = 0u; i < nv; ++i) {
-    pts[i] = {face->positions[i * 3u], face->positions[i * 3u + 1u], face->positions[i * 3u + 2u]};
-  }
+  for (size_t i = 0u; i < nv; ++i) pts[i] = {face->positions[i * 3u], face->positions[i * 3u + 1u], face->positions[i * 3u + 2u]};
 
-  // Build adjacency & strictly smooth exterior zone mask (0.0000 mm on eyelids, lips, nostrils, ears, collar!)
-  std::vector<std::vector<uint32_t>> adj(nv);
-  std::unordered_map<uint64_t, uint8_t> seen_e;
-  seen_e.reserve(nt * 2u);
-  for (size_t ti = 0u; ti < nt; ++ti) {
-    const uint32_t i0 = face->indices[ti * 3u], i1 = face->indices[ti * 3u + 1u], i2 = face->indices[ti * 3u + 2u];
-    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-    const uint32_t pairs[3][2] = {{i0, i1}, {i1, i2}, {i2, i0}};
-    for (int e = 0; e < 3; ++e) {
-      const uint64_t ek = edge_key(pairs[e][0], pairs[e][1]);
-      if (seen_e.emplace(ek, 1u).second) {
-        adj[pairs[e][0]].push_back(pairs[e][1]);
-        adj[pairs[e][1]].push_back(pairs[e][0]);
-      }
+  // Build adjacency via parallel edge sort (no unordered_map) & strictly smooth exterior zone mask
+  constexpr uint64_t kBadE = ~uint64_t{0};
+  std::vector<uint64_t> guard_eds(nt * 3u, kBadE);
+  bs::parallel_for_range(0u, nt, [&](size_t beg, size_t end) {
+    for (size_t ti = beg; ti < end; ++ti) {
+      const uint32_t i0 = face->indices[ti * 3u], i1 = face->indices[ti * 3u + 1u], i2 = face->indices[ti * 3u + 2u];
+      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+      guard_eds[ti * 3u] = edge_key(i0, i1); guard_eds[ti * 3u + 1u] = edge_key(i1, i2); guard_eds[ti * 3u + 2u] = edge_key(i2, i0);
     }
+  }, 2048u);
+  std::sort(guard_eds.begin(), guard_eds.end());
+  std::vector<std::vector<uint32_t>> adj(nv);
+  for (size_t e = 0u; e < guard_eds.size() && guard_eds[e] != kBadE;) {
+    const uint64_t ek = guard_eds[e];
+    const uint32_t u = static_cast<uint32_t>(ek >> 32u), v = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
+    adj[u].push_back(v); adj[v].push_back(u);
+    while (e < guard_eds.size() && guard_eds[e] == ek) ++e;
   }
 
   std::vector<uint8_t> is_smooth(nv, 0u);
   bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
     for (size_t i = beg; i < end; ++i) {
       const V3& p = pts[i];
-      const float ax = std::fabs(p.x);
-      const float dy = hf.eye_y - p.y;
-      const float dz_c = p.z - hf.head_c.z;
+      const float ax = std::fabs(p.x), dy = hf.eye_y - p.y, dz_c = p.z - hf.head_c.z;
       const float th_deg = std::atan2(ax, dz_c) * kRad2Deg;
-      if (p.y < hf.y_min + 0.018f * h_scale) continue;  // Never touch neck collar!
-      if (len3(p - hf.head_c) < 0.068f * h_scale) continue;
+      if (p.y < hf.y_min + 0.018f * h_scale || len3(p - hf.head_c) < 0.068f * h_scale) continue;
       if (th_deg > 72.0f && th_deg < 126.0f && dy > -0.024f * h_scale && dy < 0.068f * h_scale) continue;
-      const bool ok = (ax >= 0.028f * h_scale && ax <= 0.062f * h_scale && dy >= 0.020f * h_scale && dy <= 0.064f * h_scale && th_deg <= 70.0f) ||
-                      (dy >= -0.084f * h_scale && dy <= -0.024f * h_scale && th_deg <= 82.0f) ||
-                      (dy >= 0.086f * h_scale && dy <= 0.114f * h_scale && ax <= 0.050f * h_scale && th_deg <= 66.0f);
-      if (ok) is_smooth[i] = 1u;
+      if ((ax >= 0.028f * h_scale && ax <= 0.062f * h_scale && dy >= 0.020f * h_scale && dy <= 0.064f * h_scale && th_deg <= 70.0f) ||
+          (dy >= -0.084f * h_scale && dy <= -0.024f * h_scale && th_deg <= 82.0f) ||
+          (dy >= 0.086f * h_scale && dy <= 0.114f * h_scale && ax <= 0.050f * h_scale && th_deg <= 66.0f)) is_smooth[i] = 1u;
     }
   }, 512u);
 
-  // Flag ONLY anomalous vertices exceeding safe smooth-zone Laplacian relief (> 1.45 mm)
   const float spike_thr_m = (0.00145f + 0.00075f * ger_age) * h_scale;
   std::vector<uint8_t> flagged(nv, 0u);
-  size_t flagged_cnt = parallel_reduce_blocks(
-      nv, 1024u, size_t{0u},
-      [&](size_t beg, size_t end, size_t& cnt) {
-        for (size_t i = beg; i < end; ++i) {
-          if (!is_smooth[i] || adj[i].size() < 3u) continue;
-          V3 avg{};
-          for (uint32_t nb : adj[i]) avg = avg + pts[nb];
-          avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-          if (len3(pts[i] - avg) > spike_thr_m) { flagged[i] = 1u; ++cnt; }
-        }
-      },
-      [](size_t& a, size_t b) { a += b; });
+  size_t flagged_cnt = parallel_reduce_blocks(nv, 1024u, size_t{0u}, [&](size_t beg, size_t end, size_t& cnt) {
+    for (size_t i = beg; i < end; ++i) {
+      if (!is_smooth[i] || adj[i].size() < 3u) continue;
+      V3 avg{};
+      for (uint32_t nb : adj[i]) avg = avg + pts[nb];
+      if (len3(pts[i] - avg * (1.0f / static_cast<float>(adj[i].size()))) > spike_thr_m) { flagged[i] = 1u; ++cnt; }
+    }
+  }, [](size_t& a, size_t b) { a += b; });
   if (flagged_cnt == 0u) return 0u;
-
-  // Dilate flagged mask by 1 ring inside `is_smooth` for C1 smooth blending
   {
     std::vector<uint8_t> nxt = flagged;
-    flagged_cnt += parallel_reduce_blocks(
-        nv, 1024u, size_t{0u},
-        [&](size_t beg, size_t end, size_t& cnt) {
-          for (size_t i = beg; i < end; ++i) {
-            if (!is_smooth[i] || flagged[i]) continue;
-            for (uint32_t nb : adj[i]) { if (flagged[nb]) { nxt[i] = 1u; ++cnt; break; } }
-          }
-        },
-        [](size_t& a, size_t b) { a += b; });
+    flagged_cnt += parallel_reduce_blocks(nv, 1024u, size_t{0u}, [&](size_t beg, size_t end, size_t& cnt) {
+      for (size_t i = beg; i < end; ++i) {
+        if (!is_smooth[i] || flagged[i]) continue;
+        for (uint32_t nb : adj[i]) { if (flagged[nb]) { nxt[i] = 1u; ++cnt; break; } }
+      }
+    }, [](size_t& a, size_t b) { a += b; });
     flagged.swap(nxt);
   }
-
-  // Apply volume-preserving damped Taubin smoothing (+0.38 / -0.34) strictly to flagged smooth-zone vertices
   const int passes = std::clamp(max_passes, 1, 8);
   for (int cyc = 0; cyc < passes; ++cyc) {
     for (float lam : {0.38f, -0.34f}) {
@@ -1431,38 +1468,28 @@ size_t apply_smooth_zone_realism_guard(
           if (!flagged[i] || adj[i].empty()) continue;
           V3 avg{};
           for (uint32_t nb : adj[i]) avg = avg + pts[nb];
-          avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-          nxt[i] = pts[i] + (avg - pts[i]) * lam;
+          nxt[i] = pts[i] + (avg * (1.0f / static_cast<float>(adj[i].size())) - pts[i]) * lam;
         }
       }, 512u);
       pts.swap(nxt);
     }
   }
-
   for (size_t i = 0u; i < nv; ++i) {
     if (!flagged[i]) continue;
-    face->positions[i * 3u] = pts[i].x;
-    face->positions[i * 3u + 1u] = pts[i].y;
-    face->positions[i * 3u + 2u] = pts[i].z;
+    face->positions[i * 3u] = pts[i].x; face->positions[i * 3u + 1u] = pts[i].y; face->positions[i * 3u + 2u] = pts[i].z;
   }
-
-  // Recompute smooth vertex normals after guard polish
   std::vector<V3> nrm(nv, {0.0f, 0.0f, 0.0f});
   for (size_t ti = 0u; ti < nt; ++ti) {
     const uint32_t i0 = face->indices[ti * 3u], i1 = face->indices[ti * 3u + 1u], i2 = face->indices[ti * 3u + 2u];
     if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
     const V3 fn = cross3(pts[i1] - pts[i0], pts[i2] - pts[i0]);
-    nrm[i0] = nrm[i0] + fn;
-    nrm[i1] = nrm[i1] + fn;
-    nrm[i2] = nrm[i2] + fn;
+    nrm[i0] = nrm[i0] + fn; nrm[i1] = nrm[i1] + fn; nrm[i2] = nrm[i2] + fn;
   }
   if (face->normals.size() == nv * 3u) {
     bs::parallel_for_range(0u, nv, [&](size_t beg, size_t end) {
       for (size_t i = beg; i < end; ++i) {
         const V3 nu = norm3(nrm[i]);
-        face->normals[i * 3u] = nu.x;
-        face->normals[i * 3u + 1u] = nu.y;
-        face->normals[i * 3u + 2u] = nu.z;
+        face->normals[i * 3u] = nu.x; face->normals[i * 3u + 1u] = nu.y; face->normals[i * 3u + 2u] = nu.z;
       }
     }, 512u);
   }

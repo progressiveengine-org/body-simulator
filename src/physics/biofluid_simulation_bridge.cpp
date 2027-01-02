@@ -170,7 +170,49 @@ inline double total_puddle_volume_m3(const BioFluidSolver& solver) noexcept {
   return total;
 }
 
+/// Registers physically calibrated Carreau-Yasuda & elastocapillary PBF rheologies for all
+/// active physiological fluids in the current edition (water, urine, blood, saliva, sweat,
+/// tears, GI, lymphatic, and FULL-edition arousal lubrication / cervical mucus).
+void register_all_catalog_rheologies(BioFluidSolver& solver, const bs::BioFluidStateMod& mod) {
+  for (bs::BioFluidKind kind : bs::all_biofluid_kinds()) {
+    const uint32_t sp_id = biofluid_kind_to_species_id(kind);
+    solver.register_rheology(biofluid_material_to_pbf_rheology(bs::evaluate_biofluid_material(kind, mod), sp_id));
+  }
+}
+
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+/// Advances a moving contact probe with adaptive wipe sub-stepping so fast sweeps across skin,
+/// mucosa, garments, or secondary objects deposit a smooth, mass-conserving thinning trail.
+void step_solver_with_probe_wipe(
+    BioFluidSolver& solver, uint32_t probe_id, float dt_s,
+    const std::array<float, 3>& prev_pos, const std::array<float, 3>& target_pos,
+    float probe_radius_m, bool has_prev_pos, bool probe_active) {
+  if (!probe_active || probe_id == 0u || !(dt_s > 0.0f)) {
+    solver.step(dt_s);
+    return;
+  }
+  if (!has_prev_pos) {
+    // First contact frame: snap cleanly to touch point without sweeping mid-air across other meshes.
+    (void)solver.set_contact_probe_active(probe_id, false);
+    (void)solver.set_contact_probe_pose(probe_id, target_pos);
+    solver.step(1.0e-5f);
+    (void)solver.set_contact_probe_active(probe_id, true);
+    (void)solver.set_contact_probe_pose(probe_id, target_pos);
+    solver.step(dt_s);
+    return;
+  }
+  const V3 p0 = to_v3(prev_pos), p1 = to_v3(target_pos);
+  const float move_d = len3(p1 - p0);
+  const float max_step_d = std::max(0.0025f, 0.70f * probe_radius_m);
+  const int n_wipe = std::clamp(static_cast<int>(std::ceil(move_d / max_step_d)), 1, 6);
+  const float sub_dt = dt_s / static_cast<float>(n_wipe);
+  for (int k = 1; k <= n_wipe; ++k) {
+    const float u = static_cast<float>(k) / static_cast<float>(n_wipe);
+    (void)solver.set_contact_probe_pose(probe_id, to_a3(p0 + (p1 - p0) * u));
+    solver.step(sub_dt);
+  }
+}
+
 inline uint8_t map_subregion_to_xpbd_region(bs::anatomy::PerinealSubRegion sr, bool pin_as_anchor) noexcept {
   if (pin_as_anchor) return static_cast<uint8_t>(PerinealTissueRegion::PubicFasciaAnchor);
   switch (sr) {
@@ -212,8 +254,9 @@ BioFluidRheology biofluid_material_to_pbf_rheology(
   r.carreau_lambda_s = std::max(0.0f, std::isfinite(props.carreau_relaxation_s) ? props.carreau_relaxation_s : 0.0f);
   r.carreau_power_n = clampf(props.power_law_index_n, 0.05f, 1.5f);
   r.carreau_yasuda_a = clampf(props.yasuda_exponent_a, 0.2f, 4.0f);
-  r.surface_tension_n_m = clampf(props.surface_tension_n_m, 0.005f, 0.12f);
-  r.contact_angle_deg = clampf(props.skin_contact_angle_deg, 5.0f, 165.0f);
+  const float adh = clamp01(props.adhesion_01), coh = clamp01(props.cohesion_01);
+  r.surface_tension_n_m = clampf(props.surface_tension_n_m * (0.94f + 0.12f * coh), 0.005f, 0.12f);
+  r.contact_angle_deg = clampf(props.skin_contact_angle_deg * (1.05f - 0.10f * adh), 5.0f, 165.0f);
 
   const float spinn = std::isfinite(props.spinnbarkeit_m) ? std::max(0.0f, props.spinnbarkeit_m) : 0.0f;
   const float g_mod = std::isfinite(props.elastic_modulus_pa) ? std::max(0.0f, props.elastic_modulus_pa) : 0.0f;
@@ -654,13 +697,9 @@ bool IncisionBleedingSession::initialize(
   base_state_mod_ = {};
   base_state_mod_.hematocrit_01 = clampf(hemostasis_cfg.hematocrit_01, 0.20f, 0.60f);
   base_state_mod_.blood_spo2_01 = clampf(hemostasis_cfg.arterial_spo2_01, 0.65f, 1.0f);
-  const auto art_p = bs::evaluate_biofluid_material(bs::BioFluidKind::BloodArterial, base_state_mod_);
+  register_all_catalog_rheologies(solver_, base_state_mod_);
   const auto ven_p = bs::evaluate_biofluid_material(bs::BioFluidKind::BloodVenous, base_state_mod_);
-  const auto ser_p = bs::evaluate_biofluid_material(bs::BioFluidKind::SerousExudate, base_state_mod_);
-  solver_.register_rheology(biofluid_material_to_pbf_rheology(art_p, biofluid_kind_to_species_id(bs::BioFluidKind::BloodArterial)));
-  solver_.register_rheology(biofluid_material_to_pbf_rheology(ven_p, biofluid_kind_to_species_id(bs::BioFluidKind::BloodVenous)));
   solver_.register_rheology(biofluid_material_to_pbf_rheology(ven_p, kBioFluidClottingBloodSpeciesId));
-  solver_.register_rheology(biofluid_material_to_pbf_rheology(ser_p, biofluid_kind_to_species_id(bs::BioFluidKind::SerousExudate)));
 
   (void)solver_.add_surface_mesh(bone_mesh_to_biofluid_surface(incision_.split_skin_mesh, kSkinSurfaceId, 0.78f, 0.0f));
   if (secondary_surface_mesh != nullptr && !secondary_surface_mesh->indices.empty()) {
@@ -957,13 +996,7 @@ bool PerinealFluidSession::initialize(
   init_p.hydration_01 = hydration_01_; init_p.arousal_intensity_01 = clamp01(opt.arousal_01);
   init_p.ovulatory_phase_01 = ovulatory_phase_01_;
   last_state_mod_ = bs::physiology::evaluate_biofluid_physiology(genome_, init_p).state_mod;
-
-  solver_.register_rheology(biofluid_material_to_pbf_rheology(
-      bs::evaluate_biofluid_material(bs::BioFluidKind::VestibularLubrication, last_state_mod_),
-      biofluid_kind_to_species_id(bs::BioFluidKind::VestibularLubrication)));
-  solver_.register_rheology(biofluid_material_to_pbf_rheology(
-      bs::evaluate_biofluid_material(bs::BioFluidKind::CervicalMucus, last_state_mod_),
-      biofluid_kind_to_species_id(bs::BioFluidKind::CervicalMucus)));
+  register_all_catalog_rheologies(solver_, last_state_mod_);
 
   (void)solver_.add_surface_mesh(bone_mesh_to_biofluid_surface(perineal_mesh_, kPerinealSurfaceId, 0.96f, 0.0f));
   if (thigh_surface_mesh != nullptr && !thigh_surface_mesh->indices.empty()) {
@@ -1108,11 +1141,16 @@ PerinealFluidStepReport PerinealFluidSession::step(
     // 2) Surplus Bartholin/Skene/fourchette mucin pools at the inferior posterior fourchette & drip ridge.
     const float gland_m3 = film_budget_m3 * 0.60f;
     overflow_m3 += (film_budget_m3 - gland_m3);
+    const float gland_share = clampf(
+        phys_snap.bartholin_skene_rate_ml_min / std::max(0.01f, phys_snap.vestibular_lubrication_rate_ml_min),
+        0.15f, 0.45f);
     if (gland_m3 > 1e-13f) {
-      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.bartholin_l_pos, 0.016f, gland_m3 * 0.25f, vest_sp);
-      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.bartholin_r_pos, 0.016f, gland_m3 * 0.25f, vest_sp);
-      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.skene_urethral_pos, 0.014f, gland_m3 * 0.15f, cerv_sp);
-      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.fourchette_pool_pos, 0.018f, gland_m3 * 0.35f, vest_sp);
+      const float mucin_frac = clampf(0.14f + 0.35f * gland_share * (0.45f + 0.55f * ovulatory_phase_01_), 0.14f, 0.34f);
+      const float vest_frac = 1.0f - mucin_frac;
+      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.bartholin_l_pos, 0.016f, gland_m3 * (0.28f * vest_frac), vest_sp);
+      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.bartholin_r_pos, 0.016f, gland_m3 * (0.28f * vest_frac), vest_sp);
+      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.skene_urethral_pos, 0.014f, gland_m3 * mucin_frac, cerv_sp);
+      (void)solver_.deposit_surface_film(kPerinealSurfaceId, live_landmarks_.fourchette_pool_pos, 0.018f, gland_m3 * (0.44f * vest_frac), vest_sp);
     }
 
     const float r_p = solver_.config().particle_radius_m, v_drop = sphere_vol(r_p);
@@ -1120,10 +1158,12 @@ PerinealFluidStepReport PerinealFluidSession::step(
       drip_accum_m3_ += overflow_m3;
       const V3 drip_base = to_v3(live_landmarks_.perineal_drip_ridge_pos);
       const V3 fourch_base = to_v3(live_landmarks_.fourchette_pool_pos);
+      // Narrower thigh abduction clings more lubrication onto inner thighs; wide abduction drips freely to floor.
+      const uint32_t thigh_mod = has_thigh_surface_ ? static_cast<uint32_t>(std::clamp(std::lround(10.0f * clampf(0.62f - 0.0055f * abd_deg, 0.30f, 0.65f)), 3L, 7L)) : 0u;
       while (drip_accum_m3_ >= v_drop && solver_.particles().size() < solver_.config().max_particles) {
         drip_accum_m3_ -= v_drop;
         const uint32_t seq = drip_spawn_counter_++;
-        if (has_thigh_surface_ && (seq % 2u == 0u)) {
+        if (has_thigh_surface_ && ((seq % 10u) < thigh_mod)) {
           (void)solver_.add_particle({fourch_base.x + 0.020f, fourch_base.y - 0.005f, fourch_base.z + 0.002f},
                                      {0.055f, -0.06f, 0.0f}, v_drop, vest_sp);
         } else {
@@ -1136,13 +1176,14 @@ PerinealFluidStepReport PerinealFluidSession::step(
   }
 
   (void)solver_.set_contact_probe_active(probe_id_, finger_probe_active);
+  const bool had_prev = probe_has_prev_pos_;
+  const std::array<float, 3> prev_p = prev_probe_pos_;
   if (finger_probe_active) {
-    (void)solver_.set_contact_probe_pose(probe_id_, finger_probe_pos);
     prev_probe_pos_ = finger_probe_pos; probe_has_prev_pos_ = true;
   } else {
     probe_has_prev_pos_ = false;
   }
-  solver_.step(dt_s);
+  step_solver_with_probe_wipe(solver_, probe_id_, dt_s, prev_p, finger_probe_pos, probe_radius_m_, had_prev, finger_probe_active);
   sim_time_s_ += dt_s;
 
   float mean_labia_wet = 0.0f, max_perineal_wet = 0.0f;
@@ -1251,7 +1292,9 @@ WholeBodyBioFluidReport attach_whole_body_biofluids(
 
   BioFluidCavitySpec cspec{};
   cspec.gravity_dir = to_a3(safe_norm3(to_v3(opts.gravity_dir), {0.0f, -1.0f, 0.0f}));
-  cspec.gastric_fill_01 = clampf(rep.physiology.gastric_fluid_volume_ml / 560.0f, 0.14f, 0.90f);
+  // Couple both postprandial chyme and acute post-drinking water retention into gastric lumen fill.
+  const float drink_ret = 0.14f * clamp01((phys_in.hydration_01 - 0.60f) / 0.40f);
+  cspec.gastric_fill_01 = clampf(rep.physiology.gastric_fluid_volume_ml / 560.0f + drink_ret, 0.14f, 0.90f);
   cspec.gastric_ph = rep.physiology.gastric_ph;
   cspec.bladder_fill_01 = clampf(rep.physiology.bladder_urine_volume_ml / std::max(220.0f, rep.physiology.bladder_capacity_ml), 0.08f, 0.95f);
   cspec.urine_osmolarity_mosm_kg = rep.physiology.urine_osmolarity_mosm_kg;
@@ -1267,7 +1310,11 @@ WholeBodyBioFluidReport attach_whole_body_biofluids(
 
   bs::anatomy::CavityFluidOptions copt = opts.cavity_options;
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
-  cspec.arousal_01 = clamp01(std::max(rep.physiology.pelvic_vasocongestion_01, phys_in.arousal_intensity_01 * 0.45f));
+  // Integrate accumulated Bartholin/vestibular fluid over simulated `arousal_duration_s` without waiting real-time.
+  const float accum_pool_01 = clamp01((rep.physiology.vestibular_fluid_volume_ml - 0.70f) / 10.0f);
+  cspec.arousal_01 = clamp01(std::max({rep.physiology.pelvic_vasocongestion_01,
+                                       phys_in.arousal_intensity_01 * 0.45f,
+                                       accum_pool_01}));
   cspec.menstrual_01 = clamp01(phys_in.menstrual_flow_01);
   if (cspec.menstrual_01 > 0.02f) copt.include_uterine_menstrual_pool = true;
 #endif

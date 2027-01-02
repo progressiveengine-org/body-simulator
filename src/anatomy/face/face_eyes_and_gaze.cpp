@@ -58,22 +58,31 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
   };
 
   const std::array<V3, 2> eye_ctrs{to_v3(lm.eye_l), to_v3(lm.eye_r)};
+  const V3 eye_mid = (eye_ctrs[0] + eye_ctrs[1]) * 0.5f;
+  const float verg_dist = clampf(facs.vergence_dist_m, 0.28f, 10.0f);
+  const V3 fix_dir_base{std::sin(yaw_base) * std::cos(pitch), std::sin(pitch), std::cos(yaw_base) * std::cos(pitch)};
+  const V3 fix_target = eye_mid + fix_dir_base * verg_dist;
+
   for (int si = 0; si < 2; ++si) {
     // Derive lateral sign strictly from actual live eye X coordinate (`+s` = lateral/outer, `-s` = medial/nasal!)
     // Guarantees lacrimal caruncle & plica semilunaris ALWAYS sit in the anatomical medial canthus (ZERO outer-corner red beads!).
     const float s = (eye_ctrs[static_cast<size_t>(si)].x >= 0.0f) ? 1.0f : -1.0f;
-    // Phase H4 Distance-Coupled Physiological Binocular Ocular Vergence:
-    // Converges both visual axes directly onto the portrait lens / fixation target (`atan(half_ipd / dist)`:
-    // ~2.63 deg/eye at 0.68 m 2K macro, ~1.24 deg/eye at 1.45 m portrait -> living eye contact, ZERO glass stare!)
-    const float half_ipd = std::max(0.025f, 0.5f * std::fabs(eye_ctrs[0].x - eye_ctrs[1].x));
-    const float verg_rad = std::atan(half_ipd / std::clamp(facs.vergence_dist_m, 0.28f, 10.0f));
-    const float yaw = yaw_base - s * verg_rad;
-    const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
+    const float blink_s = clamp01((s > 0.0f) ? facs.blink_l : facs.blink_r);
+    // Flush globe seat (`+3.85 mm Z`, `+0.35 mm Y`) placing anterior sclera right against eyelid rims
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
+    // Exact 3D physiological binocular fixation convergence + subtle tonic micro-saccade poise alignment:
+    // Converges both visual axes directly onto `fix_target` at any gaze yaw/pitch & lens distance!
+    const V3 to_fix = fix_target - ec;
+    const float raw_yaw = std::atan2(to_fix.x, std::max(0.05f, to_fix.z));
+    const float raw_pitch = std::atan2(to_fix.y, std::max(0.05f, std::hypot(to_fix.x, to_fix.z)));
+    // Ultra-subtle deterministic tonic micro-saccade poise (< 0.06 deg) breaks synthetic mirror-clone reflections
+    const float micro_sacc_yaw = s * 0.0006f + std::sin(yaw_base * 3.1f + pitch * 2.3f) * 0.0004f;
+    const float micro_sacc_pitch = (s > 0.0f ? 0.00035f : -0.00025f);
+    const float yaw = clampf(raw_yaw + micro_sacc_yaw, -32.0f * kDeg2Rad, 32.0f * kDeg2Rad);
+    const float pitch_eye = clampf(raw_pitch + micro_sacc_pitch, -22.0f * kDeg2Rad, 22.0f * kDeg2Rad);
+    const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch_eye), std::sin(pitch_eye), std::cos(yaw) * std::cos(pitch_eye)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
-    // Phase H51 True Flush Globe Seat (`+3.85 mm Z`, `+0.35 mm Y` -> places sclera apex at `dz = +16.3 mm` right
-    // against BFAC0001 eyelid rims `+16.0..+16.9 mm`, 100% eliminating the 3 mm dark eye-socket cave in `v219`!)
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
@@ -133,7 +142,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         // Gaze-safe bilateral canthal sclera seal: strictly bounded posterior-corner expansion
         // damped smoothly to 0.0 inside the anterior fissure and under gaze yaw/pitch so
         // sclera NEVER pokes past anterior medial/lateral canthal skin at any gaze angle.
-        const float gaze_ang = std::hypot(yaw, pitch);
+        const float gaze_ang = std::hypot(yaw, pitch_eye);
         const float gaze_damp = 1.0f - smoothstep01(0.10f, 0.42f, gaze_ang);
         const bool is_medial_side = (cph * s < 0.0f);
         const float post_corner = smoothstep01(theta_limbus + 0.14f, 1.02f, th) *
@@ -333,56 +342,103 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
+    // 2C. Medial Caruncle Wet Moisture Bead (`Lacus lacrimalis` Micro-Meniscus Cap, EyeTearMeniscus 198):
+    //     Glistening 0.42 mm translucent tear-film meniscus bridging the anterior-inferior crest of the
+    //     coral-pink caruncle and plica semilunaris with specular-catching curved normals (fixed topology: morph=1!).
+    {
+      constexpr int kBU = 6, kBV = 10;
+      const uint32_t bead_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      const float bead_vis = 1.0f - 0.75f * blink_s;
+      const V3 bead_c = car_c + V3{s * 0.00052f * st_scale, -0.00018f * st_scale, (0.00056f - 0.00032f * blink_s) * st_scale};
+      const float brx = 0.00062f * st_scale * bead_vis;
+      const float bry = 0.00046f * st_scale * bead_vis;
+      const float brz = 0.00024f * st_scale * bead_vis;
+      for (int iu = 0; iu <= kBU; ++iu) {
+        const float fu = static_cast<float>(iu) / static_cast<float>(kBU);  // 0 apex -> 1 contact skirt
+        const float cap_z = std::cos(fu * 0.5f * kPi);
+        const float cap_r = std::sin(fu * 0.5f * kPi);
+        for (int iv = 0; iv < kBV; ++iv) {
+          const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kBV);
+          const float cph = std::cos(ph), sph = std::sin(ph);
+          const V3 pos_b = bead_c + V3{cph * brx * cap_r, sph * bry * cap_r, (cap_z - 0.18f) * brz};
+          // Calibrated forward-superior wet highlight normal (`ny in [0.18..0.44]`, `nz in [0.88..0.97]`)
+          const V3 n_b = norm3({cph * 0.22f * cap_r + s * 0.08f, 0.28f + 0.16f * sph * cap_r, 0.92f + 0.06f * cap_z});
+          push_v(pos_b, n_b, static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus), 250u);
+        }
+      }
+      for (int iu = 0; iu < kBU; ++iu) {
+        for (int iv = 0; iv < kBV; ++iv) {
+          const uint32_t a0 = bead_base + static_cast<uint32_t>(iu * kBV + iv);
+          const uint32_t a1 = bead_base + static_cast<uint32_t>(iu * kBV + (iv + 1) % kBV);
+          const uint32_t b0 = bead_base + static_cast<uint32_t>((iu + 1) * kBV + iv);
+          const uint32_t b1 = bead_base + static_cast<uint32_t>((iu + 1) * kBV + (iv + 1) % kBV);
+          push_tri(a0, a1, b1);
+          push_tri(a0, b1, b0);
+        }
+      }
+    }
+
     // 3. Concave Liquid Tear Meniscus (EyeTearMeniscus 198, true water IOR 1.333 DielectricEye):
-    //    Seated tightly right in the lower lid-to-sclera junction trough (0.15..0.35 mm crisp wet contact
-    //    clearance, widening softly into the medial lacrimal lake and gently following vertical gaze pitch).
-    const float gaze_lid_y = clampf(std::sin(pitch) * r_globe * 0.14f, -0.00055f * st_scale, 0.00055f * st_scale);
+    //    0.35..0.50 mm glistening concave liquid arc seated tightly in the lower lid-to-cornea/sclera junction
+    //    trough, riding cleanly over the convex corneal limbus with specular-catching curved meniscus normals!
+    const float gaze_lid_y = clampf(std::sin(pitch_eye) * r_globe * 0.16f, -0.00062f * st_scale, 0.00062f * st_scale);
+    const float x_cornea_apex = std::sin(yaw) * r_globe;
+    const float r_limbus_xy = std::sin(theta_limbus) * r_globe;
     const float lo_lid_lift = (0.0020f * clamp01(facs.au6_cheek_raiser) +
-                               0.0014f * clamp01(facs.au7_lid_tightener)) * st_scale +
-                              gaze_lid_y * 0.55f;
+                               0.0014f * clamp01(facs.au7_lid_tightener) +
+                               0.0007f * blink_s) * st_scale +
+                              gaze_lid_y * 0.58f;
     const float up_lid_drop = (0.0006f * clamp01(facs.au6_cheek_raiser) +
-                               0.0010f * clamp01(facs.au7_lid_tightener)) * st_scale -
-                              gaze_lid_y * 0.85f;
+                               0.0010f * clamp01(facs.au7_lid_tightener) +
+                               0.0054f * blink_s) * st_scale -
+                              gaze_lid_y * 0.86f;
     const bool is_hannah_fiss = (limbus_scale > 1.05f);
     constexpr int kMU = 40, kMV = 12;
     {
+      const float men_open = 1.0f - 0.82f * blink_s;
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kMU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-        const float x_off = s * (-0.0092f + 0.0184f * u) * st_scale;
+        const float x_off = s * (-0.0094f + 0.0186f * u) * st_scale;
         const float arc = std::max(0.0f, std::sin(u * kPi));
-        const float end_t = std::pow(arc, 1.38f);
-        const float med_pool = 1.0f + 0.42f * std::pow(1.0f - u, 2.2f) * smoothstep01(0.02f, 0.18f, u);
+        const float end_t = std::pow(arc, 1.24f);
+        // Smooth widening into the medial lacrimal lake (`u ~ 0.06..0.24`) feeding the caruncle moisture pool
+        const float med_pool = 1.0f + 0.46f * std::pow(1.0f - u, 2.0f) * smoothstep01(0.01f, 0.16f, u);
         const float med_rise = 0.00138f * std::pow(1.0f - u, 2.0f);
         const float lat_rise = 0.00175f * std::pow(u, 1.95f);
-        const float y_base_m = is_hannah_fiss ? -0.00414f : -0.00505f;
+        const float y_base_m = is_hannah_fiss ? -0.00412f : -0.00502f;
         const float y_off = (y_base_m - 0.00080f * arc + med_rise + lat_rise) * st_scale +
                             lo_lid_lift * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
-        const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_off * y_off));
-        // Crisp 0.15..0.35 mm wet contact meniscus band hugging sclera with zero floating air gap.
-        const float h_men = ((is_hannah_fiss ? 0.00050f : 0.00046f) * end_t * med_pool) * st_scale;
-        const float d_men = ((is_hannah_fiss ? 0.00038f : 0.00036f) * end_t * med_pool) * st_scale;
-        const float tip_recess = -0.00034f * (1.0f - end_t) * st_scale;
+        const float z_scl_base = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_off * y_off));
+        // Corneal dome contour follow: where lower meniscus crosses the inferior limbus, ride over corneal convexity!
+        const float r_xy_c = std::hypot(x_off - x_cornea_apex, y_off - std::sin(pitch_eye) * r_globe);
+        const float cornea_follow = (1.0f - smoothstep01(r_limbus_xy * 0.72f, r_limbus_xy * 1.08f, r_xy_c)) *
+                                    0.00018f * st_scale * men_open;
+        const float z_scl = z_scl_base + cornea_follow;
+        // Authentic 0.35..0.50 mm glistening concave liquid ribbon seated flush along lid-to-cornea junction
+        const float h_men = ((is_hannah_fiss ? 0.00048f : 0.00044f) * end_t * med_pool * men_open) * st_scale;
+        const float d_men = ((is_hannah_fiss ? 0.00046f : 0.00042f) * end_t * med_pool * men_open) * st_scale;
+        const float tip_recess = (-0.00032f * (1.0f - end_t) - 0.00038f * blink_s) * st_scale;
         const float lat_rad = std::clamp(x_off / std::max(1e-5f, r_globe), -0.78f, 0.78f);
         for (int iv = 0; iv < kMV; ++iv) {
-          // Concave quarter-round meniscus prism from top sclera lip (tv=0) down-and-forward onto waterline (tv=1),
-          // seated -0.04 mm flush into sclera at top contact and peaking +0.34 mm proud along the liquid trough.
+          // Concave quarter-round meniscus prism from upper sclera wetting lip (tv=0) down-and-forward onto
+          // anterior waterline shelf (tv=1), keeping normals in optimal specular catchlight band (`ny 0.16..0.48`, `nz 0.87..0.98`)!
           const float v_ang = static_cast<float>(iv) / static_cast<float>(kMV);
           float dy_m = 0.0f;
           float dz_m = 0.0f;
-          V3 n_m{0.0f, 0.60f, 0.80f};
+          V3 n_m{0.0f, 0.32f, 0.94f};
           if (v_ang <= 0.667f) {
-            const float tv = v_ang / 0.667f;  // 0 top sclera lip -> 1 front waterline contact
+            const float tv = v_ang / 0.667f;  // 0 top sclera wetting lip -> 1 front waterline crest
             const float th_c = tv * 0.5f * kPi;
             dy_m = h_men * (1.0f - std::sin(th_c));
-            dz_m = d_men * (1.0f - std::cos(th_c)) - 0.00004f * end_t * st_scale + tip_recess;
-            n_m = norm3({lat_rad * 0.24f, 0.34f + 0.56f * tv, 0.92f - 0.30f * tv});
+            dz_m = d_men * (1.0f - std::cos(th_c)) - 0.00002f * end_t * st_scale + tip_recess;
+            n_m = norm3({lat_rad * 0.22f, 0.16f + 0.32f * tv, 0.98f - 0.11f * tv});
           } else {
             const float tb = (v_ang - 0.667f) / 0.333f;  // hidden return back along lid-sclera trough
-            dy_m = h_men * tb * 0.20f;
-            dz_m = d_men * (1.0f - tb) - 0.00004f * end_t * st_scale + tip_recess;
-            n_m = norm3({lat_rad * 0.20f, 0.45f, 0.87f});
+            dy_m = h_men * tb * 0.18f;
+            dz_m = d_men * (1.0f - tb) - 0.00002f * end_t * st_scale + tip_recess;
+            n_m = norm3({lat_rad * 0.18f, 0.30f, 0.94f});
           }
           push_v(ec + V3{x_off, y_off + dy_m, z_scl + dz_m}, n_m,
                  static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus), 248u);
@@ -404,8 +460,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
 
     // 3B. Flush Fleshy Lower Eyelid Margin Rim (Grey Line + Tight Globe-Hugging Conjunctival Shelf):
-    //     Seals flush against sclera (v=0 inside globe, v=0.25 at +0.20 mm wet contact) and meets
-    //     Skin_HeadFace lower lid rim (+1.10..+1.35 mm) with zero floating gap and zero forward step.
+    //     Seals flush against sclera/cornea with subtle corneal-apex lid compliance during horizontal gaze!
     {
       constexpr int kWU = 40, kWV = 8;
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
@@ -421,7 +476,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float y_back = (y_base_w - 0.00084f * arc + med_rise + lat_rise) * st_scale +
                              lo_lid_lift * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) +
+        const float lo_corn_push = (1.0f - smoothstep01(r_limbus_xy * 0.65f, r_limbus_xy * 1.15f, std::fabs(x_off - x_cornea_apex))) *
+                                   0.00012f * end_t * st_scale;
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + lo_corn_push +
                              (-0.00018f * end_t - 0.00046f * end_tuck - 0.00024f * (1.0f - end_t)) * st_scale;
         // Calibrated to Hannah Skin_HeadFace lower rim (dzSph = +1.19 mm center, +1.55 mm mid-lateral).
         const float shelf_d = (is_hannah_fiss ? 0.00118f : 0.00126f) * end_t * st_scale;
@@ -451,8 +508,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
 
     // 3C. Flush Fleshy Upper Eyelid Margin Rim & Globe-Hugging Pretarsal Return Seal:
-    //     Calibrated tightly to Skin_HeadFace upper rim (+0.64 mm center, +1.05..+1.30 mm lateral)
-    //     so ZERO forward skin-rim overhang appears while maintaining a seamless 0.15..0.35 mm wet seal.
+    //     Tracks corneal convexity, gaze pitch & blink smoothly for realistic eyelid-to-cornea resting contact!
     {
       constexpr int kUWU = 40, kUWV = 8;
       const uint32_t uw_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
@@ -468,8 +524,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float y_back = (y_base_u + y_arch_u * arc + lat_overlap) * st_scale -
                              up_lid_drop * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) +
-                             ((is_hannah_fiss ? -0.00018f : -0.00018f) - 0.00046f * end_tuck) * st_scale;
+        const float up_corn_push = (1.0f - smoothstep01(r_limbus_xy * 0.60f, r_limbus_xy * 1.15f, std::fabs(x_off - x_cornea_apex))) *
+                                   0.00016f * env_u * st_scale;
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + up_corn_push +
+                             (-0.00018f - 0.00046f * end_tuck) * st_scale;
         // Tight center bevel (+0.78 mm shelf -> dzSph ~ +0.60 mm flush with Hannah Skin_HeadFace UpRim),
         // gently deepening laterally (+0.42 mm) where outer upper lid curves away from the globe.
         const float lat_depth = smoothstep01(0.55f, 0.86f, u) * (1.0f - smoothstep01(0.88f, 1.0f, u));
@@ -483,8 +541,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           // Rounded fleshy upper margin lip tapering cleanly to 0 mm at medial & lateral corners
           const float py = y_back + (-0.00016f * std::sin(v * kPi) + 0.00048f * v * v) * env_u * st_scale;
           const V3 nw = norm3({lat_rad * 0.22f, -0.70f + 0.80f * v, 0.66f + 0.30f * std::sin(v * 0.5f * kPi)});
-          const float ao_u_val = is_hannah_fiss ? (0.52f + 0.40f * v) : (0.68f + 0.26f * v);
-          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround(ao_u_val * 255.0f), 132L, 242L));
+          const float ao_u_val = is_hannah_fiss ? (0.50f + 0.42f * v) : (0.66f + 0.28f * v);
+          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround(ao_u_val * 255.0f), 128L, 242L));
           push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::HumanSkin), ao_u,
                  uv_u, uv_v_base + 0.0045f * v);
         }
@@ -506,9 +564,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
 
     // 4. Separate Outer Convex Transparent Corneal Refractive Dome (CorneaRefractiveDome 200, Pass 2T):
     //    Full Gullstrand convex corneal protrusion inside the open palpebral aperture (+1.28 mm apex,
-    //    feathering smoothly to +0.16 mm wet clearance at the limbus) with head-space eyelid aperture
-    //    compression so the cornea NEVER pokes through upper/lower eyelids during gaze pitch/yaw!
+    //    feathering smoothly to +0.16 mm wet clearance at the limbus) with head-space eyelid & blink
+    //    aperture compression so the cornea NEVER pokes through upper/lower eyelids during gaze or blink!
     {
+      const float blink_cornea_damp = 1.0f - smoothstep01(0.15f, 0.85f, blink_s);
       auto eval_fissure_open = [&](const V3& rel) -> float {
         // Bound corneal protrusion strictly to the stationary Skin_HeadFace palpebral opening
         // (excluding gaze-lid follow) so upward/downward/lateral gaze NEVER pokes cornea through lids.
@@ -528,7 +587,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float w_up = 1.0f - smoothstep01(y_up_ap - band, y_up_ap + 0.00010f * st_scale, rel.y);
         const float w_lo = 1.0f - smoothstep01(y_lo_ap + band, y_lo_ap - 0.00010f * st_scale, rel.y);
         const float w_x  = 1.0f - smoothstep01(0.0072f * st_scale, 0.0092f * st_scale, std::fabs(rel.x));
-        return w_up * w_lo * w_x;
+        return w_up * w_lo * w_x * blink_cornea_damp;
       };
 
       constexpr int kCRings = 8;
@@ -599,15 +658,16 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const V3 dir = norm3({sth * cph, sth * sph, cth});
           const float c_l = cornea_bulge * 0.90f * std::max(0.0f, 1.0f - (fr * 1.75f) * (fr * 1.75f)) *
                             (1.0f - smoothstep01(0.28f, 0.62f, std::fabs(sph)));
-          // Curved overhanging upper-eyelid shadow arc across top 15-22% with soft canthal feathering
+          // Curved overhanging upper-eyelid shadow arc tracking live vertical gaze & blink contact
           const float cos_lat = clamp01(std::cos(std::fabs(cph) * (0.44f * kPi)));
           const float canth_soft = std::pow(cos_lat, 1.8f);
           const float rim_fade = 1.0f - smoothstep01(0.82f, 1.0f, fr);
-          const float y_lid_arc = sph + 0.12f * (1.0f - cph * cph);
+          const float lid_shift = clampf((up_lid_drop / std::max(1e-4f, r_globe)) * 0.55f, -0.14f, 0.42f);
+          const float y_lid_arc = sph + 0.12f * (1.0f - cph * cph) + lid_shift;
           const float up_sh = smoothstep01(0.22f, 0.78f, y_lid_arc) * smoothstep01(0.22f, 0.74f, fr) * (0.34f + 0.66f * canth_soft);
           const float lo_sh = smoothstep01(-0.38f, -0.88f, sph) * smoothstep01(0.56f, 0.94f, fr) * 0.22f * canth_soft;
           const float canth_sh = std::pow(std::fabs(cph), 2.8f) * smoothstep01(0.54f, 0.92f, fr) * 0.20f;
-          const float sh = clamp01(std::max(up_sh * 0.74f, std::max(lo_sh, canth_sh)) * (0.25f + 0.75f * rim_fade));
+          const float sh = clamp01(std::max(up_sh * 0.76f, std::max(lo_sh, canth_sh)) * (0.25f + 0.75f * rim_fade));
           const uint8_t sh_u8 = static_cast<uint8_t>(std::clamp(std::lround(sh * 255.0f), 0L, 255L));
           push_v(ec + dir * r_occ + V3{0.0f, 0.0f, c_l}, dir,
                  static_cast<uint8_t>(BoneMaterialKind::EyeOcclusionShell), sh_u8);

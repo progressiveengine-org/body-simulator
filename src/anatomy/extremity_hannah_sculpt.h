@@ -300,8 +300,367 @@ inline void sculpt_hannah_hand_phalanges_pre_curl(
   }
 }
 
-/// Stage H2: Local-axis graceful resting finger cascade, natural close adduction, relaxed vertical
-/// thumb with smooth web feathering, rigid-nail DIP flexion, flush fingernails & wrist pronation.
+/// Builds deduplicated 1-ring adjacency for one extremity part (`pid`).
+inline std::vector<std::vector<uint32_t>> h_build_part_adj(
+    const ExtremityAtlas& atlas, size_t nv, uint8_t pid) {
+  std::vector<std::vector<uint32_t>> adj(nv);
+  for (size_t t = 0u; t + 2u < atlas.indices.size(); t += 3u) {
+    const uint32_t a = atlas.indices[t], b = atlas.indices[t + 1u], c = atlas.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv || atlas.part_id[a] != pid) continue;
+    adj[a].push_back(b); adj[a].push_back(c);
+    adj[b].push_back(a); adj[b].push_back(c);
+    adj[c].push_back(a); adj[c].push_back(b);
+  }
+  for (auto& nb : adj) {
+    if (nb.size() > 1u) {
+      std::sort(nb.begin(), nb.end());
+      nb.erase(std::unique(nb.begin(), nb.end()), nb.end());
+    }
+  }
+  return adj;
+}
+
+/// Fast inverse-edge-length Gauss-Seidel harmonic diffusion on one extremity part (`pin`: 0=free, 1=0, 2=1).
+template <typename V>
+inline std::vector<float> h_diffuse_part_field(
+    const ExtremityAtlas& atlas, const std::vector<V>& pts,
+    const std::vector<std::vector<uint32_t>>& adj, uint8_t pid,
+    const std::vector<uint8_t>& pin, std::vector<float> field, float eps_len, int iters) {
+  const size_t nv = pts.size();
+  std::vector<uint32_t> free_v;
+  free_v.reserve(512u);
+  for (size_t i = 0u; i < nv; ++i) {
+    if (atlas.part_id[i] != pid) continue;
+    if (pin[i] == 1u) field[i] = 0.0f;
+    else if (pin[i] == 2u) field[i] = 1.0f;
+    else if (!adj[i].empty()) free_v.push_back(static_cast<uint32_t>(i));
+  }
+  for (int it = 0; it < iters; ++it) {
+    for (uint32_t u : free_v) {
+      float acc = 0.0f, wsum = 0.0f;
+      for (uint32_t nb : adj[u]) {
+        const float w = 1.0f / (h_len(h_sub(pts[u], pts[nb])) + eps_len);
+        acc += w * field[nb];
+        wsum += w;
+      }
+      if (wsum > 1e-10f) field[u] = h_clamp01(acc / wsum);
+    }
+  }
+  return field;
+}
+
+/// Cuff-locked, nail-preserving fold & acute-dihedral unfolding guard for hands (`pid <= 1`).
+/// Eliminates inverted triangles (`inv == 0`) and crunched interdigital/thenar creases cleanly.
+template <typename V>
+inline void h_unfold_hand_creases(
+    const ExtremityAtlas& atlas, std::vector<V>& pts,
+    const std::vector<std::vector<uint32_t>>& adj,
+    const std::vector<uint8_t>& is_cuff_v, const std::vector<uint8_t>& is_nail_rim,
+    uint8_t pid, uint8_t k_nail_mat, int max_iters = 10) {
+  const size_t nv = pts.size();
+  std::vector<std::array<uint32_t, 3>> tris;
+  tris.reserve(1800u);
+  for (size_t t = 0u; t + 2u < atlas.indices.size(); t += 3u) {
+    const uint32_t a = atlas.indices[t], b = atlas.indices[t + 1u], c = atlas.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv || atlas.part_id[a] != pid) continue;
+    tris.push_back({a, b, c});
+  }
+  if (tris.empty()) return;
+
+  struct EdgeTriPair { uint32_t u, v; uint32_t t0, t1; };
+  std::vector<EdgeTriPair> int_edges;
+  {
+    struct ET { uint64_t key; uint32_t u, v, ti; };
+    std::vector<ET> et;
+    et.reserve(tris.size() * 3u);
+    for (uint32_t ti = 0u; ti < static_cast<uint32_t>(tris.size()); ++ti) {
+      for (int e = 0; e < 3; ++e) {
+        const uint32_t u = tris[ti][static_cast<size_t>(e)];
+        const uint32_t v = tris[ti][static_cast<size_t>((e + 1) % 3)];
+        const uint32_t lo = std::min(u, v), hi = std::max(u, v);
+        et.push_back({(static_cast<uint64_t>(lo) << 32u) | static_cast<uint64_t>(hi), lo, hi, ti});
+      }
+    }
+    std::sort(et.begin(), et.end(), [](const ET& x, const ET& y) { return x.key < y.key; });
+    for (size_t k = 0u; k + 1u < et.size(); ++k) {
+      if (et[k].key == et[k + 1u].key) {
+        int_edges.push_back({et[k].u, et[k].v, et[k].ti, et[k + 1u].ti});
+        ++k;
+      }
+    }
+  }
+
+  for (int it = 0; it < max_iters; ++it) {
+    std::vector<V> fn(tris.size(), V{0.0f, 1.0f, 0.0f});
+    std::vector<V> vn(nv, V{0.0f, 0.0f, 0.0f});
+    for (size_t ti = 0u; ti < tris.size(); ++ti) {
+      const auto& tr = tris[ti];
+      const V cr = h_cross(h_sub(pts[tr[1]], pts[tr[0]]), h_sub(pts[tr[2]], pts[tr[0]]));
+      vn[tr[0]] = h_add(vn[tr[0]], cr);
+      vn[tr[1]] = h_add(vn[tr[1]], cr);
+      vn[tr[2]] = h_add(vn[tr[2]], cr);
+      fn[ti] = h_norm(cr);
+    }
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] == pid) vn[i] = h_norm(vn[i]);
+    }
+
+    std::vector<float> relax(nv, 0.0f);
+    std::vector<uint8_t> is_inv_v(nv, 0u);
+    bool any_bad = false;
+    for (size_t ti = 0u; ti < tris.size(); ++ti) {
+      const auto& tr = tris[ti];
+      const V nav = h_add(h_add(vn[tr[0]], vn[tr[1]]), vn[tr[2]]);
+      const float nl = h_len(nav);
+      if (nl > 1e-6f && h_dot(fn[ti], nav) < 0.08f * nl) {
+        any_bad = true;
+        for (uint32_t vi : tr) {
+          is_inv_v[vi] = 1u;
+          relax[vi] = std::max(relax[vi], 0.50f);
+          for (uint32_t nb : adj[vi]) {
+            is_inv_v[nb] = 1u;
+            relax[nb] = std::max(relax[nb], 0.28f);
+          }
+        }
+      }
+    }
+    const float cos_skin_thr = std::cos(86.0f * kHDeg2Rad);
+    const float cos_pinch_thr = std::cos(102.0f * kHDeg2Rad);
+    const float cos_nail_thr = std::cos(115.0f * kHDeg2Rad);
+    std::vector<V> hinge_sum(nv, V{0.0f, 0.0f, 0.0f});
+    std::vector<float> hinge_w(nv, 0.0f);
+    for (const auto& ed : int_edges) {
+      const bool touches_nail = (atlas.vertex_mat[ed.u] == k_nail_mat || atlas.vertex_mat[ed.v] == k_nail_mat);
+      const float thr = touches_nail ? cos_nail_thr : cos_skin_thr;
+      const float d = h_dot(fn[ed.t0], fn[ed.t1]);
+      if (d < thr) {
+        any_bad = true;
+        const float sev = h_clamp01((thr - d) / std::max(0.15f, thr + 1.0f));
+        const float a = 0.16f + 0.24f * sev;
+        relax[ed.u] = std::max(relax[ed.u], a);
+        relax[ed.v] = std::max(relax[ed.v], a);
+        for (uint32_t vi : tris[ed.t0]) relax[vi] = std::max(relax[vi], a * 0.45f);
+        for (uint32_t vi : tris[ed.t1]) relax[vi] = std::max(relax[vi], a * 0.45f);
+        // Sign-free hinge unfolding for sharp (> 102 deg) non-nail creases: pull edge endpoints toward
+        // the midpoint of the two opposite wing vertices so both convex ridges & concave valleys flatten!
+        if (!touches_nail && d < cos_pinch_thr) {
+          uint32_t v0 = ed.u, v1 = ed.v;
+          for (uint32_t vi : tris[ed.t0]) if (vi != ed.u && vi != ed.v) { v0 = vi; break; }
+          for (uint32_t vi : tris[ed.t1]) if (vi != ed.u && vi != ed.v) { v1 = vi; break; }
+          const V w_mid = h_mul(h_add(pts[v0], pts[v1]), 0.5f);
+          hinge_sum[ed.u] = h_add(hinge_sum[ed.u], w_mid); hinge_w[ed.u] += 1.0f;
+          hinge_sum[ed.v] = h_add(hinge_sum[ed.v], w_mid); hinge_w[ed.v] += 1.0f;
+        }
+      }
+    }
+    if (!any_bad) break;
+
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid || is_cuff_v[i] || adj[i].empty()) continue;
+      if (atlas.vertex_mat[i] == k_nail_mat && !is_inv_v[i]) continue;
+      if (hinge_w[i] > 0.5f && !is_nail_rim[i]) {
+        const V tgt = h_mul(hinge_sum[i], 1.0f / hinge_w[i]);
+        const V q = h_add(pts[i], h_mul(h_sub(tgt, pts[i]), 0.18f));
+        if (h_finite(q)) pts[i] = q;
+      } else if (relax[i] > 1e-4f) {
+        const float gain = (atlas.vertex_mat[i] == k_nail_mat)
+                               ? (relax[i] * 0.45f)
+                               : ((is_nail_rim[i] && !is_inv_v[i]) ? (relax[i] * 0.38f) : relax[i]);
+        V avg{0.0f, 0.0f, 0.0f};
+        for (uint32_t nb : adj[i]) avg = h_add(avg, pts[nb]);
+        avg = h_mul(avg, 1.0f / static_cast<float>(adj[i].size()));
+        const V q = h_add(pts[i], h_mul(h_sub(avg, pts[i]), gain));
+        if (h_finite(q)) pts[i] = q;
+      }
+    }
+  }
+}
+
+/// Computes continuous graph-diffused thumb thenar/1st-web weight (`w_th`) and 4-finger MCP/web
+/// weights (`w_dig[0..3]`) so digit flexion, adduction & opposition NEVER shear or invert web tris.
+template <typename V>
+inline void h_compute_hand_digit_blend_weights(
+    const ExtremityAtlas& atlas, const std::vector<V>& pts,
+    const std::vector<std::vector<uint32_t>>& adj,
+    const std::vector<uint8_t>& is_cuff_v, const std::vector<float>& cuff_dist,
+    uint8_t pid, float h_scale,
+    std::vector<float>& out_w_thumb, std::array<std::vector<float>, 4>& out_w_dig) {
+  const size_t nv = pts.size();
+  float z_lo = 1e9f, z_hi = -1e9f;
+  for (size_t i = 0u; i < nv; ++i) {
+    if (atlas.part_id[i] == pid && atlas.digit_id[i] == 0u) {
+      z_lo = std::min(z_lo, pts[i].z);
+      z_hi = std::max(z_hi, pts[i].z);
+    }
+  }
+  const float sz = std::max(0.03f, z_hi - z_lo);
+
+  // 1. Thumb + 1st-web / thenar eminence harmonic blend weight (`w_thumb`):
+  //    Pinned 1.0 on distal thumb (phal >= 2 not directly touching palm), 0.0 on wrist cuff, F2..F5, and ulnar palm.
+  std::vector<uint8_t> pin_th(nv, 0u);
+  std::vector<float> init_th(nv, 0.0f);
+  for (size_t i = 0u; i < nv; ++i) {
+    if (atlas.part_id[i] != pid) continue;
+    const uint8_t d = atlas.digit_id[i], ph = atlas.phal_id[i];
+    if (is_cuff_v[i] || cuff_dist[i] < 0.020f * h_scale || d >= 2u) {
+      pin_th[i] = 1u; init_th[i] = 0.0f;
+    } else if (d == 1u && ph >= 2u) {
+      bool adj_palm = false;
+      for (uint32_t nb : adj[i]) {
+        if (atlas.digit_id[nb] == 0u || atlas.digit_id[nb] >= 2u) { adj_palm = true; break; }
+      }
+      if (!adj_palm) { pin_th[i] = 2u; init_th[i] = 1.0f; }
+      else { init_th[i] = 0.65f; }
+    } else if (d == 1u) {
+      init_th[i] = 0.45f;
+    } else {
+      const float uz = h_clamp01((pts[i].z - z_lo) / sz);
+      if (uz < 0.56f) { pin_th[i] = 1u; init_th[i] = 0.0f; }
+      else { init_th[i] = 0.15f * h_smooth01(0.56f, 0.92f, uz); }
+    }
+  }
+  out_w_thumb = h_diffuse_part_field(atlas, pts, adj, pid, pin_th, std::move(init_th), 0.004f * h_scale, 28);
+
+  // 2. Per-digit MCP & interdigital commissure harmonic weights (`d = 2..5` -> index `0..3`):
+  //    Smoothly bridges `(d0 <-> d2..5)` and interdigital web edges `(2<->3, 3<->4, 4<->5)`!
+  for (uint8_t d = 2u; d <= 5u; ++d) {
+    const size_t di = static_cast<size_t>(d - 2u);
+    float y_hi_d = -1e9f, y_lo_d = 1e9f;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] == pid && atlas.digit_id[i] == d && atlas.phal_id[i] >= 1u) {
+        y_hi_d = std::max(y_hi_d, pts[i].y);
+        y_lo_d = std::min(y_lo_d, pts[i].y);
+      }
+    }
+    const float d_len = std::max(0.020f * h_scale, y_hi_d - y_lo_d);
+    std::vector<uint8_t> pin_d(nv, 0u);
+    std::vector<float> init_d(nv, 0.0f);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid) continue;
+      const uint8_t di_v = atlas.digit_id[i], ph_v = atlas.phal_id[i];
+      if (is_cuff_v[i] || cuff_dist[i] < 0.040f * h_scale || di_v == 1u) {
+        pin_d[i] = 1u; init_d[i] = 0.0f;
+      } else if (di_v == d && ph_v >= 1u) {
+        const float u = h_clamp01((y_hi_d - pts[i].y) / d_len);
+        bool adj_other = false;
+        for (uint32_t nb : adj[i]) {
+          if (atlas.digit_id[nb] != d) { adj_other = true; break; }
+        }
+        const float u_pin = (d == 5u) ? 0.36f : 0.26f;
+        if (ph_v >= 2u || (u > u_pin && !adj_other)) {
+          pin_d[i] = 2u; init_d[i] = 1.0f;
+        } else {
+          init_d[i] = h_smooth01(0.0f, u_pin, u);
+        }
+      } else if (di_v >= 2u && di_v != d) {
+        bool adj_this = false;
+        for (uint32_t nb : adj[i]) if (atlas.digit_id[nb] == d) { adj_this = true; break; }
+        if (!adj_this) { pin_d[i] = 1u; init_d[i] = 0.0f; }
+        else { init_d[i] = 0.15f; }
+      } else {
+        // Palm (`di_v == 0`): pin proximal palm to 0; leave distal MCP web collar free for smooth blending
+        if (pts[i].y > y_hi_d + 0.014f * h_scale) { pin_d[i] = 1u; init_d[i] = 0.0f; }
+        else { init_d[i] = 0.10f; }
+      }
+    }
+    out_w_dig[di] = h_diffuse_part_field(atlas, pts, adj, pid, pin_d, std::move(init_d), 0.003f * h_scale, 18);
+  }
+}
+
+/// Applies continuous longitudinal PIP & DIP flexion on digit `d` WITHOUT hard `phal_id` cutoff tears,
+/// completing the DIP blend ramp strictly proximal to the fingernail cuticle so nails stay 100% rigid.
+template <typename V>
+inline void h_apply_continuous_pip_dip_flex(
+    const ExtremityAtlas& atlas, std::vector<V>& pts, uint8_t pid, uint8_t d,
+    const V& curl_axis, float pip_rad, float dip_rad, float h_scale, uint8_t k_nail_mat) {
+  const size_t nv = pts.size();
+  V p1_cur{}, p2_cur{}, p3_cur{};
+  if (std::fabs(pip_rad) > 1e-4f &&
+      h_phal_centroid(atlas, pts, pid, d, 1u, p1_cur) > 0u &&
+      h_phal_centroid(atlas, pts, pid, d, 2u, p2_cur) > 0u) {
+    const V ax_pip = h_norm(h_sub(p2_cur, p1_cur));
+    float s1_max = -1e9f, s2_min = 1e9f;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid || atlas.digit_id[i] != d) continue;
+      const float s = h_dot(h_sub(pts[i], p1_cur), ax_pip);
+      if (atlas.phal_id[i] == 1u) s1_max = std::max(s1_max, s);
+      else if (atlas.phal_id[i] == 2u) s2_min = std::min(s2_min, s);
+    }
+    // Place PIP hinge midway inside the natural phal1/phal2 overlap crease (continuous across ALL digit verts!).
+    const float s_hinge = 0.5f * (s1_max + s2_min);
+    const V pip_piv = h_add(p1_cur, h_mul(ax_pip, s_hinge));
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid || atlas.digit_id[i] != d || atlas.phal_id[i] == 0u) continue;
+      const float s = h_dot(h_sub(pts[i], pip_piv), ax_pip);
+      const float w_pip = (atlas.phal_id[i] >= 3u)
+                              ? 1.0f
+                              : h_smooth01(-0.0065f * h_scale, 0.0085f * h_scale, s);
+      if (w_pip > 1e-4f) pts[i] = h_rot(pts[i], pip_piv, curl_axis, pip_rad * w_pip);
+    }
+  }
+  if (std::fabs(dip_rad) > 1e-4f &&
+      h_phal_centroid(atlas, pts, pid, d, 2u, p2_cur) > 0u &&
+      h_phal_centroid(atlas, pts, pid, d, 3u, p3_cur) > 0u) {
+    const V ax_dip = h_norm(h_sub(p3_cur, p2_cur));
+    float s2_max = -1e9f, s3_min = 1e9f, s_nail_min = 1e9f;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid || atlas.digit_id[i] != d) continue;
+      const float s = h_dot(h_sub(pts[i], p2_cur), ax_dip);
+      if (atlas.phal_id[i] == 2u) s2_max = std::max(s2_max, s);
+      else if (atlas.phal_id[i] == 3u) {
+        s3_min = std::min(s3_min, s);
+        if (atlas.vertex_mat[i] == k_nail_mat) s_nail_min = std::min(s_nail_min, s);
+      }
+    }
+    const float s_hinge = 0.5f * (s2_max + s3_min);
+    const V dip_piv = h_add(p2_cur, h_mul(ax_dip, s_hinge));
+    // Complete DIP smooth ramp STRICTLY proximal to the fingernail cuticle so cuticle + nail rotate rigidly together!
+    const float ramp_hi = (s_nail_min < 1e8f)
+                              ? std::clamp((s_nail_min - s_hinge) - 0.0018f * h_scale, 0.0032f * h_scale, 0.0075f * h_scale)
+                              : (0.0068f * h_scale);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid || atlas.digit_id[i] != d || atlas.phal_id[i] < 2u) continue;
+      const float s = h_dot(h_sub(pts[i], dip_piv), ax_dip);
+      const float w_dip = h_smooth01(-0.0052f * h_scale, ramp_hi, s);
+      if (w_dip > 1e-4f) pts[i] = h_rot(pts[i], dip_piv, curl_axis, dip_rad * w_dip);
+    }
+  }
+}
+
+/// Continuous thumb IP flexion (completes strictly proximal to thumbnail cuticle -> zero nail shear!).
+template <typename V>
+inline void h_apply_thumb_ip_flex(
+    const ExtremityAtlas& atlas, std::vector<V>& pts, uint8_t pid,
+    const V& curl_axis, float ip_rad, float h_scale, uint8_t k_nail_mat) {
+  V ip_piv{}, p3_post{};
+  if (std::fabs(ip_rad) <= 1e-4f || h_phal_centroid(atlas, pts, pid, 1u, 2u, ip_piv) == 0u ||
+      h_phal_centroid(atlas, pts, pid, 1u, 3u, p3_post) == 0u) return;
+  const size_t nv = pts.size();
+  const V ip_dir = h_norm(h_sub(p3_post, ip_piv));
+  float s2_max = -1e9f, s3_min = 1e9f, s_nl_min = 1e9f;
+  for (size_t i = 0u; i < nv; ++i) {
+    if (atlas.part_id[i] != pid || atlas.digit_id[i] != 1u) continue;
+    const float s = h_dot(h_sub(pts[i], ip_piv), ip_dir);
+    if (atlas.phal_id[i] == 2u) s2_max = std::max(s2_max, s);
+    else if (atlas.phal_id[i] == 3u) {
+      s3_min = std::min(s3_min, s);
+      if (atlas.vertex_mat[i] == k_nail_mat) s_nl_min = std::min(s_nl_min, s);
+    }
+  }
+  const float s_h = 0.5f * (s2_max + s3_min);
+  const V ip_hinge = h_add(ip_piv, h_mul(ip_dir, s_h));
+  const float r_hi = (s_nl_min < 1e8f)
+                         ? std::clamp((s_nl_min - s_h) - 0.0018f * h_scale, 0.0035f * h_scale, 0.0085f * h_scale)
+                         : (0.0080f * h_scale);
+  for (size_t i = 0u; i < nv; ++i) {
+    if (atlas.part_id[i] != pid || atlas.digit_id[i] != 1u || atlas.phal_id[i] < 2u) continue;
+    const float w = h_smooth01(-0.0055f * h_scale, r_hi, h_dot(h_sub(pts[i], ip_hinge), ip_dir));
+    if (w > 1e-4f) pts[i] = h_rot(pts[i], ip_hinge, curl_axis, ip_rad * w);
+  }
+}
+
+/// Stage H2: Graph-diffused resting finger cascade, smooth interdigital web adduction, fold-free
+/// thumb thenar opposition, continuous PIP/DIP flexion, flush fingernails & gentle wrist drape.
 template <typename V>
 inline void pose_hannah_hands_and_seat_nails(
     const ExtremityAtlas& atlas, std::vector<V>& pts, const std::vector<uint8_t>& is_cuff_v,
@@ -315,8 +674,13 @@ inline void pose_hannah_hands_and_seat_nails(
     const float sx = (pid == 0u) ? 1.0f : -1.0f;
     const V curl_axis = h_norm(V{0.0f, 0.0f, -sx});
     const V adduct_axis{1.0f, 0.0f, 0.0f};
+    const auto adj = h_build_part_adj(atlas, nv, pid);
 
-    // 1. Sleek feminine MCP knuckle-row breadth compression (smoothly feathered from palm!)
+    std::vector<float> w_thumb;
+    std::array<std::vector<float>, 4> w_dig;
+    h_compute_hand_digit_blend_weights(atlas, pts, adj, is_cuff_v, cuff_dist, pid, h_scale, w_thumb, w_dig);
+
+    // 1. Sleek feminine MCP knuckle-row breadth compression (smoothly feathered across palm & webs!)
     float pz0 = 1e9f, pz1 = -1e9f, py_lo = 1e9f, py_hi = -1e9f;
     for (size_t i = 0u; i < nv; ++i) {
       if (atlas.part_id[i] == pid && atlas.digit_id[i] == 0u) {
@@ -327,128 +691,88 @@ inline void pose_hannah_hands_and_seat_nails(
     const float pm_cz = 0.5f * (pz0 + pz1), pm_sy = std::max(0.03f, py_hi - py_lo);
     if (youth_w > 0.01f) {
       for (size_t i = 0u; i < nv; ++i) {
-        if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
-        if (atlas.digit_id[i] >= 2u && atlas.phal_id[i] >= 1u) {
-          pts[i].z = pm_cz + (pts[i].z - pm_cz) * (1.0f - 0.130f * youth_w);
-        } else if (atlas.digit_id[i] == 0u) {
-          const float w_mcp = h_smooth01(0.55f, 0.96f, h_clamp01((py_hi - pts[i].y) / pm_sy)) *
-                              h_smooth01(0.020f * h_scale, 0.048f * h_scale, cuff_dist[i]);
-          if (w_mcp > 1e-4f) pts[i].z = pm_cz + (pts[i].z - pm_cz) * (1.0f - 0.058f * w_mcp * youth_w);
-        }
+        if (atlas.part_id[i] != pid || is_cuff_v[i] || atlas.digit_id[i] == 1u) continue;
+        const float w_fsum = h_clamp01(w_dig[0][i] + w_dig[1][i] + w_dig[2][i] + w_dig[3][i]);
+        const float w_palm = h_smooth01(0.45f, 0.96f, h_clamp01((py_hi - pts[i].y) / pm_sy)) *
+                             h_smooth01(0.020f * h_scale, 0.048f * h_scale, cuff_dist[i]);
+        const float slim_z = (0.068f * w_palm + 0.056f * w_fsum) * youth_w;
+        if (slim_z > 1e-4f) pts[i].z = pm_cz + (pts[i].z - pm_cz) * (1.0f - slim_z);
       }
     }
 
-    // 2. Natural relaxed hanging thumb (hangs gracefully alongside anterior palm edge, zero web kink!)
+    // 2. Fold-free natural hanging thumb with continuous graph-diffused thenar eminence transition!
     V t_piv{}, c3_pt{};
     float y1_max = -1e9f;
     if (h_phal_centroid(atlas, pts, pid, 1u, 1u, t_piv, &y1_max) > 0u &&
         h_phal_centroid(atlas, pts, pid, 1u, 3u, c3_pt) > 0u) {
       t_piv.y = 0.45f * t_piv.y + 0.55f * y1_max;
       const V th_dir = h_norm(h_sub(c3_pt, t_piv));
-      const float th_add = 29.5f * kHDeg2Rad, th_align = -15.5f * kHDeg2Rad, th_roll = sx * (-11.0f * kHDeg2Rad);
+      const float th_add = 26.5f * kHDeg2Rad, th_align = -13.0f * kHDeg2Rad, th_roll = sx * (-9.5f * kHDeg2Rad);
       for (size_t i = 0u; i < nv; ++i) {
         if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
-        if (atlas.digit_id[i] == 1u && atlas.phal_id[i] >= 1u) {
-          const float w = h_smooth01(0.007f * h_scale, 0.036f * h_scale, std::max(0.0f, h_dot(h_sub(pts[i], t_piv), th_dir)));
-          pts[i] = h_rot(pts[i], t_piv, adduct_axis, th_add * w);
-          pts[i] = h_rot(pts[i], t_piv, curl_axis, th_align * w);
-          pts[i] = h_rot(pts[i], t_piv, th_dir, th_roll * w);
-        } else if (atlas.digit_id[i] == 0u) {
-          const float d_web = h_len(h_sub(pts[i], t_piv));
-          const float w_c = h_smooth01(0.020f * h_scale, 0.046f * h_scale, cuff_dist[i]);
-          if (d_web < 0.032f * h_scale && w_c > 1e-4f) {
-            const float ww = 0.34f * (1.0f - h_smooth01(0.005f * h_scale, 0.032f * h_scale, d_web)) * w_c;
-            pts[i] = h_rot(pts[i], t_piv, adduct_axis, th_add * ww);
-            pts[i] = h_rot(pts[i], t_piv, curl_axis, th_align * ww);
-          }
-        }
+        const float wt = w_thumb[i];
+        if (wt <= 1e-4f) continue;
+        pts[i] = h_rot(pts[i], t_piv, adduct_axis, th_add * wt);
+        pts[i] = h_rot(pts[i], t_piv, curl_axis, th_align * wt);
+        pts[i] = h_rot(pts[i], t_piv, th_dir, th_roll * wt);
       }
-      V ip_piv{}, p3_post{};
-      if (h_phal_centroid(atlas, pts, pid, 1u, 2u, ip_piv) > 0u &&
-          h_phal_centroid(atlas, pts, pid, 1u, 3u, p3_post) > 0u) {
-        const V ip_dir = h_norm(h_sub(p3_post, ip_piv));
-        const V ip_hinge = h_add(ip_piv, h_mul(ip_dir, 0.008f * h_scale));
-        const float th_ip = 7.5f * kHDeg2Rad * curl;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas.part_id[i] != pid || atlas.digit_id[i] != 1u || atlas.phal_id[i] < 2u) continue;
-          const float s = std::max(0.0f, h_dot(h_sub(pts[i], ip_hinge), ip_dir));
-          const float w = (atlas.vertex_mat[i] == k_nail_mat) ? 1.0f : h_smooth01(0.0f, 0.011f * h_scale, s);
-          pts[i] = h_rot(pts[i], ip_hinge, curl_axis, th_ip * w);
-        }
-      }
+      h_apply_thumb_ip_flex(atlas, pts, pid, curl_axis, 7.5f * kHDeg2Rad * curl, h_scale, k_nail_mat);
     }
 
-    // 3. Cohesive, Close-Adducted 4-Finger Resting Cascade (Index -> Pinky) using LOCAL PHALANX AXES
-    constexpr float kHannahAdductDeg[4] = {23.2f, 4.2f, -11.4f, -31.8f};
-    constexpr float kHannahNestleZ[4]   = {-0.0028f, -0.0004f, +0.0005f, +0.0044f};
-    constexpr float kMcpDeg[4] = {12.2f, 14.0f, 14.8f, 11.2f};
-    constexpr float kPipDeg[4] = {22.2f, 24.4f, 25.2f, 19.8f};
-    constexpr float kDipDeg[4] = {11.8f, 13.0f, 13.4f, 10.6f};
+    // 3. Cohesive, Close-Adducted 4-Finger Resting Cascade (Index -> Pinky) with smooth web blending
+    //    and Landsmeer-coupled PIP/DIP flexion (`dip ~= 0.67 * pip` under ergonomic resting tone!).
+    constexpr float kHannahAdductDeg[4] = {19.5f, 3.6f, -9.8f, -22.5f};
+    constexpr float kHannahNestleZ[4]   = {-0.0022f, -0.0003f, +0.0005f, +0.0028f};
+    constexpr float kMcpDeg[4] = {12.0f, 13.8f, 14.8f, 12.2f};
+    constexpr float kPipDeg[4] = {21.5f, 24.0f, 25.5f, 21.0f};
+    constexpr float kDipDeg[4] = {14.2f, 16.0f, 17.0f, 14.0f};
 
+    std::array<V, 4> mcp_pivs{};
+    std::array<bool, 4> mcp_ok{false, false, false, false};
     for (uint8_t d = 2u; d <= 5u; ++d) {
       const size_t di = static_cast<size_t>(d - 2u);
-      V mcp_piv{}, p2_c{};
       float p1_ymax = -1e9f;
-      if (h_phal_centroid(atlas, pts, pid, d, 1u, mcp_piv, &p1_ymax) == 0u ||
-          h_phal_centroid(atlas, pts, pid, d, 2u, p2_c) == 0u) continue;
-      mcp_piv.y = p1_ymax - 0.0040f * h_scale;
-      const V dir1 = h_norm(h_sub(p2_c, mcp_piv));
-      const float add_rad = kHannahAdductDeg[di] * kHDeg2Rad, mcp_rad = (kMcpDeg[di] * kHDeg2Rad) * curl;
-      for (size_t i = 0u; i < nv; ++i) {
-        if (atlas.part_id[i] != pid || atlas.digit_id[i] != d || atlas.phal_id[i] == 0u) continue;
-        const float s1 = std::max(0.0f, h_dot(h_sub(pts[i], mcp_piv), dir1));
-        const float w_mcp = h_smooth01(0.001f * h_scale, 0.016f * h_scale, s1);
-        pts[i] = h_rot(pts[i], mcp_piv, adduct_axis, add_rad * w_mcp);
-        pts[i] = h_rot(pts[i], mcp_piv, curl_axis, mcp_rad * w_mcp);
-        if (std::fabs(kHannahNestleZ[di]) > 1e-6f) {
-          pts[i].z += kHannahNestleZ[di] * h_smooth01(0.004f * h_scale, 0.036f * h_scale, s1) * h_scale;
-        }
-      }
-
-      // PIP & DIP joint flexion along live local phalanx axes (DIP strictly rigid on nail plate!)
-      V p1_cur{}, p2_cur{}, p3_cur{};
-      if (h_phal_centroid(atlas, pts, pid, d, 1u, p1_cur) > 0u && h_phal_centroid(atlas, pts, pid, d, 2u, p2_cur) > 0u) {
-        const V ax_pip = h_norm(h_sub(p2_cur, p1_cur));
-        float s_min2 = 1e9f;
-        for (size_t i = 0u; i < nv; ++i)
-          if (atlas.part_id[i] == pid && atlas.digit_id[i] == d && atlas.phal_id[i] == 2u)
-            s_min2 = std::min(s_min2, h_dot(h_sub(pts[i], p1_cur), ax_pip));
-        const V pip_piv = h_add(p1_cur, h_mul(ax_pip, s_min2 + 0.0020f * h_scale));
-        const float pip_rad = (kPipDeg[di] * kHDeg2Rad) * curl;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas.part_id[i] != pid || atlas.digit_id[i] != d || atlas.phal_id[i] < 2u) continue;
-          const float w_pip = (atlas.phal_id[i] >= 3u) ? 1.0f : h_smooth01(-0.002f * h_scale, 0.012f * h_scale, h_dot(h_sub(pts[i], pip_piv), ax_pip));
-          pts[i] = h_rot(pts[i], pip_piv, curl_axis, pip_rad * w_pip);
-        }
-      }
-      if (h_phal_centroid(atlas, pts, pid, d, 2u, p2_cur) > 0u && h_phal_centroid(atlas, pts, pid, d, 3u, p3_cur) > 0u) {
-        const V ax_dip = h_norm(h_sub(p3_cur, p2_cur));
-        float s_min3 = 1e9f, s_nail_min = 1e9f;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas.part_id[i] == pid && atlas.digit_id[i] == d && atlas.phal_id[i] == 3u) {
-            const float s = h_dot(h_sub(pts[i], p2_cur), ax_dip);
-            s_min3 = std::min(s_min3, s);
-            if (atlas.vertex_mat[i] == k_nail_mat) s_nail_min = std::min(s_nail_min, s);
-          }
-        }
-        const V dip_piv = h_add(p2_cur, h_mul(ax_dip, s_min3 + 0.0015f * h_scale));
-        const float ramp_end = std::clamp(s_nail_min - s_min3 - 0.0015f * h_scale, 0.004f * h_scale, 0.0085f * h_scale);
-        const float dip_rad = (kDipDeg[di] * kHDeg2Rad) * curl;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (atlas.part_id[i] != pid || atlas.digit_id[i] != d || atlas.phal_id[i] < 3u) continue;
-          const float w_dip = (atlas.vertex_mat[i] == k_nail_mat) ? 1.0f : h_smooth01(-0.001f * h_scale, ramp_end, h_dot(h_sub(pts[i], dip_piv), ax_dip));
-          pts[i] = h_rot(pts[i], dip_piv, curl_axis, dip_rad * w_dip);
-        }
+      if (h_phal_centroid(atlas, pts, pid, d, 1u, mcp_pivs[di], &p1_ymax) > 0u) {
+        mcp_pivs[di].y = p1_ymax - 0.0045f * h_scale;
+        mcp_ok[di] = true;
       }
     }
+    // Apply smooth web-blended MCP adduction, nestle & flexion simultaneously across palm/commissure vertices!
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
+      V p_orig = pts[i], p_acc{0.0f, 0.0f, 0.0f};
+      float w_tot = 0.0f;
+      for (size_t di = 0u; di < 4u; ++di) {
+        const float wd = w_dig[di][i];
+        if (!mcp_ok[di] || wd <= 1e-4f) continue;
+        V q = h_rot(p_orig, mcp_pivs[di], adduct_axis, (kHannahAdductDeg[di] * kHDeg2Rad) * wd);
+        q = h_rot(q, mcp_pivs[di], curl_axis, (kMcpDeg[di] * kHDeg2Rad * curl) * wd);
+        q.z += kHannahNestleZ[di] * wd * h_scale;
+        p_acc = h_add(p_acc, h_mul(q, wd));
+        w_tot += wd;
+      }
+      if (w_tot > 1e-4f) {
+        const float mix = h_clamp01(w_tot);
+        const V q_bl = h_mul(p_acc, 1.0f / w_tot);
+        pts[i] = h_add(h_mul(p_orig, 1.0f - mix), h_mul(q_bl, mix));
+      }
+    }
+    // Continuous longitudinal PIP & DIP flexion along live local phalanx axes (zero phal_id overlap tears!)
+    for (uint8_t d = 2u; d <= 5u; ++d) {
+      const size_t di = static_cast<size_t>(d - 2u);
+      h_apply_continuous_pip_dip_flex(
+          atlas, pts, pid, d, curl_axis,
+          (kPipDeg[di] * kHDeg2Rad) * curl, (kDipDeg[di] * kHDeg2Rad) * curl, h_scale, k_nail_mat);
+    }
 
-    // 4. Volume-preserving Taubin micro-fairing on flexed finger skin & 1st-web collar
+    // 4. Volume-preserving Taubin micro-fairing + guaranteed fold-free crease unfolding (`inv == 0`)!
     h_taubin_fair_part(atlas, pts, pid, 2, 0.26f, -0.24f, 0.0f, [&](size_t i) -> float {
       if (is_cuff_v[i] || atlas.vertex_mat[i] == k_nail_mat || is_nail_rim[i]) return 0.0f;
       if (atlas.digit_id[i] >= 1u && atlas.phal_id[i] >= 1u) return youth_w;
-      if (atlas.digit_id[i] == 0u && cuff_dist[i] > 0.042f * h_scale) return 0.45f * youth_w;
+      if (atlas.digit_id[i] == 0u && cuff_dist[i] > 0.036f * h_scale) return 0.50f * youth_w;
       return 0.0f;
     });
+    h_unfold_hand_creases(atlas, pts, adj, is_cuff_v, is_nail_rim, pid, k_nail_mat, 14);
 
     // 5. Seat all 5 fingernails cleanly into live posed distal phalanx cuticles
     const auto n_post = h_compute_normals(pts, atlas.indices);
@@ -456,7 +780,8 @@ inline void pose_hannah_hands_and_seat_nails(
       seat_hannah_nail_plate(atlas, pts, n_post, is_nail_rim, pid, d, h_scale, youth_w, k_nail_mat);
     }
 
-    // 6. Cuff-locked natural resting wrist pitch (-8.0 deg) & soft pronation (+19.5 deg): 0.000 mm on cuff!
+    // 6. Cuff-locked progressive resting wrist drape (-5.8 deg pitch, +10.5 deg pronation distributed smoothly
+    //    over 12..62 mm so posed wrist flexions & IK grips NEVER inherit mid-palm shear or skewed axes!).
     V wr_sum{0.0f, 0.0f, 0.0f}; size_t wr_cnt = 0u; float y_hi_p = -1e9f, y_lo_p = 1e9f;
     for (size_t i = 0u; i < nv; ++i) {
       if (atlas.part_id[i] != pid) continue;
@@ -465,16 +790,19 @@ inline void pose_hannah_hands_and_seat_nails(
     }
     if (wr_cnt > 0u) {
       const V wr_ctr = h_mul(wr_sum, 1.0f / static_cast<float>(wr_cnt));
-      const float sy_p = std::max(0.03f, y_hi_p - y_lo_p), pitch_rad = -8.0f * kHDeg2Rad, pron_rad = (-sx) * (19.5f * kHDeg2Rad);
+      const float sy_p = std::max(0.03f, y_hi_p - y_lo_p);
+      const float pitch_rad = -5.8f * kHDeg2Rad, pron_rad = (-sx) * (10.5f * kHDeg2Rad);
       for (size_t i = 0u; i < nv; ++i) {
-        if (atlas.part_id[i] != pid) continue;
-        const float w_pr = h_smooth01(0.018f * h_scale, 0.050f * h_scale, cuff_dist[i]) * h_smooth01(0.28f, 0.72f, h_clamp01((y_hi_p - pts[i].y) / sy_p));
+        if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
+        const float w_pr = h_smooth01(0.012f * h_scale, 0.062f * h_scale, cuff_dist[i]) *
+                           h_smooth01(0.18f, 0.78f, h_clamp01((y_hi_p - pts[i].y) / sy_p));
         if (w_pr > 1e-4f) {
           pts[i] = h_rot(pts[i], wr_ctr, V{1.0f, 0.0f, 0.0f}, pitch_rad * w_pr);
           pts[i] = h_rot(pts[i], wr_ctr, V{0.0f, 1.0f, 0.0f}, pron_rad * w_pr);
         }
       }
     }
+    h_unfold_hand_creases(atlas, pts, adj, is_cuff_v, is_nail_rim, pid, k_nail_mat, 12);
   }
 }
 
@@ -857,6 +1185,261 @@ inline void sculpt_hannah_feet_and_toenails(
       if (atlas.digit_id[i] == 0u || atlas.phal_id[i] == 0u || is_cuff_v[i] || atlas.vertex_mat[i] == k_nail_mat) return 0.0f;
       return (is_nail_rim[i] ? 0.35f : 0.90f) * youth_w;
     });
+  }
+}
+
+/// General adult smooth resting hand articulation (graph-diffused thumb thenar eminence,
+/// multi-digit interdigital web weights, continuous PIP/DIP flexion, and fold-free guard).
+template <typename V>
+inline void pose_generic_adult_hands_smooth(
+    const ExtremityAtlas& atlas, std::vector<V>& pts, const std::vector<uint8_t>& is_cuff_v,
+    const std::vector<uint8_t>& is_nail_rim, const std::vector<float>& cuff_dist,
+    float h_scale, float fem_youth, float ger_e, float curl,
+    bool preserve_morph_topology, bool is_hannah_3d, uint8_t k_nail_mat) {
+  const size_t nv = pts.size();
+  const float adduct_scale = preserve_morph_topology ? 0.55f : 1.0f;
+
+  for (uint8_t pid = 0u; pid <= 1u; ++pid) {
+    const float sx = (pid == 0u) ? 1.0f : -1.0f;
+    const V curl_axis = h_norm(V{0.0f, 0.0f, -sx});
+    const V adduct_axis{1.0f, 0.0f, 0.0f};
+    const auto adj = h_build_part_adj(atlas, nv, pid);
+
+    std::vector<float> w_thumb;
+    std::array<std::vector<float>, 4> w_dig;
+    h_compute_hand_digit_blend_weights(atlas, pts, adj, is_cuff_v, cuff_dist, pid, h_scale, w_thumb, w_dig);
+
+    // 1. Sleek feminine MCP knuckle-row breadth (smoothly feathered across palm & webs)
+    if (!preserve_morph_topology && fem_youth > 0.01f) {
+      float pz0 = 1e9f, pz1 = -1e9f, py_lo = 1e9f, py_hi = -1e9f;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas.part_id[i] == pid && atlas.digit_id[i] == 0u) {
+          pz0 = std::min(pz0, pts[i].z); pz1 = std::max(pz1, pts[i].z);
+          py_lo = std::min(py_lo, pts[i].y); py_hi = std::max(py_hi, pts[i].y);
+        }
+      }
+      const float pm_cz = 0.5f * (pz0 + pz1), pm_sy = std::max(0.03f, py_hi - py_lo);
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas.part_id[i] != pid || is_cuff_v[i] || atlas.digit_id[i] == 1u) continue;
+        const float w_fsum = h_clamp01(w_dig[0][i] + w_dig[1][i] + w_dig[2][i] + w_dig[3][i]);
+        const float w_p = h_smooth01(0.45f, 0.96f, h_clamp01((py_hi - pts[i].y) / pm_sy)) *
+                          h_smooth01(0.020f * h_scale, 0.048f * h_scale, cuff_dist[i]);
+        const float sz_c = (0.048f * w_p + 0.056f * w_fsum) * fem_youth;
+        if (sz_c > 1e-4f) pts[i].z = pm_cz + (pts[i].z - pm_cz) * (1.0f - sz_c);
+      }
+    }
+
+    // 2. Smooth graph-diffused thumb adduction & natural soft opposition (zero 1st-web inversion!)
+    V t_piv{};
+    float t1_ymax = -1e9f;
+    if (h_phal_centroid(atlas, pts, pid, 1u, 1u, t_piv, &t1_ymax) > 0u) {
+      t_piv.y = 0.55f * t_piv.y + 0.45f * t1_ymax;
+      const float th_add = (is_hannah_3d ? 22.0f : 25.0f) * kHDeg2Rad * adduct_scale;
+      const float th_opp = (is_hannah_3d ? 4.0f : 10.0f) * kHDeg2Rad * std::max(curl, 0.45f);
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
+        const float wt = w_thumb[i];
+        if (wt <= 1e-4f) continue;
+        pts[i] = h_rot(pts[i], t_piv, adduct_axis, th_add * wt);
+        pts[i] = h_rot(pts[i], t_piv, curl_axis, th_opp * wt);
+      }
+      if (!preserve_morph_topology) {
+        h_apply_thumb_ip_flex(atlas, pts, pid, curl_axis, 7.5f * kHDeg2Rad * curl, h_scale, k_nail_mat);
+      }
+    }
+
+    // 3. Smooth multi-digit MCP adduction/flexion + continuous PIP/DIP flexion cascade (digits 2..5)
+    constexpr float kAdductDeg[4] = {18.0f, 2.2f, -11.5f, -21.5f};
+    std::array<V, 4> mcp_pivs{};
+    std::array<bool, 4> mcp_ok{false, false, false, false};
+    for (uint8_t d = 2u; d <= 5u; ++d) {
+      const size_t di = static_cast<size_t>(d - 2u);
+      float p1_ymax = -1e9f;
+      if (h_phal_centroid(atlas, pts, pid, d, 1u, mcp_pivs[di], &p1_ymax) > 0u) {
+        mcp_pivs[di].y = p1_ymax - 0.0045f * h_scale;
+        mcp_ok[di] = true;
+      }
+    }
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
+      V p_orig = pts[i], p_acc{0.0f, 0.0f, 0.0f};
+      float w_tot = 0.0f;
+      for (size_t di = 0u; di < 4u; ++di) {
+        const float wd = w_dig[di][i];
+        if (!mcp_ok[di] || wd <= 1e-4f) continue;
+        const float dig_g = 0.78f + 0.13f * static_cast<float>(di);
+        const float mcp_r = curl * dig_g * (is_hannah_3d ? 15.5f : 12.0f) * kHDeg2Rad;
+        const float add_r = (kAdductDeg[di] * kHDeg2Rad) * adduct_scale;
+        V q = h_rot(p_orig, mcp_pivs[di], adduct_axis, add_r * wd);
+        q = h_rot(q, mcp_pivs[di], curl_axis, mcp_r * wd);
+        const uint8_t d = static_cast<uint8_t>(di + 2u);
+        const float clino_sgn = ((d + pid) % 2u == 0u) ? 1.0f : -0.75f;
+        const float clino_r = preserve_morph_topology ? 0.0f : (3.0f * kHDeg2Rad * ger_e * clino_sgn);
+        if (atlas.phal_id[i] >= 2u && std::fabs(clino_r) > 1e-4f) {
+          const float cw = (atlas.phal_id[i] == 3u) ? 1.0f : 0.35f;
+          q = h_rot(q, mcp_pivs[di], adduct_axis, clino_r * cw * wd);
+        }
+        p_acc = h_add(p_acc, h_mul(q, wd));
+        w_tot += wd;
+      }
+      if (w_tot > 1e-4f) {
+        const float mix = h_clamp01(w_tot);
+        const V q_bl = h_mul(p_acc, 1.0f / w_tot);
+        pts[i] = h_add(h_mul(p_orig, 1.0f - mix), h_mul(q_bl, mix));
+      }
+    }
+    for (uint8_t d = 2u; d <= 5u; ++d) {
+      const float dig_g = 0.78f + 0.13f * static_cast<float>(d - 2u);
+      const float pip_r = curl * dig_g * (is_hannah_3d ? 28.0f : 19.5f) * kHDeg2Rad;
+      const float dip_r = pip_r * 0.67f;  // Landsmeer FDP resting coupling
+      h_apply_continuous_pip_dip_flex(atlas, pts, pid, d, curl_axis, pip_r, dip_r, h_scale, k_nail_mat);
+    }
+
+    // 4. Cuff-locked progressive resting drape on morph-mode Hannah + universal fold-free crease guard!
+    if (!preserve_morph_topology && is_hannah_3d) {
+      V wr_sum{0.0f, 0.0f, 0.0f}; size_t wr_cnt = 0u; float y_hi_p = -1e9f, y_lo_p = 1e9f;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas.part_id[i] != pid) continue;
+        if (is_cuff_v[i]) { wr_sum = h_add(wr_sum, pts[i]); ++wr_cnt; }
+        if (atlas.digit_id[i] == 0u) { y_hi_p = std::max(y_hi_p, pts[i].y); y_lo_p = std::min(y_lo_p, pts[i].y); }
+      }
+      if (wr_cnt > 0u) {
+        const V wr_ctr = h_mul(wr_sum, 1.0f / static_cast<float>(wr_cnt));
+        const float sy_p = std::max(0.03f, y_hi_p - y_lo_p);
+        const float pitch_r = -6.0f * kHDeg2Rad, pron_r = (-sx) * (10.5f * kHDeg2Rad);
+        for (size_t i = 0u; i < nv; ++i) {
+          if (atlas.part_id[i] != pid || is_cuff_v[i]) continue;
+          const float w_pr = h_smooth01(0.012f * h_scale, 0.060f * h_scale, cuff_dist[i]) *
+                             h_smooth01(0.18f, 0.78f, h_clamp01((y_hi_p - pts[i].y) / sy_p));
+          if (w_pr > 1e-4f) {
+            pts[i] = h_rot(pts[i], wr_ctr, V{1.0f, 0.0f, 0.0f}, pitch_r * w_pr);
+            pts[i] = h_rot(pts[i], wr_ctr, V{0.0f, 1.0f, 0.0f}, pron_r * w_pr);
+          }
+        }
+      }
+    }
+    h_unfold_hand_creases(atlas, pts, adj, is_cuff_v, is_nail_rim, pid, k_nail_mat, 14);
+  }
+}
+
+/// Computes C2 harmonic wrist-to-forearm skinning weights across BOTH the distal 60% of the forearm
+/// (`live_limbs` + synchronized `live_sat_limbs`) AND `Skin_Hands` (`pid <= 1`), guaranteeing exact
+/// 0.000 weight mismatch across the welded wrist cuff seam and zero candy-wrapper pinching!
+template <typename V, typename MeshT>
+inline void refine_wrist_forearm_skinning_weights(
+    const ExtremityAtlas& atlas, const std::vector<V>& pts,
+    const std::vector<uint8_t>& is_cuff_v, const std::vector<float>& cuff_dist,
+    float h_scale, MeshT* live_limbs, MeshT* live_sat_limbs,
+    std::vector<uint8_t>& cuff_jid_a, std::vector<uint8_t>& cuff_jid_b,
+    std::vector<float>& cuff_jw_a, std::vector<uint8_t>& has_cuff_j) {
+  const size_t nv = pts.size();
+  const bool limb_ok = (live_limbs != nullptr &&
+                        live_limbs->positions.size() >= 96u &&
+                        live_limbs->vertex_joint_id.size() == live_limbs->positions.size() / 3u &&
+                        live_limbs->vertex_joint_id_b.size() == live_limbs->positions.size() / 3u &&
+                        live_limbs->vertex_joint_w_a.size() == live_limbs->positions.size() / 3u);
+  const bool sat_ok = (limb_ok && live_sat_limbs != nullptr &&
+                       live_sat_limbs->positions.size() == live_limbs->positions.size() &&
+                       live_sat_limbs->vertex_joint_id.size() == live_limbs->vertex_joint_id.size() &&
+                       live_sat_limbs->vertex_joint_id_b.size() == live_limbs->vertex_joint_id_b.size() &&
+                       live_sat_limbs->vertex_joint_w_a.size() == live_limbs->vertex_joint_w_a.size());
+
+  for (uint8_t pid = 0u; pid <= 1u; ++pid) {
+    const uint8_t j_fore = (pid == 0u) ? 10u : 11u;
+    const uint8_t j_hand = (pid == 0u) ? 12u : 13u;
+    const float sx = (pid == 0u) ? 1.0f : -1.0f;
+
+    V cuff_ctr{0.0f, 0.0f, 0.0f}, palm_ctr{0.0f, 0.0f, 0.0f};
+    size_t cc = 0u, pc = 0u;
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid) continue;
+      if (is_cuff_v[i]) { cuff_ctr = h_add(cuff_ctr, pts[i]); ++cc; }
+      else if (atlas.digit_id[i] == 0u) { palm_ctr = h_add(palm_ctr, pts[i]); ++pc; }
+    }
+    if (cc == 0u) continue;
+    cuff_ctr = h_mul(cuff_ctr, 1.0f / static_cast<float>(cc));
+    V up_ax = (pc > 0u) ? h_norm(h_sub(cuff_ctr, h_mul(palm_ctr, 1.0f / static_cast<float>(pc)))) : V{0.0f, 1.0f, 0.0f};
+
+    // Seam hand-weight at the wrist cuff: 0.44 when seamlessly shared across forearm + palm, 0.34 standalone.
+    float w_cuff_hand = limb_ok ? 0.44f : 0.34f;
+
+    // 1. Progressive distal-60% forearm roll/wrist blend on `Skin_IntegumentLimbs` (+ synchronized SAT):
+    if (limb_ok) {
+      const size_t lnv = live_limbs->positions.size() / 3u;
+      V fore_prox_sum{0.0f, 0.0f, 0.0f};
+      size_t fore_prox_cnt = 0u;
+      float max_s_fore = 0.0f;
+      for (size_t j = 0u; j < lnv; ++j) {
+        const uint8_t ja = live_limbs->vertex_joint_id[j], jb = live_limbs->vertex_joint_id_b[j];
+        if (ja != j_fore && jb != j_fore && ja != j_hand && jb != j_hand) continue;
+        const V lp{live_limbs->positions[j * 3u], live_limbs->positions[j * 3u + 1u], live_limbs->positions[j * 3u + 2u]};
+        if (lp.x * sx < 0.04f * h_scale) continue;
+        const float d = h_len(h_sub(lp, cuff_ctr));
+        if (d > 0.055f * h_scale && d < 0.220f * h_scale) {
+          fore_prox_sum = h_add(fore_prox_sum, lp);
+          ++fore_prox_cnt;
+        }
+        const float sp = h_dot(h_sub(lp, cuff_ctr), up_ax);
+        if (sp > max_s_fore && d < 0.34f * h_scale) max_s_fore = sp;
+      }
+      if (fore_prox_cnt >= 10u) {
+        up_ax = h_norm(h_sub(h_mul(fore_prox_sum, 1.0f / static_cast<float>(fore_prox_cnt)), cuff_ctr));
+      }
+      const float fore_len = std::clamp(max_s_fore, 0.20f * h_scale, 0.30f * h_scale);
+      const float distal_60_span = 0.60f * fore_len;  // Progressive roll/wrist distribution along distal 60% of forearm!
+
+      for (size_t j = 0u; j < lnv; ++j) {
+        const uint8_t ja = live_limbs->vertex_joint_id[j], jb = live_limbs->vertex_joint_id_b[j];
+        const bool is_fore_hand = ((ja == j_fore || ja == j_hand) && (jb == j_fore || jb == j_hand));
+        if (!is_fore_hand) continue;
+        const V lp{live_limbs->positions[j * 3u], live_limbs->positions[j * 3u + 1u], live_limbs->positions[j * 3u + 2u]};
+        if (lp.x * sx < 0.04f * h_scale) continue;
+        const V rel = h_sub(lp, cuff_ctr);
+        const float s_prox = h_dot(rel, up_ax);
+        const float rad_d = h_len(h_sub(rel, h_mul(up_ax, s_prox)));
+        if (s_prox < -0.025f * h_scale || s_prox > distal_60_span || rad_d > 0.085f * h_scale) continue;
+        // C2 quintic progressive ramp: 0.00 at 60% forearm -> 0.06 at 30% -> 0.22 at 14% -> w_cuff_hand (0.44) at wrist!
+        const float u = 1.0f - h_clamp01(s_prox / std::max(0.05f, distal_60_span));
+        const float q5 = u * u * u * (10.0f - 15.0f * u + 6.0f * u * u);
+        const float w_h = w_cuff_hand * std::pow(q5, 1.35f);
+        live_limbs->vertex_joint_id[j] = j_fore;
+        live_limbs->vertex_joint_id_b[j] = j_hand;
+        live_limbs->vertex_joint_w_a[j] = 1.0f - w_h;
+        if (sat_ok) {
+          live_sat_limbs->vertex_joint_id[j] = j_fore;
+          live_sat_limbs->vertex_joint_id_b[j] = j_hand;
+          live_sat_limbs->vertex_joint_w_a[j] = 1.0f - w_h;
+        }
+      }
+    }
+
+    // 2. Geodesic harmonic wrist-to-palm blend field on `Skin_Hands` (`w_cuff_hand` at cuff -> `1.00` by 68 mm MCP edge):
+    const auto adj = h_build_part_adj(atlas, nv, pid);
+    const float carpal_span = 0.068f * h_scale;
+    std::vector<uint8_t> pin_w(nv, 0u);
+    std::vector<float> init_w(nv, 1.0f);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid) continue;
+      if (is_cuff_v[i]) {
+        pin_w[i] = 1u; init_w[i] = 0.0f;
+      } else if (atlas.digit_id[i] >= 2u || (atlas.digit_id[i] == 1u && atlas.phal_id[i] >= 2u) ||
+                 cuff_dist[i] >= carpal_span) {
+        pin_w[i] = 2u; init_w[i] = 1.0f;
+      } else {
+        init_w[i] = h_smooth01(0.0f, carpal_span, cuff_dist[i]);
+      }
+    }
+    const std::vector<float> u_carpal =
+        h_diffuse_part_field(atlas, pts, adj, pid, pin_w, std::move(init_w), 0.005f * h_scale, 64);
+
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas.part_id[i] != pid) continue;
+      const float wh = h_clamp01(w_cuff_hand + (1.0f - w_cuff_hand) * u_carpal[i]);
+      cuff_jid_a[i] = j_hand;
+      cuff_jid_b[i] = j_fore;
+      cuff_jw_a[i] = wh;
+      has_cuff_j[i] = 1u;
+    }
   }
 }
 

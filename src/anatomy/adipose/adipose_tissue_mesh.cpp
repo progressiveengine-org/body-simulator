@@ -18,6 +18,7 @@
 
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 namespace adipose_detail {
@@ -64,14 +65,19 @@ void TissueMeshAccum::append_sculpted_pad(
   const uint8_t mat_u8 = static_cast<uint8_t>(mat);
   const auto f_oct = encode_oct_fiber_i8(ev.x, ev.y, ev.z);
 
-  std::vector<V3> pts;
-  std::vector<uint8_t> aos;
-  pts.reserve(static_cast<size_t>(n_lat + 1) * static_cast<size_t>(n_lon));
-  aos.reserve(pts.capacity());
-  for (int i = 0; i <= n_lat; ++i) {
+  const size_t n_rows = static_cast<size_t>(n_lat + 1);
+  const size_t n_cols = static_cast<size_t>(n_lon);
+  const size_t nv = n_rows * n_cols;
+  std::vector<V3> pts(nv);
+  std::vector<uint8_t> aos(nv);
+
+  auto eval_row = [&](size_t row) {
+    const int i = static_cast<int>(row);
     const float th = kPi * static_cast<float>(i) / static_cast<float>(n_lat);
     const float st = std::sin(th);
     const float ct = std::cos(th);
+    const float wedge = 1.0f - wedge_taper * clamp01(ct * 0.5f + 0.5f);
+    const size_t r_off = row * n_cols;
     for (int j = 0; j < n_lon; ++j) {
       const float ph = 2.0f * kPi * static_cast<float>(j) / static_cast<float>(n_lon);
       const float cph = std::cos(ph);
@@ -79,7 +85,6 @@ void TissueMeshAccum::append_sculpted_pad(
       const float lob_wave = std::sin(3.0f * ph + 0.6f) * std::sin(2.0f * th) +
                              0.45f * std::cos(5.0f * ph - 1.1f) * st;
       const float lob = 1.0f + lobule_amp * lob_wave;
-      const float wedge = 1.0f - wedge_taper * clamp01(ct * 0.5f + 0.5f);
       float lu = st * cph * ru * wedge * lob;
       float lv = ct * rv * lob;
       float lw = st * sph * rw * wedge * lob;
@@ -89,13 +94,19 @@ void TissueMeshAccum::append_sculpted_pad(
       }
       V3 wp = ctr + eu * lu + ev * lv + ew * lw;
       wp.z = std::clamp(wp.z, z_clamp_min, z_clamp_max);
-      pts.push_back(wp);
+      const size_t idx = r_off + static_cast<size_t>(j);
+      pts[idx] = wp;
       const int ao_v = std::clamp(static_cast<int>(base_ao) + static_cast<int>(std::lround(lob_wave * 18.0f)), 135, 252);
-      aos.push_back(static_cast<uint8_t>(ao_v));
+      aos[idx] = static_cast<uint8_t>(ao_v);
     }
+  };
+
+  if (nv >= 256u && bs::default_num_threads() > 1u && !bs::detail::g_in_parallel_region) {
+    bs::parallel_for(0u, n_rows, eval_row, 2u);
+  } else {
+    for (size_t row = 0u; row < n_rows; ++row) eval_row(row);
   }
 
-  const size_t nv = pts.size();
   std::vector<V3> nrms(nv, {0.0f, 0.0f, 0.0f});
   std::vector<uint32_t> tris;
   tris.reserve(static_cast<size_t>(n_lat * n_lon * 6));
@@ -122,7 +133,16 @@ void TissueMeshAccum::append_sculpted_pad(
     }
   }
 
-  for (size_t i = 0; i < nv; ++i) {
+  mesh.positions.reserve(mesh.positions.size() + nv * 3u);
+  mesh.normals.reserve(mesh.normals.size() + nv * 3u);
+  mesh.vertex_ao.reserve(mesh.vertex_ao.size() + nv);
+  mesh.vertex_material.reserve(mesh.vertex_material.size() + nv);
+  mesh.vertex_joint_id.reserve(mesh.vertex_joint_id.size() + nv);
+  mesh.vertex_joint_id_b.reserve(mesh.vertex_joint_id_b.size() + nv);
+  mesh.vertex_joint_w_a.reserve(mesh.vertex_joint_w_a.size() + nv);
+  mesh.vertex_fiber_oct.reserve(mesh.vertex_fiber_oct.size() + nv * 2u);
+
+  for (size_t i = 0u; i < nv; ++i) {
     const V3 vn = norm3(nrms[i]);
     mesh.positions.push_back(pts[i].x); mesh.positions.push_back(pts[i].y); mesh.positions.push_back(pts[i].z);
     mesh.normals.push_back(vn.x);       mesh.normals.push_back(vn.y);       mesh.normals.push_back(vn.z);
@@ -169,39 +189,49 @@ void TissueMeshAccum::append_facial_compartment(
   std::vector<uint8_t> aos(n_layer * 2u, 236u);
   std::vector<V3> nrms(pts.size(), {0.0f, 0.0f, 0.0f});
 
-  for (int ir = 0; ir <= kR; ++ir) {
+  auto eval_vertex = [&](size_t idx) {
+    const int ir = static_cast<int>(idx / static_cast<size_t>(kS));
+    const int is = static_cast<int>(idx % static_cast<size_t>(kS));
     const float u = static_cast<float>(ir) / static_cast<float>(kR);
     // Softly feathered organic anatomical fat tile tapering smoothly into retaining-ligament septa!
     const float pillow = std::pow(std::max(0.0f, std::cos(u * 0.5f * kPi)), 0.72f);
     const uint8_t rim_ao = static_cast<uint8_t>(std::clamp(
         std::lround((0.97f - 0.30f * std::pow(u, 2.4f)) * 255.0f), 155L, 250L));
-    for (int is = 0; is < kS; ++is) {
-      const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kS);
-      const float cph = std::cos(ph);
-      const float sph = std::sin(ph);
-      // Superellipse radius `(|cos|^p + |sin|^p)^(-1/p)` -> soft rounded interlocking anatomical tiles!
-      const float se = std::pow(
-          std::pow(std::fabs(cph), shape_pow) + std::pow(std::fabs(sph), shape_pow) + 1e-6f,
-          -1.0f / shape_pow);
-      const float org = 1.0f + 0.03f * std::sin(2.0f * ph + 0.7f);
-      const float taper = 1.0f + teardrop_taper * sph;
-      const float lu = cph * se * ru * u * taper * org;
-      const float lv = sph * se * rv * u * org + crescent_bend * (cph * cph * u * u) * rv;
-      const V3 q = ctr_hint + eu * lu + ev * lv;
-      const V3 surf = grid.project_onto_head_surface(ref_c, q, base_offset_m);
-      const V3 out_n = norm3(surf - ref_c);
-      const float lob = 1.0f + 0.05f * std::sin(3.0f * ph) * std::sin(u * kPi);
-      const float thick = max_thick_m * pillow * lob;
-      const size_t idx = static_cast<size_t>(ir * kS + is);
-      pts[idx] = surf + out_n * thick;
-      pts[n_layer + idx] = (ir == kR) ? pts[idx] : (surf - out_n * 0.0005f);
-      aos[idx] = rim_ao;
-      aos[n_layer + idx] = 175u;
-    }
+    const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kS);
+    const float cph = std::cos(ph);
+    const float sph = std::sin(ph);
+    // Superellipse radius `(|cos|^p + |sin|^p)^(-1/p)` -> soft rounded interlocking anatomical tiles!
+    const float se = std::pow(
+        std::pow(std::fabs(cph), shape_pow) + std::pow(std::fabs(sph), shape_pow) + 1e-6f,
+        -1.0f / shape_pow);
+    const float org = 1.0f + 0.03f * std::sin(2.0f * ph + 0.7f);
+    const float taper = 1.0f + teardrop_taper * sph;
+    const float lu = cph * se * ru * u * taper * org;
+    const float lv = sph * se * rv * u * org + crescent_bend * (cph * cph * u * u) * rv;
+    const V3 q = ctr_hint + eu * lu + ev * lv;
+    const V3 surf = grid.project_onto_head_surface(ref_c, q, base_offset_m);
+    const V3 out_n = norm3(surf - ref_c);
+    const float lob = 1.0f + 0.05f * std::sin(3.0f * ph) * std::sin(u * kPi);
+    const float thick = max_thick_m * pillow * lob;
+    pts[idx] = surf + out_n * thick;
+    pts[n_layer + idx] = (ir == kR) ? pts[idx] : (surf - out_n * 0.0005f);
+    aos[idx] = rim_ao;
+    aos[n_layer + idx] = 175u;
+  };
+
+  if (bs::default_num_threads() > 1u && !bs::detail::g_in_parallel_region) {
+    bs::parallel_for(0u, n_layer, eval_vertex, 4u);
+  } else {
+    for (size_t idx = 0u; idx < n_layer; ++idx) eval_vertex(idx);
   }
 
+  std::vector<V3> s_out(pts.size());
   for (int pass = 0; pass < 3; ++pass) {
-    std::vector<V3> s_out = pts;
+    for (int is = 0; is < kS; ++is) {
+      const size_t i0 = static_cast<size_t>(is);
+      s_out[i0] = pts[i0];
+      s_out[n_layer + i0] = pts[n_layer + i0];
+    }
     for (int ir = 1; ir <= kR; ++ir) {
       for (int is = 0; is < kS; ++is) {
         const int ism = (is - 1 + kS) % kS;
@@ -266,7 +296,17 @@ void TissueMeshAccum::append_facial_compartment(
   emit_sheet(0u, flip_w);
   emit_sheet(n_layer, !flip_w);
 
-  for (size_t i = 0; i < pts.size(); ++i) {
+  const size_t nv_tot = pts.size();
+  mesh.positions.reserve(mesh.positions.size() + nv_tot * 3u);
+  mesh.normals.reserve(mesh.normals.size() + nv_tot * 3u);
+  mesh.vertex_ao.reserve(mesh.vertex_ao.size() + nv_tot);
+  mesh.vertex_material.reserve(mesh.vertex_material.size() + nv_tot);
+  mesh.vertex_joint_id.reserve(mesh.vertex_joint_id.size() + nv_tot);
+  mesh.vertex_joint_id_b.reserve(mesh.vertex_joint_id_b.size() + nv_tot);
+  mesh.vertex_joint_w_a.reserve(mesh.vertex_joint_w_a.size() + nv_tot);
+  mesh.vertex_fiber_oct.reserve(mesh.vertex_fiber_oct.size() + nv_tot * 2u);
+
+  for (size_t i = 0u; i < nv_tot; ++i) {
     const V3 vn = (len3(nrms[i]) > 1e-8f) ? norm3(nrms[i]) : norm3(pts[i] - ref_c);
     mesh.positions.push_back(pts[i].x); mesh.positions.push_back(pts[i].y); mesh.positions.push_back(pts[i].z);
     mesh.normals.push_back(vn.x);       mesh.normals.push_back(vn.y);       mesh.normals.push_back(vn.z);
@@ -295,9 +335,22 @@ void TissueMeshAccum::append_curved_tube(
     float ampulla_bulge) {
   constexpr int kSamp = 10;
   constexpr int kSegs = 7;
+  const size_t nv_add = static_cast<size_t>(kSamp * kSegs);
+  const size_t ni_add = static_cast<size_t>((kSamp - 1) * kSegs * 6);
   const uint32_t v_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
   const uint8_t mat_u8 = static_cast<uint8_t>(mat);
-  std::vector<V3> sp(kSamp);
+
+  mesh.positions.reserve(mesh.positions.size() + nv_add * 3u);
+  mesh.normals.reserve(mesh.normals.size() + nv_add * 3u);
+  mesh.vertex_ao.reserve(mesh.vertex_ao.size() + nv_add);
+  mesh.vertex_material.reserve(mesh.vertex_material.size() + nv_add);
+  mesh.vertex_joint_id.reserve(mesh.vertex_joint_id.size() + nv_add);
+  mesh.vertex_joint_id_b.reserve(mesh.vertex_joint_id_b.size() + nv_add);
+  mesh.vertex_joint_w_a.reserve(mesh.vertex_joint_w_a.size() + nv_add);
+  mesh.vertex_fiber_oct.reserve(mesh.vertex_fiber_oct.size() + nv_add * 2u);
+  mesh.indices.reserve(mesh.indices.size() + ni_add);
+
+  std::array<V3, kSamp> sp{};
   for (int i = 0; i < kSamp; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(kSamp - 1);
     const float om = 1.0f - t;

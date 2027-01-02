@@ -4,7 +4,18 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
+#include <vector>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 
@@ -13,23 +24,80 @@ namespace {
 std::mutex g_organ_mutex;
 std::string g_organ_hint_dir;
 
-bool read_bytes(std::ifstream& in, void* dst, size_t n) {
-  if (n == 0u) return true;
-  in.read(static_cast<char*>(dst), static_cast<std::streamsize>(n));
-  return static_cast<bool>(in);
-}
+struct MappedOrBufferedFile {
+  const uint8_t* data = nullptr;
+  size_t size = 0u;
+#if defined(__unix__) || defined(__APPLE__)
+  void* mapped = nullptr;
+  int fd = -1;
+#endif
+  std::unique_ptr<uint8_t[]> buf;
+
+  bool open_file(const std::string& path) {
+#if defined(__unix__) || defined(__APPLE__)
+    fd = ::open(path.c_str(), O_RDONLY);
+    if (fd >= 0) {
+      struct stat st{};
+      if (::fstat(fd, &st) == 0 && st.st_size >= 32) {
+        size = static_cast<size_t>(st.st_size);
+        void* p = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (p != MAP_FAILED) {
+          mapped = p;
+          data = static_cast<const uint8_t*>(p);
+          return true;
+        }
+      }
+      ::close(fd);
+      fd = -1;
+    }
+#endif
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in.is_open()) return false;
+    const std::streamsize sz = in.tellg();
+    if (sz < 32) return false;
+    in.seekg(0, std::ios::beg);
+    size = static_cast<size_t>(sz);
+    buf = std::make_unique<uint8_t[]>(size);
+    if (!in.read(reinterpret_cast<char*>(buf.get()), sz)) {
+      buf.reset();
+      size = 0u;
+      return false;
+    }
+    data = buf.get();
+    return true;
+  }
+
+  ~MappedOrBufferedFile() {
+#if defined(__unix__) || defined(__APPLE__)
+    if (mapped != nullptr) ::munmap(mapped, size);
+    if (fd >= 0) ::close(fd);
+#endif
+  }
+};
 
 template <typename T>
-bool read_pod(std::ifstream& in, T& out) {
-  return read_bytes(in, &out, sizeof(T));
+bool read_pod_buf(const uint8_t*& ptr, const uint8_t* end, T& out) noexcept {
+  if (static_cast<size_t>(end - ptr) < sizeof(T)) return false;
+  std::memcpy(&out, ptr, sizeof(T));
+  ptr += sizeof(T);
+  return true;
 }
 
-bool read_string(std::ifstream& in, std::string& out) {
+bool read_bytes_buf(const uint8_t*& ptr, const uint8_t* end, void* dst, size_t n) noexcept {
+  if (n == 0u) return true;
+  if (static_cast<size_t>(end - ptr) < n) return false;
+  std::memcpy(dst, ptr, n);
+  ptr += n;
+  return true;
+}
+
+bool read_string_buf(const uint8_t*& ptr, const uint8_t* end, std::string& out) {
   uint16_t len = 0u;
-  if (!read_pod(in, len)) return false;
-  out.resize(len);
-  if (len == 0u) return true;
-  return read_bytes(in, out.data(), len);
+  if (!read_pod_buf(ptr, end, len)) return false;
+  if (static_cast<size_t>(end - ptr) < static_cast<size_t>(len)) return false;
+  out.assign(reinterpret_cast<const char*>(ptr), static_cast<size_t>(len));
+  ptr += len;
+  return true;
 }
 
 }  // namespace
@@ -38,74 +106,100 @@ bool OrganAtlas::load(const std::string& path) {
   structures_.clear();
   attribution_.clear();
 
-  std::ifstream in(path, std::ios::binary);
-  if (!in.is_open()) return false;
+  MappedOrBufferedFile file;
+  if (!file.open_file(path)) return false;
 
-  char magic[8]{};
-  if (!read_bytes(in, magic, 8u) || std::memcmp(magic, "BORG0001", 8u) != 0) return false;
+  const uint8_t* ptr = file.data;
+  const uint8_t* end = file.data + file.size;
+  if (static_cast<size_t>(end - ptr) < 8u || std::memcmp(ptr, "BORG0001", 8u) != 0) return false;
+  ptr += 8u;
 
   uint32_t version = 0u;
   uint32_t count = 0u;
-  if (!read_pod(in, version) || (version != 1u && version != 2u)) return false;
-  if (!read_pod(in, count) || count == 0u || count > 2048u) return false;
+  if (!read_pod_buf(ptr, end, version) || (version != 1u && version != 2u)) return false;
+  if (!read_pod_buf(ptr, end, count) || count == 0u || count > 2048u) return false;
 
-  if (!read_pod(in, ref_female_height_m)) return false;
-  if (!read_pod(in, ref_male_height_m)) return false;
-  if (!read_pod(in, ref_age_young)) return false;
-  if (!read_pod(in, ref_age_old)) return false;
+  if (!read_pod_buf(ptr, end, ref_female_height_m)) return false;
+  if (!read_pod_buf(ptr, end, ref_male_height_m)) return false;
+  if (!read_pod_buf(ptr, end, ref_age_young)) return false;
+  if (!read_pod_buf(ptr, end, ref_age_old)) return false;
   if (version >= 2u) {
-    if (!read_bytes(in, ref_med_f23, sizeof(ref_med_f23))) return false;
-    if (!read_bytes(in, ref_med_m25, sizeof(ref_med_m25))) return false;
-    if (!read_bytes(in, ref_med_f85, sizeof(ref_med_f85))) return false;
+    if (!read_bytes_buf(ptr, end, ref_med_f23, sizeof(ref_med_f23))) return false;
+    if (!read_bytes_buf(ptr, end, ref_med_m25, sizeof(ref_med_m25))) return false;
+    if (!read_bytes_buf(ptr, end, ref_med_f85, sizeof(ref_med_f85))) return false;
   }
-  if (!read_string(in, attribution_)) return false;
+  if (!read_string_buf(ptr, end, attribution_)) return false;
 
-  structures_.reserve(count);
+  // Pass 1: parse metadata headers and record exact per-organ payload byte offsets.
+  structures_.resize(count);
+  std::vector<size_t> payload_offsets(count, 0u);
+  auto fail_clear = [&]() -> bool {
+    structures_.clear();
+    attribution_.clear();
+    return false;
+  };
   for (uint32_t i = 0u; i < count; ++i) {
-    OrganAtlasStructure s{};
-    if (!read_string(in, s.fj_id)) return false;
-    if (!read_string(in, s.fma_id)) return false;
-    if (!read_string(in, s.name)) return false;
-    if (!read_pod(in, s.wave_id)) return false;
-    if (!read_pod(in, s.role_id)) return false;
-    if (!read_pod(in, s.material_kind)) return false;
-    if (!read_pod(in, s.side)) return false;
+    OrganAtlasStructure& s = structures_[i];
+    if (!read_string_buf(ptr, end, s.fj_id)) return fail_clear();
+    if (!read_string_buf(ptr, end, s.fma_id)) return fail_clear();
+    if (!read_string_buf(ptr, end, s.name)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.wave_id)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.role_id)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.material_kind)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.side)) return fail_clear();
 
-    if (!read_pod(in, s.scale_male)) return false;
-    if (!read_pod(in, s.scale_age)) return false;
-    if (!read_pod(in, s.scale_cycle)) return false;
-    if (!read_pod(in, s.hounsfield_units)) return false;
-    if (!read_pod(in, s.volume_cm3_f)) return false;
+    if (!read_pod_buf(ptr, end, s.scale_male)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.scale_age)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.scale_cycle)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.hounsfield_units)) return fail_clear();
+    if (!read_pod_buf(ptr, end, s.volume_cm3_f)) return fail_clear();
 
-    if (!read_pod(in, s.num_verts) || !read_pod(in, s.num_tris)) return false;
-    if (s.num_verts < 3u || s.num_verts > 250000u || s.num_tris < 1u || s.num_tris > 500000u) return false;
+    if (!read_pod_buf(ptr, end, s.num_verts) || !read_pod_buf(ptr, end, s.num_tris)) return fail_clear();
+    if (s.num_verts < 3u || s.num_verts > 250000u || s.num_tris < 1u || s.num_tris > 500000u) return fail_clear();
 
     const size_t nv = static_cast<size_t>(s.num_verts);
     const size_t nt = static_cast<size_t>(s.num_tris);
-    s.pos_female.resize(nv * 3u);
-    s.d_male.resize(nv * 3u);
-    s.d_age.resize(nv * 3u);
-    s.d_cycle.resize(nv * 3u);
-    s.mat_id.resize(nv);
-    s.ao.resize(nv);
-    s.joint_id.resize(nv);
-    s.joint_id_b.resize(nv);
-    s.joint_w_a.resize(nv, 255u);
-    s.indices.resize(nt * 3u);
-
-    if (!read_bytes(in, s.pos_female.data(), s.pos_female.size() * sizeof(float))) return false;
-    if (!read_bytes(in, s.d_male.data(), s.d_male.size() * sizeof(int16_t))) return false;
-    if (!read_bytes(in, s.d_age.data(), s.d_age.size() * sizeof(int16_t))) return false;
-    if (!read_bytes(in, s.d_cycle.data(), s.d_cycle.size() * sizeof(int16_t))) return false;
-    if (!read_bytes(in, s.mat_id.data(), s.mat_id.size())) return false;
-    if (!read_bytes(in, s.ao.data(), s.ao.size())) return false;
-    if (!read_bytes(in, s.joint_id.data(), s.joint_id.size())) return false;
-    if (!read_bytes(in, s.joint_id_b.data(), s.joint_id_b.size())) return false;
-    if (!read_bytes(in, s.joint_w_a.data(), s.joint_w_a.size())) return false;
-    if (!read_bytes(in, s.indices.data(), s.indices.size() * sizeof(uint32_t))) return false;
-
-    structures_.push_back(std::move(s));
+    const size_t payload_bytes =
+        nv * 3u * sizeof(float) + nv * 3u * sizeof(int16_t) * 3u + nv * 5u + nt * 3u * sizeof(uint32_t);
+    if (static_cast<size_t>(end - ptr) < payload_bytes) return fail_clear();
+    payload_offsets[i] = static_cast<size_t>(ptr - file.data);
+    ptr += payload_bytes;
   }
+
+  // Pass 2: deterministic parallel per-organ binary payload decode directly from zero-copy mapping.
+  bs::parallel_for(
+      0u, static_cast<size_t>(count),
+      [&](size_t si) {
+        OrganAtlasStructure& s = structures_[si];
+        const size_t nv = static_cast<size_t>(s.num_verts);
+        const size_t nt = static_cast<size_t>(s.num_tris);
+        const uint8_t* p = file.data + payload_offsets[si];
+
+        auto copy_pod_vec = [&](auto& dst, size_t n_elem) {
+          dst.resize(n_elem);
+          const size_t nb = n_elem * sizeof(dst[0]);
+          if (nb > 0u) {
+            std::memcpy(dst.data(), p, nb);
+            p += nb;
+          }
+        };
+        auto copy_u8_vec = [&](std::vector<uint8_t>& dst, size_t n_elem) {
+          dst.assign(p, p + n_elem);
+          p += n_elem;
+        };
+
+        copy_pod_vec(s.pos_female, nv * 3u);
+        copy_pod_vec(s.d_male, nv * 3u);
+        copy_pod_vec(s.d_age, nv * 3u);
+        copy_pod_vec(s.d_cycle, nv * 3u);
+        copy_u8_vec(s.mat_id, nv);
+        copy_u8_vec(s.ao, nv);
+        copy_u8_vec(s.joint_id, nv);
+        copy_u8_vec(s.joint_id_b, nv);
+        copy_u8_vec(s.joint_w_a, nv);
+        copy_pod_vec(s.indices, nt * 3u);
+      },
+      4u);
 
   return !structures_.empty();
 }

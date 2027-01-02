@@ -117,12 +117,43 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
     const ClothTailoringFinishOptions& opt) {
   ClothTailoringFinishReport rep{};
   // Skip woven shirt seam puckering & duplicate open-hem extrusion on `HannahWhiteSwimsuit` and
-  // `HannahWhitePanties` (which construct tailored continuous rounded elastic bindings & flat seams!).
+  // `HannahWhitePanties` / `HannahWhiteUnderwear` (which construct tailored continuous rounded elastic
+  // bindings & flat seams). On cotton-elastane underwear (`HannahWhitePanties` / `HannahWhiteUnderwear`),
+  // apply a strictly non-extruding flat-elastic micro-topstitch dash polish when `emit_topstitch_relief`
+  // is enabled, keeping `hem_bevel_tris_added == 0` and `seam_verts_sculpted == 0`.
   if (opt.outfit == CharacterOutfitPreset::None ||
       opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
-      opt.outfit == CharacterOutfitPreset::HannahNavySwimsuit ||
-      opt.outfit == CharacterOutfitPreset::HannahWhitePanties ||
+      opt.outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
+    return rep;
+  }
+  if (opt.outfit == CharacterOutfitPreset::HannahWhitePanties ||
       opt.outfit == CharacterOutfitPreset::HannahWhiteUnderwear) {
+    if (!opt.emit_topstitch_relief) return rep;
+    for (auto& part : skel.parts) {
+      if (part.name != "Clothing_BaseLayer" && part.name != "Clothing_LowerLayer") continue;
+      const size_t nv0 = part.positions.size() / 3u;
+      if (nv0 < 24u || part.vertex_ao.size() != nv0 || part.vertex_material.size() != nv0) continue;
+      bool layer_touched = false;
+      for (size_t i = 0u; i < nv0; ++i) {
+        if (part.vertex_material[i] != static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent)) continue;
+        // Modulate delicate lockstitch dash variation strictly inside existing flat-elastic coverstitch
+        // channels (`ao` in [231..241], i.e. 0.906..0.945), preserving luminous white AO (>= 231) and
+        // exact 0.000 mm vertex positions so hem curvature and skin clearance stay untouched.
+        const int cur_ao = static_cast<int>(part.vertex_ao[i]);
+        if (cur_ao < 231 || cur_ao > 241) continue;
+        const float px = part.positions[i * 3u];
+        const float py = part.positions[i * 3u + 1u];
+        const float pz = part.positions[i * 3u + 2u];
+        const float s_dash = std::sin((px * 1.17f + py * 0.91f + pz * 1.07f) * 1800.0f);
+        const int delta = (s_dash > 0.35f) ? 1 : ((s_dash < -0.45f) ? -1 : 0);
+        if (delta != 0) {
+          part.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao + delta, 231, 248));
+          ++rep.topstitch_relief_verts;
+          layer_touched = true;
+        }
+      }
+      if (layer_touched) ++rep.layers_finished;
+    }
     return rep;
   }
 

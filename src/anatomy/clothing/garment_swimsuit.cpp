@@ -827,15 +827,18 @@ SwimClippedMesh build_and_clip_swim_sheet(
   return out;
 }
 
-uint32_t append_swim_body_shell(ProceduralBoneMesh& dst, const SwimClippedMesh& m, uint8_t body_mat) {
+uint32_t append_swim_body_shell(
+    ProceduralBoneMesh& dst, const SwimClippedMesh& m, uint8_t body_mat,
+    const std::vector<uint8_t>* vert_mat_override = nullptr) {
   const size_t nv = m.verts.size();
   const uint32_t dst_vb = static_cast<uint32_t>(dst.positions.size() / 3u);
   if (nv < 24u || m.tris.empty()) return dst_vb;
+  const bool use_override = (vert_mat_override != nullptr && vert_mat_override->size() == nv);
   for (size_t i = 0u; i < nv; ++i) {
     const SwimVert& sv = m.verts[i];
     dst.positions.insert(dst.positions.end(), {sv.pos.x, sv.pos.y, sv.pos.z});
     dst.normals.insert(dst.normals.end(), {m.v_nrm[i].x, m.v_nrm[i].y, m.v_nrm[i].z});
-    dst.vertex_material.push_back(body_mat);
+    dst.vertex_material.push_back(use_override ? (*vert_mat_override)[i] : body_mat);
     dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(clampf(sv.ao, 0.52f, 0.98f) * 255.0f), 96L, 250L)));
     dst.vertex_joint_id.push_back(sv.jid_a);
     dst.vertex_joint_id_b.push_back(sv.jid_b);
@@ -1074,9 +1077,19 @@ void emit_onepiece_swimsuit_impl(
   const size_t nv = m.verts.size();
   if (nv < 24u || m.tris.empty()) return;
 
+  const uint8_t body_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
+  const uint8_t trim_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+  const bool is_youthful = is_hannah_cut && is_youthful_swimsuit_profile(sub, z_mid, h_scale);
+  std::vector<uint8_t> vert_mat_override;
+  SkinTriProjector sk_proj_youth{};
   if (is_hannah_cut) {
     apply_hannah_swimsuit_glute_fit_and_folds(m, z_mid, h_scale, sp.min_clr);
     apply_swimsuit_fabric_folds_generic(m, sub, z_mid, h_scale, sp.min_clr);
+    if (is_youthful) {
+      sk_proj_youth.build(sub, h_scale, 0.74f, 1.52f);
+      refine_hannah_thin_lycra_straps_and_neckline(
+          m, sub, sk_proj_youth, z_mid, h_scale, body_mat, trim_mat, vert_mat_override);
+    }
   } else {
     for (size_t i = 0u; i < nv; ++i) {
       const float yh = m.verts[i].base_p.y / h_scale, axh = std::fabs(m.verts[i].base_p.x) / h_scale;
@@ -1089,13 +1102,17 @@ void emit_onepiece_swimsuit_impl(
     }
   }
   recompute_swim_mesh_normals(m);
-  const uint8_t body_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
-  const uint8_t trim_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
-  const uint32_t shell_vb = append_swim_body_shell(dst, m, body_mat);
+  const uint32_t shell_vb = append_swim_body_shell(
+      dst, m, body_mat, vert_mat_override.empty() ? nullptr : &vert_mat_override);
   if (is_hannah_cut) {
     append_swim_gusset_bridge(dst, m, sub, z_mid, h_scale, body_mat);
     std::vector<uint32_t> skirt_vid;
-    emit_hannah_elastic_binding(dst, m, sub, shell_vb, z_mid, h_scale, trim_mat, 0.0086f, 0.0056f, 1.372f, &skirt_vid);
+    if (is_youthful) {
+      emit_hannah_thin_lycra_binding(
+          dst, m, sub, sk_proj_youth, shell_vb, z_mid, h_scale, trim_mat, 0.0086f, 0.0056f, 1.372f, &skirt_vid);
+    } else {
+      emit_hannah_elastic_binding(dst, m, sub, shell_vb, z_mid, h_scale, trim_mat, 0.0086f, 0.0056f, 1.372f, &skirt_vid);
+    }
     emit_hannah_princess_seams(dst, m, z_mid, h_scale, trim_mat, &skirt_vid);
   } else {
     emit_swim_bound_ribbon(dst, m, h_scale, trim_mat, 0.0082f, 0.0054f, 1.370f);

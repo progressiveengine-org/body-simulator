@@ -19,6 +19,7 @@
 
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 using namespace adipose_detail;
@@ -221,13 +222,28 @@ AdiposeFasciaAuditReport audit_adipose_fascia_anatomy(const ProceduralSkeleton& 
 
   if (const auto* tor = find_part("Adipose_TorsoSubcutaneous")) {
     const size_t nv = tor->positions.size() / 3u;
-    double sr = 0.0;
-    for (size_t i = 0; i < nv; ++i) {
-      const float x = tor->positions[i * 3u];
-      const float z = tor->positions[i * 3u + 2u];
-      sr += std::sqrt(x * x + z * z);
+    if (nv > 0u) {
+      constexpr size_t kBlock = 2048u;
+      const size_t nb = (nv + kBlock - 1u) / kBlock;
+      std::vector<double> blk_sr(nb, 0.0);
+      bs::parallel_for(
+          0u, nb,
+          [&](size_t b) {
+            const size_t i0 = b * kBlock;
+            const size_t i1 = std::min(nv, i0 + kBlock);
+            double loc_sr = 0.0;
+            for (size_t i = i0; i < i1; ++i) {
+              const float x = tor->positions[i * 3u];
+              const float z = tor->positions[i * 3u + 2u];
+              loc_sr += std::sqrt(x * x + z * z);
+            }
+            blk_sr[b] = loc_sr;
+          },
+          1u);
+      double sr = 0.0;
+      for (double v : blk_sr) sr += v;
+      rep.torso_mean_outer_radius_mm = static_cast<float>((sr / static_cast<double>(nv)) * 1000.0);
     }
-    if (nv > 0u) rep.torso_mean_outer_radius_mm = static_cast<float>((sr / static_cast<double>(nv)) * 1000.0);
   }
 
   if (const auto* lmb = find_part("Adipose_LimbsGluteal")) {
@@ -246,53 +262,96 @@ AdiposeFasciaAuditReport audit_adipose_fascia_anatomy(const ProceduralSkeleton& 
     const float arm_len = std::max(0.15f, len3(p_el - p_sh));
     const float thg_len = std::max(0.20f, len3(p_kn - p_hp));
 
-    double sr_arm = 0.0, sr_thg = 0.0;
-    size_t n_arm = 0u, n_thg = 0u;
-    const size_t nv = lmb->positions.size() / 3u;
-    for (size_t i = 0; i < nv; ++i) {
-      if (i >= lmb->vertex_joint_id.size()) break;
-      const uint8_t j = lmb->vertex_joint_id[i];
-      const V3 p{lmb->positions[i * 3u], lmb->positions[i * 3u + 1u], lmb->positions[i * 3u + 2u]};
-      if (j == j_arm_l) {
-        const float t = dot3(p - p_sh, arm_ax);
-        if (t > 0.15f * arm_len && t < 0.85f * arm_len) {
-          const V3 d = (p - p_sh) - arm_ax * t;
-          sr_arm += len3(d);
-          ++n_arm;
-        }
-      } else if (j == j_thg_l) {
-        const float t = dot3(p - p_hp, thg_ax);
-        if (t > 0.15f * thg_len && t < 0.85f * thg_len) {
-          const V3 d = (p - p_hp) - thg_ax * t;
-          sr_thg += len3(d);
-          ++n_thg;
-        }
+    const size_t nv = std::min(lmb->positions.size() / 3u, lmb->vertex_joint_id.size());
+    if (nv > 0u) {
+      constexpr size_t kBlock = 2048u;
+      const size_t nb = (nv + kBlock - 1u) / kBlock;
+      struct LimbAcc {
+        double sr_arm = 0.0;
+        double sr_thg = 0.0;
+        size_t n_arm = 0u;
+        size_t n_thg = 0u;
+      };
+      std::vector<LimbAcc> blk_acc(nb);
+      bs::parallel_for(
+          0u, nb,
+          [&](size_t b) {
+            const size_t i0 = b * kBlock;
+            const size_t i1 = std::min(nv, i0 + kBlock);
+            LimbAcc la{};
+            for (size_t i = i0; i < i1; ++i) {
+              const uint8_t j = lmb->vertex_joint_id[i];
+              const V3 p{lmb->positions[i * 3u], lmb->positions[i * 3u + 1u], lmb->positions[i * 3u + 2u]};
+              if (j == j_arm_l) {
+                const float t = dot3(p - p_sh, arm_ax);
+                if (t > 0.15f * arm_len && t < 0.85f * arm_len) {
+                  const V3 d = (p - p_sh) - arm_ax * t;
+                  la.sr_arm += len3(d);
+                  ++la.n_arm;
+                }
+              } else if (j == j_thg_l) {
+                const float t = dot3(p - p_hp, thg_ax);
+                if (t > 0.15f * thg_len && t < 0.85f * thg_len) {
+                  const V3 d = (p - p_hp) - thg_ax * t;
+                  la.sr_thg += len3(d);
+                  ++la.n_thg;
+                }
+              }
+            }
+            blk_acc[b] = la;
+          },
+          1u);
+      double sr_arm = 0.0, sr_thg = 0.0;
+      size_t n_arm = 0u, n_thg = 0u;
+      for (const auto& la : blk_acc) {
+        sr_arm += la.sr_arm;
+        sr_thg += la.sr_thg;
+        n_arm += la.n_arm;
+        n_thg += la.n_thg;
       }
+      if (n_arm > 0u) rep.upper_arm_mean_outer_radius_mm = static_cast<float>((sr_arm / static_cast<double>(n_arm)) * 1000.0);
+      if (n_thg > 0u) rep.thigh_mean_outer_radius_mm = static_cast<float>((sr_thg / static_cast<double>(n_thg)) * 1000.0);
     }
-    if (n_arm > 0u) rep.upper_arm_mean_outer_radius_mm = static_cast<float>((sr_arm / static_cast<double>(n_arm)) * 1000.0);
-    if (n_thg > 0u) rep.thigh_mean_outer_radius_mm = static_cast<float>((sr_thg / static_cast<double>(n_thg)) * 1000.0);
   }
 
-  if (const auto* mam = find_part("Adipose_MammaryCooper")) {
+  auto z_span_mm = [](const ProceduralBoneMesh& m) -> float {
+    const size_t nv = m.positions.size() / 3u;
+    if (nv == 0u) return 0.0f;
+    constexpr size_t kBlock = 4096u;
+    const size_t nb = (nv + kBlock - 1u) / kBlock;
+    std::vector<float> bmin(nb, 1e9f);
+    std::vector<float> bmax(nb, -1e9f);
+    bs::parallel_for(
+        0u, nb,
+        [&](size_t b) {
+          const size_t i0 = b * kBlock;
+          const size_t i1 = std::min(nv, i0 + kBlock);
+          float lo = 1e9f, hi = -1e9f;
+          for (size_t i = i0; i < i1; ++i) {
+            const float z = m.positions[i * 3u + 2u];
+            lo = std::min(lo, z);
+            hi = std::max(hi, z);
+          }
+          bmin[b] = lo;
+          bmax[b] = hi;
+        },
+        1u);
     float zmin = 1e9f, zmax = -1e9f;
-    const size_t nv = mam->positions.size() / 3u;
-    for (size_t i = 0; i < nv; ++i) {
-      const float z = mam->positions[i * 3u + 2u];
-      zmin = std::min(zmin, z);
-      zmax = std::max(zmax, z);
+    for (size_t b = 0u; b < nb; ++b) {
+      zmin = std::min(zmin, bmin[b]);
+      zmax = std::max(zmax, bmax[b]);
     }
-    if (zmax > zmin) rep.mammary_anterior_projection_mm = (zmax - zmin) * 1000.0f;
+    return (zmax > zmin) ? ((zmax - zmin) * 1000.0f) : 0.0f;
+  };
+
+  if (const auto* mam = find_part("Adipose_MammaryCooper")) {
+    const float span = z_span_mm(*mam);
+    if (span > 0.0f) rep.mammary_anterior_projection_mm = span;
   }
 
   if (const auto* per = find_part("Adipose_PerinealGenital")) {
-    float zmin = 1e9f, zmax = -1e9f;
-    const size_t nv = per->positions.size() / 3u;
-    for (size_t i = 0; i < nv; ++i) {
-      const float z = per->positions[i * 3u + 2u];
-      zmin = std::min(zmin, z);
-      zmax = std::max(zmax, z);
-    }
-    if (zmax > zmin) rep.perineal_anterior_projection_mm = (zmax - zmin) * 1000.0f;
+    const float span = z_span_mm(*per);
+    if (span > 0.0f) rep.perineal_anterior_projection_mm = span;
   }
 
   if (const auto* str = find_part("Adipose_StructuralVisceralPads")) {

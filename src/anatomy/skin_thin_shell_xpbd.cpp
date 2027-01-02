@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
@@ -213,53 +215,98 @@ std::vector<float> compute_open_cuff_guard(
     const BodyLandmarks& lm,
     float st_scale,
     bool subdivided) {
-  const size_t nv = m.positions.size() / 3u;
+  const size_t nv = m.positions.size() / 3u, nt = m.indices.size() / 3u;
   std::vector<float> guard(nv, 1.0f);
-  if (nv < 3u || m.indices.size() < 3u) return guard;
+  if (nv < 3u || nt == 0u) return guard;
 
-  std::unordered_map<uint64_t, uint8_t> ecnt;
-  ecnt.reserve(m.indices.size());
-  std::vector<std::vector<uint32_t>> adj(nv);
-  for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
-    const uint32_t a = m.indices[t], b = m.indices[t + 1u], c = m.indices[t + 2u];
-    if (a >= nv || b >= nv || c >= nv) continue;
-    ++ecnt[edge_key(a, b)]; ++ecnt[edge_key(b, c)]; ++ecnt[edge_key(c, a)];
-    adj[a].push_back(b); adj[a].push_back(c);
-    adj[b].push_back(a); adj[b].push_back(c);
-    adj[c].push_back(a); adj[c].push_back(b);
-  }
-  std::vector<uint8_t> is_sv(nv, 0u);
-  for (size_t i = 0u; i < nv; ++i) {
-    const auto sit = seam_mask.find(seam_key({m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]}));
-    if (sit != seam_mask.end() && sit->second == 3u) is_sv[i] = 1u;
-  }
+  std::vector<uint64_t> raw_e(nt * 3u);
+  bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+    for (size_t t = tb; t < te; ++t) {
+      const uint32_t a = m.indices[t * 3u], b = m.indices[t * 3u + 1u], c = m.indices[t * 3u + 2u];
+      raw_e[t * 3u] = edge_key(a, b); raw_e[t * 3u + 1u] = edge_key(b, c); raw_e[t * 3u + 2u] = edge_key(c, a);
+    }
+  }, 16384u);
   const int max_r = subdivided ? 6 : 4;
   std::vector<int> ring(nv, max_r + 2);
-  for (const auto& [ek, cnt] : ecnt) {
-    if (cnt != 1u) continue;
-    const uint32_t a = static_cast<uint32_t>(ek >> 32u), b = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
-    ring[a] = 0; ring[b] = 0;
-  }
-  for (size_t i = 0u; i < nv; ++i) {
-    if (is_sv[i]) ring[i] = 0;
-  }
-  for (int r = 1; r <= max_r; ++r) {
-    for (size_t i = 0u; i < nv; ++i) {
-      if (ring[i] <= max_r) continue;
-      for (uint32_t nb : adj[i]) { if (ring[nb] == r - 1) { ring[i] = r; break; } }
+  auto mark_open = [&](auto it0, auto it1) {
+    std::sort(it0, it1);
+    for (auto it = it0; it < it1;) {
+      auto it2 = it + 1;
+      while (it2 < it1 && *it2 == *it) ++it2;
+      if (it2 - it == 1) {
+        const uint32_t a = static_cast<uint32_t>(*it >> 32u), bv = static_cast<uint32_t>(*it & 0xFFFFFFFFu);
+        if (a < nv) std::atomic_ref<int>(ring[a]).store(0, std::memory_order_relaxed);
+        if (bv < nv) std::atomic_ref<int>(ring[bv]).store(0, std::memory_order_relaxed);
+      }
+      it = it2;
     }
+  };
+  if (nt < 16384u) {
+    mark_open(raw_e.begin(), raw_e.end());
+  } else {
+    constexpr size_t kB = 16u;
+    std::array<size_t, kB> cnt{}, off{};
+    for (uint64_t ek : raw_e) ++cnt[(ek >> 32u) & (kB - 1u)];
+    size_t sum = 0u;
+    for (size_t b = 0u; b < kB; ++b) { off[b] = sum; sum += cnt[b]; }
+    std::vector<uint64_t> b_edges(raw_e.size());
+    auto cur = off;
+    for (uint64_t ek : raw_e) b_edges[cur[(ek >> 32u) & (kB - 1u)]++] = ek;
+    bs::parallel_for(0u, kB, [&](size_t b) {
+      auto it0 = b_edges.begin() + static_cast<ptrdiff_t>(off[b]);
+      mark_open(it0, it0 + static_cast<ptrdiff_t>(cnt[b]));
+    }, 1u);
   }
+  if (!seam_mask.empty()) {
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        const auto sit = seam_mask.find(seam_key({m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]}));
+        if (sit != seam_mask.end() && sit->second == 3u) ring[i] = 0;
+      }
+    }, 4096u);
+  }
+
+  std::vector<uint32_t> a_off(nv + 1u, 0u);
+  for (size_t t = 0u; t < nt; ++t) {
+    const uint32_t a = m.indices[t * 3u], b = m.indices[t * 3u + 1u], c = m.indices[t * 3u + 2u];
+    if (a < nv && b < nv && c < nv) { a_off[a + 1u] += 2u; a_off[b + 1u] += 2u; a_off[c + 1u] += 2u; }
+  }
+  for (size_t i = 0u; i < nv; ++i) a_off[i + 1u] += a_off[i];
+  std::vector<uint32_t> a_cur = a_off, a_nbr(a_off[nv]);
+  for (size_t t = 0u; t < nt; ++t) {
+    const uint32_t a = m.indices[t * 3u], b = m.indices[t * 3u + 1u], c = m.indices[t * 3u + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    a_nbr[a_cur[a]++] = b; a_nbr[a_cur[a]++] = c;
+    a_nbr[a_cur[b]++] = a; a_nbr[a_cur[b]++] = c;
+    a_nbr[a_cur[c]++] = a; a_nbr[a_cur[c]++] = b;
+  }
+  std::vector<uint32_t> frontier, next_frontier;
+  frontier.reserve(nv / 8u);
+  for (size_t i = 0u; i < nv; ++i) { if (ring[i] == 0) frontier.push_back(static_cast<uint32_t>(i)); }
+  for (int r = 1; r <= max_r && !frontier.empty(); ++r) {
+    next_frontier.clear();
+    for (uint32_t u : frontier) {
+      for (uint32_t k = a_off[u]; k < a_off[u + 1u]; ++k) {
+        const uint32_t nb = a_nbr[k];
+        if (ring[nb] > max_r) { ring[nb] = r; next_frontier.push_back(nb); }
+      }
+    }
+    frontier.swap(next_frontier);
+  }
+
   const float inv_s = 1.0f / std::max(0.55f, st_scale);
   const bool is_limbs = (m.name == "Skin_IntegumentLimbs");
-  for (size_t i = 0u; i < nv; ++i) {
-    const float top_g = (ring[i] == 0) ? 0.0f : smoothstep01(0.5f, static_cast<float>(max_r) - 0.15f, static_cast<float>(ring[i]));
-    const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
-    const float yn = p.y * inv_s;
-    const float d_wr = is_limbs ? (std::min(len3(p - lm.wr_l), len3(p - lm.wr_r)) * inv_s) : 1.0f;
-    const float sp_g = (1.0f - smoothstep01(1.445f, 1.495f, yn)) *
-                       smoothstep01(0.105f, 0.155f, yn) * smoothstep01(0.020f, 0.050f, d_wr);
-    guard[i] = top_g * sp_g;
-  }
+  bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      const float top_g = (ring[i] == 0) ? 0.0f : smoothstep01(0.5f, static_cast<float>(max_r) - 0.15f, static_cast<float>(ring[i]));
+      const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
+      const float yn = p.y * inv_s;
+      const float d_wr = is_limbs ? (std::min(len3(p - lm.wr_l), len3(p - lm.wr_r)) * inv_s) : 1.0f;
+      const float sp_g = (1.0f - smoothstep01(1.445f, 1.495f, yn)) *
+                         smoothstep01(0.105f, 0.155f, yn) * smoothstep01(0.020f, 0.050f, d_wr);
+      guard[i] = top_g * sp_g;
+    }
+  }, 4096u);
   return guard;
 }
 
@@ -406,24 +453,40 @@ float compute_dihedral_angle(const V3& pa, const V3& pb, const V3& pc, const V3&
   return std::atan2(dot3(cross3(u1, u2), e * (1.0f / el)), std::clamp(dot3(u1, u2), -1.0f, 1.0f));
 }
 
+/// Deterministic 1T==NT bit-exact 2-barrier parallel smooth normal recomputation via int64 fixed-point accumulation.
 void recompute_normals(ProceduralBoneMesh& m) {
-  const size_t nv = m.positions.size() / 3u;
-  if (nv == 0u || m.indices.size() < 3u) return;
-  std::vector<V3> acc(nv, {0.0f, 0.0f, 0.0f});
-  for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
-    const uint32_t i0 = m.indices[t], i1 = m.indices[t + 1u], i2 = m.indices[t + 2u];
-    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-    const V3 p0{m.positions[i0 * 3u], m.positions[i0 * 3u + 1u], m.positions[i0 * 3u + 2u]};
-    const V3 p1{m.positions[i1 * 3u], m.positions[i1 * 3u + 1u], m.positions[i1 * 3u + 2u]};
-    const V3 p2{m.positions[i2 * 3u], m.positions[i2 * 3u + 1u], m.positions[i2 * 3u + 2u]};
-    const V3 fn = cross3(p1 - p0, p2 - p0);
-    acc[i0] = acc[i0] + fn; acc[i1] = acc[i1] + fn; acc[i2] = acc[i2] + fn;
-  }
+  const size_t nv = m.positions.size() / 3u, nt = m.indices.size() / 3u;
+  if (nv == 0u || nt == 0u) return;
+  constexpr double kNormScale = 1.0e14;
+  std::vector<int64_t> acc(nv * 3u, 0);
+  bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+    for (size_t t = tb; t < te; ++t) {
+      const uint32_t i0 = m.indices[t * 3u], i1 = m.indices[t * 3u + 1u], i2 = m.indices[t * 3u + 2u];
+      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+      const V3 p0{m.positions[i0 * 3u], m.positions[i0 * 3u + 1u], m.positions[i0 * 3u + 2u]};
+      const V3 p1{m.positions[i1 * 3u], m.positions[i1 * 3u + 1u], m.positions[i1 * 3u + 2u]};
+      const V3 p2{m.positions[i2 * 3u], m.positions[i2 * 3u + 1u], m.positions[i2 * 3u + 2u]};
+      const V3 fn = cross3(p1 - p0, p2 - p0);
+      const int64_t qx = std::llround(std::clamp(static_cast<double>(fn.x) * kNormScale, -1.0e15, 1.0e15));
+      const int64_t qy = std::llround(std::clamp(static_cast<double>(fn.y) * kNormScale, -1.0e15, 1.0e15));
+      const int64_t qz = std::llround(std::clamp(static_cast<double>(fn.z) * kNormScale, -1.0e15, 1.0e15));
+      for (uint32_t idx : {i0, i1, i2}) {
+        std::atomic_ref<int64_t>(acc[idx * 3u]).fetch_add(qx, std::memory_order_relaxed);
+        std::atomic_ref<int64_t>(acc[idx * 3u + 1u]).fetch_add(qy, std::memory_order_relaxed);
+        std::atomic_ref<int64_t>(acc[idx * 3u + 2u]).fetch_add(qz, std::memory_order_relaxed);
+      }
+    }
+  }, 8192u);
   m.normals.resize(nv * 3u);
-  for (size_t i = 0u; i < nv; ++i) {
-    const V3 nn = norm3(acc[i]);
-    m.normals[i * 3u] = nn.x; m.normals[i * 3u + 1u] = nn.y; m.normals[i * 3u + 2u] = nn.z;
-  }
+  const double eps = 1e-8 * kNormScale;
+  bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      const double dx = static_cast<double>(acc[i * 3u]), dy = static_cast<double>(acc[i * 3u + 1u]), dz = static_cast<double>(acc[i * 3u + 2u]);
+      const double l = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (l > eps) { m.normals[i * 3u] = static_cast<float>(dx / l); m.normals[i * 3u + 1u] = static_cast<float>(dy / l); m.normals[i * 3u + 2u] = static_cast<float>(dz / l); }
+      else { m.normals[i * 3u] = 0.0f; m.normals[i * 3u + 1u] = 1.0f; m.normals[i * 3u + 2u] = 0.0f; }
+    }
+  }, 16384u);
 }
 
 /// Phase G7B Photo-Calibrated 90y Dermatochalasis Folding Pass:
@@ -475,7 +538,8 @@ void apply_geriatric_photo_calibrated_sculpt(
     const auto cuff_guard = compute_open_cuff_guard(pt, seam_mask, lm, st_scale, subdivided);
     if (update_ao && pt.vertex_ao.size() != nv) pt.vertex_ao.assign(nv, 232u);
 
-    for (size_t i = 0u; i < nv; ++i) {
+    bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
       const float cg = cuff_guard[i];
       if (cg < 0.005f) continue;
 
@@ -672,6 +736,7 @@ void apply_geriatric_photo_calibrated_sculpt(
         pt.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 72L, 255L));
       }
     }
+    }, 2048u);
     recompute_normals(pt);
   }
 }
@@ -683,95 +748,95 @@ void subdivide_skin_mesh_4x(ProceduralBoneMesh& mesh) {
   const size_t ni_orig = mesh.indices.size();
   if (nv_orig < 3u || ni_orig < 3u) return;
 
-  const bool has_n = (mesh.normals.size() == nv_orig * 3u);
-  const bool has_vm = (mesh.vertex_material.size() == nv_orig);
-  const bool has_ao = (mesh.vertex_ao.size() == nv_orig);
-  const bool has_j1 = (mesh.vertex_joint_id.size() == nv_orig);
-  const bool has_j2 = (mesh.vertex_joint_id_b.size() == nv_orig);
-  const bool has_jw = (mesh.vertex_joint_w_a.size() == nv_orig);
-  const bool has_fb = (mesh.vertex_fiber_oct.size() == nv_orig * 2u);
-  const bool has_uv = (mesh.vertex_uv.size() == nv_orig * 2u);
-
-  std::unordered_map<uint64_t, uint32_t> mid_map;
-  mid_map.reserve(ni_orig);
-
+  const bool has_n = (mesh.normals.size() == nv_orig * 3u), has_vm = (mesh.vertex_material.size() == nv_orig);
+  const bool has_ao = (mesh.vertex_ao.size() == nv_orig), has_j1 = (mesh.vertex_joint_id.size() == nv_orig);
+  const bool has_j2 = (mesh.vertex_joint_id_b.size() == nv_orig), has_jw = (mesh.vertex_joint_w_a.size() == nv_orig);
+  const bool has_fb = (mesh.vertex_fiber_oct.size() == nv_orig * 2u), has_uv = (mesh.vertex_uv.size() == nv_orig * 2u);
+  std::unordered_map<uint64_t, uint32_t> mid_map; mid_map.reserve(ni_orig);
+  std::vector<std::pair<uint32_t, uint32_t>> uniq_edges; uniq_edges.reserve(ni_orig);
   auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
-    const uint64_t k = edge_key(a, b);
-    const auto it = mid_map.find(k);
-    if (it != mid_map.end()) return it->second;
-
-    const uint32_t nid = static_cast<uint32_t>(mesh.positions.size() / 3u);
-    mesh.positions.push_back(0.5f * (mesh.positions[a * 3u] + mesh.positions[b * 3u]));
-    mesh.positions.push_back(0.5f * (mesh.positions[a * 3u + 1u] + mesh.positions[b * 3u + 1u]));
-    mesh.positions.push_back(0.5f * (mesh.positions[a * 3u + 2u] + mesh.positions[b * 3u + 2u]));
-    if (has_n) {
-      const V3 nn = norm3({mesh.normals[a * 3u] + mesh.normals[b * 3u],
-                           mesh.normals[a * 3u + 1u] + mesh.normals[b * 3u + 1u],
-                           mesh.normals[a * 3u + 2u] + mesh.normals[b * 3u + 2u]});
-      mesh.normals.insert(mesh.normals.end(), {nn.x, nn.y, nn.z});
-    }
-    if (has_vm) mesh.vertex_material.push_back(std::min(mesh.vertex_material[a], mesh.vertex_material[b]));
-    if (has_ao) mesh.vertex_ao.push_back(static_cast<uint8_t>((static_cast<int>(mesh.vertex_ao[a]) + static_cast<int>(mesh.vertex_ao[b])) / 2));
-    if (has_j1) {
-      // Exact order-symmetric 2-bone additive LBS weight merge across (a, b) so subdivided
-      // joint crossings and Torso/Limbs shared seams stay 100% crack-free under any pose!
-      std::array<uint8_t, 4u> jids{};
-      std::array<float, 4u> jws{};
-      size_t jcnt = 0u;
-      auto accum_j = [&](uint8_t jid, float w) noexcept {
-        if (w <= 1e-6f) return;
-        for (size_t q = 0u; q < jcnt; ++q) {
-          if (jids[q] == jid) { jws[q] += w; return; }
-        }
-        if (jcnt < 4u) { jids[jcnt] = jid; jws[jcnt] = w; ++jcnt; }
-      };
-      const float wa = has_jw ? clamp01(mesh.vertex_joint_w_a[a]) : 1.0f;
-      const float wb = has_jw ? clamp01(mesh.vertex_joint_w_a[b]) : 1.0f;
-      const uint8_t ja1 = mesh.vertex_joint_id[a], jb1 = mesh.vertex_joint_id[b];
-      const uint8_t ja2 = has_j2 ? mesh.vertex_joint_id_b[a] : ja1;
-      const uint8_t jb2 = has_j2 ? mesh.vertex_joint_id_b[b] : jb1;
-      accum_j(ja1, 0.5f * wa); accum_j(ja2, 0.5f * (1.0f - wa));
-      accum_j(jb1, 0.5f * wb); accum_j(jb2, 0.5f * (1.0f - wb));
-      for (size_t p1 = 0u; p1 < jcnt; ++p1) {
-        for (size_t p2 = p1 + 1u; p2 < jcnt; ++p2) {
-          if (jws[p2] > jws[p1] + 1e-6f || (std::fabs(jws[p2] - jws[p1]) <= 1e-6f && jids[p2] < jids[p1])) {
-            std::swap(jids[p1], jids[p2]); std::swap(jws[p1], jws[p2]);
-          }
-        }
-      }
-      const uint8_t out_j1 = (jcnt > 0u) ? jids[0] : std::min(ja1, jb1);
-      const uint8_t out_j2 = (jcnt > 1u) ? jids[1] : out_j1;
-      const float denom = (jcnt > 1u) ? (jws[0] + jws[1]) : 1.0f;
-      const float out_wa = (jcnt > 1u && denom > 1e-6f) ? clamp01(jws[0] / denom) : 1.0f;
-      mesh.vertex_joint_id.push_back(out_j1);
-      if (has_j2) mesh.vertex_joint_id_b.push_back(out_j2);
-      if (has_jw) mesh.vertex_joint_w_a.push_back(out_wa);
-    } else {
-      if (has_j2) mesh.vertex_joint_id_b.push_back(std::min(mesh.vertex_joint_id_b[a], mesh.vertex_joint_id_b[b]));
-      if (has_jw) mesh.vertex_joint_w_a.push_back(0.5f * (mesh.vertex_joint_w_a[a] + mesh.vertex_joint_w_a[b]));
-    }
-    if (has_fb) {
-      const auto fa = decode_oct_fiber_i8(mesh.vertex_fiber_oct[a * 2u], mesh.vertex_fiber_oct[a * 2u + 1u]);
-      const auto fb = decode_oct_fiber_i8(mesh.vertex_fiber_oct[b * 2u], mesh.vertex_fiber_oct[b * 2u + 1u]);
-      const auto oct = encode_oct_fiber_i8(fa[0] + fb[0], fa[1] + fb[1], fa[2] + fb[2]);
-      mesh.vertex_fiber_oct.push_back(oct[0]); mesh.vertex_fiber_oct.push_back(oct[1]);
-    }
-    if (has_uv) {
-      mesh.vertex_uv.push_back(0.5f * (mesh.vertex_uv[a * 2u] + mesh.vertex_uv[b * 2u]));
-      mesh.vertex_uv.push_back(0.5f * (mesh.vertex_uv[a * 2u + 1u] + mesh.vertex_uv[b * 2u + 1u]));
-    }
-    mid_map.emplace(k, nid);
-    return nid;
+    const auto [it, ins] = mid_map.emplace(edge_key(a, b), static_cast<uint32_t>(nv_orig + uniq_edges.size()));
+    if (ins) uniq_edges.emplace_back(a, b);
+    return it->second;
   };
-
-  std::vector<uint32_t> new_idx;
-  new_idx.reserve(ni_orig * 4u);
+  std::vector<uint32_t> new_idx; new_idx.reserve(ni_orig * 4u);
   for (size_t t = 0u; t + 2u < ni_orig; t += 3u) {
     const uint32_t a = mesh.indices[t], b = mesh.indices[t + 1u], c = mesh.indices[t + 2u];
     if (a >= nv_orig || b >= nv_orig || c >= nv_orig) continue;
     const uint32_t mab = get_mid(a, b), mbc = get_mid(b, c), mca = get_mid(c, a);
     new_idx.insert(new_idx.end(), {a, mab, mca, mab, b, mbc, mca, mbc, c, mab, mbc, mca});
   }
+  const size_t ne = uniq_edges.size(), nv_new = nv_orig + ne;
+  mesh.positions.resize(nv_new * 3u);
+  if (has_n) mesh.normals.resize(nv_new * 3u);
+  if (has_vm) mesh.vertex_material.resize(nv_new);
+  if (has_ao) mesh.vertex_ao.resize(nv_new);
+  if (has_j1) mesh.vertex_joint_id.resize(nv_new);
+  if (has_j2) mesh.vertex_joint_id_b.resize(nv_new);
+  if (has_jw) mesh.vertex_joint_w_a.resize(nv_new);
+  if (has_fb) mesh.vertex_fiber_oct.resize(nv_new * 2u);
+  if (has_uv) mesh.vertex_uv.resize(nv_new * 2u);
+
+  bs::parallel_for_range(0u, ne, [&](size_t eb, size_t ee) {
+    for (size_t e = eb; e < ee; ++e) {
+      const uint32_t a = uniq_edges[e].first, b = uniq_edges[e].second;
+      const size_t nid = nv_orig + e;
+      mesh.positions[nid * 3u] = 0.5f * (mesh.positions[a * 3u] + mesh.positions[b * 3u]);
+      mesh.positions[nid * 3u + 1u] = 0.5f * (mesh.positions[a * 3u + 1u] + mesh.positions[b * 3u + 1u]);
+      mesh.positions[nid * 3u + 2u] = 0.5f * (mesh.positions[a * 3u + 2u] + mesh.positions[b * 3u + 2u]);
+      if (has_n) {
+        const V3 nn = norm3({mesh.normals[a * 3u] + mesh.normals[b * 3u],
+                             mesh.normals[a * 3u + 1u] + mesh.normals[b * 3u + 1u],
+                             mesh.normals[a * 3u + 2u] + mesh.normals[b * 3u + 2u]});
+        mesh.normals[nid * 3u] = nn.x; mesh.normals[nid * 3u + 1u] = nn.y; mesh.normals[nid * 3u + 2u] = nn.z;
+      }
+      if (has_vm) mesh.vertex_material[nid] = std::min(mesh.vertex_material[a], mesh.vertex_material[b]);
+      if (has_ao) mesh.vertex_ao[nid] = static_cast<uint8_t>((static_cast<int>(mesh.vertex_ao[a]) + static_cast<int>(mesh.vertex_ao[b])) / 2);
+      if (has_j1) {
+        // Exact order-symmetric 2-bone additive LBS weight merge across (a, b) for crack-free pose deformation.
+        std::array<uint8_t, 4u> jids{}; std::array<float, 4u> jws{}; size_t jcnt = 0u;
+        auto accum_j = [&](uint8_t jid, float w) noexcept {
+          if (w <= 1e-6f) return;
+          for (size_t q = 0u; q < jcnt; ++q) { if (jids[q] == jid) { jws[q] += w; return; } }
+          if (jcnt < 4u) { jids[jcnt] = jid; jws[jcnt] = w; ++jcnt; }
+        };
+        const float wa = has_jw ? clamp01(mesh.vertex_joint_w_a[a]) : 1.0f;
+        const float wb = has_jw ? clamp01(mesh.vertex_joint_w_a[b]) : 1.0f;
+        const uint8_t ja1 = mesh.vertex_joint_id[a], jb1 = mesh.vertex_joint_id[b];
+        const uint8_t ja2 = has_j2 ? mesh.vertex_joint_id_b[a] : ja1;
+        const uint8_t jb2 = has_j2 ? mesh.vertex_joint_id_b[b] : jb1;
+        accum_j(ja1, 0.5f * wa); accum_j(ja2, 0.5f * (1.0f - wa));
+        accum_j(jb1, 0.5f * wb); accum_j(jb2, 0.5f * (1.0f - wb));
+        for (size_t p1 = 0u; p1 < jcnt; ++p1) {
+          for (size_t p2 = p1 + 1u; p2 < jcnt; ++p2) {
+            if (jws[p2] > jws[p1] + 1e-6f || (std::fabs(jws[p2] - jws[p1]) <= 1e-6f && jids[p2] < jids[p1])) {
+              std::swap(jids[p1], jids[p2]); std::swap(jws[p1], jws[p2]);
+            }
+          }
+        }
+        const uint8_t out_j1 = (jcnt > 0u) ? jids[0] : std::min(ja1, jb1);
+        const uint8_t out_j2 = (jcnt > 1u) ? jids[1] : out_j1;
+        const float denom = (jcnt > 1u) ? (jws[0] + jws[1]) : 1.0f;
+        const float out_wa = (jcnt > 1u && denom > 1e-6f) ? clamp01(jws[0] / denom) : 1.0f;
+        mesh.vertex_joint_id[nid] = out_j1;
+        if (has_j2) mesh.vertex_joint_id_b[nid] = out_j2;
+        if (has_jw) mesh.vertex_joint_w_a[nid] = out_wa;
+      } else {
+        if (has_j2) mesh.vertex_joint_id_b[nid] = std::min(mesh.vertex_joint_id_b[a], mesh.vertex_joint_id_b[b]);
+        if (has_jw) mesh.vertex_joint_w_a[nid] = 0.5f * (mesh.vertex_joint_w_a[a] + mesh.vertex_joint_w_a[b]);
+      }
+      if (has_fb) {
+        const auto fa = decode_oct_fiber_i8(mesh.vertex_fiber_oct[a * 2u], mesh.vertex_fiber_oct[a * 2u + 1u]);
+        const auto fb = decode_oct_fiber_i8(mesh.vertex_fiber_oct[b * 2u], mesh.vertex_fiber_oct[b * 2u + 1u]);
+        const auto oct = encode_oct_fiber_i8(fa[0] + fb[0], fa[1] + fb[1], fa[2] + fb[2]);
+        mesh.vertex_fiber_oct[nid * 2u] = oct[0]; mesh.vertex_fiber_oct[nid * 2u + 1u] = oct[1];
+      }
+      if (has_uv) {
+        mesh.vertex_uv[nid * 2u] = 0.5f * (mesh.vertex_uv[a * 2u] + mesh.vertex_uv[b * 2u]);
+        mesh.vertex_uv[nid * 2u + 1u] = 0.5f * (mesh.vertex_uv[a * 2u + 1u] + mesh.vertex_uv[b * 2u + 1u]);
+      }
+    }
+  }, 4096u);
   mesh.indices.swap(new_idx);
 }
 
@@ -861,7 +926,8 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
     for (int pass = 0; pass < 4; ++pass) {
       auto n_ja = m.vertex_joint_id, n_jb = m.vertex_joint_id_b;
       auto n_wa = m.vertex_joint_w_a;
-      for (size_t u = 0u; u < nv; ++u) {
+      bs::parallel_for_range(0u, nv, [&](size_t ub, size_t ue) {
+      for (size_t u = ub; u < ue; ++u) {
         if (!active[u] || lock_v[u] || adj[u].empty()) continue;
         std::array<uint8_t, 8u> jids{}; std::array<float, 8u> jws{}; size_t jcnt = 0u;
         auto acc = [&](uint8_t j, float w) {
@@ -890,6 +956,7 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
           n_wa[u] = (jcnt > 1u && den > 1e-6f) ? clamp01(jws[0] / den) : 1.0f;
         }
       }
+      }, 4096u);
       m.vertex_joint_id.swap(n_ja); m.vertex_joint_id_b.swap(n_jb); m.vertex_joint_w_a.swap(n_wa);
     }
   };
@@ -940,244 +1007,420 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
 
     const bool has_n = (m->normals.size() == nv * 3u);
     const auto cuff_guard = compute_open_cuff_guard(*m, seam_mask, lm, st_scale, rep.subdivided);
-    std::vector<V3> p_rest(nv), n_rest(nv), p(nv), v(nv, {0.0f, 0.0f, 0.0f});
+    std::vector<V3> p_rest(nv), n_rest(nv), p(nv), v(nv, {0.0f, 0.0f, 0.0f}), ext_dv(nv, {0.0f, 0.0f, 0.0f});
     std::vector<CutaneousCompartment> comp(nv);
     std::vector<float> inv_m(nv, 1.0f);
     std::vector<uint8_t> is_seam(nv, 0u);
 
-    for (size_t i = 0u; i < nv; ++i) {
-      p_rest[i] = {m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
-      n_rest[i] = has_n ? norm3({m->normals[i * 3u], m->normals[i * 3u + 1u], m->normals[i * 3u + 2u]}) : V3{0.0f, 0.0f, 1.0f};
-      p[i] = p_rest[i];
-      const auto sit = seam_mask.find(seam_key(p_rest[i]));
-      if (sit != seam_mask.end() && sit->second == 3u) is_seam[i] = 1u;
-      comp[i] = eval_cutaneous_compartment(
-          p_rest[i], n_rest[i], lm, cuff_guard[i], st_scale, is_male, elast_01, opt.asymmetry_strength_01, opt.asymmetry_seed);
-      if (is_seam[i] || cuff_guard[i] < 0.02f) {
-        comp[i].pin_stiffness = 1.0f; comp[i].excess_area = 0.0f; comp[i].grav_weight = 0.0f;
+    bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+      for (size_t i = vb; i < ve; ++i) {
+        p_rest[i] = {m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
+        n_rest[i] = has_n ? norm3({m->normals[i * 3u], m->normals[i * 3u + 1u], m->normals[i * 3u + 2u]}) : V3{0.0f, 0.0f, 1.0f};
+        p[i] = p_rest[i];
+        const auto sit = seam_mask.find(seam_key(p_rest[i]));
+        if (sit != seam_mask.end() && sit->second == 3u) is_seam[i] = 1u;
+        comp[i] = eval_cutaneous_compartment(
+            p_rest[i], n_rest[i], lm, cuff_guard[i], st_scale, is_male, elast_01, opt.asymmetry_strength_01, opt.asymmetry_seed);
+        if (is_seam[i] || cuff_guard[i] < 0.02f) {
+          comp[i].pin_stiffness = 1.0f; comp[i].excess_area = 0.0f; comp[i].grav_weight = 0.0f;
+        }
+        inv_m[i] = (comp[i].pin_stiffness >= 0.96f) ? 0.0f : (1.0f - 0.65f * comp[i].pin_stiffness);
+        if (inv_m[i] > 0.0f) {
+          if (comp[i].grav_weight > 1e-4f) {
+            const float buck = comp[i].excess_area * (0.55f + 0.45f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
+            ext_dv[i] = grav_u * (opt.gravity_m_s2 * comp[i].grav_weight * 0.58f * dt) + n_rest[i] * (buck * 0.22f * dt);
+          }
+          v[i] = ext_dv[i] * 0.78f;
+          p[i] = p_rest[i] + v[i] * dt;
+        }
       }
-      inv_m[i] = (comp[i].pin_stiffness >= 0.96f) ? 0.0f : (1.0f - 0.65f * comp[i].pin_stiffness);
-    }
+    }, 2048u);
 
-    struct EdgeAdj { uint32_t c = 0u, d = 0u; uint8_t count = 0u; };
-    std::unordered_map<uint64_t, EdgeAdj> edge_map;
-    edge_map.reserve(nt * 2u);
-    for (size_t t = 0u; t < nt; ++t) {
-      const uint32_t i0 = m->indices[t * 3u], i1 = m->indices[t * 3u + 1u], i2 = m->indices[t * 3u + 2u];
-      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-      const uint32_t tri_e[3][3] = {{i0, i1, i2}, {i1, i2, i0}, {i2, i0, i1}};
-      for (int e = 0; e < 3; ++e) {
-        auto& adj = edge_map[edge_key(tri_e[e][0], tri_e[e][1])];
-        if (adj.count == 0u) { adj.c = tri_e[e][2]; adj.count = 1u; }
-        else if (adj.count == 1u && tri_e[e][2] != adj.c) { adj.d = tri_e[e][2]; adj.count = 2u; }
+    // Parallel canonical 16-bucket contiguous vertex-range edge & hinge build (disjoint cache lines -> zero false sharing!).
+    struct HalfEdge { uint64_t key; uint32_t opp; };
+    std::vector<HalfEdge> raw_he(nt * 3u, {UINT64_MAX, 0u});
+    bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+      for (size_t t = tb; t < te; ++t) {
+        const uint32_t i0 = m->indices[t * 3u], i1 = m->indices[t * 3u + 1u], i2 = m->indices[t * 3u + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+        raw_he[t * 3u] = {edge_key(i0, i1), i2};
+        raw_he[t * 3u + 1u] = {edge_key(i1, i2), i0};
+        raw_he[t * 3u + 2u] = {edge_key(i2, i0), i1};
       }
-    }
+    }, 8192u);
+    constexpr size_t kEB = 16u;
+    auto edge_bucket = [nv](uint64_t k) noexcept -> size_t {
+      return std::min(kEB - 1u, (static_cast<size_t>(k >> 32u) * kEB) / nv);
+    };
+    std::array<std::vector<HalfEdge>, kEB> he_b;
+    std::array<size_t, kEB> he_cnt{};
+    for (const auto& he : raw_he) { if (he.key != UINT64_MAX) ++he_cnt[edge_bucket(he.key)]; }
+    for (size_t b = 0u; b < kEB; ++b) he_b[b].reserve(he_cnt[b]);
+    for (const auto& he : raw_he) { if (he.key != UINT64_MAX) he_b[edge_bucket(he.key)].push_back(he); }
+
+    std::array<std::vector<EdgeConstraint>, kEB> edges_b;
+    std::array<std::vector<HingeConstraint>, kEB> hinges_b;
+    std::array<std::vector<uint64_t>, kEB> edge_keys_b;
+    bs::parallel_for(0u, kEB, [&](size_t b) {
+      auto& hv = he_b[b];
+      std::sort(hv.begin(), hv.end(), [](const HalfEdge& x, const HalfEdge& y) {
+        return (x.key != y.key) ? (x.key < y.key) : (x.opp < y.opp);
+      });
+      auto& eb = edges_b[b]; auto& hb = hinges_b[b]; auto& kb = edge_keys_b[b];
+      eb.reserve(hv.size() / 2u + 1u); hb.reserve(hv.size() / 2u + 1u); kb.reserve(hv.size() / 2u + 1u);
+      for (size_t s = 0u; s < hv.size();) {
+        const uint64_t k = hv[s].key;
+        const uint32_t c_v = hv[s].opp;
+        uint32_t d_v = 0u; bool has_d = false;
+        size_t e2 = s + 1u;
+        while (e2 < hv.size() && hv[e2].key == k) {
+          if (!has_d && hv[e2].opp != c_v) { d_v = hv[e2].opp; has_d = true; }
+          ++e2;
+        }
+        kb.push_back(k);
+        const uint32_t a = static_cast<uint32_t>(k >> 32u), bv = static_cast<uint32_t>(k & 0xFFFFFFFFu);
+        const float l0 = len3(p_rest[bv] - p_rest[a]);
+        if (l0 >= 1e-6f) {
+          eb.push_back({a, bv, l0 * (1.0f + 0.5f * (comp[a].excess_area + comp[bv].excess_area))});
+          if (has_d) {
+            const float th0 = compute_dihedral_angle(p_rest[a], p_rest[bv], p_rest[c_v], p_rest[d_v]);
+            const float soft = 0.5f * (comp[a].bend_softness + comp[bv].bend_softness);
+            hb.push_back({a, bv, c_v, d_v, th0, 0.0025f + 0.035f * soft});
+          }
+        }
+        s = e2;
+      }
+    }, 1u);
 
     std::vector<EdgeConstraint> edges;
     std::vector<HingeConstraint> hinges;
-    edges.reserve(edge_map.size()); hinges.reserve(edge_map.size());
-    for (const auto& [k, adj] : edge_map) {
-      const uint32_t a = static_cast<uint32_t>(k >> 32), b = static_cast<uint32_t>(k & 0xFFFFFFFFu);
-      const float l0 = len3(p_rest[b] - p_rest[a]);
-      if (l0 < 1e-6f) continue;
-      edges.push_back({a, b, l0 * (1.0f + 0.5f * (comp[a].excess_area + comp[b].excess_area))});
-      if (adj.count == 2u) {
-        const float th0 = compute_dihedral_angle(p_rest[a], p_rest[b], p_rest[adj.c], p_rest[adj.d]);
-        const float soft = 0.5f * (comp[a].bend_softness + comp[b].bend_softness);
-        hinges.push_back({a, b, adj.c, adj.d, th0, 0.0025f + 0.035f * soft});
-      }
+    size_t tot_e = 0u, tot_h = 0u;
+    for (size_t b = 0u; b < kEB; ++b) { tot_e += edges_b[b].size(); tot_h += hinges_b[b].size(); }
+    edges.reserve(tot_e); hinges.reserve(tot_h);
+    for (size_t b = 0u; b < kEB; ++b) {
+      edges.insert(edges.end(), edges_b[b].begin(), edges_b[b].end());
+      hinges.insert(hinges.end(), hinges_b[b].begin(), hinges_b[b].end());
     }
     rep.total_edges += edges.size(); rep.total_hinges += hinges.size();
 
-    const float alpha_stretch = 1.8e-5f / std::max(1e-6f, dt2);
-    const float alpha_compress = 1.6e-4f / std::max(1e-6f, dt2);
-    std::unordered_map<int64_t, std::vector<uint32_t>> sc_grid;
+    // Low-barrier Jacobi-damped XPBD via deterministic int64 fixed-point accumulation (only 5 barriers/substep, bit-exact 1T==NT!).
+    std::vector<EdgeConstraint> active_edges;
+    std::vector<HingeConstraint> active_hinges;
+    active_edges.reserve(edges.size());
+    active_hinges.reserve(hinges.size());
+    std::vector<uint32_t> deg_e(nv, 0u), deg_h(nv, 0u);
+    for (const auto& ec : edges) {
+      if (inv_m[ec.i] + inv_m[ec.j] <= 0.0f) continue;
+      active_edges.push_back(ec);
+      ++deg_e[ec.i]; ++deg_e[ec.j];
+    }
+    for (const auto& hc : hinges) {
+      if (inv_m[hc.c] + inv_m[hc.d] <= 0.0f) continue;
+      active_hinges.push_back(hc);
+      ++deg_h[hc.c]; ++deg_h[hc.d];
+    }
+    std::vector<float> edge_w(nv, 0.0f), hinge_w(nv, 0.0f);
+    for (size_t i = 0u; i < nv; ++i) {
+      if (deg_e[i] > 0u) edge_w[i] = std::min(1.0f, 1.55f / static_cast<float>(deg_e[i]));
+      if (deg_h[i] > 0u) hinge_w[i] = std::min(1.0f, 2.00f / static_cast<float>(deg_h[i]));
+    }
+    constexpr double kPosScale = static_cast<double>(1LL << 36);
+    constexpr double kInvPosScale = 1.0 / kPosScale;
+    std::vector<int64_t> dp_q(nv * 3u, 0);
+    auto add_dp = [&](uint32_t vid, const V3& dv) noexcept {
+      std::atomic_ref<int64_t>(dp_q[vid * 3u]).fetch_add(std::llround(static_cast<double>(dv.x) * kPosScale), std::memory_order_relaxed);
+      std::atomic_ref<int64_t>(dp_q[vid * 3u + 1u]).fetch_add(std::llround(static_cast<double>(dv.y) * kPosScale), std::memory_order_relaxed);
+      std::atomic_ref<int64_t>(dp_q[vid * 3u + 2u]).fetch_add(std::llround(static_cast<double>(dv.z) * kPosScale), std::memory_order_relaxed);
+    };
+
+    const float alpha_stretch = 1.8e-5f / std::max(1e-6f, dt2), alpha_compress = 1.6e-4f / std::max(1e-6f, dt2);
+    const float inv_dt = 1.0f / dt, inv_dt2 = 1.0f / std::max(1e-6f, dt2);
+    std::vector<uint32_t> sc_active;
+    if (opt.enable_self_collision) {
+      sc_active.reserve(nv / 4u);
+      for (size_t i = 0u; i < nv; ++i) { if (inv_m[i] > 0.0f && comp[i].excess_area >= 0.02f) sc_active.push_back(static_cast<uint32_t>(i)); }
+    }
+    auto has_edge_key = [&](uint32_t ia, uint32_t ib) noexcept -> bool {
+      const uint64_t k = edge_key(ia, ib);
+      const auto& kb = edge_keys_b[edge_bucket(k)];
+      return std::binary_search(kb.begin(), kb.end(), k);
+    };
+    std::vector<std::pair<int64_t, uint32_t>> sc_entries;
+    std::vector<std::pair<size_t, size_t>> sc_runs;
 
     for (int step = 0; step < substeps; ++step) {
-      bs::parallel_for_range(
-          0u, nv,
-          [&](size_t b, size_t e) {
-            for (size_t i = b; i < e; ++i) {
-              if (inv_m[i] <= 0.0f) continue;
-              const float gw = comp[i].grav_weight;
-              if (gw > 1e-4f) {
-                v[i] = v[i] + grav_u * (opt.gravity_m_s2 * gw * 0.58f * dt);
-                const float buck = comp[i].excess_area *
-                                   (0.55f + 0.45f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
-                v[i] = v[i] + n_rest[i] * (buck * 0.22f * dt);
-              }
-              v[i] = v[i] * 0.78f;
-              p[i] = p[i] + v[i] * dt;
-            }
-          },
-          512u);
-      for (const auto& ec : edges) {
-        const float w1 = inv_m[ec.i], w2 = inv_m[ec.j], wsum = w1 + w2;
-        if (wsum <= 0.0f) continue;
-        const V3 diff = p[ec.j] - p[ec.i];
-        const float d = len3(diff);
-        if (d < 1e-7f) continue;
-        const float C = d - ec.rest_len;
-        const float dl = -C / (wsum + ((C > 0.0f) ? alpha_stretch : alpha_compress));
-        const V3 corr = diff * (dl / d);
-        p[ec.i] = p[ec.i] - corr * w1; p[ec.j] = p[ec.j] + corr * w2;
-      }
-      for (const auto& hc : hinges) {
-        const float wc = inv_m[hc.c], wd = inv_m[hc.d], wsum = wc + wd;
-        if (wsum <= 0.0f) continue;
-        float dth = compute_dihedral_angle(p[hc.a], p[hc.b], p[hc.c], p[hc.d]) - hc.rest_dihedral;
-        if (dth > kPi) dth -= 2.0f * kPi;
-        if (dth < -kPi) dth += 2.0f * kPi;
-        if (std::fabs(dth) < 1e-4f) continue;
-        const V3 n1 = norm3(cross3(p[hc.b] - p[hc.a], p[hc.c] - p[hc.a]));
-        const V3 n2 = norm3(cross3(p[hc.d] - p[hc.a], p[hc.b] - p[hc.a]));
-        const float edge_l = std::max(0.002f, len3(p[hc.b] - p[hc.a]));
-        const float cm = std::clamp(-dth * 0.12f * edge_l / (wsum + hc.bend_compliance / std::max(1e-6f, dt2)), -0.0018f, 0.0018f);
-        p[hc.c] = p[hc.c] + n1 * (cm * wc); p[hc.d] = p[hc.d] + n2 * (cm * wd);
-      }
-      bs::parallel_for_range(
-          0u, nv,
-          [&](size_t b, size_t e) {
-            for (size_t i = b; i < e; ++i) {
-              if (inv_m[i] <= 0.0f) { p[i] = p_rest[i]; continue; }
-              p[i] = p[i] - (p[i] - p_rest[i]) * (comp[i].pin_stiffness * 0.25f);
-              const float n_proj = dot3(p[i] - p_rest[i], n_rest[i]);
-              const float min_in = -0.0012f * st_scale;
-              if (n_proj < min_in) p[i] = p[i] + n_rest[i] * (min_in - n_proj);
-              if (p_rest[i].y < 0.82f * st_scale && std::fabs(p_rest[i].x) < 0.025f * st_scale) {
-                const float min_x = 0.0010f * st_scale;
-                if (p_rest[i].x > 0.0f && p[i].x < min_x) p[i].x = min_x;
-                if (p_rest[i].x < 0.0f && p[i].x > -min_x) p[i].x = -min_x;
-              }
-              const V3 d_cap = p[i] - p_rest[i];
-              const float dl = len3(d_cap);
-              if (dl > max_disp_m) p[i] = p_rest[i] + d_cap * (max_disp_m / dl);
-            }
-          },
-          512u);
-      if (opt.enable_self_collision && (step & 1) == 1) {
-        sc_grid.clear();
-        const float cell_h = 0.0085f * st_scale, min_sep = 0.0026f * st_scale;
-        const float min_sep2 = min_sep * min_sep, inv_h = 1.0f / cell_h;
-        for (size_t i = 0u; i < nv; ++i) {
-          if (inv_m[i] <= 0.0f || comp[i].excess_area < 0.02f) continue;
-          sc_grid[grid_cell_key(static_cast<int>(std::floor(p[i].x * inv_h)),
-                                static_cast<int>(std::floor(p[i].y * inv_h)),
-                                static_cast<int>(std::floor(p[i].z * inv_h)))].push_back(static_cast<uint32_t>(i));
+      const bool has_next = (step + 1 < substeps);
+      // Barrier 1: All active stretch/compression edges in ONE cache-local parallel dispatch (int64 fixed-point -> bit-exact!)
+      bs::parallel_for_range(0u, active_edges.size(), [&](size_t eb, size_t ee) {
+        for (size_t k = eb; k < ee; ++k) {
+          const auto& ec = active_edges[k];
+          const float w1 = inv_m[ec.i], w2 = inv_m[ec.j], wsum = w1 + w2;
+          const V3 diff = p[ec.j] - p[ec.i];
+          const float d = len3(diff);
+          if (d < 1e-7f) continue;
+          const float C = d - ec.rest_len;
+          const V3 corr = diff * ((-C / (wsum + ((C > 0.0f) ? alpha_stretch : alpha_compress))) / d);
+          if (w1 > 0.0f) add_dp(ec.i, corr * (-w1));
+          if (w2 > 0.0f) add_dp(ec.j, corr * w2);
         }
-        for (const auto& [ck, bucket] : sc_grid) {
-          (void)ck;
-          const size_t nb = std::min<size_t>(bucket.size(), 16u);
-          for (size_t a_idx = 0u; a_idx < nb; ++a_idx) {
-            const uint32_t ia = bucket[a_idx];
-            for (size_t b_idx = a_idx + 1u; b_idx < nb; ++b_idx) {
-              const uint32_t ib = bucket[b_idx];
-              if (edge_map.count(edge_key(ia, ib)) > 0u || len2_3(p_rest[ib] - p_rest[ia]) < 0.00010f) continue;
-              const V3 d = p[ib] - p[ia];
-              const float d2 = len2_3(d);
-              if (d2 < min_sep2 && d2 > 1e-10f) {
-                const float dist = std::sqrt(d2);
-                const V3 push = d * (0.42f * (min_sep - dist) / dist);
-                p[ia] = p[ia] - push; p[ib] = p[ib] + push;
-                ++rep.self_collisions_resolved;
-              }
-            }
+      }, 4096u);
+
+      // Barrier 2: Apply damped Jacobi edge corrections & zero dp_q (sequential on 1x 8k parts -> zero tiny-CV latency!)
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const int64_t qx = dp_q[i * 3u], qy = dp_q[i * 3u + 1u], qz = dp_q[i * 3u + 2u];
+          if (qx | qy | qz) {
+            const float ew = edge_w[i];
+            p[i].x += static_cast<float>(static_cast<double>(qx) * kInvPosScale) * ew;
+            p[i].y += static_cast<float>(static_cast<double>(qy) * kInvPosScale) * ew;
+            p[i].z += static_cast<float>(static_cast<double>(qz) * kInvPosScale) * ew;
+            dp_q[i * 3u] = 0; dp_q[i * 3u + 1u] = 0; dp_q[i * 3u + 2u] = 0;
           }
         }
-      }
-      for (size_t i = 0u; i < nv; ++i) {
-        if (inv_m[i] <= 0.0f) continue;
-        const V3 prev{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
-        v[i] = (p[i] - prev) * (1.0f / dt);
-        if (std::isfinite(p[i].x) && std::isfinite(p[i].y) && std::isfinite(p[i].z)) {
-          m->positions[i * 3u] = p[i].x; m->positions[i * 3u + 1u] = p[i].y; m->positions[i * 3u + 2u] = p[i].z;
-        } else {
-          p[i] = p_rest[i]; v[i] = {0.0f, 0.0f, 0.0f}; ++rep.non_finite_verts;
+      }, 16384u);
+
+      // Barrier 3: All active dihedral bending hinges in ONE cache-local parallel dispatch!
+      bs::parallel_for_range(0u, active_hinges.size(), [&](size_t hb, size_t he) {
+        for (size_t k = hb; k < he; ++k) {
+          const auto& hc = active_hinges[k];
+          const float wc = inv_m[hc.c], wd = inv_m[hc.d], wsum = wc + wd;
+          float dth = compute_dihedral_angle(p[hc.a], p[hc.b], p[hc.c], p[hc.d]) - hc.rest_dihedral;
+          if (dth > kPi) dth -= 2.0f * kPi;
+          if (dth < -kPi) dth += 2.0f * kPi;
+          if (std::fabs(dth) < 1e-4f) continue;
+          const V3 n1 = norm3(cross3(p[hc.b] - p[hc.a], p[hc.c] - p[hc.a]));
+          const V3 n2 = norm3(cross3(p[hc.d] - p[hc.a], p[hc.b] - p[hc.a]));
+          const float cm = std::clamp(-dth * 0.12f * std::max(0.002f, len3(p[hc.b] - p[hc.a])) / (wsum + hc.bend_compliance * inv_dt2), -0.0018f, 0.0018f);
+          if (wc > 0.0f) add_dp(hc.c, n1 * (cm * wc));
+          if (wd > 0.0f) add_dp(hc.d, n2 * (cm * wd));
         }
+      }, 2048u);
+
+      // Barrier 4: Fused hinge apply + pin + inner-SAT floor + cap (+ writeback + next-step integration on non-SC steps!)
+      const bool do_sc = (opt.enable_self_collision && (step & 1) == 1 && sc_active.size() >= 2u);
+      std::atomic<size_t> step_nf{0u};
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        size_t loc_nf = 0u;
+        for (size_t i = b; i < e; ++i) {
+          const int64_t qx = dp_q[i * 3u], qy = dp_q[i * 3u + 1u], qz = dp_q[i * 3u + 2u];
+          if (qx | qy | qz) {
+            const float hw = hinge_w[i];
+            p[i].x += static_cast<float>(static_cast<double>(qx) * kInvPosScale) * hw;
+            p[i].y += static_cast<float>(static_cast<double>(qy) * kInvPosScale) * hw;
+            p[i].z += static_cast<float>(static_cast<double>(qz) * kInvPosScale) * hw;
+            dp_q[i * 3u] = 0; dp_q[i * 3u + 1u] = 0; dp_q[i * 3u + 2u] = 0;
+          }
+          if (inv_m[i] <= 0.0f) { p[i] = p_rest[i]; continue; }
+          p[i] = p[i] - (p[i] - p_rest[i]) * (comp[i].pin_stiffness * 0.25f);
+          const float n_proj = dot3(p[i] - p_rest[i], n_rest[i]), min_in = -0.0012f * st_scale;
+          if (n_proj < min_in) p[i] = p[i] + n_rest[i] * (min_in - n_proj);
+          if (p_rest[i].y < 0.82f * st_scale && std::fabs(p_rest[i].x) < 0.025f * st_scale) {
+            const float min_x = 0.0010f * st_scale;
+            if (p_rest[i].x > 0.0f && p[i].x < min_x) p[i].x = min_x;
+            if (p_rest[i].x < 0.0f && p[i].x > -min_x) p[i].x = -min_x;
+          }
+          const V3 d_cap = p[i] - p_rest[i];
+          const float dl = len3(d_cap);
+          if (dl > max_disp_m) p[i] = p_rest[i] + d_cap * (max_disp_m / dl);
+          if (!do_sc) {
+            const V3 prev{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
+            v[i] = (p[i] - prev) * inv_dt;
+            if (std::isfinite(p[i].x) && std::isfinite(p[i].y) && std::isfinite(p[i].z)) {
+              m->positions[i * 3u] = p[i].x; m->positions[i * 3u + 1u] = p[i].y; m->positions[i * 3u + 2u] = p[i].z;
+            } else { p[i] = p_rest[i]; v[i] = {0.0f, 0.0f, 0.0f}; ++loc_nf; }
+            if (has_next) { v[i] = (v[i] + ext_dv[i]) * 0.78f; p[i] = p[i] + v[i] * dt; }
+          }
+        }
+        if (loc_nf > 0u) step_nf.fetch_add(loc_nf, std::memory_order_relaxed);
+      }, 8192u);
+
+      if (do_sc) {
+        const float cell_h = 0.0085f * st_scale, min_sep = 0.0026f * st_scale;
+        const float min_sep2 = min_sep * min_sep, inv_h = 1.0f / cell_h;
+        sc_entries.resize(sc_active.size());
+        bs::parallel_for_range(0u, sc_active.size(), [&](size_t b, size_t e) {
+          for (size_t k = b; k < e; ++k) {
+            const uint32_t vi = sc_active[k];
+            sc_entries[k] = {grid_cell_key(static_cast<int>(std::floor(p[vi].x * inv_h)),
+                                           static_cast<int>(std::floor(p[vi].y * inv_h)),
+                                           static_cast<int>(std::floor(p[vi].z * inv_h))), vi};
+          }
+        }, 8192u);
+        std::sort(sc_entries.begin(), sc_entries.end());
+        sc_runs.clear();
+        for (size_t s = 0u; s < sc_entries.size();) {
+          size_t e2 = s + 1u;
+          while (e2 < sc_entries.size() && sc_entries[e2].first == sc_entries[s].first) ++e2;
+          if (e2 - s >= 2u) sc_runs.emplace_back(s, e2);
+          s = e2;
+        }
+        if (!sc_runs.empty()) {
+          std::atomic<size_t> sc_hits{0u};
+          bs::parallel_for_range(0u, sc_runs.size(), [&](size_t rb, size_t re) {
+            size_t loc_hits = 0u;
+            for (size_t r = rb; r < re; ++r) {
+              const size_t s0 = sc_runs[r].first, nb = std::min<size_t>(sc_runs[r].second - s0, 16u);
+              for (size_t a_idx = 0u; a_idx < nb; ++a_idx) {
+                const uint32_t ia = sc_entries[s0 + a_idx].second;
+                for (size_t b_idx = a_idx + 1u; b_idx < nb; ++b_idx) {
+                  const uint32_t ib = sc_entries[s0 + b_idx].second;
+                  if (has_edge_key(ia, ib) || len2_3(p_rest[ib] - p_rest[ia]) < 0.00010f) continue;
+                  const V3 d = p[ib] - p[ia];
+                  const float d2 = len2_3(d);
+                  if (d2 < min_sep2 && d2 > 1e-10f) {
+                    const float dist = std::sqrt(d2);
+                    const V3 push = d * (0.42f * (min_sep - dist) / dist);
+                    p[ia] = p[ia] - push; p[ib] = p[ib] + push;
+                    ++loc_hits;
+                  }
+                }
+              }
+            }
+            if (loc_hits > 0u) sc_hits.fetch_add(loc_hits, std::memory_order_relaxed);
+          }, 512u);
+          rep.self_collisions_resolved += sc_hits.load(std::memory_order_relaxed);
+        }
+        bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+          size_t loc_nf = 0u;
+          for (size_t i = b; i < e; ++i) {
+            if (inv_m[i] <= 0.0f) continue;
+            const V3 prev{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
+            v[i] = (p[i] - prev) * inv_dt;
+            if (std::isfinite(p[i].x) && std::isfinite(p[i].y) && std::isfinite(p[i].z)) {
+              m->positions[i * 3u] = p[i].x; m->positions[i * 3u + 1u] = p[i].y; m->positions[i * 3u + 2u] = p[i].z;
+            } else { p[i] = p_rest[i]; v[i] = {0.0f, 0.0f, 0.0f}; ++loc_nf; }
+            if (has_next) { v[i] = (v[i] + ext_dv[i]) * 0.78f; p[i] = p[i] + v[i] * dt; }
+          }
+          if (loc_nf > 0u) step_nf.fetch_add(loc_nf, std::memory_order_relaxed);
+        }, 16384u);
       }
+      rep.non_finite_verts += step_nf.load(std::memory_order_relaxed);
     }
 
     // Seam-locked Taubin fairing pass eliminates any residual triangular corduroy while keeping cuffs & seams 0.000 mm exact
     {
-      std::vector<std::vector<uint32_t>> f_adj(nv);
-      for (const auto& ec : edges) { f_adj[ec.i].push_back(ec.j); f_adj[ec.j].push_back(ec.i); }
+      std::vector<uint32_t> f_off(nv + 1u, 0u);
+      for (const auto& ec : edges) { ++f_off[ec.i + 1u]; ++f_off[ec.j + 1u]; }
+      for (size_t i = 0u; i < nv; ++i) f_off[i + 1u] += f_off[i];
+      std::vector<uint32_t> f_cur = f_off, f_nbr(f_off[nv]);
+      for (const auto& ec : edges) { f_nbr[f_cur[ec.i]++] = ec.j; f_nbr[f_cur[ec.j]++] = ec.i; }
       std::vector<V3> tmp_p(nv);
       const float kTap[2] = {0.26f, -0.24f};
       for (int it = 0; it < 3; ++it) {
         for (int ph = 0; ph < 2; ++ph) {
-          bs::parallel_for_range(
-              0u, nv,
-              [&](size_t b, size_t e) {
-                for (size_t i = b; i < e; ++i) {
-                  if (inv_m[i] <= 0.0f || is_seam[i] || cuff_guard[i] < 0.10f || f_adj[i].empty()) {
-                    tmp_p[i] = p[i]; continue;
-                  }
-                  V3 avg{0.0f, 0.0f, 0.0f};
-                  for (uint32_t nb : f_adj[i]) avg = avg + p[nb];
-                  avg = avg * (1.0f / static_cast<float>(f_adj[i].size()));
-                  const V3 cand = p[i] + (avg - p[i]) * (kTap[ph] * cuff_guard[i]);
-                  tmp_p[i] = (std::isfinite(cand.x) && std::isfinite(cand.y) && std::isfinite(cand.z)) ? cand : p[i];
-                }
-              },
-              512u);
+          bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) {
+              const uint32_t k0 = f_off[i], k1 = f_off[i + 1u];
+              if (inv_m[i] <= 0.0f || is_seam[i] || cuff_guard[i] < 0.10f || k0 == k1) { tmp_p[i] = p[i]; continue; }
+              V3 avg{0.0f, 0.0f, 0.0f};
+              for (uint32_t k = k0; k < k1; ++k) avg = avg + p[f_nbr[k]];
+              avg = avg * (1.0f / static_cast<float>(k1 - k0));
+              const V3 cand = p[i] + (avg - p[i]) * (kTap[ph] * cuff_guard[i]);
+              tmp_p[i] = (std::isfinite(cand.x) && std::isfinite(cand.y) && std::isfinite(cand.z)) ? cand : p[i];
+            }
+          }, 8192u);
           p.swap(tmp_p);
         }
       }
-      for (size_t i = 0u; i < nv; ++i) {
-        if (inv_m[i] <= 0.0f) continue;
-        m->positions[i * 3u] = p[i].x; m->positions[i * 3u + 1u] = p[i].y; m->positions[i * 3u + 2u] = p[i].z;
-      }
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          if (inv_m[i] <= 0.0f) continue;
+          m->positions[i * 3u] = p[i].x; m->positions[i * 3u + 1u] = p[i].y; m->positions[i * 3u + 2u] = p[i].z;
+        }
+      }, 16384u);
     }
 
     recompute_normals(*m);
     if (opt.update_fold_cavity_ao) {
       if (m->vertex_ao.size() != nv) m->vertex_ao.assign(nv, 232u);
-      std::vector<float> crease_occ(nv, 0.0f);
-      for (const auto& hc : hinges) {
-        float dth = compute_dihedral_angle(p[hc.a], p[hc.b], p[hc.c], p[hc.d]) - hc.rest_dihedral;
-        if (dth > kPi) dth -= 2.0f * kPi;
-        if (dth < -kPi) dth += 2.0f * kPi;
-        if (dth < -0.04f) {
-          const float occ = clamp01((-dth - 0.04f) * 0.85f);
-          crease_occ[hc.a] = std::max(crease_occ[hc.a], occ);
-          crease_occ[hc.b] = std::max(crease_occ[hc.b], occ);
+      std::vector<uint32_t> crease_bits(nv, 0u);
+      auto atomic_max_f = [&](uint32_t vid, float val) noexcept {
+        const uint32_t bits = std::bit_cast<uint32_t>(val);
+        std::atomic_ref<uint32_t> slot(crease_bits[vid]);
+        uint32_t cur = slot.load(std::memory_order_relaxed);
+        while (bits > cur && !slot.compare_exchange_weak(cur, bits, std::memory_order_relaxed)) {}
+      };
+      bs::parallel_for_range(0u, hinges.size(), [&](size_t hb, size_t he) {
+        for (size_t hi = hb; hi < he; ++hi) {
+          const auto& hc = hinges[hi];
+          float dth = compute_dihedral_angle(p[hc.a], p[hc.b], p[hc.c], p[hc.d]) - hc.rest_dihedral;
+          if (dth > kPi) dth -= 2.0f * kPi;
+          if (dth < -kPi) dth += 2.0f * kPi;
+          if (dth < -0.04f) {
+            const float occ = clamp01((-dth - 0.04f) * 0.85f);
+            atomic_max_f(hc.a, occ); atomic_max_f(hc.b, occ);
+          }
         }
-      }
-      for (size_t i = 0u; i < nv; ++i) {
-        if (crease_occ[i] > 0.01f) {
-          const float ao1 = (static_cast<float>(m->vertex_ao[i]) / 255.0f) * (1.0f - 0.56f * crease_occ[i]);
-          m->vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 64L, 255L));
+      }, 4096u);
+      bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const float occ = std::bit_cast<float>(crease_bits[i]);
+          if (occ > 0.01f) {
+            const float ao1 = (static_cast<float>(m->vertex_ao[i]) / 255.0f) * (1.0f - 0.56f * occ);
+            m->vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 64L, 255L));
+          }
         }
-      }
+      }, 8192u);
     }
-    for (size_t i = 0u; i < nv; ++i) {
-      const V3 disp = p[i] - p_rest[i];
-      const float dl = len3(disp);
-      sum_disp_m += dl; ++cnt_disp;
-      rep.max_drape_mm = std::max(rep.max_drape_mm, dl * 1000.0f);
-      if (comp[i].grav_weight > 0.45f) {
-        if (p_rest[i].x > 0.03f * st_scale) { left_dy_sum += disp.y; ++left_cnt; }
-        else if (p_rest[i].x < -0.03f * st_scale) { right_dy_sum += disp.y; ++right_cnt; }
+    {
+      constexpr size_t kBlk = 16u;
+      struct DStat { double s_disp = 0.0, l_dy = 0.0, r_dy = 0.0; size_t c_disp = 0u, l_c = 0u, r_c = 0u; float max_mm = 0.0f; };
+      std::array<DStat, kBlk> st_arr{};
+      bs::parallel_for(0u, kBlk, [&](size_t bi) {
+        const size_t i0 = (bi * nv) / kBlk, i1 = ((bi + 1u) * nv) / kBlk;
+        auto& st = st_arr[bi];
+        for (size_t i = i0; i < i1; ++i) {
+          const V3 disp = p[i] - p_rest[i];
+          const float dl = len3(disp);
+          st.s_disp += dl; ++st.c_disp;
+          st.max_mm = std::max(st.max_mm, dl * 1000.0f);
+          if (comp[i].grav_weight > 0.45f) {
+            if (p_rest[i].x > 0.03f * st_scale) { st.l_dy += disp.y; ++st.l_c; }
+            else if (p_rest[i].x < -0.03f * st_scale) { st.r_dy += disp.y; ++st.r_c; }
+          }
+        }
+      }, (nv >= 16384u) ? 1u : kBlk);
+      for (const auto& st : st_arr) {
+        sum_disp_m += st.s_disp; cnt_disp += st.c_disp;
+        left_dy_sum += st.l_dy; left_cnt += st.l_c;
+        right_dy_sum += st.r_dy; right_cnt += st.r_c;
+        rep.max_drape_mm = std::max(rep.max_drape_mm, st.max_mm);
       }
     }
   }
 
   if (skin_tor && skin_lmb) {
-    std::unordered_map<int64_t, V3> sn;
+    constexpr size_t kSB = 16u;
+    auto sb_of = [](int64_t k) noexcept -> size_t {
+      return static_cast<size_t>((static_cast<uint64_t>(k) * 11400714819323198485ULL) >> 60u);
+    };
+    struct SRec { int64_t k; V3 n; };
+    std::array<std::vector<SRec>, kSB> slists;
     auto push_n = [&](const ProceduralBoneMesh& m) {
-      for (size_t i = 0u; i < m.positions.size() / 3u; ++i) {
-        const V3 pp{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
-        auto& acc = sn[seam_key(pp)];
-        acc = acc + V3{m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]};
+      const size_t n = m.positions.size() / 3u;
+      for (size_t i = 0u; i < n; ++i) {
+        const int64_t k = seam_key({m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]});
+        slists[sb_of(k)].push_back({k, {m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]}});
       }
     };
     push_n(*skin_tor); push_n(*skin_lmb);
-    for (auto& kv : sn) kv.second = norm3(kv.second);
+    std::array<std::unordered_map<int64_t, V3>, kSB> sbuckets;
+    bs::parallel_for(0u, kSB, [&](size_t b) {
+      auto& mp = sbuckets[b];
+      mp.reserve(slists[b].size());
+      for (const auto& r : slists[b]) mp[r.k] = mp[r.k] + r.n;
+      for (auto& kv : mp) kv.second = norm3(kv.second);
+    }, 1u);
     auto apply_n = [&](ProceduralBoneMesh& m) {
-      for (size_t i = 0u; i < m.positions.size() / 3u; ++i) {
-        const auto it = sn.find(seam_key({m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]}));
-        if (it != sn.end()) { m.normals[i * 3u] = it->second.x; m.normals[i * 3u + 1u] = it->second.y; m.normals[i * 3u + 2u] = it->second.z; }
-      }
+      const size_t n = m.positions.size() / 3u;
+      bs::parallel_for_range(0u, n, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          const int64_t k = seam_key({m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]});
+          const auto& mp = sbuckets[sb_of(k)];
+          const auto it = mp.find(k);
+          if (it != mp.end()) { m.normals[i * 3u] = it->second.x; m.normals[i * 3u + 1u] = it->second.y; m.normals[i * 3u + 2u] = it->second.z; }
+        }
+      }, 8192u);
     };
     apply_n(*skin_tor); apply_n(*skin_lmb);
   }
@@ -1211,7 +1454,8 @@ void apply_geriatric_head_face_sculpt(
     const float head_h = std::max(0.16f, bmax.y - bmin.y), head_cz = 0.5f * (bmin.z + bmax.z);
     const float eye_y = bmax.y - 0.435f * head_h, mouth_y = bmax.y - 0.675f * head_h, chin_y = bmax.y - 0.785f * head_h;
 
-    for (size_t i = 0u; i < nv; ++i) {
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
       V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
       const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f, ax = std::fabs(p.x);
       const float ant = smoothstep01(head_cz + 0.008f * st_scale, head_cz + 0.055f * st_scale, p.z);
@@ -1243,6 +1487,7 @@ void apply_geriatric_head_face_sculpt(
         pt.positions[i * 3u] = p.x; pt.positions[i * 3u + 1u] = p.y; pt.positions[i * 3u + 2u] = p.z;
       }
     }
+    }, 2048u);
     recompute_normals(pt);
   }
 }

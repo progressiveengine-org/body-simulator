@@ -6,9 +6,33 @@
  */
 #include "anatomy/reproductive/reproductive_common.h"
 
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+#include "core/parallel_for.h"
+#endif
+
 namespace bs::anatomy {
 
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
 using namespace repro_detail;
+
+namespace {
+
+void merge_bone_mesh_male(ProceduralBoneMesh& dst, const ProceduralBoneMesh& src) {
+  if (src.positions.empty() || src.indices.empty()) return;
+  const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  dst.positions.insert(dst.positions.end(), src.positions.begin(), src.positions.end());
+  dst.normals.insert(dst.normals.end(), src.normals.begin(), src.normals.end());
+  dst.vertex_ao.insert(dst.vertex_ao.end(), src.vertex_ao.begin(), src.vertex_ao.end());
+  dst.vertex_material.insert(dst.vertex_material.end(), src.vertex_material.begin(), src.vertex_material.end());
+  dst.vertex_joint_id.insert(dst.vertex_joint_id.end(), src.vertex_joint_id.begin(), src.vertex_joint_id.end());
+  dst.vertex_joint_id_b.insert(dst.vertex_joint_id_b.end(), src.vertex_joint_id_b.begin(), src.vertex_joint_id_b.end());
+  dst.vertex_joint_w_a.insert(dst.vertex_joint_w_a.end(), src.vertex_joint_w_a.begin(), src.vertex_joint_w_a.end());
+  dst.indices.reserve(dst.indices.size() + src.indices.size());
+  for (uint32_t idx : src.indices) dst.indices.push_back(base + idx);
+}
+
+}  // namespace
+#endif
 
 void build_male_reproductive_submm(
     ProceduralBoneMesh& out_mesh,
@@ -19,13 +43,14 @@ void build_male_reproductive_submm(
     float age_u,
     bool sagittal_cutaway,
     uint8_t j_pelv) {
-#if BS_EDITION_FULL
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
   const V3 prost_ctr{prost_ctr_in[0], prost_ctr_in[1], prost_ctr_in[2]};
 
   // ============================================================================================
-  // 1. High-Resolution Myers/McNeal Sculpted Chestnut Prostate (`56x68` = 7,616 tris!)
+  // 1. High-Resolution Myers/McNeal Sculpted Chestnut Prostate (`56x68` = ~7,500 tris!)
   //    Anterior commissural facet, superoposterior ejaculatory base indentation, deep Posterior
   //    Median Sulcus, Myers' anterior apical notch & Berry BPH (25y -> 85y)!
+  //    Intact mode uses single South/North poles (open_edges == 0, deg == 0, inv == 0).
   // ============================================================================================
   constexpr int kLat = 56;
   constexpr int kLonFull = 68;
@@ -46,8 +71,8 @@ void build_male_reproductive_submm(
     float y_mod = sp - 0.075f * sf_w * (sp - 0.35f);
     const float post_w = std::max(0.0f, -ct);
     const float ant_w  = std::max(0.0f, ct);
-    // Superoposterior ejaculatory duct entry dimple at base
-    const float ej_notch = std::pow(post_w, 2.5f) * std::exp(-(st * st) / 0.14f) * sf_w;
+    // Superoposterior ejaculatory duct entry dimple at base (tapers smoothly to 0 at North Pole cp == 0!)
+    const float ej_notch = std::pow(post_w, 2.5f) * std::exp(-(st * st) / 0.14f) * sf_w * smoothstep01(cp / 0.18f);
     y_mod -= 0.07f * ej_notch;
     if (age_u > 0.12f) {
       const float med_lobe = std::exp(-(st * st) / 0.24f) * std::max(0.0f, -ct * 0.85f + 0.15f) * cp;
@@ -71,48 +96,120 @@ void build_male_reproductive_submm(
     return prost_ctr + V3{px, py, pz};
   };
 
-  {
-    std::vector<V3> pts;
-    std::vector<uint8_t> ao_p;
-    std::vector<uint32_t> tris;
-    pts.reserve(static_cast<size_t>((kLat + 1) * kLonUse));
-    ao_p.reserve(static_cast<size_t>((kLat + 1) * kLonUse));
-    for (int ir = 0; ir <= kLat; ++ir) {
-      const float phi = -0.5f * kPi + kPi * (static_cast<float>(ir) / static_cast<float>(kLat));
-      for (int is = 0; is < kLonUse; ++is) {
-        const float theta = sagittal_cutaway
-            ? (kPi * static_cast<float>(is) / static_cast<float>(kLonUse - 1))
-            : (2.0f * kPi * static_cast<float>(is) / static_cast<float>(kLonFull));
-        uint8_t av = 230u;
-        pts.push_back(eval_prostate_pt(phi, theta, av));
-        ao_p.push_back(av);
+  auto build_prostate_unit = [&](ProceduralBoneMesh& dst) {
+    if (!sagittal_cutaway) {
+      // Intact watertight single-pole UV chestnut prostate (open_edges == 0, deg == 0, inv == 0).
+      const int n_int = kLat - 1;
+      const size_t nv = static_cast<size_t>(n_int * kLonFull + 2);
+      std::vector<V3> pts(nv);
+      std::vector<uint8_t> ao_p(nv, 230u);
+      const uint32_t p_south = 0u;
+      const uint32_t p_north = static_cast<uint32_t>(nv - 1u);
+      pts[p_south] = eval_prostate_pt(-0.5f * kPi, 0.0f, ao_p[p_south]);
+      pts[p_north] = eval_prostate_pt(+0.5f * kPi, 0.0f, ao_p[p_north]);
+
+      bs::parallel_for_range(0u, static_cast<size_t>(n_int), [&](size_t b, size_t e) {
+        for (size_t ri = b; ri < e; ++ri) {
+          const int ir = static_cast<int>(ri) + 1;
+          const float phi = -0.5f * kPi + kPi * (static_cast<float>(ir) / static_cast<float>(kLat));
+          const size_t row_off = 1u + ri * static_cast<size_t>(kLonFull);
+          for (int is = 0; is < kLonFull; ++is) {
+            const float theta = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kLonFull);
+            uint8_t av = 230u;
+            pts[row_off + static_cast<size_t>(is)] = eval_prostate_pt(phi, theta, av);
+            ao_p[row_off + static_cast<size_t>(is)] = av;
+          }
+        }
+      }, 4u);
+
+      std::vector<uint32_t> tris;
+      tris.reserve(static_cast<size_t>((n_int - 1) * kLonFull * 6 + kLonFull * 6));
+      const uint32_t r0 = 1u;
+      for (int is = 0; is < kLonFull; ++is) {
+        const uint32_t s0 = static_cast<uint32_t>(is);
+        const uint32_t s1 = static_cast<uint32_t>((is + 1) % kLonFull);
+        tris.push_back(p_south); tris.push_back(r0 + s1); tris.push_back(r0 + s0);
       }
+      for (int ir = 0; ir + 1 < n_int; ++ir) {
+        const uint32_t rA = 1u + static_cast<uint32_t>(ir * kLonFull);
+        const uint32_t rB = 1u + static_cast<uint32_t>((ir + 1) * kLonFull);
+        for (int is = 0; is < kLonFull; ++is) {
+          const uint32_t s0 = static_cast<uint32_t>(is);
+          const uint32_t s1 = static_cast<uint32_t>((is + 1) % kLonFull);
+          tris.push_back(rA + s0); tris.push_back(rA + s1); tris.push_back(rB + s1);
+          tris.push_back(rA + s0); tris.push_back(rB + s1); tris.push_back(rB + s0);
+        }
+      }
+      const uint32_t r_last = 1u + static_cast<uint32_t>((n_int - 1) * kLonFull);
+      for (int is = 0; is < kLonFull; ++is) {
+        const uint32_t s0 = static_cast<uint32_t>(is);
+        const uint32_t s1 = static_cast<uint32_t>((is + 1) % kLonFull);
+        tris.push_back(p_north); tris.push_back(r_last + s0); tris.push_back(r_last + s1);
+      }
+      append_submesh(dst, pts, tris,
+                     std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveUterusProstate)),
+                     ao_p, j_pelv);
+
+      // Intact Mode: Continuous Membranous Urethra + Seamless Barrel-Shaped External Striated Rhabdosphincter!
+      std::vector<V3> mu_p(16);
+      std::vector<float> mu_r(16);
+      const V3 mu_top = prost_ctr + V3{0.0f, -0.82f * ry_base, +0.0010f * h_scale};
+      const V3 mu_bot = prost_ctr + V3{0.0f, -ry_base - 0.0190f * h_scale, +0.0034f * h_scale};
+      for (int k = 0; k < 16; ++k) {
+        const float t = static_cast<float>(k) / 15.0f;
+        mu_p[static_cast<size_t>(k)] = lerp3(mu_top, mu_bot, t) + V3{0.0f, 0.0f, -0.0010f * std::sin(kPi * t) * h_scale};
+        mu_r[static_cast<size_t>(k)] = (0.0027f - 0.0003f * t) * h_scale;
+      }
+      append_round_tube(dst, mu_p, mu_r, 14, BoneMaterialKind::ReproductiveMucosa, 226u, j_pelv);
+
+      std::vector<V3> slv_p(14);
+      std::vector<float> slv_r(14);
+      for (int k = 0; k < 14; ++k) {
+        const float t = static_cast<float>(k) / 13.0f;
+        slv_p[static_cast<size_t>(k)] = lerp3(mu_top, lerp3(mu_top, mu_bot, 0.62f), t);
+        const float barrel = std::sin(kPi * std::clamp(t * 0.88f + 0.06f, 0.0f, 1.0f));
+        slv_r[static_cast<size_t>(k)] = (0.0029f + 0.0025f * std::pow(std::max(0.0f, barrel), 0.75f)) * h_scale;
+      }
+      append_round_tube(dst, slv_p, slv_r, 18, BoneMaterialKind::ReproductiveUterusProstate, 218u, j_pelv);
+      return;
     }
-    const int segs = sagittal_cutaway ? (kLonUse - 1) : kLonFull;
+
+    // Sagittal Cutaway Prostate shell (slight pole clamp prevents zero-area meridian triangles).
+    const size_t nv = static_cast<size_t>((kLat + 1) * kLonUse);
+    std::vector<V3> pts(nv);
+    std::vector<uint8_t> ao_p(nv, 230u);
+    bs::parallel_for_range(0u, static_cast<size_t>(kLat + 1), [&](size_t b, size_t e) {
+      for (size_t ri = b; ri < e; ++ri) {
+        const float phi = -0.494f * kPi + 0.988f * kPi * (static_cast<float>(ri) / static_cast<float>(kLat));
+        const size_t row_off = ri * static_cast<size_t>(kLonUse);
+        for (int is = 0; is < kLonUse; ++is) {
+          const float theta = kPi * static_cast<float>(is) / static_cast<float>(kLonUse - 1);
+          uint8_t av = 230u;
+          pts[row_off + static_cast<size_t>(is)] = eval_prostate_pt(phi, theta, av);
+          ao_p[row_off + static_cast<size_t>(is)] = av;
+        }
+      }
+    }, 4u);
+
+    std::vector<uint32_t> tris;
+    const int segs = kLonUse - 1;
+    tris.reserve(static_cast<size_t>(kLat * segs * 6));
     for (int ir = 0; ir < kLat; ++ir) {
       const uint32_t rA = static_cast<uint32_t>(ir * kLonUse);
       const uint32_t rB = static_cast<uint32_t>((ir + 1) * kLonUse);
       for (int is = 0; is < segs; ++is) {
         const uint32_t s0 = static_cast<uint32_t>(is);
-        const uint32_t s1 = static_cast<uint32_t>(sagittal_cutaway ? (is + 1) : ((is + 1) % kLonFull));
+        const uint32_t s1 = static_cast<uint32_t>(is + 1);
         tris.push_back(rA + s0); tris.push_back(rA + s1); tris.push_back(rB + s1);
         tris.push_back(rA + s0); tris.push_back(rB + s1); tris.push_back(rB + s0);
       }
     }
-    const size_t nv = pts.size();
-    append_submesh(out_mesh, pts, tris,
+    append_submesh(dst, pts, tris,
                    std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveUterusProstate)),
                    ao_p, j_pelv);
 
     // True Boundary-Aligned Vector-Crisp 4-Zone McNeal Mid-Sagittal Prostate Cutaway:
-    //   1. Smooth 5-col base plane: Capsule Rim (`173`) | Anterior Fibromuscular Stroma (`172`) |
-    //      Peripheral Zone Stroma (`178`) | Posterior Capsule Rim (`173`) — ZERO sawtooth teeth!
-    //   2. Dedicated boundary-aligned Concentric Oval Transition Zone (`178`) + Crisp Curved Dark
-    //      Surgical Capsule Ring (`177`) + subtle low-relief BPH lobules — ZERO shark-teeth, ZERO diagonal streak!
-    //   3. Dedicated boundary-aligned Smooth Conical Central Zone (`177`) around Ejaculatory Duct!
-    //   4. Boundary-aligned Smooth 35-deg Concave Prostatic Urethra Channel + Verumontanum + Utricle +
-    //      Oblique 16 mm Ejaculatory Duct Channel — ZERO jagged triangle edges!
-    if (sagittal_cutaway) {
+    {
       const uint8_t m_afms = static_cast<uint8_t>(BoneMaterialKind::ReproductiveUterusProstate);
       const uint8_t m_tzpz = static_cast<uint8_t>(BoneMaterialKind::ReproductiveGlandularStroma);
       const uint8_t m_czsc = static_cast<uint8_t>(BoneMaterialKind::ReproductiveJunctionalZone);
@@ -149,10 +246,9 @@ void build_male_reproductive_submm(
             bt.push_back(a); bt.push_back(d); bt.push_back(bb);
           }
         }
-        append_submesh(out_mesh, bp, bt, bm, ba, j_pelv);
+        append_submesh(dst, bp, bt, bm, ba, j_pelv);
       }
 
-      // Helper to evaluate prostate sagittal point at `(v in [0,1], f in [0,1])` strictly inside contour
       auto sample_sag = [&](float v, float f) -> V3 {
         const float vc = std::clamp(v, 0.04f, 0.96f) * static_cast<float>(kLat);
         const int i0 = std::min(kLat - 1, static_cast<int>(vc));
@@ -173,13 +269,11 @@ void build_male_reproductive_submm(
         std::vector<V3> op;
         std::vector<uint8_t> om, oa;
         std::vector<uint32_t> ot;
-        // Ring 0 = center, Ring 1 = inner TZ (`178`), Ring 2 = outer Surgical Capsule rim (`177`)!
         const V3 ctr_tz = sample_sag(vc, fc) + V3{-0.00013f, 0.0f, 0.0f};
         op.push_back(ctr_tz); om.push_back(m_tzpz); oa.push_back(238u);
         for (int s = 0; s < kSeg; ++s) {
           const float a = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kSeg);
           const float ca = std::cos(a), sa = std::sin(a);
-          // Subtle smooth organic BPH contour wave in older adults
           const float w = 1.0f + 0.06f * age_u * std::sin(a * 4.0f + 0.5f);
           op.push_back(sample_sag(vc + rv_in * w * sa, fc + rf_in * w * ca) + V3{-0.00013f, 0.0f, 0.0f});
           om.push_back(m_tzpz); oa.push_back(232u);
@@ -191,23 +285,17 @@ void build_male_reproductive_submm(
           op.push_back(sample_sag(vc + rv_out * w * sa, fc + rf_out * w * ca) + V3{-0.00010f, 0.0f, 0.0f});
           om.push_back(m_czsc); oa.push_back(186u);
         }
-        // Triangle winding facing strictly `-X` (`cross(r1[s]-ctr, r1[sn]-ctr)`):
-        //   as `a` increases: `ca` (+post/-Z) -> `sa` (+sup/+Y), so `cross(-Z, +Y) = +X` -> reverse `(0, sn, s)` faces `-X`!
         for (int s = 0; s < kSeg; ++s) {
           const uint32_t s0 = static_cast<uint32_t>(1 + s);
           const uint32_t s1 = static_cast<uint32_t>(1 + ((s + 1) % kSeg));
           const uint32_t o0 = static_cast<uint32_t>(1 + kSeg + s);
           const uint32_t o1 = static_cast<uint32_t>(1 + kSeg + ((s + 1) % kSeg));
-          // Inner TZ disc (provoking vertex s0 -> m_tzpz!)
           ot.push_back(0u); ot.push_back(s1); ot.push_back(s0);
-          // Outer curved dark Surgical Capsule ring (provoking vertex o0/o1 -> m_czsc!)
           ot.push_back(s0); ot.push_back(s1); ot.push_back(o1);
           ot.push_back(s0); ot.push_back(o1); ot.push_back(o0);
         }
-        append_submesh(out_mesh, op, ot, om, oa, j_pelv);
+        append_submesh(dst, op, ot, om, oa, j_pelv);
 
-        // Subtle organically irregular BPH adenoma lobules tucked cleanly INSIDE the curved Surgical Capsule
-        // (ultra-low-relief non-circular organic lobular swells — ZERO coin discs, ZERO urethral clipping!)
         if (age_u > 0.25f) {
           const std::array<std::array<float, 4>, 5> nods = {{{0.73f, fc - 0.04f, 0.0024f, 0.3f},
                                                              {0.62f, fc + 0.05f, 0.0027f, 1.4f},
@@ -234,7 +322,7 @@ void build_male_reproductive_submm(
               nt.push_back(0u); nt.push_back(s1); nt.push_back(s0);
             }
             const size_t nv_n = np.size();
-            append_submesh(out_mesh, np, nt, std::vector<uint8_t>(nv_n, m_tzpz), na, j_pelv);
+            append_submesh(dst, np, nt, std::vector<uint8_t>(nv_n, m_tzpz), na, j_pelv);
           }
         }
       }
@@ -259,29 +347,31 @@ void build_male_reproductive_submm(
           ct.push_back(a); ct.push_back(c); ct.push_back(d);
           ct.push_back(a); ct.push_back(d); ct.push_back(b);
         }
-        append_submesh(out_mesh, cp, ct, cm, ca, j_pelv);
+        append_submesh(dst, cp, ct, cm, ca, j_pelv);
       }
 
-      // 4. Boundary-Aligned Smooth 35-deg Open Concave Prostatic Urethral Channel + Verumontanum + Utricle +
-      //    Oblique 16 mm Ejaculatory Duct Channel (ZERO shark-teeth, ZERO backing-plane occlusion!)
+      // 4. Boundary-Aligned Smooth 35-deg Open Concave Prostatic Urethral Channel + Verumontanum + Utricle + Ejaculatory Duct
       auto emit_concave_channel = [&](const std::vector<V3>& path, const std::vector<float>& rad,
                                       uint8_t mat_c, float x_base, float x_crest, float x_floor) {
         const int nr = static_cast<int>(path.size());
+        if (nr < 2) return;
         constexpr int kS = 16;
         std::vector<V3> pts_c;
         std::vector<uint8_t> ao_c;
         std::vector<uint32_t> tri_c;
+        pts_c.reserve(static_cast<size_t>(nr * (kS + 1)));
+        ao_c.reserve(static_cast<size_t>(nr * (kS + 1)));
         for (int i = 0; i < nr; ++i) {
           const V3 tang = (i == 0) ? norm3(path[1] - path[0])
-                                   : ((i + 1 == nr) ? norm3(path[nr - 1] - path[nr - 2])
-                                                    : norm3(path[i + 1] - path[i - 1]));
+                                   : ((i + 1 == nr) ? norm3(path[static_cast<size_t>(nr - 1)] - path[static_cast<size_t>(nr - 2)])
+                                                    : norm3(path[static_cast<size_t>(i + 1)] - path[static_cast<size_t>(i - 1)]));
           const V3 v_ap = norm3(cross3(V3{1.0f, 0.0f, 0.0f}, tang));
           const float r = rad[static_cast<size_t>(i)];
           for (int s = 0; s <= kS; ++s) {
             const float us = static_cast<float>(s) / static_cast<float>(kS);
             const float a = kPi * us;
-            const float ca = std::cos(a), sa = std::sin(a);
-            // Smooth flush outer margin -> soft rolled mucosal rim -> shaded concave lumen trough strictly in front of TZ/CZ!
+            const float ca = std::cos(a);
+            const float sa = std::max(0.0f, std::sin(a));
             const float edge_t = smoothstep01(std::min(us, 1.0f - us) / 0.16f);
             const float x_in = x_crest + (x_floor - x_crest) * std::pow(sa, 1.6f);
             const float x_off = x_base * (1.0f - edge_t) + x_in * edge_t;
@@ -304,7 +394,7 @@ void build_male_reproductive_submm(
           }
         }
         const size_t nv_c = pts_c.size();
-        append_submesh(out_mesh, pts_c, tri_c, std::vector<uint8_t>(nv_c, mat_c), ao_c, j_pelv);
+        append_submesh(dst, pts_c, tri_c, std::vector<uint8_t>(nv_c, mat_c), ao_c, j_pelv);
       };
 
       std::vector<V3> ur_p(32);
@@ -332,16 +422,14 @@ void build_male_reproductive_submm(
       }
       emit_concave_channel(ur_p, ur_r, m_muc, -0.00018f, -0.00060f, -0.00034f);
 
-      // Elongated teardrop Verumontanum (crista urethralis) rising subtly from floor of urethral trough + slit Utricle!
       const V3 veru_c = ur_p[11] + V3{-0.00038f, 0.0f, -0.0007f * h_scale};
-      append_ellipsoid(out_mesh, veru_c,
+      append_ellipsoid(dst, veru_c,
                        V3{0.00024f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.0036f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.00090f * h_scale},
                        10, 12, BoneMaterialKind::ReproductiveMucosa, 224u, j_pelv);
-      append_ellipsoid(out_mesh, veru_c + V3{-0.00020f * h_scale, 0.0f, 0.00012f * h_scale},
+      append_ellipsoid(dst, veru_c + V3{-0.00020f * h_scale, 0.0f, 0.00012f * h_scale},
                        V3{0.00012f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.00095f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.00034f * h_scale},
                        8, 10, BoneMaterialKind::ReproductiveJunctionalZone, 108u, j_pelv);
 
-      // Smooth Boundary-Aligned Oblique Ejaculatory Duct extending continuously from superoposterior prostate base notch!
       uint8_t dummy_ao_ej = 220u;
       const V3 post_base = eval_prostate_pt(+0.62f, kPi, dummy_ao_ej);
       const V3 ej0{prost_ctr.x, post_base.y + 0.0002f * h_scale, post_base.z + 0.0004f * h_scale};
@@ -356,7 +444,6 @@ void build_male_reproductive_submm(
       }
       emit_concave_channel(ej_p, ej_r, m_caps, -0.00016f, -0.00044f, -0.00030f);
 
-      // Membranous Urethra posterior shell + Rhabdosphincter half-sleeve below prostatic apex!
       std::vector<V3> mu_p(12);
       std::vector<float> mu_r(12);
       for (int k = 0; k < 12; ++k) {
@@ -365,7 +452,7 @@ void build_male_reproductive_submm(
         mu_p[static_cast<size_t>(k)] = ur_p[static_cast<size_t>(uk)] + V3{0.0002f, 0.0f, 0.0f};
         mu_r[static_cast<size_t>(k)] = (0.00180f - 0.00018f * t) * h_scale;
       }
-      append_round_tube(out_mesh, mu_p, mu_r, 12, BoneMaterialKind::ReproductiveMucosa, 224u,
+      append_round_tube(dst, mu_p, mu_r, 12, BoneMaterialKind::ReproductiveMucosa, 224u,
                         j_pelv, true, prost_ctr.x + 0.0002f);
 
       std::vector<V3> rhab_p(10);
@@ -375,52 +462,27 @@ void build_male_reproductive_submm(
         rhab_p[static_cast<size_t>(k)] = lerp3(mu_p.front(), mu_p[7], t);
         rhab_r[static_cast<size_t>(k)] = (0.0035f * std::sin(kPi * (0.15f + 0.70f * t))) * h_scale;
       }
-      append_round_tube(out_mesh, rhab_p, rhab_r, 12, BoneMaterialKind::ReproductiveUterusProstate, 216u,
+      append_round_tube(dst, rhab_p, rhab_r, 12, BoneMaterialKind::ReproductiveUterusProstate, 216u,
                         j_pelv, true, prost_ctr.x + 0.0002f);
-    } else {
-      // Intact Mode: Continuous Membranous Urethra + Seamless Barrel-Shaped External Striated Rhabdosphincter!
-      std::vector<V3> mu_p(16);
-      std::vector<float> mu_r(16);
-      const V3 mu_top = prost_ctr + V3{0.0f, -0.82f * ry_base, +0.0010f * h_scale};
-      const V3 mu_bot = prost_ctr + V3{0.0f, -ry_base - 0.0190f * h_scale, +0.0034f * h_scale};
-      for (int k = 0; k < 16; ++k) {
-        const float t = static_cast<float>(k) / 15.0f;
-        mu_p[static_cast<size_t>(k)] = lerp3(mu_top, mu_bot, t) + V3{0.0f, 0.0f, -0.0010f * std::sin(kPi * t) * h_scale};
-        mu_r[static_cast<size_t>(k)] = (0.0027f - 0.0003f * t) * h_scale;
-      }
-      append_round_tube(out_mesh, mu_p, mu_r, 14, BoneMaterialKind::ReproductiveMucosa, 226u, j_pelv);
-
-      std::vector<V3> slv_p(14);
-      std::vector<float> slv_r(14);
-      for (int k = 0; k < 14; ++k) {
-        const float t = static_cast<float>(k) / 13.0f;
-        slv_p[static_cast<size_t>(k)] = lerp3(mu_top, lerp3(mu_top, mu_bot, 0.62f), t);
-        const float barrel = std::sin(kPi * std::clamp(t * 0.88f + 0.06f, 0.0f, 1.0f));
-        slv_r[static_cast<size_t>(k)] = (0.0029f + 0.0025f * std::pow(std::max(0.0f, barrel), 0.75f)) * h_scale;
-      }
-      append_round_tube(out_mesh, slv_p, slv_r, 18, BoneMaterialKind::ReproductiveUterusProstate, 218u, j_pelv);
     }
-  }
+  };
 
   // ============================================================================================
-  // 2. Bilateral True 9-Coil/12-Diverticula Seminal Vesicles + Sacculated Ampullae + Full
-  //    Pelvic-Inguinal-Scrotal Vas Deferens + Capsule-Hugging Walsh NVBs + Cowper's Glands +
-  //    Bilateral Ovoid Testes, 3-Region Epididymides & 8-Vein Braided Pampiniform Plexus!
+  // 2. Bilateral Seminal Vesicles + Testes/Epididymides/Cord + Vas Deferens + Walsh NVBs +
+  //    Cowper's Glands + Puboprostatic Sheets + Santorini Dorsal Venous Complex!
+  //    Built in parallel across deterministic per-organ slots (1T == 8T bit-exact).
   // ============================================================================================
   const float sym_bot_y  = pf.valid ? pf.sym_bot_y  : (prost_ctr.y - 0.005f * h_scale);
   const float sym_top_y  = pf.valid ? pf.sym_top_y  : (prost_ctr.y + 0.036f * h_scale);
   const float sym_ant_z  = pf.valid ? pf.sym_ant_z  : (prost_ctr.z + 0.044f * h_scale);
 
-  for (int si = 0; si < 2; ++si) {
-    const float sgn = (si == 0) ? 1.0f : -1.0f;  // +1 = Left (+X), -1 = Right (-X)
-    if (sagittal_cutaway && sgn < 0.0f) continue;
-
-    // 2A. True 3D 9-Turn Hairpin Coiled-Tubule + 12-Diverticula Seminal Vesicle (~37 x 14 x 8.5 mm)!
+  auto build_side_sv = [&](ProceduralBoneMesh& dst, float sgn) {
     const V3 sv_base = prost_ctr + V3{sgn * 0.0054f * h_scale, +0.62f * ry_base, -0.58f * rz_base};
     const V3 sv_tip  = prost_ctr + V3{sgn * 0.0285f * h_scale, +0.0365f * h_scale, -0.0205f * h_scale};
-    append_coiled_seminal_vesicle(out_mesh, sv_base, sv_tip, sgn, h_scale, sagittal_cutaway, j_pelv);
+    append_coiled_seminal_vesicle(dst, sv_base, sv_tip, sgn, h_scale, sagittal_cutaway, j_pelv);
+  };
 
-    // 2B. Bilateral Testes, 3-Region Epididymides & Spermatic Cord (Left testis authentically ~7.5 mm lower!)
+  auto build_side_testis_vas = [&](ProceduralBoneMesh& dst, float sgn) {
     const float left_drop = (sgn > 0.0f) ? -0.0075f : 0.0f;
     const V3 testis_ctr{
         prost_ctr.x + sgn * 0.0165f * h_scale,
@@ -433,48 +495,46 @@ void build_male_reproductive_submm(
         sym_ant_z + 0.016f * h_scale,
     };
     const CaudaExit cauda_ex =
-        append_testis_epididymis_cord(out_mesh, testis_ctr, sup_ing_ring, sgn, h_scale, sagittal_cutaway, j_pelv);
+        append_testis_epididymis_cord(dst, testis_ctr, sup_ing_ring, sgn, h_scale, sagittal_cutaway, j_pelv);
     const V3 cauda_end = cauda_ex.pos;
 
-    // 2C. Complete Continuous Pelvic -> Inguinal -> Scrotal Vas Deferens + Sacculated Ampulla + Artery of Vas!
-    {
-      const V3 cauda_tan_pt = cauda_end + cauda_ex.tang * (0.0075f * h_scale);
-      const V3 cord_up   = lerp3(cauda_tan_pt, sup_ing_ring, 0.55f) + V3{sgn * 0.003f * h_scale, 0.0f, -0.002f * h_scale};
-      const V3 deep_ing{
-          prost_ctr.x + sgn * 0.048f * h_scale,
-          sym_top_y + 0.040f * h_scale,
-          pf.valid ? (pf.sym_post_z - 0.010f * h_scale) : (prost_ctr.z + 0.018f * h_scale),
+    const V3 cauda_tan_pt = cauda_end + cauda_ex.tang * (0.0075f * h_scale);
+    const V3 cord_up   = lerp3(cauda_tan_pt, sup_ing_ring, 0.55f) + V3{sgn * 0.003f * h_scale, 0.0f, -0.002f * h_scale};
+    const V3 deep_ing{
+        prost_ctr.x + sgn * 0.048f * h_scale,
+        sym_top_y + 0.040f * h_scale,
+        pf.valid ? (pf.sym_post_z - 0.010f * h_scale) : (prost_ctr.z + 0.018f * h_scale),
+    };
+    const V3 pelv_arch{prost_ctr.x + sgn * 0.028f * h_scale, prost_ctr.y + 0.045f * h_scale, prost_ctr.z - 0.002f * h_scale};
+    const V3 amp_mid{prost_ctr.x + sgn * 0.0115f * h_scale, prost_ctr.y + 0.031f * h_scale, prost_ctr.z - 0.0145f * h_scale};
+    const V3 amp_end = prost_ctr + V3{sgn * 0.0038f * h_scale, +0.62f * ry_base, -0.58f * rz_base};
+
+    const std::vector<V3> vd_ctrl = {cauda_end, cauda_tan_pt, cord_up, sup_ing_ring, deep_ing, pelv_arch, amp_mid, amp_end};
+    constexpr int kVdN = 76;
+    std::vector<V3> vd_pts = resample_catmull_rom(vd_ctrl, kVdN);
+    std::vector<V3> va_pts(kVdN);
+    std::vector<float> vd_r(kVdN), va_r(kVdN, 0.00062f * h_scale);
+    for (int k = 0; k < kVdN; ++k) {
+      const float t = static_cast<float>(k) / static_cast<float>(kVdN - 1);
+      const float amp_env = std::exp(-0.5f * std::pow((t - 0.85f) / 0.075f, 2.0f));
+      const float sac = 0.5f + 0.5f * std::sin(t * kPi * 36.0f);
+      vd_pts[static_cast<size_t>(k)] = vd_pts[static_cast<size_t>(k)] + V3{
+          sgn * 0.00065f * std::sin(t * kPi * 24.0f) * amp_env * h_scale,
+          0.00050f * std::cos(t * kPi * 24.0f) * amp_env * h_scale,
+          -0.00055f * std::sin(t * kPi * 20.0f) * amp_env * h_scale,
       };
-      const V3 pelv_arch{prost_ctr.x + sgn * 0.028f * h_scale, prost_ctr.y + 0.045f * h_scale, prost_ctr.z - 0.002f * h_scale};
-      const V3 amp_mid{prost_ctr.x + sgn * 0.0115f * h_scale, prost_ctr.y + 0.031f * h_scale, prost_ctr.z - 0.0145f * h_scale};
-      const V3 amp_end = prost_ctr + V3{sgn * 0.0038f * h_scale, +0.62f * ry_base, -0.58f * rz_base};
-
-      const std::vector<V3> vd_ctrl = {cauda_end, cauda_tan_pt, cord_up, sup_ing_ring, deep_ing, pelv_arch, amp_mid, amp_end};
-      constexpr int kVdN = 76;
-      std::vector<V3> vd_pts = resample_catmull_rom(vd_ctrl, kVdN);
-      std::vector<V3> va_pts(kVdN);
-      std::vector<float> vd_r(kVdN), va_r(kVdN, 0.00062f * h_scale);
-      for (int k = 0; k < kVdN; ++k) {
-        const float t = static_cast<float>(k) / static_cast<float>(kVdN - 1);
-        // Terminal Ampulla of Vas Deferens across t = 0.72..0.96 (medial to Seminal Vesicle!)
-        const float amp_env = std::exp(-0.5f * std::pow((t - 0.85f) / 0.075f, 2.0f));
-        const float sac = 0.5f + 0.5f * std::sin(t * kPi * 36.0f);
-        vd_pts[static_cast<size_t>(k)] = vd_pts[static_cast<size_t>(k)] + V3{
-            sgn * 0.00065f * std::sin(t * kPi * 24.0f) * amp_env * h_scale,
-            0.00050f * std::cos(t * kPi * 24.0f) * amp_env * h_scale,
-            -0.00055f * std::sin(t * kPi * 20.0f) * amp_env * h_scale,
-        };
-        vd_r[static_cast<size_t>(k)] = (0.00145f + (0.00110f + 0.00045f * sac) * amp_env) * h_scale;
-        const float va_tap = std::sqrt(std::max(0.10f, smoothstep01(t / 0.08f)));
-        va_pts[static_cast<size_t>(k)] = vd_pts[static_cast<size_t>(k)] +
-                                         V3{-sgn * 0.0015f * va_tap * h_scale, -0.0007f * va_tap * h_scale, 0.0009f * va_tap * h_scale};
-        va_r[static_cast<size_t>(k)] = 0.00058f * va_tap * h_scale;
-      }
-      append_round_tube(out_mesh, vd_pts, vd_r, 12, BoneMaterialKind::ReproductiveGonad, 232u, j_pelv);
-      append_round_tube(out_mesh, va_pts, va_r, 6,  BoneMaterialKind::SystemicArtery,   228u, j_pelv);
+      vd_r[static_cast<size_t>(k)] = (0.00145f + (0.00110f + 0.00045f * sac) * amp_env) * h_scale;
+      const float va_tap = std::sqrt(std::max(0.10f, smoothstep01(t / 0.08f)));
+      va_pts[static_cast<size_t>(k)] = vd_pts[static_cast<size_t>(k)] +
+                                       V3{-sgn * 0.0015f * va_tap * h_scale, -0.0007f * va_tap * h_scale, 0.0009f * va_tap * h_scale};
+      va_r[static_cast<size_t>(k)] = 0.00058f * va_tap * h_scale;
     }
+    append_round_tube(dst, vd_pts, vd_r, 12, BoneMaterialKind::ReproductiveGonad, 232u, j_pelv);
+    append_round_tube(dst, va_pts, va_r, 6,  BoneMaterialKind::SystemicArtery,   228u, j_pelv);
+  };
 
-    // 2D. Capsule-Hugging Neurovascular Bundle of Walsh tapering cleanly onto apical capsule (ZERO spear tips!)
+  auto build_side_nvb_cowper = [&](ProceduralBoneMesh& dst, float sgn) {
+    // 2D. Capsule-Hugging Neurovascular Bundle of Walsh
     {
       constexpr int kNvPts = 24;
       std::vector<V3> nvb_a(kNvPts), nvb_v(kNvPts), nvb_n(kNvPts);
@@ -498,12 +558,12 @@ void build_male_reproductive_submm(
         r_v[static_cast<size_t>(k)] = 0.00076f * end_t * h_scale;
         r_n[static_cast<size_t>(k)] = 0.00050f * end_t * h_scale;
       }
-      append_round_tube(out_mesh, nvb_a, r_a, 8, BoneMaterialKind::SystemicArtery,  228u, j_pelv);
-      append_round_tube(out_mesh, nvb_v, r_v, 8, BoneMaterialKind::SystemicVein,    220u, j_pelv);
-      append_round_tube(out_mesh, nvb_n, r_n, 8, BoneMaterialKind::PeripheralNerve, 232u, j_pelv);
+      append_round_tube(dst, nvb_a, r_a, 8, BoneMaterialKind::SystemicArtery,  228u, j_pelv);
+      append_round_tube(dst, nvb_v, r_v, 8, BoneMaterialKind::SystemicVein,    220u, j_pelv);
+      append_round_tube(dst, nvb_n, r_n, 8, BoneMaterialKind::PeripheralNerve, 232u, j_pelv);
     }
 
-    // 2E. Paired Compound Multi-Lobular Mulberry-Shaped Bulbourethral (Cowper's) Gland (~6.0 mm, 4 fused lobules!)
+    // 2E. Paired Compound Multi-Lobular Mulberry-Shaped Bulbourethral (Cowper's) Gland
     {
       const V3 cowper_ctr = prost_ctr + V3{sgn * 0.0054f * h_scale, -ry_base - 0.0072f * h_scale, -0.0020f * h_scale};
       const std::array<std::array<float, 4>, 4> clobs = {{{ 0.0000f,  0.0000f,  0.0000f, 0.0022f},
@@ -512,7 +572,7 @@ void build_male_reproductive_submm(
                                                           { 0.0004f, -0.0009f, -0.0004f, 0.0016f}}};
       for (const auto& cl : clobs) {
         const float r = cl[3] * h_scale;
-        append_ellipsoid(out_mesh, cowper_ctr + V3{sgn * cl[0] * h_scale, cl[1] * h_scale, cl[2] * h_scale},
+        append_ellipsoid(dst, cowper_ctr + V3{sgn * cl[0] * h_scale, cl[1] * h_scale, cl[2] * h_scale},
                          V3{r, 0.0f, 0.0f}, V3{0.0f, r * 0.96f, 0.0f}, V3{0.0f, 0.0f, r * 0.92f},
                          9, 12, BoneMaterialKind::ReproductiveGlandularStroma, 224u, j_pelv);
       }
@@ -524,24 +584,23 @@ void build_male_reproductive_submm(
         cd_p[static_cast<size_t>(k)] = lerp3(cowper_ctr, cd_end, t) +
             V3{sgn * 0.0008f * std::sin(kPi * t) * h_scale, 0.0f, 0.0009f * std::sin(kPi * t) * h_scale};
       }
-      append_round_tube(out_mesh, cd_p, cd_r, 8, BoneMaterialKind::ReproductiveMucosa, 224u, j_pelv);
+      append_round_tube(dst, cd_p, cd_r, 8, BoneMaterialKind::ReproductiveMucosa, 224u, j_pelv);
     }
 
-    // 2F. Paired Slender Anterior Puboprostatic Fascial Sheets seated discreetly lateral to Santorini arch (ZERO peeking tips!)
+    // 2F. Paired Slender Anterior Puboprostatic Fascial Sheets
     if (!sagittal_cutaway) {
       uint8_t dummy_ao = 220u;
       const float th_pp = (sgn > 0.0f) ? 0.66f : (2.0f * kPi - 0.66f);
       const V3 pp0 = eval_prostate_pt(-0.46f, th_pp, dummy_ao);
       const V3 pp1 = pp0 + V3{sgn * 0.0018f * h_scale, -0.0010f * h_scale, +0.0022f * h_scale};
-      append_smooth_tube(out_mesh, {pp0, lerp3(pp0, pp1, 0.5f), pp1},
+      append_smooth_tube(dst, {pp0, lerp3(pp0, pp1, 0.5f), pp1},
                          {0.0010f * h_scale, 0.00085f * h_scale, 0.00038f * h_scale},
                          {0.00028f * h_scale, 0.00024f * h_scale, 0.00014f * h_scale},
                          8, BoneMaterialKind::ReproductivePeritonealFold, 218u, j_pelv);
     }
-  }
+  };
 
-  // 2G. Smooth C-Infinity Curved Dorsal Venous Complex (Santorini Plexus) + 2 Symmetric Anterior Prostatic Tributaries!
-  if (!sagittal_cutaway) {
+  auto build_santorini = [&](ProceduralBoneMesh& dst) {
     constexpr int n_sv = 40;
     std::vector<V3> sant_p(static_cast<size_t>(n_sv));
     std::vector<float> sant_r(static_cast<size_t>(n_sv));
@@ -549,7 +608,6 @@ void build_male_reproductive_submm(
       const float t = static_cast<float>(k) / static_cast<float>(n_sv - 1);
       const float th = -1.18f + 2.36f * t;
       const float sth = std::sin(th);
-      // C-infinity smooth sin^2(th) arch — ZERO V-cusp at anterior midline th = 0!
       const float phi = -0.50f + 0.46f * (sth * sth);
       uint8_t dummy_ao = 220u;
       const V3 sp = eval_prostate_pt(phi, (th < 0.0f) ? (2.0f * kPi + th) : th, dummy_ao);
@@ -558,8 +616,7 @@ void build_male_reproductive_submm(
       const float tap = std::sqrt(std::max(0.20f, std::sin(kPi * (0.05f + 0.90f * t))));
       sant_r[static_cast<size_t>(k)] = 0.00090f * tap * h_scale;
     }
-    append_round_tube(out_mesh, sant_p, sant_r, 8, BoneMaterialKind::SystemicVein, 218u, j_pelv);
-    // Two delicate anterior prostatic venous tributaries ascending from the Santorini arch over the anterior capsule
+    append_round_tube(dst, sant_p, sant_r, 8, BoneMaterialKind::SystemicVein, 218u, j_pelv);
     for (int side = 0; side < 2; ++side) {
       const float s_th = (side == 0) ? 1.0f : -1.0f;
       std::vector<V3> trib_p(14);
@@ -573,8 +630,46 @@ void build_male_reproductive_submm(
         trib_p[static_cast<size_t>(k)] = sp + norm3(sp - prost_ctr) * (0.00055f * h_scale);
         trib_r[static_cast<size_t>(k)] = (0.00054f * (1.0f - 0.55f * t)) * h_scale;
       }
-      append_round_tube(out_mesh, trib_p, trib_r, 7, BoneMaterialKind::SystemicVein, 220u, j_pelv);
+      append_round_tube(dst, trib_p, trib_r, 7, BoneMaterialKind::SystemicVein, 220u, j_pelv);
     }
+  };
+
+  if (!sagittal_cutaway) {
+    // 8 independent anatomical units dispatched in parallel and merged in fixed canonical order (1T == 8T bit-exact).
+    std::array<ProceduralBoneMesh, 8> slots{};
+    bs::parallel_for(0u, 8u, [&](size_t task_id) {
+      switch (task_id) {
+        case 0u: build_prostate_unit(slots[0]); break;
+        case 1u: build_side_sv(slots[1], +1.0f); break;
+        case 2u: build_side_sv(slots[2], -1.0f); break;
+        case 3u: build_side_testis_vas(slots[3], +1.0f); break;
+        case 4u: build_side_testis_vas(slots[4], -1.0f); break;
+        case 5u: build_side_nvb_cowper(slots[5], +1.0f); break;
+        case 6u: build_side_nvb_cowper(slots[6], -1.0f); break;
+        case 7u: build_santorini(slots[7]); break;
+        default: break;
+      }
+    }, 1u);
+    for (size_t i = 0u; i < 8u; ++i) {
+      merge_bone_mesh_male(out_mesh, slots[i]);
+    }
+  } else {
+    // Cutaway mode: run prostate cutaway, left SV, and left NVB/Cowper in parallel, then run
+    // left testis/epididymis/cord cutaway at top level so its 22 convoluted tubules + 7 veins
+    // fan out across all worker threads via `bs::parallel_for`.
+    std::array<ProceduralBoneMesh, 3> slots{};
+    bs::parallel_for(0u, 3u, [&](size_t task_id) {
+      if (task_id == 0u) build_prostate_unit(slots[0]);
+      else if (task_id == 1u) build_side_sv(slots[1], +1.0f);
+      else build_side_nvb_cowper(slots[2], +1.0f);
+    }, 1u);
+    ProceduralBoneMesh testis_vas_slot{};
+    build_side_testis_vas(testis_vas_slot, +1.0f);
+
+    merge_bone_mesh_male(out_mesh, slots[0]);
+    merge_bone_mesh_male(out_mesh, slots[1]);
+    merge_bone_mesh_male(out_mesh, testis_vas_slot);
+    merge_bone_mesh_male(out_mesh, slots[2]);
   }
 #else
   (void)out_mesh; (void)prost_ctr_in; (void)pf; (void)bph_s; (void)h_scale;

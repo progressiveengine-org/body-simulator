@@ -693,6 +693,243 @@ void test_multithreaded_parity_performance_and_edge_cases() {
               nv, mean_ms, static_cast<double>(skel_floor_y));
 }
 
+// ============================================================================
+// Test 5: Anti-Mega-Hump Squat Kinematics & Continuous Strap-Removal Hand Audit
+// ============================================================================
+void test_swimsuit_anti_mega_hump_and_strap_hand_kinematics() {
+  const ProceduralBoneMesh swimsuit = make_procedural_swimsuit_mesh(40, 36, 0.0f);
+  const size_t nv = swimsuit.positions.size() / 3u;
+  const size_t n_idx = swimsuit.indices.size();
+
+  GarmentInteractionConfig cfg{};
+  cfg.floor_y_m = 0.0f;
+  GarmentInteractionController ctrl(cfg);
+  require(ctrl.attach_garment(swimsuit, GarmentArchetype::OnePieceSwimsuit),
+          "swimsuit attach failed for anti-mega-hump test");
+
+  const float dt = 1.0f / 60.0f;
+  const std::array<float, 3> cp{0.0f, 0.0f, 0.0f};
+  const std::array<float, 3> lh{0.24f, 0.94f, 0.12f};
+  const std::array<float, 3> rh{-0.24f, 0.94f, 0.12f};
+
+  auto check_overlay_finite_and_bounded = [&](const GarmentActionPoseOverlay& ov, const char* stage_tag) {
+    require(std::isfinite(ov.overall_blend_weight_01) && ov.overall_blend_weight_01 >= -1e-4f &&
+                ov.overall_blend_weight_01 <= 1.0001f,
+            stage_tag);
+    require(std::isfinite(ov.pelvis_y_offset_m) && ov.pelvis_y_offset_m >= -0.75f &&
+                ov.pelvis_y_offset_m <= 0.25f,
+            stage_tag);
+    for (int a = 0; a < 3; ++a) {
+      const size_t ua = static_cast<size_t>(a);
+      require(std::isfinite(ov.root_rot_deg[ua]) && std::fabs(ov.root_rot_deg[ua]) <= 90.0f, stage_tag);
+      require(std::isfinite(ov.left_hand_target_world[ua]) &&
+                  std::fabs(ov.left_hand_target_world[ua]) <= 2.5f,
+              stage_tag);
+      require(std::isfinite(ov.right_hand_target_world[ua]) &&
+                  std::fabs(ov.right_hand_target_world[ua]) <= 2.5f,
+              stage_tag);
+    }
+    for (size_t j = 0u; j < kRigJointCount; ++j) {
+      require(std::isfinite(ov.joint_blend_weights[j]) && ov.joint_blend_weights[j] >= -1e-4f &&
+                  ov.joint_blend_weights[j] <= 1.0001f,
+              stage_tag);
+      for (int a = 0; a < 3; ++a) {
+        const float deg = ov.joint_euler_deg[j][static_cast<size_t>(a)];
+        require(std::isfinite(deg) && std::fabs(deg) <= 175.0f, stage_tag);
+      }
+    }
+  };
+
+  // Phase A: Undressing (ShoulderStrapPeel hand continuity + SteppingOut spine audit)
+  require(ctrl.begin_undress(), "begin_undress failed in Test 5");
+  size_t strap_frames = 0u;
+  size_t step_out_frames = 0u;
+  float max_strap_hand_step_m = 0.0f;
+  float min_strap_hand_sep_m = 1e9f;
+  float strap_start_y_m = 0.0f;
+  float strap_end_y_m = 0.0f;
+  float max_step_out_spine_deg = 0.0f;
+  float max_undress_spine_deg = 0.0f;
+  std::array<float, 3> prev_lh{}, prev_rh{};
+  bool have_prev_strap = false;
+
+  for (int f = 0; f < 300 && ctrl.state() == GarmentLifecycleState::Undressing; ++f) {
+    ctrl.step(dt, cp, 0.0f, lh, rh, 1.0f);
+    const auto& ov = ctrl.pose_overlay();
+    check_overlay_finite_and_bounded(ov, "Undressing pose overlay must stay finite and bounded");
+
+    const float lum_x = ov.joint_euler_deg[static_cast<size_t>(RigJointId::Lumbar)][0];
+    const float thx_x = ov.joint_euler_deg[static_cast<size_t>(RigJointId::Thorax)][0];
+    const float spine_flex = lum_x + thx_x;
+    max_undress_spine_deg = std::max(max_undress_spine_deg, spine_flex);
+
+    if (ov.undress_stage == UndressStage::ShoulderStrapPeel) {
+      ++strap_frames;
+      const float lx = ov.left_hand_target_world[0];
+      const float ly = ov.left_hand_target_world[1];
+      const float rx = ov.right_hand_target_world[0];
+      const float ry = ov.right_hand_target_world[1];
+      const float avg_y = 0.5f * (ly + ry);
+      if (strap_frames == 1u) strap_start_y_m = avg_y;
+      strap_end_y_m = avg_y;
+      require(lx > 0.04f && rx < -0.04f, "strap-peel hand targets must stay bilaterally separated on L/R shoulders");
+      min_strap_hand_sep_m = std::min(min_strap_hand_sep_m, lx - rx);
+      require(ly >= 0.65f && ly <= 1.75f && ry >= 0.65f && ry <= 1.75f,
+              "strap-peel hand targets must stay within upper-body reach envelope");
+      if (have_prev_strap) {
+        const float dl = std::sqrt(
+            (ov.left_hand_target_world[0] - prev_lh[0]) * (ov.left_hand_target_world[0] - prev_lh[0]) +
+            (ov.left_hand_target_world[1] - prev_lh[1]) * (ov.left_hand_target_world[1] - prev_lh[1]) +
+            (ov.left_hand_target_world[2] - prev_lh[2]) * (ov.left_hand_target_world[2] - prev_lh[2]));
+        const float dr = std::sqrt(
+            (ov.right_hand_target_world[0] - prev_rh[0]) * (ov.right_hand_target_world[0] - prev_rh[0]) +
+            (ov.right_hand_target_world[1] - prev_rh[1]) * (ov.right_hand_target_world[1] - prev_rh[1]) +
+            (ov.right_hand_target_world[2] - prev_rh[2]) * (ov.right_hand_target_world[2] - prev_rh[2]));
+        max_strap_hand_step_m = std::max(max_strap_hand_step_m, std::max(dl, dr));
+      }
+      prev_lh = ov.left_hand_target_world;
+      prev_rh = ov.right_hand_target_world;
+      have_prev_strap = true;
+    } else if (ov.undress_stage == UndressStage::LegSlideAndStepOut) {
+      ++step_out_frames;
+      max_step_out_spine_deg = std::max(max_step_out_spine_deg, spine_flex);
+    }
+  }
+  require(ctrl.state() == GarmentLifecycleState::RestingOnFloor, "undress cycle must finish on floor");
+  require(strap_frames >= 20u && step_out_frames >= 20u,
+          "must sample sufficient ShoulderStrapPeel and SteppingOut keyframes");
+  require(max_strap_hand_step_m <= 0.08f,
+          "strap-removal hand kinematics must stay continuous (<= 0.08 m/step at 60 Hz, zero snaps/explosions)");
+  require(min_strap_hand_sep_m >= 0.12f,
+          "left and right hands must stay clearly separated during shoulder strap removal");
+  require(strap_start_y_m >= 1.12f && strap_end_y_m < strap_start_y_m - 0.015f,
+          "strap-removal hand targets must start at shoulder strap height and descend smoothly");
+  require(max_step_out_spine_deg <= 46.0f && max_undress_spine_deg <= 46.0f,
+          "SteppingOut and Undressing keyframes must avoid extreme hunchback spine curvature");
+  verify_mesh_and_pose_integrity(ctrl, nv, n_idx, 0.0f);
+
+  // Phase B: PickingUp anti-mega-hump squat kinematics audit for BOTH Right and Left hands!
+  float worst_pickup_spine_deg = 0.0f;
+  float peak_pickup_hip_deg = 0.0f;
+  float peak_pickup_knee_deg = 0.0f;
+  float deepest_pickup_pelvis_m = 0.0f;
+
+  for (GarmentHandSide side : {GarmentHandSide::Right, GarmentHandSide::Left}) {
+    require(ctrl.begin_pickup(side, cp), "begin_pickup failed in anti-mega-hump audit");
+    float max_sp_side = 0.0f;
+    float max_lum_side = 0.0f;
+    float max_thx_side = 0.0f;
+    float max_hip_side = 0.0f;
+    float max_knee_side = 0.0f;
+    float min_pel_y_side = 0.0f;
+    float max_roll_side = 0.0f;
+    float max_hand_step_side = 0.0f;
+    std::array<float, 3> prev_h{};
+    bool have_prev_h = false;
+    bool checked_peak_ratio = false;
+
+    for (int f = 0; f < 160 && ctrl.state() == GarmentLifecycleState::PickingUp; ++f) {
+      ctrl.step(dt, cp, 0.0f, lh, rh, 1.0f);
+      const auto& ov = ctrl.pose_overlay();
+      check_overlay_finite_and_bounded(ov, "PickingUp pose overlay must stay finite and bounded");
+
+      const float lum_x = ov.joint_euler_deg[static_cast<size_t>(RigJointId::Lumbar)][0];
+      const float thx_x = ov.joint_euler_deg[static_cast<size_t>(RigJointId::Thorax)][0];
+      const float spine_flex = lum_x + thx_x;
+      const float hip_l = -ov.joint_euler_deg[static_cast<size_t>(RigJointId::ThighL)][0];
+      const float hip_r = -ov.joint_euler_deg[static_cast<size_t>(RigJointId::ThighR)][0];
+      const float knee_l = ov.joint_euler_deg[static_cast<size_t>(RigJointId::LowerLegL)][0];
+      const float knee_r = ov.joint_euler_deg[static_cast<size_t>(RigJointId::LowerLegR)][0];
+
+      max_sp_side = std::max(max_sp_side, spine_flex);
+      max_lum_side = std::max(max_lum_side, lum_x);
+      max_thx_side = std::max(max_thx_side, thx_x);
+      max_hip_side = std::max(max_hip_side, std::min(hip_l, hip_r));
+      max_knee_side = std::max(max_knee_side, std::min(knee_l, knee_r));
+      min_pel_y_side = std::min(min_pel_y_side, ov.pelvis_y_offset_m);
+      max_roll_side = std::max(max_roll_side, std::fabs(ov.root_rot_deg[2]));
+
+      const auto& active_h = (side == GarmentHandSide::Left) ? ov.left_hand_target_world : ov.right_hand_target_world;
+      if (have_prev_h) {
+        const float dh = std::sqrt(
+            (active_h[0] - prev_h[0]) * (active_h[0] - prev_h[0]) +
+            (active_h[1] - prev_h[1]) * (active_h[1] - prev_h[1]) +
+            (active_h[2] - prev_h[2]) * (active_h[2] - prev_h[2]));
+        max_hand_step_side = std::max(max_hand_step_side, dh);
+      }
+      prev_h = active_h;
+      have_prev_h = true;
+
+      if (ov.action_progress_01 >= 0.36f && ov.action_progress_01 <= 0.56f) {
+        require(!ov.upper_body_only_mask, "PickingUp squat must engage full-body lower-limb kinematics");
+        require(std::min(hip_l, hip_r) >= 2.0f * std::max(0.0f, spine_flex) &&
+                    std::min(knee_l, knee_r) >= 2.0f * std::max(0.0f, spine_flex),
+                "PickingUp must drive descent via hip/knee squat (>= 2x spine flexion), not mega-hump stoop");
+        checked_peak_ratio = true;
+      }
+    }
+
+    require(ctrl.state() == GarmentLifecycleState::HeldInHand, "pickup must finish in HeldInHand");
+    require(checked_peak_ratio, "must verify peak PickingUp squat ratio keyframes");
+    require(max_sp_side <= 35.0f && max_lum_side <= 28.0f && max_thx_side <= 20.0f,
+            "PickingUp anti-mega-hump gate: Lumbar + Thorax spine flexion MUST be <= 35.0 deg");
+    require(max_hip_side >= 70.0f && max_knee_side >= 75.0f && min_pel_y_side <= -0.25f,
+            "PickingUp must execute healthy deep hip/knee squat (hip>=70deg, knee>=75deg, pelvis_y<=-0.25m)");
+    require(max_roll_side <= 5.0f, "PickingUp squat must avoid lateral root roll instability");
+    require(max_hand_step_side <= 0.25f, "PickingUp grasping hand trajectory must remain continuous without spikes");
+
+    worst_pickup_spine_deg = std::max(worst_pickup_spine_deg, max_sp_side);
+    peak_pickup_hip_deg = std::max(peak_pickup_hip_deg, max_hip_side);
+    peak_pickup_knee_deg = std::max(peak_pickup_knee_deg, max_knee_side);
+    deepest_pickup_pelvis_m = std::min(deepest_pickup_pelvis_m, min_pel_y_side);
+
+    if (side == GarmentHandSide::Right) {
+      // Drop back cleanly to floor to test Left-hand pickup next.
+      require(ctrl.begin_drop({0.0f, 0.0f, 0.0f}), "drop between R/L pickup checks failed");
+      for (int f = 0; f < 180 && ctrl.state() != GarmentLifecycleState::RestingOnFloor; ++f) {
+        ctrl.step(dt, cp, 0.0f, lh, rh, 1.0f);
+      }
+      require(ctrl.state() == GarmentLifecycleState::RestingOnFloor, "garment must resettle on floor");
+    }
+  }
+
+  // Phase C: PuttingOn (SteppingIn & PullingUp spine & hand continuity audit)
+  require(ctrl.begin_put_on(cp), "begin_put_on failed in Test 5");
+  size_t step_in_frames = 0u;
+  size_t pull_up_frames = 0u;
+  float max_step_in_spine_deg = 0.0f;
+  float max_pull_up_spine_deg = 0.0f;
+
+  for (int f = 0; f < 300 && ctrl.state() == GarmentLifecycleState::PuttingOn; ++f) {
+    ctrl.step(dt, cp, 0.0f, lh, rh, 1.0f);
+    const auto& ov = ctrl.pose_overlay();
+    check_overlay_finite_and_bounded(ov, "PuttingOn pose overlay must stay finite and bounded");
+    const float spine_flex =
+        ov.joint_euler_deg[static_cast<size_t>(RigJointId::Lumbar)][0] +
+        ov.joint_euler_deg[static_cast<size_t>(RigJointId::Thorax)][0];
+    if (ov.action_progress_01 < 0.44f) {
+      ++step_in_frames;
+      max_step_in_spine_deg = std::max(max_step_in_spine_deg, spine_flex);
+    } else {
+      ++pull_up_frames;
+      max_pull_up_spine_deg = std::max(max_pull_up_spine_deg, spine_flex);
+    }
+  }
+  require(ctrl.state() == GarmentLifecycleState::WornOnBody, "PuttingOn must complete in WornOnBody");
+  require(step_in_frames >= 20u && pull_up_frames >= 20u,
+          "must sample both SteppingIn and PullingUp keyframes");
+  require(max_step_in_spine_deg <= 46.0f && max_pull_up_spine_deg <= 36.0f,
+          "SteppingIn and PullingUp spine flexion must remain non-hunched (<= 46 / <= 36 deg)");
+  verify_mesh_and_pose_integrity(ctrl, nv, n_idx, 0.0f);
+
+  std::printf("[PASS] Test 5: Anti-Mega-Hump & Strap-Peel Kinematics | PickingUp spine=%.1fdeg (<=35) "
+              "hip=%.1fdeg knee=%.1fdeg pelY=%.2fm | StepOut=%.1fdeg StepIn=%.1fdeg PullUp=%.1fdeg | "
+              "StrapHand maxStep=%.4fm sep=%.3fm y=%.2f->%.2fm\n",
+              worst_pickup_spine_deg, peak_pickup_hip_deg, peak_pickup_knee_deg, deepest_pickup_pelvis_m,
+              max_step_out_spine_deg, max_step_in_spine_deg, max_pull_up_spine_deg,
+              max_strap_hand_step_m, min_strap_hand_sep_m, strap_start_y_m, strap_end_y_m);
+}
+
 }  // namespace
 
 int main() {
@@ -708,6 +945,7 @@ int main() {
   test_pickup_carry_inertial_swing_and_toss_drop();
   test_put_on_reverse_cycle_from_floor_and_hand();
   test_multithreaded_parity_performance_and_edge_cases();
+  test_swimsuit_anti_mega_hump_and_strap_hand_kinematics();
 
   std::printf("=== ALL garment_interaction_system_test CHECKS PASSED ===\n");
   return 0;

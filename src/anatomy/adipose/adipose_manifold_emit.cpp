@@ -18,6 +18,7 @@
 
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 namespace adipose_detail {
@@ -118,286 +119,388 @@ void emit_unified_manifold_subset(
     const MammaryCutWindow* cut_win) {
   const size_t nv = pts.size();
   const size_t nt = atlas.indices.size() / 3u;
+  if (nv == 0u || nt == 0u) return;
   const uint8_t mat_u8 = static_cast<uint8_t>(mat);
+  const bool use_cut_win = (cut_win != nullptr && cut_win->active && !hemisect_left_only);
 
+  auto resize_vertex_buffers = [&](size_t total_verts) {
+    acc.mesh.positions.resize(total_verts * 3u);
+    acc.mesh.normals.resize(total_verts * 3u);
+    acc.mesh.vertex_ao.resize(total_verts);
+    acc.mesh.vertex_material.resize(total_verts);
+    acc.mesh.vertex_joint_id.resize(total_verts);
+    acc.mesh.vertex_joint_id_b.resize(total_verts);
+    acc.mesh.vertex_joint_w_a.resize(total_verts);
+    acc.mesh.vertex_fiber_oct.resize(total_verts * 2u);
+  };
+
+  auto write_base_vertex = [&](size_t dst, uint32_t vi) {
+    acc.mesh.positions[dst * 3u + 0u] = pts[vi].x;
+    acc.mesh.positions[dst * 3u + 1u] = pts[vi].y;
+    acc.mesh.positions[dst * 3u + 2u] = pts[vi].z;
+    acc.mesh.normals[dst * 3u + 0u] = nrms[vi].x;
+    acc.mesh.normals[dst * 3u + 1u] = nrms[vi].y;
+    acc.mesh.normals[dst * 3u + 2u] = nrms[vi].z;
+    acc.mesh.vertex_ao[dst] = aos[vi];
+    acc.mesh.vertex_material[dst] = mat_u8;
+    acc.mesh.vertex_joint_id[dst] = ja_clean[vi];
+    acc.mesh.vertex_joint_id_b[dst] = jb_clean[vi];
+    acc.mesh.vertex_joint_w_a[dst] = static_cast<float>(atlas.joint_w_a[vi]) / 255.0f;
+    acc.mesh.vertex_fiber_oct[dst * 2u + 0u] = atlas.fiber_oct[vi * 2u + 0u];
+    acc.mesh.vertex_fiber_oct[dst * 2u + 1u] = atlas.fiber_oct[vi * 2u + 1u];
+  };
+
+  // Fast intact manifold subset path (zero reallocations, parallel classification + parallel scatter).
+  // Preserves exact first-encounter vertex ordering and bit-exact 1T == 8T parity (0.000000 mm drift).
+  if (!use_cut_win && !hemisect_left_only) {
+    std::vector<uint8_t> tri_keep;
+    if (region_filter >= 0) {
+      tri_keep.resize(nt, 0u);
+      auto classify_range = [&](size_t b, size_t e) {
+        for (size_t t = b; t < e; ++t) {
+          const uint32_t a = atlas.indices[t * 3u + 0u];
+          const uint32_t bb = atlas.indices[t * 3u + 1u];
+          const uint32_t c = atlas.indices[t * 3u + 2u];
+          const int torso_votes = (pr_clean[a] == 0u ? 1 : 0) +
+                                  (pr_clean[bb] == 0u ? 1 : 0) +
+                                  (pr_clean[c] == 0u ? 1 : 0);
+          const bool is_torso_tri = (torso_votes >= 2);
+          const bool skip = (region_filter == 0 && !is_torso_tri) || (region_filter == 1 && is_torso_tri);
+          tri_keep[t] = skip ? 0u : 1u;
+        }
+      };
+      if (nt >= 8192u) {
+        bs::parallel_for_range(0u, nt, classify_range, 4096u);
+      } else {
+        classify_range(0u, nt);
+      }
+    }
+
+    const uint32_t v_base = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
+    std::vector<int32_t> remap(nv, -1);
+    std::vector<uint32_t> order_src;
+    order_src.reserve(nv);
+    std::vector<uint32_t> kept_tris;
+    if (region_filter >= 0) kept_tris.reserve(nt);
+
+    for (size_t t = 0u; t < nt; ++t) {
+      if (region_filter >= 0 && !tri_keep[t]) continue;
+      if (region_filter >= 0) kept_tris.push_back(static_cast<uint32_t>(t));
+      const uint32_t a = atlas.indices[t * 3u + 0u];
+      const uint32_t bb = atlas.indices[t * 3u + 1u];
+      const uint32_t c = atlas.indices[t * 3u + 2u];
+      if (remap[a] < 0) {
+        remap[a] = static_cast<int32_t>(v_base + static_cast<uint32_t>(order_src.size()));
+        order_src.push_back(a);
+      }
+      if (remap[bb] < 0) {
+        remap[bb] = static_cast<int32_t>(v_base + static_cast<uint32_t>(order_src.size()));
+        order_src.push_back(bb);
+      }
+      if (remap[c] < 0) {
+        remap[c] = static_cast<int32_t>(v_base + static_cast<uint32_t>(order_src.size()));
+        order_src.push_back(c);
+      }
+    }
+
+    const size_t n_new_v = order_src.size();
+    const size_t n_kept = (region_filter >= 0) ? kept_tris.size() : nt;
+    resize_vertex_buffers(static_cast<size_t>(v_base) + n_new_v);
+    auto scatter_verts = [&](size_t b, size_t e) {
+      for (size_t k = b; k < e; ++k) {
+        write_base_vertex(static_cast<size_t>(v_base) + k, order_src[k]);
+      }
+    };
+    if (n_new_v >= 4096u) {
+      bs::parallel_for_range(0u, n_new_v, scatter_verts, 2048u);
+    } else {
+      scatter_verts(0u, n_new_v);
+    }
+
+    const size_t i_base = acc.mesh.indices.size();
+    acc.mesh.indices.resize(i_base + n_kept * 3u);
+    auto remap_tris = [&](size_t b, size_t e) {
+      for (size_t kt = b; kt < e; ++kt) {
+        const size_t t = (region_filter >= 0) ? static_cast<size_t>(kept_tris[kt]) : kt;
+        acc.mesh.indices[i_base + kt * 3u + 0u] = static_cast<uint32_t>(remap[atlas.indices[t * 3u + 0u]]);
+        acc.mesh.indices[i_base + kt * 3u + 1u] = static_cast<uint32_t>(remap[atlas.indices[t * 3u + 1u]]);
+        acc.mesh.indices[i_base + kt * 3u + 2u] = static_cast<uint32_t>(remap[atlas.indices[t * 3u + 2u]]);
+      }
+    };
+    if (n_kept >= 8192u) {
+      bs::parallel_for_range(0u, n_kept, remap_tris, 4096u);
+    } else {
+      remap_tris(0u, n_kept);
+    }
+    return;
+  }
+
+  // Cutaway path (`use_cut_win` oval surgical mammary window OR `hemisect_left_only` x == 0 sagittal slice).
+  // Parallelizes scalar field evaluation, triangle classification, vertex/cut-edge interpolation, and bevel walls.
+  std::vector<float> v_phi(nv, 1.0f);
+  if (use_cut_win) {
+    const float cw_cx = cut_win->cx;
+    const float cw_cy = cut_win->cy;
+    const float cw_rx = std::max(1e-4f, cut_win->rx * 0.68f);
+    const float cw_ry = std::max(1e-4f, cut_win->ry * 0.68f);
+    auto eval_phi_range = [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        const V3& p = pts[i];
+        if (p.z < 0.005f) {
+          v_phi[i] = 1.0f;
+        } else {
+          const float dx = (p.x - cw_cx) / cw_rx;
+          const float dy = (p.y - cw_cy) / cw_ry;
+          v_phi[i] = (dx * dx + dy * dy) - 1.0f;
+        }
+      }
+    };
+    if (nv >= 4096u) {
+      bs::parallel_for_range(0u, nv, eval_phi_range, 2048u);
+    } else {
+      eval_phi_range(0u, nv);
+    }
+  } else {
+    for (size_t i = 0u; i < nv; ++i) v_phi[i] = pts[i].x;
+  }
+
+  std::vector<uint8_t> tri_kcnt(nt, 0u);
+  auto classify_cut_tris = [&](size_t b, size_t e) {
+    for (size_t t = b; t < e; ++t) {
+      const uint32_t a = atlas.indices[t * 3u + 0u];
+      const uint32_t bb = atlas.indices[t * 3u + 1u];
+      const uint32_t c = atlas.indices[t * 3u + 2u];
+      if (region_filter >= 0) {
+        const int torso_votes = (pr_clean[a] == 0u ? 1 : 0) +
+                                (pr_clean[bb] == 0u ? 1 : 0) +
+                                (pr_clean[c] == 0u ? 1 : 0);
+        const bool is_torso_tri = (torso_votes >= 2);
+        if ((region_filter == 0 && !is_torso_tri) || (region_filter == 1 && is_torso_tri)) {
+          tri_kcnt[t] = 0u;
+          continue;
+        }
+      }
+      const int kcnt = (v_phi[a] >= 0.0f ? 1 : 0) + (v_phi[bb] >= 0.0f ? 1 : 0) + (v_phi[c] >= 0.0f ? 1 : 0);
+      tri_kcnt[t] = static_cast<uint8_t>(kcnt);
+    }
+  };
+  if (nt >= 8192u) {
+    bs::parallel_for_range(0u, nt, classify_cut_tris, 4096u);
+  } else {
+    classify_cut_tris(0u, nt);
+  }
+
+  struct EmitVertDesc {
+    uint32_t a = 0u;
+    uint32_t b = 0u;
+    uint32_t cut_idx = 0u;
+    uint8_t is_cut = 0u;
+  };
+  struct CutPair {
+    uint32_t c0 = 0u;
+    uint32_t c1 = 0u;
+  };
+
+  const uint32_t v_base = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
   std::vector<int32_t> remap(nv, -1);
+  std::vector<EmitVertDesc> emit_v;
+  emit_v.reserve(nv);
+  std::unordered_map<uint64_t, uint32_t> cut_map;
+  std::vector<uint32_t> cut_out_idx;
   std::vector<uint32_t> local_tris;
   local_tris.reserve(nt * 3u);
+  std::vector<CutPair> bevel_pairs;
 
   auto get_base_v = [&](uint32_t vi) -> uint32_t {
     if (remap[vi] < 0) {
-      const uint32_t new_i = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
+      const uint32_t new_i = v_base + static_cast<uint32_t>(emit_v.size());
       remap[vi] = static_cast<int32_t>(new_i);
-      acc.mesh.positions.push_back(pts[vi].x);
-      acc.mesh.positions.push_back(pts[vi].y);
-      acc.mesh.positions.push_back(pts[vi].z);
-      acc.mesh.normals.push_back(nrms[vi].x);
-      acc.mesh.normals.push_back(nrms[vi].y);
-      acc.mesh.normals.push_back(nrms[vi].z);
-      acc.mesh.vertex_ao.push_back(aos[vi]);
-      acc.mesh.vertex_material.push_back(mat_u8);
-      acc.mesh.vertex_joint_id.push_back(ja_clean[vi]);
-      acc.mesh.vertex_joint_id_b.push_back(jb_clean[vi]);
-      acc.mesh.vertex_joint_w_a.push_back(static_cast<float>(atlas.joint_w_a[vi]) / 255.0f);
-      acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[vi * 2u + 0u]);
-      acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[vi * 2u + 1u]);
+      emit_v.push_back({vi, vi, 0u, 0u});
     }
     return static_cast<uint32_t>(remap[vi]);
   };
 
-  struct CutPointInfo {
-    uint32_t out_idx = 0u;
-    V3 p_sat{};
-    V3 p_fas{};
-    uint32_t src_pos_v = 0u;
-  };
-  std::unordered_map<uint64_t, CutPointInfo> cut_map;
-  auto get_cut_v = [&](uint32_t u, uint32_t v) -> const CutPointInfo& {
+  auto get_cut_cid = [&](uint32_t u, uint32_t v) -> uint32_t {
     uint32_t a_k = u, b_k = v;
     if (a_k > b_k) std::swap(a_k, b_k);
     const uint64_t key = (static_cast<uint64_t>(a_k) << 32u) | static_cast<uint64_t>(b_k);
     auto it = cut_map.find(key);
     if (it != cut_map.end()) return it->second;
-
-    const float xa = pts[a_k].x;
-    const float xb = pts[b_k].x;
-    const float denom = xa - xb;
-    const float t = (std::fabs(denom) > 1e-8f) ? clamp01(xa / denom) : 0.5f;
-    V3 ps = lerp3(pts[a_k], pts[b_k], t);
-    ps.x = 0.0f;
-    V3 pf = ps;
-    if (pts_fas_for_bevel != nullptr) {
-      pf = lerp3((*pts_fas_for_bevel)[a_k], (*pts_fas_for_bevel)[b_k], t);
-      pf.x = 0.0f;
-    }
-    const V3 nn = norm3(lerp3(nrms[a_k], nrms[b_k], t));
-    const uint8_t ao_i = static_cast<uint8_t>(std::clamp(
-        std::lround(static_cast<float>(aos[a_k]) * (1.0f - t) + static_cast<float>(aos[b_k]) * t), 72L, 255L));
-    const uint32_t pos_v = (xa >= xb) ? a_k : b_k;
-    const uint32_t new_i = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
-    acc.mesh.positions.push_back(ps.x);
-    acc.mesh.positions.push_back(ps.y);
-    acc.mesh.positions.push_back(ps.z);
-    acc.mesh.normals.push_back(nn.x);
-    acc.mesh.normals.push_back(nn.y);
-    acc.mesh.normals.push_back(nn.z);
-    acc.mesh.vertex_ao.push_back(ao_i);
-    acc.mesh.vertex_material.push_back(mat_u8);
-    acc.mesh.vertex_joint_id.push_back(ja_clean[pos_v]);
-    acc.mesh.vertex_joint_id_b.push_back(jb_clean[pos_v]);
-    acc.mesh.vertex_joint_w_a.push_back(static_cast<float>(atlas.joint_w_a[pos_v]) / 255.0f);
-    acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[pos_v * 2u + 0u]);
-    acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[pos_v * 2u + 1u]);
-    return cut_map.emplace(key, CutPointInfo{new_i, ps, pf, pos_v}).first->second;
+    const uint32_t cid = static_cast<uint32_t>(cut_out_idx.size());
+    const uint32_t new_i = v_base + static_cast<uint32_t>(emit_v.size());
+    emit_v.push_back({a_k, b_k, cid, 1u});
+    cut_out_idx.push_back(new_i);
+    cut_map.emplace(key, cid);
+    return cid;
   };
 
-  struct BevelSeg {
-    V3 s0, s1, f0, f1;
-    uint32_t v0, v1;
-  };
-  std::vector<BevelSeg> bevel_segs;
-
-  const bool use_cut_win = (cut_win != nullptr && cut_win->active && !hemisect_left_only);
-  // Signed smooth oval cutaway field (`phi_w < 0` = inside surgical window, `phi_w >= 0` = kept breast skin!)
-  // Enables razor-smooth exact-ellipse triangle slicing with ZERO sawtooth edges around the `a09` cutaway!
-  auto eval_win_phi = [&](const V3& p) -> float {
-    if (!use_cut_win || p.z < 0.005f) return 1.0f;
-    const float dx = (p.x - cut_win->cx) / std::max(1e-4f, cut_win->rx * 0.68f);
-    const float dy = (p.y - cut_win->cy) / std::max(1e-4f, cut_win->ry * 0.68f);
-    return (dx * dx + dy * dy) - 1.0f;
-  };
-  std::unordered_map<uint64_t, CutPointInfo> win_cut_map;
-  std::vector<BevelSeg> win_bevel_segs;
-  auto get_win_cut_v = [&](uint32_t u, uint32_t v) -> const CutPointInfo& {
-    uint32_t a_k = u, b_k = v;
-    if (a_k > b_k) std::swap(a_k, b_k);
-    const uint64_t key = (static_cast<uint64_t>(a_k) << 32u) | static_cast<uint64_t>(b_k);
-    auto it = win_cut_map.find(key);
-    if (it != win_cut_map.end()) return it->second;
-
-    const float pa = eval_win_phi(pts[a_k]);
-    const float pb = eval_win_phi(pts[b_k]);
-    const float denom = pa - pb;
-    const float t = (std::fabs(denom) > 1e-8f) ? clamp01(pa / denom) : 0.5f;
-    const V3 ps = lerp3(pts[a_k], pts[b_k], t);
-    const V3 pf = (pts_fas_for_bevel != nullptr) ? lerp3((*pts_fas_for_bevel)[a_k], (*pts_fas_for_bevel)[b_k], t) : ps;
-    const V3 nn = norm3(lerp3(nrms[a_k], nrms[b_k], t));
-    const uint8_t ao_i = static_cast<uint8_t>(std::clamp(
-        std::lround(static_cast<float>(aos[a_k]) * (1.0f - t) + static_cast<float>(aos[b_k]) * t), 72L, 255L));
-    const uint32_t pos_v = (pa >= pb) ? a_k : b_k;
-    const uint32_t new_i = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
-    acc.mesh.positions.push_back(ps.x); acc.mesh.positions.push_back(ps.y); acc.mesh.positions.push_back(ps.z);
-    acc.mesh.normals.push_back(nn.x);   acc.mesh.normals.push_back(nn.y);   acc.mesh.normals.push_back(nn.z);
-    acc.mesh.vertex_ao.push_back(ao_i);
-    acc.mesh.vertex_material.push_back(mat_u8);
-    acc.mesh.vertex_joint_id.push_back(ja_clean[pos_v]);
-    acc.mesh.vertex_joint_id_b.push_back(jb_clean[pos_v]);
-    acc.mesh.vertex_joint_w_a.push_back(static_cast<float>(atlas.joint_w_a[pos_v]) / 255.0f);
-    acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[pos_v * 2u + 0u]);
-    acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[pos_v * 2u + 1u]);
-    return win_cut_map.emplace(key, CutPointInfo{new_i, ps, pf, pos_v}).first->second;
-  };
-
-  for (size_t t = 0; t < nt; ++t) {
+  for (size_t t = 0u; t < nt; ++t) {
+    const uint8_t kcnt = tri_kcnt[t];
+    if (kcnt == 0u) continue;
     const uint32_t a = atlas.indices[t * 3u + 0u];
-    const uint32_t b = atlas.indices[t * 3u + 1u];
+    const uint32_t bb = atlas.indices[t * 3u + 1u];
     const uint32_t c = atlas.indices[t * 3u + 2u];
-    if (region_filter >= 0) {
-      const int torso_votes = (pr_clean[a] == 0u ? 1 : 0) +
-                              (pr_clean[b] == 0u ? 1 : 0) +
-                              (pr_clean[c] == 0u ? 1 : 0);
-      const bool is_torso_tri = (torso_votes >= 2);
-      if (region_filter == 0 && !is_torso_tri) continue;
-      if (region_filter == 1 && is_torso_tri) continue;
-    }
-    if (use_cut_win) {
-      const bool ka = (eval_win_phi(pts[a]) >= 0.0f);
-      const bool kb = (eval_win_phi(pts[b]) >= 0.0f);
-      const bool kc = (eval_win_phi(pts[c]) >= 0.0f);
-      const int kcnt = (ka ? 1 : 0) + (kb ? 1 : 0) + (kc ? 1 : 0);
-      if (kcnt == 0) continue;
-      if (kcnt == 3) {
-        local_tris.push_back(get_base_v(a));
-        local_tris.push_back(get_base_v(b));
-        local_tris.push_back(get_base_v(c));
-      } else if (kcnt == 1) {
-        uint32_t v0 = a, v1 = b, v2 = c;
-        if (kb) { v0 = b; v1 = c; v2 = a; }
-        else if (kc) { v0 = c; v1 = a; v2 = b; }
-        const auto& m01 = get_win_cut_v(v0, v1);
-        const auto& m02 = get_win_cut_v(v0, v2);
-        local_tris.push_back(get_base_v(v0));
-        local_tris.push_back(m01.out_idx);
-        local_tris.push_back(m02.out_idx);
-        if (pts_fas_for_bevel != nullptr) {
-          win_bevel_segs.push_back({m01.p_sat, m02.p_sat, m01.p_fas, m02.p_fas, m01.src_pos_v, m02.src_pos_v});
-        }
-      } else {
-        uint32_t v0 = a, v1 = b, v2 = c;
-        if (!ka) { v0 = b; v1 = c; v2 = a; }
-        else if (!kb) { v0 = c; v1 = a; v2 = b; }
-        const auto& m12 = get_win_cut_v(v1, v2);
-        const auto& m20 = get_win_cut_v(v2, v0);
-        const uint32_t ov0 = get_base_v(v0);
-        const uint32_t ov1 = get_base_v(v1);
-        local_tris.push_back(ov0); local_tris.push_back(ov1);         local_tris.push_back(m12.out_idx);
-        local_tris.push_back(ov0); local_tris.push_back(m12.out_idx); local_tris.push_back(m20.out_idx);
-        if (pts_fas_for_bevel != nullptr) {
-          win_bevel_segs.push_back({m12.p_sat, m20.p_sat, m12.p_fas, m20.p_fas, m12.src_pos_v, m20.src_pos_v});
-        }
-      }
-      continue;
-    }
-    if (!hemisect_left_only) {
+    if (kcnt == 3u) {
       local_tris.push_back(get_base_v(a));
-      local_tris.push_back(get_base_v(b));
+      local_tris.push_back(get_base_v(bb));
       local_tris.push_back(get_base_v(c));
-      continue;
-    }
-
-    const bool ka = (pts[a].x >= 0.0f);
-    const bool kb = (pts[b].x >= 0.0f);
-    const bool kc = (pts[c].x >= 0.0f);
-    const int kcnt = (ka ? 1 : 0) + (kb ? 1 : 0) + (kc ? 1 : 0);
-    if (kcnt == 0) continue;
-    if (kcnt == 3) {
-      local_tris.push_back(get_base_v(a));
-      local_tris.push_back(get_base_v(b));
-      local_tris.push_back(get_base_v(c));
-    } else if (kcnt == 1) {
-      uint32_t v0 = a, v1 = b, v2 = c;
-      if (kb) { v0 = b; v1 = c; v2 = a; }
-      else if (kc) { v0 = c; v1 = a; v2 = b; }
-      const auto& m01 = get_cut_v(v0, v1);
-      const auto& m02 = get_cut_v(v0, v2);
+    } else if (kcnt == 1u) {
+      const bool kb = (v_phi[bb] >= 0.0f);
+      const bool kc = (v_phi[c] >= 0.0f);
+      uint32_t v0 = a, v1 = bb, v2 = c;
+      if (kb) { v0 = bb; v1 = c; v2 = a; }
+      else if (kc) { v0 = c; v1 = a; v2 = bb; }
+      const uint32_t c01 = get_cut_cid(v0, v1);
+      const uint32_t c02 = get_cut_cid(v0, v2);
       local_tris.push_back(get_base_v(v0));
-      local_tris.push_back(m01.out_idx);
-      local_tris.push_back(m02.out_idx);
+      local_tris.push_back(cut_out_idx[c01]);
+      local_tris.push_back(cut_out_idx[c02]);
       if (pts_fas_for_bevel != nullptr) {
-        bevel_segs.push_back({m01.p_sat, m02.p_sat, m01.p_fas, m02.p_fas, m01.src_pos_v, m02.src_pos_v});
+        bevel_pairs.push_back({c01, c02});
       }
-    } else {  // kcnt == 2
-      uint32_t v0 = a, v1 = b, v2 = c;
-      if (!ka) { v0 = b; v1 = c; v2 = a; }
-      else if (!kb) { v0 = c; v1 = a; v2 = b; }
-      const auto& m12 = get_cut_v(v1, v2);
-      const auto& m20 = get_cut_v(v2, v0);
+    } else {
+      const bool ka = (v_phi[a] >= 0.0f);
+      const bool kb = (v_phi[bb] >= 0.0f);
+      uint32_t v0 = a, v1 = bb, v2 = c;
+      if (!ka) { v0 = bb; v1 = c; v2 = a; }
+      else if (!kb) { v0 = c; v1 = a; v2 = bb; }
+      const uint32_t c12 = get_cut_cid(v1, v2);
+      const uint32_t c20 = get_cut_cid(v2, v0);
       const uint32_t ov0 = get_base_v(v0);
       const uint32_t ov1 = get_base_v(v1);
-      local_tris.push_back(ov0); local_tris.push_back(ov1);         local_tris.push_back(m12.out_idx);
-      local_tris.push_back(ov0); local_tris.push_back(m12.out_idx); local_tris.push_back(m20.out_idx);
+      local_tris.push_back(ov0); local_tris.push_back(ov1);              local_tris.push_back(cut_out_idx[c12]);
+      local_tris.push_back(ov0); local_tris.push_back(cut_out_idx[c12]); local_tris.push_back(cut_out_idx[c20]);
       if (pts_fas_for_bevel != nullptr) {
-        bevel_segs.push_back({m12.p_sat, m20.p_sat, m12.p_fas, m20.p_fas, m12.src_pos_v, m20.src_pos_v});
+        bevel_pairs.push_back({c12, c20});
       }
     }
   }
+
+  const size_t n_emit_v = emit_v.size();
+  const size_t n_cuts = cut_out_idx.size();
+  resize_vertex_buffers(static_cast<size_t>(v_base) + n_emit_v);
+  std::vector<V3> cut_sat(n_cuts);
+  std::vector<V3> cut_fas(n_cuts);
+  std::vector<uint32_t> cut_src_v(n_cuts, 0u);
+
+  auto materialize_verts = [&](size_t b, size_t e) {
+    for (size_t k = b; k < e; ++k) {
+      const EmitVertDesc& ev = emit_v[k];
+      const size_t dst = static_cast<size_t>(v_base) + k;
+      if (!ev.is_cut) {
+        write_base_vertex(dst, ev.a);
+      } else {
+        const uint32_t a_k = ev.a;
+        const uint32_t b_k = ev.b;
+        const float pa = v_phi[a_k];
+        const float pb = v_phi[b_k];
+        const float denom = pa - pb;
+        const float t_lin = (std::fabs(denom) > 1e-8f) ? clamp01(pa / denom) : 0.5f;
+        V3 ps = lerp3(pts[a_k], pts[b_k], t_lin);
+        if (!use_cut_win) ps.x = 0.0f;
+        V3 pf = ps;
+        if (pts_fas_for_bevel != nullptr) {
+          pf = lerp3((*pts_fas_for_bevel)[a_k], (*pts_fas_for_bevel)[b_k], t_lin);
+          if (!use_cut_win) pf.x = 0.0f;
+        }
+        const V3 nn = norm3(lerp3(nrms[a_k], nrms[b_k], t_lin));
+        const uint8_t ao_i = static_cast<uint8_t>(std::clamp(
+            std::lround(static_cast<float>(aos[a_k]) * (1.0f - t_lin) + static_cast<float>(aos[b_k]) * t_lin), 72L, 255L));
+        const uint32_t pos_v = (pa >= pb) ? a_k : b_k;
+        acc.mesh.positions[dst * 3u + 0u] = ps.x;
+        acc.mesh.positions[dst * 3u + 1u] = ps.y;
+        acc.mesh.positions[dst * 3u + 2u] = ps.z;
+        acc.mesh.normals[dst * 3u + 0u] = nn.x;
+        acc.mesh.normals[dst * 3u + 1u] = nn.y;
+        acc.mesh.normals[dst * 3u + 2u] = nn.z;
+        acc.mesh.vertex_ao[dst] = ao_i;
+        acc.mesh.vertex_material[dst] = mat_u8;
+        acc.mesh.vertex_joint_id[dst] = ja_clean[pos_v];
+        acc.mesh.vertex_joint_id_b[dst] = jb_clean[pos_v];
+        acc.mesh.vertex_joint_w_a[dst] = static_cast<float>(atlas.joint_w_a[pos_v]) / 255.0f;
+        acc.mesh.vertex_fiber_oct[dst * 2u + 0u] = atlas.fiber_oct[pos_v * 2u + 0u];
+        acc.mesh.vertex_fiber_oct[dst * 2u + 1u] = atlas.fiber_oct[pos_v * 2u + 1u];
+        cut_sat[ev.cut_idx] = ps;
+        cut_fas[ev.cut_idx] = pf;
+        cut_src_v[ev.cut_idx] = pos_v;
+      }
+    }
+  };
+  if (n_emit_v >= 4096u) {
+    bs::parallel_for_range(0u, n_emit_v, materialize_verts, 2048u);
+  } else {
+    materialize_verts(0u, n_emit_v);
+  }
+
   acc.mesh.indices.insert(acc.mesh.indices.end(), local_tris.begin(), local_tris.end());
 
-  // Emit razor-smooth oval beveled surgical cutaway stroma wall in MammaryCutaway mode!
-  if (use_cut_win && pts_fas_for_bevel != nullptr && !win_bevel_segs.empty()) {
-    const auto f_oct = encode_oct_fiber_i8(0.0f, 1.0f, 0.0f);
-    for (const auto& seg : win_bevel_segs) {
-      if (len3(seg.s1 - seg.s0) < 1e-5f || len3(seg.s0 - seg.f0) < 0.0004f) continue;
-      const V3 mid = (seg.s0 + seg.s1) * 0.5f;
-      const V3 wn = norm3(V3{cut_win->cx - mid.x, cut_win->cy - mid.y, 0.28f});
-      const uint32_t vb = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
-      const V3 quad[4] = {seg.s0, seg.s1, seg.f1, seg.f0};
-      const uint32_t src_v[4] = {seg.v0, seg.v1, seg.v1, seg.v0};
-      const uint8_t q_ao[4] = {228u, 228u, 148u, 148u};
-      for (int q = 0; q < 4; ++q) {
-        acc.mesh.positions.push_back(quad[q].x); acc.mesh.positions.push_back(quad[q].y); acc.mesh.positions.push_back(quad[q].z);
-        acc.mesh.normals.push_back(wn.x);       acc.mesh.normals.push_back(wn.y);       acc.mesh.normals.push_back(wn.z);
-        acc.mesh.vertex_ao.push_back(q_ao[q]);
-        acc.mesh.vertex_material.push_back(mat_u8);
-        acc.mesh.vertex_joint_id.push_back(ja_clean[src_v[q]]);
-        acc.mesh.vertex_joint_id_b.push_back(jb_clean[src_v[q]]);
-        acc.mesh.vertex_joint_w_a.push_back(static_cast<float>(atlas.joint_w_a[src_v[q]]) / 255.0f);
-        acc.mesh.vertex_fiber_oct.push_back(f_oct[0]); acc.mesh.vertex_fiber_oct.push_back(f_oct[1]);
-      }
-      const V3 fn = cross3(seg.s1 - seg.s0, seg.f0 - seg.s0);
-      if (dot3(fn, wn) >= 0.0f) {
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 1u); acc.mesh.indices.push_back(vb + 2u);
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 2u); acc.mesh.indices.push_back(vb + 3u);
-      } else {
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 2u); acc.mesh.indices.push_back(vb + 1u);
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 3u); acc.mesh.indices.push_back(vb + 2u);
-      }
+  // Emit beveled cutaway wall (surgical oval stroma wall in MammaryCutaway OR sagittal wall in hemisect).
+  if (pts_fas_for_bevel != nullptr && !bevel_pairs.empty()) {
+    std::vector<CutPair> valid_bevels;
+    valid_bevels.reserve(bevel_pairs.size());
+    for (const auto& bp : bevel_pairs) {
+      if (len3(cut_sat[bp.c1] - cut_sat[bp.c0]) < 1e-5f || len3(cut_sat[bp.c0] - cut_fas[bp.c0]) < 0.0004f) continue;
+      valid_bevels.push_back(bp);
     }
-  }
+    if (!valid_bevels.empty()) {
+      const size_t n_bev = valid_bevels.size();
+      const uint32_t bv_base = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
+      const size_t bi_base = acc.mesh.indices.size();
+      resize_vertex_buffers(static_cast<size_t>(bv_base) + n_bev * 4u);
+      acc.mesh.indices.resize(bi_base + n_bev * 6u);
+      const auto f_oct = encode_oct_fiber_i8(0.0f, 1.0f, 0.0f);
+      const uint8_t q_ao_hi = use_cut_win ? 228u : 232u;
+      const uint8_t q_ao_lo = use_cut_win ? 148u : 152u;
 
-  // Emit razor-straight sagittal cross-section bevel wall bridging SAT (`x == 0`) down to Deep Fascia!
-  if (hemisect_left_only && pts_fas_for_bevel != nullptr && !bevel_segs.empty()) {
-    const auto f_oct = encode_oct_fiber_i8(0.0f, 1.0f, 0.0f);
-    for (const auto& seg : bevel_segs) {
-      if (len3(seg.s1 - seg.s0) < 1e-5f || len3(seg.s0 - seg.f0) < 0.0004f) continue;
-      const V3 fn = cross3(seg.s1 - seg.s0, seg.f0 - seg.s0);
-      const V3 wall_n = (len3(fn) > 1e-9f) ? ((fn.x < 0.0f) ? norm3(fn) : norm3(fn * -1.0f)) : V3{-1.0f, 0.0f, 0.0f};
-      const uint32_t vb = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
-      const V3 quad[4] = {seg.s0, seg.s1, seg.f1, seg.f0};
-      const uint32_t src_v[4] = {seg.v0, seg.v1, seg.v1, seg.v0};
-      const uint8_t q_ao[4] = {232u, 232u, 152u, 152u};
-      for (int q = 0; q < 4; ++q) {
-        acc.mesh.positions.push_back(quad[q].x);
-        acc.mesh.positions.push_back(quad[q].y);
-        acc.mesh.positions.push_back(quad[q].z);
-        acc.mesh.normals.push_back(wall_n.x);
-        acc.mesh.normals.push_back(wall_n.y);
-        acc.mesh.normals.push_back(wall_n.z);
-        acc.mesh.vertex_ao.push_back(q_ao[q]);
-        acc.mesh.vertex_material.push_back(mat_u8);
-        acc.mesh.vertex_joint_id.push_back(ja_clean[src_v[q]]);
-        acc.mesh.vertex_joint_id_b.push_back(jb_clean[src_v[q]]);
-        acc.mesh.vertex_joint_w_a.push_back(static_cast<float>(atlas.joint_w_a[src_v[q]]) / 255.0f);
-        acc.mesh.vertex_fiber_oct.push_back(f_oct[0]);
-        acc.mesh.vertex_fiber_oct.push_back(f_oct[1]);
-      }
-      const bool flip = dot3(fn, wall_n) < 0.0f;
-      if (!flip) {
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 1u); acc.mesh.indices.push_back(vb + 2u);
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 2u); acc.mesh.indices.push_back(vb + 3u);
+      auto emit_bevels = [&](size_t b, size_t e) {
+        for (size_t k = b; k < e; ++k) {
+          const CutPair& bp = valid_bevels[k];
+          const V3& s0 = cut_sat[bp.c0];
+          const V3& s1 = cut_sat[bp.c1];
+          const V3& f0 = cut_fas[bp.c0];
+          const V3& f1 = cut_fas[bp.c1];
+          const V3 fn = cross3(s1 - s0, f0 - s0);
+          V3 wn{};
+          if (use_cut_win) {
+            const V3 mid = (s0 + s1) * 0.5f;
+            wn = norm3(V3{cut_win->cx - mid.x, cut_win->cy - mid.y, 0.28f});
+          } else {
+            wn = (len3(fn) > 1e-9f) ? ((fn.x < 0.0f) ? norm3(fn) : norm3(fn * -1.0f)) : V3{-1.0f, 0.0f, 0.0f};
+          }
+          const uint32_t vb = bv_base + static_cast<uint32_t>(k * 4u);
+          const V3 quad[4] = {s0, s1, f1, f0};
+          const uint32_t src_v[4] = {cut_src_v[bp.c0], cut_src_v[bp.c1], cut_src_v[bp.c1], cut_src_v[bp.c0]};
+          const uint8_t q_ao[4] = {q_ao_hi, q_ao_hi, q_ao_lo, q_ao_lo};
+          for (int q = 0; q < 4; ++q) {
+            const size_t dst = static_cast<size_t>(vb + static_cast<uint32_t>(q));
+            acc.mesh.positions[dst * 3u + 0u] = quad[q].x;
+            acc.mesh.positions[dst * 3u + 1u] = quad[q].y;
+            acc.mesh.positions[dst * 3u + 2u] = quad[q].z;
+            acc.mesh.normals[dst * 3u + 0u] = wn.x;
+            acc.mesh.normals[dst * 3u + 1u] = wn.y;
+            acc.mesh.normals[dst * 3u + 2u] = wn.z;
+            acc.mesh.vertex_ao[dst] = q_ao[q];
+            acc.mesh.vertex_material[dst] = mat_u8;
+            acc.mesh.vertex_joint_id[dst] = ja_clean[src_v[q]];
+            acc.mesh.vertex_joint_id_b[dst] = jb_clean[src_v[q]];
+            acc.mesh.vertex_joint_w_a[dst] = static_cast<float>(atlas.joint_w_a[src_v[q]]) / 255.0f;
+            acc.mesh.vertex_fiber_oct[dst * 2u + 0u] = f_oct[0];
+            acc.mesh.vertex_fiber_oct[dst * 2u + 1u] = f_oct[1];
+          }
+          const size_t io = bi_base + k * 6u;
+          if (dot3(fn, wn) >= 0.0f) {
+            acc.mesh.indices[io + 0u] = vb + 0u; acc.mesh.indices[io + 1u] = vb + 1u; acc.mesh.indices[io + 2u] = vb + 2u;
+            acc.mesh.indices[io + 3u] = vb + 0u; acc.mesh.indices[io + 4u] = vb + 2u; acc.mesh.indices[io + 5u] = vb + 3u;
+          } else {
+            acc.mesh.indices[io + 0u] = vb + 0u; acc.mesh.indices[io + 1u] = vb + 2u; acc.mesh.indices[io + 2u] = vb + 1u;
+            acc.mesh.indices[io + 3u] = vb + 0u; acc.mesh.indices[io + 4u] = vb + 3u; acc.mesh.indices[io + 5u] = vb + 2u;
+          }
+        }
+      };
+      if (n_bev >= 1024u) {
+        bs::parallel_for_range(0u, n_bev, emit_bevels, 256u);
       } else {
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 2u); acc.mesh.indices.push_back(vb + 1u);
-        acc.mesh.indices.push_back(vb + 0u); acc.mesh.indices.push_back(vb + 3u); acc.mesh.indices.push_back(vb + 2u);
+        emit_bevels(0u, n_bev);
       }
     }
   }
@@ -420,84 +523,144 @@ void build_fallback_body_shells(
     TissueMeshAccum& acc_fas,
     TissueMeshAccum& acc_tor,
     TissueMeshAccum& acc_lmb) {
-  auto emit_tube = [&](const V3& p0, const V3& p1, float r_base, float sat_m, uint8_t part_reg,
-                       uint8_t j0, uint8_t j1, TissueMeshAccum& sat_acc, bool skip_sat) {
-    constexpr int kV = 24, kT = 28;
+  constexpr int kV = 24;
+  constexpr int kT = 28;
+  constexpr size_t kPtsPerTube = static_cast<size_t>(kV * kT);
+
+  struct TubeSpec {
+    V3 p0{};
+    V3 p1{};
+    V3 ax{};
+    V3 e1{};
+    V3 e2{};
+    float r_base = 0.0f;
+    float sat_m = 0.0f;
+    uint8_t part_reg = 0u;
+    uint8_t j0 = 0u;
+    uint8_t j1 = 0u;
+    TissueMeshAccum* sat_acc = nullptr;
+    bool skip_sat = false;
+  };
+
+  auto jp = [&](RigJointId j) -> V3 {
+    const auto& p = rig.joints[static_cast<size_t>(j)].pivot;
+    return {p[0], p[1], p[2]};
+  };
+
+  std::vector<TubeSpec> specs;
+  specs.reserve(5u);
+  auto add_spec = [&](const V3& p0, const V3& p1, float r_base, float sat_m, uint8_t part_reg,
+                      uint8_t j0, uint8_t j1, TissueMeshAccum& sat_acc, bool skip_sat) {
     const V3 ax = norm3(p1 - p0);
     V3 e1 = V3{0.0f, 0.0f, 1.0f} - ax * ax.z;
     if (len3(e1) < 0.15f) e1 = V3{1.0f, 0.0f, 0.0f} - ax * ax.x;
     e1 = norm3(e1);
     const V3 e2 = norm3(cross3(ax, e1));
-    std::vector<V3> pf(kV * kT), ps(kV * kT);
-    for (int iv = 0; iv < kV; ++iv) {
-      const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1);
-      const V3 c = lerp3(p0, p1, vf);
-      for (int it = 0; it < kT; ++it) {
-        const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(kT);
-        const V3 n = norm3(e1 * std::cos(ang) + e2 * std::sin(ang));
-        const V3 pr = c + n * r_base;
-        float s_hit = 0.0f;
-        const bool ok = grid.probe_live_surface(pr, n, part_reg, 0.018f * h_sc, -r_base * 0.85f, 0.06f * h_sc, s_hit);
-        const float r_f = ok ? std::max(r_base * 0.45f, r_base + s_hit + 0.002f + fas_thick) : (r_base + fas_thick);
-        pf[static_cast<size_t>(iv * kT + it)] = c + n * r_f;
-        ps[static_cast<size_t>(iv * kT + it)] = c + n * (r_f + sat_m);
-      }
-    }
-    auto emit_arr = [&](TissueMeshAccum& dst, const std::vector<V3>& pts, BoneMaterialKind mat, bool hemi) {
-      const uint32_t vb = static_cast<uint32_t>(dst.mesh.positions.size() / 3u);
-      const uint8_t mu = static_cast<uint8_t>(mat);
-      const auto fo = encode_oct_fiber_i8(ax.x, ax.y, ax.z);
-      for (int iv = 0; iv < kV; ++iv) {
-        const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1);
-        for (int it = 0; it < kT; ++it) {
-          const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(kT);
-          const V3 n = norm3(e1 * std::cos(ang) + e2 * std::sin(ang));
-          const V3& p = pts[static_cast<size_t>(iv * kT + it)];
-          dst.mesh.positions.push_back(p.x); dst.mesh.positions.push_back(p.y); dst.mesh.positions.push_back(p.z);
-          dst.mesh.normals.push_back(n.x);   dst.mesh.normals.push_back(n.y);   dst.mesh.normals.push_back(n.z);
-          dst.mesh.vertex_ao.push_back(228u);
-          dst.mesh.vertex_material.push_back(mu);
-          dst.mesh.vertex_joint_id.push_back(j0);
-          dst.mesh.vertex_joint_id_b.push_back(j1);
-          dst.mesh.vertex_joint_w_a.push_back(1.0f - vf);
-          dst.mesh.vertex_fiber_oct.push_back(fo[0]); dst.mesh.vertex_fiber_oct.push_back(fo[1]);
-        }
-      }
-      for (int iv = 0; iv + 1 < kV; ++iv) {
-        for (int it = 0; it < kT; ++it) {
-          const int itn = (it + 1) % kT;
-          const uint32_t a = vb + static_cast<uint32_t>(iv * kT + it);
-          const uint32_t b = vb + static_cast<uint32_t>(iv * kT + itn);
-          const uint32_t c = vb + static_cast<uint32_t>((iv + 1) * kT + it);
-          const uint32_t d = vb + static_cast<uint32_t>((iv + 1) * kT + itn);
-          if (hemi && pts[static_cast<size_t>(iv * kT + it)].x < -0.002f) continue;
-          dst.mesh.indices.push_back(a); dst.mesh.indices.push_back(b); dst.mesh.indices.push_back(d);
-          dst.mesh.indices.push_back(a); dst.mesh.indices.push_back(d); dst.mesh.indices.push_back(c);
-        }
-      }
-    };
-    if (do_fas) emit_arr(acc_fas, pf, BoneMaterialKind::DeepFasciaAponeurosis, false);
-    if (!skip_sat) emit_arr(sat_acc, ps, BoneMaterialKind::SubcutaneousAdipose, (part_reg == 0u) && m_hemi);
+    specs.push_back({p0, p1, ax, e1, e2, r_base, sat_m, part_reg, j0, j1, &sat_acc, skip_sat});
   };
-  auto jp = [&](RigJointId j) -> V3 {
-    const auto& p = rig.joints[static_cast<size_t>(j)].pivot;
-    return {p[0], p[1], p[2]};
-  };
+
   if (do_fas || do_tor) {
-    emit_tube(jp(RigJointId::PelvisRoot) + V3{0.0f, -0.15f * h_sc, 0.0f},
-              jp(RigJointId::Cervical) + V3{0.0f, 0.05f * h_sc, 0.0f}, 0.165f * h_sc, sat.anterior_abdomen_mm * 0.001f, 0u,
-              static_cast<uint8_t>(RigJointId::PelvisRoot), static_cast<uint8_t>(RigJointId::Thorax),
-              acc_tor, !do_tor);
+    add_spec(jp(RigJointId::PelvisRoot) + V3{0.0f, -0.15f * h_sc, 0.0f},
+             jp(RigJointId::Cervical) + V3{0.0f, 0.05f * h_sc, 0.0f}, 0.165f * h_sc, sat.anterior_abdomen_mm * 0.001f, 0u,
+             static_cast<uint8_t>(RigJointId::PelvisRoot), static_cast<uint8_t>(RigJointId::Thorax),
+             acc_tor, !do_tor);
   }
   if (do_fas || do_lmb) {
-    emit_tube(jp(RigJointId::UpperArmL), jp(RigJointId::HandL), 0.055f * h_sc, sat.posterior_triceps_mm * 0.001f, 1u,
-              static_cast<uint8_t>(RigJointId::UpperArmL), static_cast<uint8_t>(RigJointId::ForearmL), acc_lmb, !do_lmb);
-    emit_tube(jp(RigJointId::UpperArmR), jp(RigJointId::HandR), 0.055f * h_sc, sat.posterior_triceps_mm * 0.001f, 2u,
-              static_cast<uint8_t>(RigJointId::UpperArmR), static_cast<uint8_t>(RigJointId::ForearmR), acc_lmb, !do_lmb || m_hemi);
-    emit_tube(jp(RigJointId::ThighL), jp(RigJointId::FootL), 0.082f * h_sc, sat.anterior_thigh_mm * 0.001f, 3u,
-              static_cast<uint8_t>(RigJointId::ThighL), static_cast<uint8_t>(RigJointId::LowerLegL), acc_lmb, !do_lmb);
-    emit_tube(jp(RigJointId::ThighR), jp(RigJointId::FootR), 0.082f * h_sc, sat.anterior_thigh_mm * 0.001f, 4u,
-              static_cast<uint8_t>(RigJointId::ThighR), static_cast<uint8_t>(RigJointId::LowerLegR), acc_lmb, !do_lmb || m_hemi);
+    add_spec(jp(RigJointId::UpperArmL), jp(RigJointId::HandL), 0.055f * h_sc, sat.posterior_triceps_mm * 0.001f, 1u,
+             static_cast<uint8_t>(RigJointId::UpperArmL), static_cast<uint8_t>(RigJointId::ForearmL), acc_lmb, !do_lmb);
+    add_spec(jp(RigJointId::UpperArmR), jp(RigJointId::HandR), 0.055f * h_sc, sat.posterior_triceps_mm * 0.001f, 2u,
+             static_cast<uint8_t>(RigJointId::UpperArmR), static_cast<uint8_t>(RigJointId::ForearmR), acc_lmb, !do_lmb || m_hemi);
+    add_spec(jp(RigJointId::ThighL), jp(RigJointId::FootL), 0.082f * h_sc, sat.anterior_thigh_mm * 0.001f, 3u,
+             static_cast<uint8_t>(RigJointId::ThighL), static_cast<uint8_t>(RigJointId::LowerLegL), acc_lmb, !do_lmb);
+    add_spec(jp(RigJointId::ThighR), jp(RigJointId::FootR), 0.082f * h_sc, sat.anterior_thigh_mm * 0.001f, 4u,
+             static_cast<uint8_t>(RigJointId::ThighR), static_cast<uint8_t>(RigJointId::LowerLegR), acc_lmb, !do_lmb || m_hemi);
+  }
+  if (specs.empty()) return;
+
+  const size_t n_tubes = specs.size();
+  const size_t total_pts = n_tubes * kPtsPerTube;
+  std::vector<V3> all_pf(total_pts);
+  std::vector<V3> all_ps(total_pts);
+  std::vector<V3> all_rad_n(total_pts);
+
+  // Parallel live-substrate directional probing across all body tubes (1T == 8T bit-exact).
+  bs::parallel_for_range(0u, total_pts, [&](size_t b, size_t e) {
+    for (size_t g = b; g < e; ++g) {
+      const size_t ti = g / kPtsPerTube;
+      const size_t rem = g % kPtsPerTube;
+      const int iv = static_cast<int>(rem / static_cast<size_t>(kT));
+      const int it = static_cast<int>(rem % static_cast<size_t>(kT));
+      const TubeSpec& sp = specs[ti];
+      const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1);
+      const V3 c = lerp3(sp.p0, sp.p1, vf);
+      const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(kT);
+      const V3 n = norm3(sp.e1 * std::cos(ang) + sp.e2 * std::sin(ang));
+      const V3 pr = c + n * sp.r_base;
+      float s_hit = 0.0f;
+      const bool ok = grid.probe_live_surface(pr, n, sp.part_reg, 0.018f * h_sc, -sp.r_base * 0.85f, 0.06f * h_sc, s_hit);
+      const float r_f = ok ? std::max(sp.r_base * 0.45f, sp.r_base + s_hit + 0.002f + fas_thick) : (sp.r_base + fas_thick);
+      all_pf[g] = c + n * r_f;
+      all_ps[g] = c + n * (r_f + sp.sat_m);
+      all_rad_n[g] = n;
+    }
+  }, 32u);
+
+  auto emit_arr = [&](TissueMeshAccum& dst, size_t base_off, const std::vector<V3>& pts_all,
+                      const TubeSpec& sp, BoneMaterialKind mat, bool hemi) {
+    const uint32_t vb = static_cast<uint32_t>(dst.mesh.positions.size() / 3u);
+    const uint8_t mu = static_cast<uint8_t>(mat);
+    const auto fo = encode_oct_fiber_i8(sp.ax.x, sp.ax.y, sp.ax.z);
+    const size_t new_nv = static_cast<size_t>(vb) + kPtsPerTube;
+    dst.mesh.positions.resize(new_nv * 3u);
+    dst.mesh.normals.resize(new_nv * 3u);
+    dst.mesh.vertex_ao.resize(new_nv);
+    dst.mesh.vertex_material.resize(new_nv);
+    dst.mesh.vertex_joint_id.resize(new_nv);
+    dst.mesh.vertex_joint_id_b.resize(new_nv);
+    dst.mesh.vertex_joint_w_a.resize(new_nv);
+    dst.mesh.vertex_fiber_oct.resize(new_nv * 2u);
+
+    for (size_t loc = 0u; loc < kPtsPerTube; ++loc) {
+      const int iv = static_cast<int>(loc / static_cast<size_t>(kT));
+      const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1);
+      const V3& p = pts_all[base_off + loc];
+      const V3& n = all_rad_n[base_off + loc];
+      const size_t d = static_cast<size_t>(vb) + loc;
+      dst.mesh.positions[d * 3u + 0u] = p.x;
+      dst.mesh.positions[d * 3u + 1u] = p.y;
+      dst.mesh.positions[d * 3u + 2u] = p.z;
+      dst.mesh.normals[d * 3u + 0u] = n.x;
+      dst.mesh.normals[d * 3u + 1u] = n.y;
+      dst.mesh.normals[d * 3u + 2u] = n.z;
+      dst.mesh.vertex_ao[d] = 228u;
+      dst.mesh.vertex_material[d] = mu;
+      dst.mesh.vertex_joint_id[d] = sp.j0;
+      dst.mesh.vertex_joint_id_b[d] = sp.j1;
+      dst.mesh.vertex_joint_w_a[d] = 1.0f - vf;
+      dst.mesh.vertex_fiber_oct[d * 2u + 0u] = fo[0];
+      dst.mesh.vertex_fiber_oct[d * 2u + 1u] = fo[1];
+    }
+
+    dst.mesh.indices.reserve(dst.mesh.indices.size() + static_cast<size_t>((kV - 1) * kT * 6));
+    for (int iv = 0; iv + 1 < kV; ++iv) {
+      for (int it = 0; it < kT; ++it) {
+        const int itn = (it + 1) % kT;
+        const uint32_t a = vb + static_cast<uint32_t>(iv * kT + it);
+        const uint32_t b = vb + static_cast<uint32_t>(iv * kT + itn);
+        const uint32_t c = vb + static_cast<uint32_t>((iv + 1) * kT + it);
+        const uint32_t d = vb + static_cast<uint32_t>((iv + 1) * kT + itn);
+        if (hemi && pts_all[base_off + static_cast<size_t>(iv * kT + it)].x < -0.002f) continue;
+        dst.mesh.indices.push_back(a); dst.mesh.indices.push_back(b); dst.mesh.indices.push_back(d);
+        dst.mesh.indices.push_back(a); dst.mesh.indices.push_back(d); dst.mesh.indices.push_back(c);
+      }
+    }
+  };
+
+  for (size_t ti = 0u; ti < n_tubes; ++ti) {
+    const TubeSpec& sp = specs[ti];
+    const size_t base_off = ti * kPtsPerTube;
+    if (do_fas) emit_arr(acc_fas, base_off, all_pf, sp, BoneMaterialKind::DeepFasciaAponeurosis, false);
+    if (!sp.skip_sat) emit_arr(*sp.sat_acc, base_off, all_ps, sp, BoneMaterialKind::SubcutaneousAdipose, (sp.part_reg == 0u) && m_hemi);
   }
 }
 

@@ -16,6 +16,7 @@
 #include "anatomy/organ_atlas.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/viscera/viscera_common.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 
@@ -27,6 +28,163 @@ using namespace viscera_detail;
 // ================================================================================================
 
 namespace {
+
+inline float smoothstep01(float e0, float e1, float x) noexcept {
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : std::clamp((x - e0) / d, 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+struct PreparedCnsSubmesh {
+  std::vector<V3> pts, nrm;
+  std::vector<uint32_t> tris;
+  std::vector<uint8_t> mat, ao, ja, jb;
+  std::vector<float> wa;
+  int dst_group = -1;  // 0=cerebrum, 1=deep, 2=cbl_bstm, 3=vessels, 4=dura, 5=spinal
+  bool active = false;
+};
+
+/// Computes deterministic area-weighted smooth vertex normals (1T vs 8T bit-for-bit identical!).
+std::vector<V3> compute_smooth_normals_cns(const std::vector<V3>& pts, const std::vector<uint32_t>& tris) {
+  const size_t nv = pts.size(), nt = tris.size() / 3u;
+  std::vector<V3> nrm(nv, {0.0f, 0.0f, 0.0f});
+  if (nv < 3u || nt == 0u) return nrm;
+  if (nt >= 1200u) {
+    std::vector<V3> fcr(nt);
+    bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
+      for (size_t t = b; t < e; ++t) {
+        const uint32_t a = tris[t * 3u], bb = tris[t * 3u + 1u], c = tris[t * 3u + 2u];
+        if (a < nv && bb < nv && c < nv) fcr[t] = cross3(pts[bb] - pts[a], pts[c] - pts[a]);
+      }
+    }, 128u);
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t a = tris[t * 3u], bb = tris[t * 3u + 1u], c = tris[t * 3u + 2u];
+      if (a >= nv || bb >= nv || c >= nv) continue;
+      nrm[a] = nrm[a] + fcr[t]; nrm[bb] = nrm[bb] + fcr[t]; nrm[c] = nrm[c] + fcr[t];
+    }
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) nrm[i] = norm3(nrm[i]);
+    }, 256u);
+  } else {
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t a = tris[t * 3u], bb = tris[t * 3u + 1u], c = tris[t * 3u + 2u];
+      if (a >= nv || bb >= nv || c >= nv) continue;
+      const V3 cr = cross3(pts[bb] - pts[a], pts[c] - pts[a]);
+      nrm[a] = nrm[a] + cr; nrm[bb] = nrm[bb] + cr; nrm[c] = nrm[c] + cr;
+    }
+    for (size_t i = 0u; i < nv; ++i) nrm[i] = norm3(nrm[i]);
+  }
+  return nrm;
+}
+
+void append_prepared_cns(MeshAccum& dst, const PreparedCnsSubmesh& sub) {
+  const size_t nv = sub.pts.size();
+  if (nv < 3u || sub.tris.size() < 3u) return;
+  auto& m = dst.mesh;
+  const uint32_t base = static_cast<uint32_t>(m.positions.size() / 3u);
+  m.positions.reserve(m.positions.size() + nv * 3u);
+  m.normals.reserve(m.normals.size() + nv * 3u);
+  m.vertex_ao.reserve(m.vertex_ao.size() + nv);
+  m.vertex_material.reserve(m.vertex_material.size() + nv);
+  m.vertex_joint_id.reserve(m.vertex_joint_id.size() + nv);
+  m.vertex_joint_id_b.reserve(m.vertex_joint_id_b.size() + nv);
+  m.vertex_joint_w_a.reserve(m.vertex_joint_w_a.size() + nv);
+  for (size_t i = 0u; i < nv; ++i) {
+    const V3& p = sub.pts[i];
+    const V3& n = (i < sub.nrm.size()) ? sub.nrm[i] : V3{0.0f, 1.0f, 0.0f};
+    m.positions.insert(m.positions.end(), {p.x, p.y, p.z});
+    m.normals.insert(m.normals.end(), {n.x, n.y, n.z});
+    m.vertex_ao.push_back((i < sub.ao.size()) ? sub.ao[i] : 220u);
+    m.vertex_material.push_back((i < sub.mat.size()) ? sub.mat[i] : static_cast<uint8_t>(m.material));
+    m.vertex_joint_id.push_back((i < sub.ja.size()) ? sub.ja[i] : static_cast<uint8_t>(RigJointId::Cranium));
+    m.vertex_joint_id_b.push_back((i < sub.jb.size()) ? sub.jb[i] : static_cast<uint8_t>(RigJointId::Cervical));
+    m.vertex_joint_w_a.push_back((i < sub.wa.size()) ? sub.wa[i] : 1.0f);
+  }
+  m.indices.reserve(m.indices.size() + sub.tris.size());
+  for (size_t i = 0u; i + 2u < sub.tris.size(); i += 3u) {
+    const uint32_t a = sub.tris[i], b = sub.tris[i + 1u], c = sub.tris[i + 2u];
+    if (a >= nv || b >= nv || c >= nv || a == b || b == c || a == c) continue;
+    m.indices.insert(m.indices.end(), {base + a, base + b, base + c});
+  }
+}
+
+/// Applies age-dependent mild cortical sulcal widening (age >= 70y; strictly 0.0 impact for age <= 70y!).
+void apply_senile_cortical_sulcal_widening(
+    std::vector<V3>& pts,
+    std::vector<uint8_t>& ao,
+    const std::vector<uint32_t>& tris,
+    float senile_sulcus_w,
+    float h_scale) {
+  const size_t nv = pts.size();
+  if (senile_sulcus_w <= 1e-5f || nv < 24u || tris.size() < 9u) return;
+
+  const std::vector<V3> nrm = compute_smooth_normals_cns(pts, tris);
+  std::vector<uint32_t> deg(nv, 0u);
+  for (size_t t = 0u; t + 2u < tris.size(); t += 3u) {
+    const uint32_t a = tris[t], b = tris[t + 1u], c = tris[t + 2u];
+    if (a < nv && b < nv && c < nv) { deg[a] += 2u; deg[b] += 2u; deg[c] += 2u; }
+  }
+  std::vector<uint32_t> off(nv + 1u, 0u);
+  for (size_t i = 0u; i < nv; ++i) off[i + 1u] = off[i] + deg[i];
+  std::vector<uint32_t> adj(off[nv]);
+  std::vector<uint32_t> cur = off;
+  for (size_t t = 0u; t + 2u < tris.size(); t += 3u) {
+    const uint32_t a = tris[t], b = tris[t + 1u], c = tris[t + 2u];
+    if (a < nv && b < nv && c < nv) {
+      adj[cur[a]++] = b; adj[cur[a]++] = c;
+      adj[cur[b]++] = a; adj[cur[b]++] = c;
+      adj[cur[c]++] = a; adj[cur[c]++] = b;
+    }
+  }
+  float z_min = 1e9f, z_max = -1e9f;
+  for (const auto& p : pts) { z_min = std::min(z_min, p.z); z_max = std::max(z_max, p.z); }
+
+  std::vector<V3> out_pts(nv);
+  bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      const uint32_t nb0 = off[i], nb1 = off[i + 1u];
+      if (nb1 <= nb0) { out_pts[i] = pts[i]; continue; }
+      V3 avg{};
+      for (uint32_t k = nb0; k < nb1; ++k) avg = avg + pts[adj[k]];
+      const V3 lap = avg * (1.0f / static_cast<float>(nb1 - nb0)) - pts[i];
+      const float concav = dot3(lap, nrm[i]);  // >0 inside concave sulcus, <0 on convex gyral crown
+      const float ao_s = smoothstep01(172.0f, 106.0f, static_cast<float>(ao[i]));
+      const float geom_s = smoothstep01(-0.0002f, 0.0012f, concav);
+      const float sulc = std::clamp(0.65f * ao_s + 0.35f * geom_s, 0.0f, 1.0f);
+      // Prefrontal & Sylvian/temporal association cortices widen mildly more than occipital pole (Raz 2005)
+      const float reg_w = 0.80f + 0.35f * smoothstep01(z_min, z_max, pts[i].z);
+      const float in_retract = (0.00024f + 0.00086f * sulc) * senile_sulcus_w * reg_w * h_scale;
+      const V3 lap_tang = lap - nrm[i] * concav;
+      const float lt_len = len3(lap_tang);
+      const V3 tang_open = (lt_len > 1e-6f) ? (lap_tang * std::min(0.14f, 0.00045f / lt_len) * (sulc * senile_sulcus_w)) : V3{};
+      out_pts[i] = pts[i] - nrm[i] * in_retract + tang_open;
+      ao[i] = static_cast<uint8_t>(std::clamp(
+          static_cast<int>(ao[i]) - static_cast<int>(std::lround(18.0f * senile_sulcus_w * sulc)), 72, 255));
+    }
+  }, 256u);
+  pts.swap(out_pts);
+}
+
+/// Applies deterministic ventricular ex-vacuo surface expansion for age >= 70y (zero impact for age <= 70y!).
+void apply_ventricular_surface_pass(
+    std::vector<V3>& pts,
+    const std::vector<uint32_t>& tris,
+    float senile_sulcus_w,
+    float h_scale) {
+  const size_t nv = pts.size();
+  if (senile_sulcus_w <= 1e-5f || nv < 24u || tris.size() < 9u) return;
+  const std::vector<V3> nrm = compute_smooth_normals_cns(pts, tris);
+  V3 ctr{};
+  for (const auto& p : pts) ctr = ctr + p;
+  ctr = ctr * (1.0f / static_cast<float>(nv));
+  bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      // Gently dilate bilateral lateral ventricular horns ex-vacuo while leaving midline aqueduct untouched!
+      const float lat_w = smoothstep01(0.005f * h_scale, 0.020f * h_scale, std::fabs(pts[i].x - ctr.x));
+      pts[i] = pts[i] + nrm[i] * (0.00055f * senile_sulcus_w * lat_w * h_scale);
+    }
+  }, 256u);
+}
 
 /// Clips a triangle mesh cleanly along the sagittal plane keeping `x >= x_cut` (exact edge interpolation).
 void clip_mesh_sagittal_left(
@@ -177,7 +335,8 @@ struct RuntimeCranialShell {
       rmin[idx] = std::min(rmin[idx], r);
       rmax[idx] = std::max(rmax[idx], r);
     }
-    for (int ie = 0; ie < kEl; ++ie) {
+    bs::parallel_for(0u, static_cast<size_t>(kEl), [&](size_t ie_u) {
+      const int ie = static_cast<int>(ie_u);
       for (int ia = 0; ia < kAz; ++ia) {
         const int idx = ie * kAz + ia;
         if (rmax[idx] < 0.032f) {
@@ -201,7 +360,7 @@ struct RuntimeCranialShell {
           r_outer[idx] = rmax[idx];
         }
       }
-    }
+    });
     valid = true;
   }
 
@@ -277,9 +436,8 @@ V3 eval_catmull_rom(const std::vector<V3>& pts, float u) {
           (p1 * 3.0f - p0 - p2 * 3.0f + p3) * t3) * 0.5f;
 }
 
-/// Emits a watertight tapered anatomical tube along polyline `path` with fixed topology (`morph=1, rig=1`).
-void emit_spinal_tube(
-    MeshAccum& acc,
+/// Builds a watertight tapered anatomical tube along `path` with fixed topology (`morph=1, rig=1`).
+PreparedCnsSubmesh build_spinal_tube_submesh(
     const std::vector<V3>& path,
     const std::vector<float>& rx_arr,
     const std::vector<float>& rz_arr,
@@ -287,12 +445,12 @@ void emit_spinal_tube(
     bool add_fissures,
     uint8_t mat_id,
     float y_c1, float y_t1, float y_t12, float y_l5) {
+  PreparedCnsSubmesh sub{};
   const size_t n_rings = path.size();
-  if (n_rings < 2u || n_seg < 5) return;
+  if (n_rings < 2u || n_seg < 5) return sub;
   const size_t nv = n_rings * static_cast<size_t>(n_seg) + 2u;
-  std::vector<V3> pts(nv);
-  std::vector<uint8_t> mv(nv, mat_id), aov(nv, 224u), ja(nv), jb(nv);
-  std::vector<float> wa(nv, 1.0f);
+  sub.pts.resize(nv);
+  sub.mat.assign(nv, mat_id); sub.ao.assign(nv, 224u); sub.ja.resize(nv); sub.jb.resize(nv); sub.wa.assign(nv, 1.0f);
 
   constexpr uint8_t jPelv = static_cast<uint8_t>(RigJointId::PelvisRoot);
   constexpr uint8_t jLumb = static_cast<uint8_t>(RigJointId::Lumbar);
@@ -301,17 +459,11 @@ void emit_spinal_tube(
   constexpr uint8_t jCran = static_cast<uint8_t>(RigJointId::Cranium);
 
   auto skin_at_y = [&](float y, uint8_t& oa, uint8_t& ob, float& owa) {
-    if (y >= y_c1) {
-      oa = jCran; ob = jCerv; owa = std::clamp((y - y_c1) / 0.025f, 0.25f, 1.0f);
-    } else if (y >= y_t1) {
-      oa = jCerv; ob = jThor; owa = std::clamp((y - y_t1) / std::max(0.03f, y_c1 - y_t1), 0.15f, 1.0f);
-    } else if (y >= y_t12) {
-      oa = jThor; ob = jLumb; owa = std::clamp((y - y_t12) / std::max(0.04f, y_t1 - y_t12), 0.15f, 1.0f);
-    } else if (y >= y_l5) {
-      oa = jLumb; ob = jPelv; owa = std::clamp((y - y_l5) / std::max(0.04f, y_t12 - y_l5), 0.15f, 1.0f);
-    } else {
-      oa = jPelv; ob = jLumb; owa = 1.0f;
-    }
+    if (y >= y_c1)       { oa = jCran; ob = jCerv; owa = std::clamp((y - y_c1) / 0.025f, 0.25f, 1.0f); }
+    else if (y >= y_t1)  { oa = jCerv; ob = jThor; owa = std::clamp((y - y_t1) / std::max(0.03f, y_c1 - y_t1), 0.15f, 1.0f); }
+    else if (y >= y_t12) { oa = jThor; ob = jLumb; owa = std::clamp((y - y_t12) / std::max(0.04f, y_t1 - y_t12), 0.15f, 1.0f); }
+    else if (y >= y_l5)  { oa = jLumb; ob = jPelv; owa = std::clamp((y - y_l5) / std::max(0.04f, y_t12 - y_l5), 0.15f, 1.0f); }
+    else                 { oa = jPelv; ob = jLumb; owa = 1.0f; }
   };
 
   for (size_t r = 0; r < n_rings; ++r) {
@@ -319,14 +471,12 @@ void emit_spinal_tube(
     const V3 tang = norm3((r + 1u < n_rings ? path[r + 1u] : path[r]) - (r > 0u ? path[r - 1u] : path[r]));
     const V3 right = norm3(cross3(tang, V3{0.0f, 0.0f, 1.0f}));
     const V3 fwd   = norm3(cross3(right, tang));
-    const float rx = rx_arr[r];
-    const float rz = rz_arr[r];
+    const float rx = rx_arr[r], rz = rz_arr[r];
     uint8_t rja = jThor, rjb = jThor; float rwa = 1.0f;
     skin_at_y(c.y, rja, rjb, rwa);
     for (int s = 0; s < n_seg; ++s) {
       const float ang = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(n_seg);
       const float cs = std::cos(ang), sn = std::sin(ang);
-      // Ventral anterior median fissure (+fwd: sn > 0) & dorsal posterior median sulcus (-fwd: sn < 0)
       float fiss = 1.0f;
       uint8_t ao_s = 232u;
       if (add_fissures) {
@@ -336,20 +486,16 @@ void emit_spinal_tube(
         ao_s = static_cast<uint8_t>(std::clamp(std::lround(234.0f - 95.0f * ant_g - 55.0f * post_g), 115L, 245L));
       }
       const size_t vi = r * static_cast<size_t>(n_seg) + static_cast<size_t>(s);
-      pts[vi] = c + right * (cs * rx * fiss) + fwd * (sn * rz * fiss);
-      aov[vi] = ao_s;
-      ja[vi] = rja; jb[vi] = rjb; wa[vi] = rwa;
+      sub.pts[vi] = c + right * (cs * rx * fiss) + fwd * (sn * rz * fiss);
+      sub.ao[vi] = ao_s; sub.ja[vi] = rja; sub.jb[vi] = rjb; sub.wa[vi] = rwa;
     }
   }
-  const uint32_t cap0 = static_cast<uint32_t>(nv - 2u);
-  const uint32_t cap1 = static_cast<uint32_t>(nv - 1u);
-  pts[cap0] = path.front();
-  pts[cap1] = path.back();
-  skin_at_y(pts[cap0].y, ja[cap0], jb[cap0], wa[cap0]);
-  skin_at_y(pts[cap1].y, ja[cap1], jb[cap1], wa[cap1]);
+  const uint32_t cap0 = static_cast<uint32_t>(nv - 2u), cap1 = static_cast<uint32_t>(nv - 1u);
+  sub.pts[cap0] = path.front(); sub.pts[cap1] = path.back();
+  skin_at_y(sub.pts[cap0].y, sub.ja[cap0], sub.jb[cap0], sub.wa[cap0]);
+  skin_at_y(sub.pts[cap1].y, sub.ja[cap1], sub.jb[cap1], sub.wa[cap1]);
 
-  std::vector<uint32_t> tris;
-  tris.reserve((n_rings - 1u) * static_cast<size_t>(n_seg) * 6u + static_cast<size_t>(n_seg) * 6u);
+  sub.tris.reserve((n_rings - 1u) * static_cast<size_t>(n_seg) * 6u + static_cast<size_t>(n_seg) * 6u);
   for (size_t r = 0; r + 1u < n_rings; ++r) {
     for (int s = 0; s < n_seg; ++s) {
       const int ns = (s + 1) % n_seg;
@@ -357,17 +503,18 @@ void emit_spinal_tube(
       const uint32_t b = static_cast<uint32_t>(r * static_cast<size_t>(n_seg) + static_cast<size_t>(ns));
       const uint32_t c = static_cast<uint32_t>((r + 1u) * static_cast<size_t>(n_seg) + static_cast<size_t>(s));
       const uint32_t d = static_cast<uint32_t>((r + 1u) * static_cast<size_t>(n_seg) + static_cast<size_t>(ns));
-      tris.push_back(a); tris.push_back(c); tris.push_back(b);
-      tris.push_back(b); tris.push_back(c); tris.push_back(d);
+      sub.tris.insert(sub.tris.end(), {a, c, b, b, c, d});
     }
   }
   for (int s = 0; s < n_seg; ++s) {
     const int ns = (s + 1) % n_seg;
-    tris.push_back(cap0); tris.push_back(static_cast<uint32_t>(s)); tris.push_back(static_cast<uint32_t>(ns));
+    sub.tris.insert(sub.tris.end(), {cap0, static_cast<uint32_t>(s), static_cast<uint32_t>(ns)});
     const uint32_t b0 = static_cast<uint32_t>((n_rings - 1u) * static_cast<size_t>(n_seg));
-    tris.push_back(cap1); tris.push_back(b0 + static_cast<uint32_t>(ns)); tris.push_back(b0 + static_cast<uint32_t>(s));
+    sub.tris.insert(sub.tris.end(), {cap1, b0 + static_cast<uint32_t>(ns), b0 + static_cast<uint32_t>(s)});
   }
-  acc.append_submesh(pts, tris, mv, aov, ja, jb, wa);
+  sub.nrm = compute_smooth_normals_cns(sub.pts, sub.tris);
+  sub.active = true;
+  return sub;
 }
 
 }  // namespace
@@ -448,19 +595,22 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
   acc_spinal.init("FMA7647", "Organ_SpinalCord", BoneMaterialKind::BrainstemSpinalCord, 32.0f);
 
   const float pulse_w = res.physio.cortical_pulse_scale;
+  // Mild age-dependent cortical sulcal widening & ex-vacuo ventricular pass (age >= 70y; strictly 0.0 for age <= 70y!)
+  const float senile_sulcus_w = smoothstep01(70.0f, 92.0f, static_cast<float>(genome.age_years));
   const bool is_sagittal = (opt.view_mode == CnsViewMode::MidSagittalCutaway);
   const bool is_deep_only = (opt.view_mode == CnsViewMode::VentriclesAndDeepNuclei);
   const bool is_vasc_only = (opt.view_mode == CnsViewMode::CerebralVascularCast);
 
-  // Track inferior medulla tip for seamless Brainstem -> C1 Spinal Cord continuity, and left cerebellum bounds for Arbor Vitae
-  V3 medulla_tip{};
-  bool has_medulla = false;
-  std::vector<V3> lcbl_pts_saved;
-
+  // Filter active Wave-6 atlas structures in exact deterministic atlas order, then build in parallel!
+  struct ActiveCnsTask {
+    const OrganAtlasStructure* src = nullptr;
+    int dst_group = 0;
+  };
+  std::vector<ActiveCnsTask> tasks;
+  tasks.reserve(20u);
   for (const auto& s : atlas->structures()) {
     if (s.wave_id != static_cast<uint8_t>(OrganSystemWave::CentralNervous)) continue;
     const auto role = static_cast<CnsStructureRole>(s.role_id);
-
     const bool is_hemi = (role == CnsStructureRole::LeftCerebralHemisphere ||
                           role == CnsStructureRole::RightCerebralHemisphere ||
                           role == CnsStructureRole::LeftWhiteMatter ||
@@ -479,7 +629,6 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
     const bool is_vasc = (role == CnsStructureRole::CircleOfWillis);
     const bool is_dura = (role == CnsStructureRole::TentoriumCerebelli);
 
-    // View mode gating
     if (is_deep_only) {
       if (is_hemi || is_dura || is_vasc || role == CnsStructureRole::LeftCerebellum ||
           role == CnsStructureRole::RightCerebellum) continue;
@@ -491,20 +640,34 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
           role == CnsStructureRole::RightWhiteMatter ||
           role == CnsStructureRole::RightCerebellum ||
           role == CnsStructureRole::TentoriumCerebelli) continue;
-    } else {
-      // Intact mode: hide internal Left/Right white matter shells so zero white-matter sliver ever fights gyral cortex
-      // (CorpusCallosum + Ventricles + Deep Nuclei stay inside for live WebGL2 Slice inspection!)
-      if (role == CnsStructureRole::LeftWhiteMatter || role == CnsStructureRole::RightWhiteMatter) {
-        if (!opt.include_deep_and_ventricles) continue;
-      }
+    } else if ((role == CnsStructureRole::LeftWhiteMatter || role == CnsStructureRole::RightWhiteMatter) &&
+               !opt.include_deep_and_ventricles) {
+      continue;
     }
-
     if (is_hemi && !opt.include_cerebrum) continue;
     if (is_deep && !opt.include_deep_and_ventricles) continue;
     if (is_cbl_bs && !opt.include_cerebellum_brainstem) continue;
     if (is_vasc && !opt.include_circle_of_willis) continue;
     if (is_dura && !opt.include_tentorium_dura) continue;
 
+    int grp = 0;
+    if (is_deep) grp = 1;
+    else if (is_cbl_bs) grp = 2;
+    else if (is_vasc) grp = 3;
+    else if (is_dura) grp = 4;
+    tasks.push_back({&s, grp});
+  }
+
+  std::vector<PreparedCnsSubmesh> prep(tasks.size());
+  std::vector<size_t> task_pushes(tasks.size(), 0u);
+  std::vector<V3> task_medulla_tip(tasks.size());
+  std::vector<uint8_t> task_has_medulla(tasks.size(), 0u);
+  std::vector<std::vector<V3>> task_lcbl(tasks.size());
+
+  // Parallel Wave-6 morphing, cortical gyri/sulci folding + 90y sulcal widening, ventricular pass, containment & normals!
+  bs::parallel_for(0u, tasks.size(), [&](size_t ti) {
+    const auto& s = *tasks[ti].src;
+    const auto role = static_cast<CnsStructureRole>(s.role_id);
     const size_t nv = s.num_verts;
     std::vector<V3> pts(nv);
     for (size_t i = 0; i < nv; ++i) {
@@ -520,6 +683,20 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
               static_cast<float>(s.d_cycle[i * 3u + 2u]) * s.scale_cycle * pulse_w,
       };
       pts[i] = ref_med + (p - ref_med) * h_scale + anchor_shift;
+    }
+
+    std::vector<uint8_t> mv = s.mat_id;
+    std::vector<uint8_t> aov = s.ao;
+    std::vector<uint8_t> ja = s.joint_id;
+    std::vector<uint8_t> jb = s.joint_id_b;
+    std::vector<float> wa(nv, 1.0f);
+    for (size_t i = 0; i < nv; ++i) wa[i] = static_cast<float>(s.joint_w_a[i]) / 255.0f;
+
+    // Cortical gyri/sulci folding & age >= 70y mild sulcal widening (zero impact on 22y!) + ventricular surface pass
+    if (role == CnsStructureRole::LeftCerebralHemisphere || role == CnsStructureRole::RightCerebralHemisphere) {
+      apply_senile_cortical_sulcal_widening(pts, aov, s.indices, senile_sulcus_w, h_scale);
+    } else if (role == CnsStructureRole::VentricularSystem) {
+      apply_ventricular_surface_pass(pts, s.indices, senile_sulcus_w, h_scale);
     }
 
     // Live runtime Endocranial Inner-Table Containment across any adult stature/age
@@ -540,7 +717,7 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
         const float lim = std::max(0.022f, live_vault.sample_arr(live_vault.r_safe, dir) - extra);
         if (r > lim) {
           p = live_vault.ctr + dir * lim;
-          ++res.clearance_pushes;
+          ++task_pushes[ti];
         }
       }
     }
@@ -553,27 +730,15 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
         if (p.y <= ymin + 0.0045f) { bsum = bsum + p; ++bc; }
       }
       if (bc > 0u) {
-        medulla_tip = bsum * (1.0f / static_cast<float>(bc));
-        medulla_tip.y = ymin + 0.0020f;
-        has_medulla = true;
+        task_medulla_tip[ti] = bsum * (1.0f / static_cast<float>(bc));
+        task_medulla_tip[ti].y = ymin + 0.0020f;
+        task_has_medulla[ti] = 1u;
       }
     }
-    if (role == CnsStructureRole::LeftCerebellum) {
-      lcbl_pts_saved = pts;
-    }
+    if (role == CnsStructureRole::LeftCerebellum) task_lcbl[ti] = pts;
 
-    std::vector<uint8_t> mv = s.mat_id;
-    std::vector<uint8_t> aov = s.ao;
-    std::vector<uint8_t> ja = s.joint_id;
-    std::vector<uint8_t> jb = s.joint_id_b;
-    std::vector<float> wa(nv, 1.0f);
-    for (size_t i = 0; i < nv; ++i) wa[i] = static_cast<float>(s.joint_w_a[i]) / 255.0f;
-
-    MeshAccum* dst = &acc_cerebrum;
-    if (is_deep) dst = &acc_deep;
-    else if (is_cbl_bs) dst = &acc_cbl_bstm;
-    else if (is_vasc) dst = &acc_vessels;
-    else if (is_dura) dst = &acc_dura;
+    PreparedCnsSubmesh& out = prep[ti];
+    out.dst_group = tasks[ti].dst_group;
 
     // Mid-Sagittal Cutaway: slice midline-straddling structures cleanly on sagittal midline!
     if (is_sagittal &&
@@ -587,7 +752,6 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
       std::vector<uint8_t> cm, cao, cja, cjb;
       std::vector<float> cwa;
       std::vector<std::pair<uint32_t, uint32_t>> cut_edges;
-      // Clip LeftCerebellum slightly right of its medial vermis rim (+2.4 mm) so the Arbor Vitae cut face sits 100% unobstructed!
       float x_cut = -0.0005f;
       if (role == CnsStructureRole::CircleOfWillis) x_cut = -0.0040f;
       else if (role == CnsStructureRole::LeftCerebellum && !pts.empty()) {
@@ -599,30 +763,24 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
       clip_mesh_sagittal_left(pts, s.indices, mv, aov, ja, jb, wa, x_cut,
                               cp, ct, cm, cao, cja, cjb, cwa,
                               need_edges ? &cut_edges : nullptr);
-      // Cap non-convex Corpus Callosum arch & Brainstem via vertical Z-binned solid sagittal strips (ZERO fan-web!)
       if (need_edges && cut_edges.size() >= 6u) {
         std::vector<V3> bpts;
         bpts.reserve(cut_edges.size() * 2u);
         for (const auto& [a, b] : cut_edges) { bpts.push_back(cp[a]); bpts.push_back(cp[b]); }
         if (role == CnsStructureRole::CorpusCallosum) {
-          // Binned along anterior-posterior Z (splenium -> body -> genu): smooth anatomical C-arch ribbon (ZERO jagged teeth!)
           float zmn = 1e9f, zmx = -1e9f;
           for (const auto& p : bpts) { zmn = std::min(zmn, p.z); zmx = std::max(zmx, p.z); }
           constexpr int kBins = 44;
-          std::array<float, kBins> ymax_b{};
-          std::array<bool, kBins> has_b{};
+          std::array<float, kBins> ymax_b{}; std::array<bool, kBins> has_b{};
           ymax_b.fill(-1e9f); has_b.fill(false);
           for (const auto& p : bpts) {
             const int bi = std::clamp(static_cast<int>((p.z - zmn) / std::max(1e-4f, zmx - zmn) * kBins), 0, kBins - 1);
-            ymax_b[bi] = std::max(ymax_b[bi], p.y);
-            has_b[bi] = true;
+            ymax_b[bi] = std::max(ymax_b[bi], p.y); has_b[bi] = true;
           }
           for (int sm = 0; sm < 4; ++sm) {
             auto ty = ymax_b;
             for (int bi = 1; bi + 1 < kBins; ++bi) {
-              if (has_b[bi - 1] && has_b[bi] && has_b[bi + 1]) {
-                ymax_b[bi] = 0.25f * ty[bi - 1] + 0.50f * ty[bi] + 0.25f * ty[bi + 1];
-              }
+              if (has_b[bi - 1] && has_b[bi] && has_b[bi + 1]) ymax_b[bi] = 0.25f * ty[bi - 1] + 0.50f * ty[bi] + 0.25f * ty[bi + 1];
             }
           }
           std::vector<uint32_t> bot_v, top_v;
@@ -630,15 +788,11 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
           for (int bi = 0; bi < kBins; ++bi) {
             if (!has_b[bi]) continue;
             const float u = (static_cast<float>(bi) + 0.5f) / static_cast<float>(kBins);
-            const float zc = zmn + u * (zmx - zmn);
-            const float y_hi = ymax_b[bi];
-            // Anatomical callosal thickness: posterior splenium ~12 mm, mid-body ~7.5 mm, anterior genu ~11.5 mm
-            const float spl = std::exp(-std::pow((u - 0.08f) / 0.14f, 2.0f));
-            const float gen = std::exp(-std::pow((u - 0.92f) / 0.14f, 2.0f));
-            const float thick = 0.0072f + 0.0048f * spl + 0.0044f * gen;
-            const float y_lo = y_hi - thick;
+            const float zc = zmn + u * (zmx - zmn), y_hi = ymax_b[bi];
+            const float thick = 0.0072f + 0.0048f * std::exp(-std::pow((u - 0.08f) / 0.14f, 2.0f))
+                                        + 0.0044f * std::exp(-std::pow((u - 0.92f) / 0.14f, 2.0f));
             const uint32_t ib = static_cast<uint32_t>(cp.size());
-            cp.push_back({x_cut - 0.0002f, y_lo, zc});
+            cp.push_back({x_cut - 0.0002f, y_hi - thick, zc});
             cm.push_back(wm_m); cao.push_back(236u); cja.push_back(static_cast<uint8_t>(RigJointId::Cranium));
             cjb.push_back(static_cast<uint8_t>(RigJointId::Cervical)); cwa.push_back(1.0f);
             const uint32_t it = static_cast<uint32_t>(cp.size());
@@ -648,25 +802,18 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
             bot_v.push_back(ib); top_v.push_back(it);
           }
           for (size_t k = 0; k + 1u < bot_v.size(); ++k) {
-            // Strictly outward normal toward -X (right-side sagittal viewer!)
-            ct.push_back(bot_v[k]); ct.push_back(top_v[k + 1u]); ct.push_back(top_v[k]);
-            ct.push_back(bot_v[k]); ct.push_back(bot_v[k + 1u]); ct.push_back(top_v[k + 1u]);
+            ct.insert(ct.end(), {bot_v[k], top_v[k + 1u], top_v[k], bot_v[k], bot_v[k + 1u], top_v[k + 1u]});
           }
         } else {
-          // Brainstem mid-sagittal solid section binned along vertical Y (smoothly contoured Midbrain -> Pons -> Medulla!)
           float ymn = 1e9f, ymx = -1e9f;
           for (const auto& p : bpts) { ymn = std::min(ymn, p.y); ymx = std::max(ymx, p.y); }
           constexpr int kBins = 44;
-          std::array<float, kBins> zmin_b{}, zmax_b{};
-          std::array<bool, kBins> valid_b{};
+          std::array<float, kBins> zmin_b{}, zmax_b{}; std::array<bool, kBins> valid_b{};
           zmin_b.fill(1e9f); zmax_b.fill(-1e9f); valid_b.fill(false);
           for (const auto& p : bpts) {
             const int bi = std::clamp(static_cast<int>((p.y - ymn) / std::max(1e-4f, ymx - ymn) * kBins), 0, kBins - 1);
-            zmin_b[bi] = std::min(zmin_b[bi], p.z);
-            zmax_b[bi] = std::max(zmax_b[bi], p.z);
-            valid_b[bi] = true;
+            zmin_b[bi] = std::min(zmin_b[bi], p.z); zmax_b[bi] = std::max(zmax_b[bi], p.z); valid_b[bi] = true;
           }
-          // Smooth Z-bounds so sagittal brainstem outline is silky-organic (no stepped bin kinks!)
           for (int sm = 0; sm < 3; ++sm) {
             auto tmin = zmin_b, tmax = zmax_b;
             for (int bi = 1; bi + 1 < kBins; ++bi) {
@@ -683,33 +830,46 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
             const float yc = ymn + (static_cast<float>(bi) + 0.5f) / static_cast<float>(kBins) * (ymx - ymn);
             const float zm = 0.5f * (zmin_b[bi] + zmax_b[bi]);
             const uint32_t ip = static_cast<uint32_t>(cp.size());
-            cp.push_back({x_cut - 0.0001f, yc, zmin_b[bi]});
-            cm.push_back(bs_m); cao.push_back(208u); cja.push_back(static_cast<uint8_t>(RigJointId::Cranium));
-            cjb.push_back(static_cast<uint8_t>(RigJointId::Cervical)); cwa.push_back(1.0f);
+            cp.push_back({x_cut - 0.0001f, yc, zmin_b[bi]}); cm.push_back(bs_m); cao.push_back(208u);
+            cja.push_back(static_cast<uint8_t>(RigJointId::Cranium)); cjb.push_back(static_cast<uint8_t>(RigJointId::Cervical)); cwa.push_back(1.0f);
             const uint32_t im = static_cast<uint32_t>(cp.size());
-            cp.push_back({x_cut - 0.0009f, yc, zm});
-            cm.push_back(bs_m); cao.push_back(244u); cja.push_back(static_cast<uint8_t>(RigJointId::Cranium));
-            cjb.push_back(static_cast<uint8_t>(RigJointId::Cervical)); cwa.push_back(1.0f);
+            cp.push_back({x_cut - 0.0009f, yc, zm}); cm.push_back(bs_m); cao.push_back(244u);
+            cja.push_back(static_cast<uint8_t>(RigJointId::Cranium)); cjb.push_back(static_cast<uint8_t>(RigJointId::Cervical)); cwa.push_back(1.0f);
             const uint32_t ia = static_cast<uint32_t>(cp.size());
-            cp.push_back({x_cut - 0.0001f, yc, zmax_b[bi]});
-            cm.push_back(bs_m); cao.push_back(228u); cja.push_back(static_cast<uint8_t>(RigJointId::Cranium));
-            cjb.push_back(static_cast<uint8_t>(RigJointId::Cervical)); cwa.push_back(1.0f);
+            cp.push_back({x_cut - 0.0001f, yc, zmax_b[bi]}); cm.push_back(bs_m); cao.push_back(228u);
+            cja.push_back(static_cast<uint8_t>(RigJointId::Cranium)); cjb.push_back(static_cast<uint8_t>(RigJointId::Cervical)); cwa.push_back(1.0f);
             post_v.push_back(ip); mid_v.push_back(im); ant_v.push_back(ia);
           }
           for (size_t k = 0; k + 1u < post_v.size(); ++k) {
-            ct.push_back(post_v[k]); ct.push_back(mid_v[k]); ct.push_back(mid_v[k + 1u]);
-            ct.push_back(post_v[k]); ct.push_back(mid_v[k + 1u]); ct.push_back(post_v[k + 1u]);
-            ct.push_back(mid_v[k]);  ct.push_back(ant_v[k]); ct.push_back(ant_v[k + 1u]);
-            ct.push_back(mid_v[k]);  ct.push_back(ant_v[k + 1u]); ct.push_back(mid_v[k + 1u]);
+            ct.insert(ct.end(), {post_v[k], mid_v[k], mid_v[k + 1u], post_v[k], mid_v[k + 1u], post_v[k + 1u],
+                                 mid_v[k], ant_v[k], ant_v[k + 1u], mid_v[k], ant_v[k + 1u], mid_v[k + 1u]});
           }
         }
       }
-      dst->append_submesh(cp, ct, cm, cao, cja, cjb, cwa);
+      out.pts = std::move(cp); out.tris = std::move(ct);
+      out.mat = std::move(cm); out.ao = std::move(cao); out.ja = std::move(cja); out.jb = std::move(cjb); out.wa = std::move(cwa);
     } else {
-      dst->append_submesh(pts, s.indices, mv, aov, ja, jb, wa);
+      out.pts = std::move(pts); out.tris = s.indices;
+      out.mat = std::move(mv); out.ao = std::move(aov); out.ja = std::move(ja); out.jb = std::move(jb); out.wa = std::move(wa);
     }
-    ++res.atlas_structures_built;
-    ++res.total_structures_built;
+    out.nrm = compute_smooth_normals_cns(out.pts, out.tris);
+    out.active = true;
+  });
+
+  // Deterministic sequential merge in exact atlas order (1T vs 8T bit-for-bit identical!)
+  V3 medulla_tip{};
+  bool has_medulla = false;
+  std::vector<V3> lcbl_pts_saved;
+  MeshAccum* dst_groups[5] = {&acc_cerebrum, &acc_deep, &acc_cbl_bstm, &acc_vessels, &acc_dura};
+  for (size_t ti = 0u; ti < tasks.size(); ++ti) {
+    res.clearance_pushes += task_pushes[ti];
+    if (task_has_medulla[ti]) { medulla_tip = task_medulla_tip[ti]; has_medulla = true; }
+    if (!task_lcbl[ti].empty()) lcbl_pts_saved = std::move(task_lcbl[ti]);
+    if (prep[ti].active) {
+      append_prepared_cns(*dst_groups[prep[ti].dst_group], prep[ti]);
+      ++res.atlas_structures_built;
+      ++res.total_structures_built;
+    }
   }
 
   // Sculpted Mid-Sagittal Cerebellar Arbor Vitae ("Tree of Life") Cut Face when `MidSagittalCutaway` active!
@@ -933,80 +1093,76 @@ CnsOrganBuildResult attach_cns_organs_to_skeleton(
         }
       }
 
-      // 1. Main Spinal Cord (Medulla/C1 -> L1/L2 Conus Medullaris): 64 rings x 20 segs, elliptical w/ Cervical & Lumbar enlargements!
-      constexpr size_t kCordRings = 64u;
-      std::vector<V3> cord_path(kCordRings);
-      std::vector<float> cord_rx(kCordRings), cord_rz(kCordRings);
-      for (size_t r = 0; r < kCordRings; ++r) {
-        const float f = static_cast<float>(r) / static_cast<float>(kCordRings - 1u);
-        const float u = f * u_conus;
-        cord_path[r] = eval_catmull_rom(canal_nodes, u);
-        // Physiological regional half-axes (Gray's 42nd / Ko et al. 2004, meters):
-        //   Cervical enlargement (f~0.16): 6.5 x 4.4 mm
-        //   Mid-thoracic (f~0.50):         4.5 x 3.7 mm
-        //   Lumbosacral enlargement (f~0.86): 5.7 x 4.3 mm -> sharp Conus taper f=0.92..1.00!
-        const float cerv_bump = std::exp(-std::pow((f - 0.16f) / 0.10f, 2.0f));
-        const float lumb_bump = std::exp(-std::pow((f - 0.85f) / 0.075f, 2.0f));
-        const float conus_tap = (f > 0.90f) ? std::max(0.18f, 1.0f - std::pow((f - 0.90f) / 0.10f, 1.45f)) : 1.0f;
-        const float med_flare = std::exp(-std::pow(f / 0.045f, 2.0f)) * 0.0012f;
-        cord_rx[r] = (0.0044f + 0.0020f * cerv_bump + 0.0013f * lumb_bump + med_flare) * conus_tap * (0.94f + 0.06f * male_w);
-        cord_rz[r] = (0.0036f + 0.0008f * cerv_bump + 0.0007f * lumb_bump + med_flare) * conus_tap * (0.94f + 0.06f * male_w);
-      }
-      emit_spinal_tube(acc_spinal, cord_path, cord_rx, cord_rz, 20, true,
-                       static_cast<uint8_t>(BoneMaterialKind::BrainstemSpinalCord), y_c1, y_t1, y_t12, y_l5);
-
-      // 2. Central Filum Terminale Internum (Conus L1/L2 -> S2): slender 1.0 mm pearlescent pial strand
-      constexpr size_t kFilumRings = 16u;
-      std::vector<V3> fil_path(kFilumRings);
-      std::vector<float> fil_r(kFilumRings, 0.00095f);
-      for (size_t r = 0; r < kFilumRings; ++r) {
-        const float f = static_cast<float>(r) / static_cast<float>(kFilumRings - 1u);
-        fil_path[r] = eval_catmull_rom(canal_nodes, u_conus + (1.0f - u_conus) * f);
-        fil_r[r] = 0.00105f * (1.0f - 0.35f * f);
-      }
-      emit_spinal_tube(acc_spinal, fil_path, fil_r, fil_r, 8, false,
-                       static_cast<uint8_t>(BoneMaterialKind::MeningesDura), y_c1, y_t1, y_t12, y_l5);
-
-      // 3. Cauda Equina (6 bilateral pairs = 12 glistening golden-ivory lumbosacral nerve roots fanning down L1 -> S2!)
+      // Parallel build of Spinal Cord + Filum Terminale + 12 Cauda Equina roots + 32 Spinal Rootlets (46 tubes!)
       constexpr int kCaudaPairs = 6;
-      for (int p = 0; p < kCaudaPairs; ++p) {
-        const float fp = static_cast<float>(p) / static_cast<float>(kCaudaPairs - 1);
-        const float u0 = u_conus - 0.06f * (1.0f - fp);
-        const float u1 = std::min(0.99f, u_conus + (1.0f - u_conus) * (0.38f + 0.60f * fp));
-        for (int sgn : {-1, +1}) {
+      constexpr int kRootPairs = 16;
+      constexpr size_t kTotalSpinalTubes = 2u + static_cast<size_t>(kCaudaPairs * 2 + kRootPairs * 2);
+      std::vector<PreparedCnsSubmesh> spinal_subs(kTotalSpinalTubes);
+      bs::parallel_for(0u, kTotalSpinalTubes, [&](size_t ti) {
+        if (ti == 0u) {
+          constexpr size_t kCordRings = 64u;
+          std::vector<V3> cord_path(kCordRings);
+          std::vector<float> cord_rx(kCordRings), cord_rz(kCordRings);
+          for (size_t r = 0; r < kCordRings; ++r) {
+            const float f = static_cast<float>(r) / static_cast<float>(kCordRings - 1u);
+            cord_path[r] = eval_catmull_rom(canal_nodes, f * u_conus);
+            const float cerv_bump = std::exp(-std::pow((f - 0.16f) / 0.10f, 2.0f));
+            const float lumb_bump = std::exp(-std::pow((f - 0.85f) / 0.075f, 2.0f));
+            const float conus_tap = (f > 0.90f) ? std::max(0.18f, 1.0f - std::pow((f - 0.90f) / 0.10f, 1.45f)) : 1.0f;
+            const float med_flare = std::exp(-std::pow(f / 0.045f, 2.0f)) * 0.0012f;
+            cord_rx[r] = (0.0044f + 0.0020f * cerv_bump + 0.0013f * lumb_bump + med_flare) * conus_tap * (0.94f + 0.06f * male_w);
+            cord_rz[r] = (0.0036f + 0.0008f * cerv_bump + 0.0007f * lumb_bump + med_flare) * conus_tap * (0.94f + 0.06f * male_w);
+          }
+          spinal_subs[ti] = build_spinal_tube_submesh(cord_path, cord_rx, cord_rz, 20, true,
+              static_cast<uint8_t>(BoneMaterialKind::BrainstemSpinalCord), y_c1, y_t1, y_t12, y_l5);
+        } else if (ti == 1u) {
+          constexpr size_t kFilumRings = 16u;
+          std::vector<V3> fil_path(kFilumRings);
+          std::vector<float> fil_r(kFilumRings, 0.00095f);
+          for (size_t r = 0; r < kFilumRings; ++r) {
+            const float f = static_cast<float>(r) / static_cast<float>(kFilumRings - 1u);
+            fil_path[r] = eval_catmull_rom(canal_nodes, u_conus + (1.0f - u_conus) * f);
+            fil_r[r] = 0.00105f * (1.0f - 0.35f * f);
+          }
+          spinal_subs[ti] = build_spinal_tube_submesh(fil_path, fil_r, fil_r, 8, false,
+              static_cast<uint8_t>(BoneMaterialKind::MeningesDura), y_c1, y_t1, y_t12, y_l5);
+        } else if (ti < 2u + static_cast<size_t>(kCaudaPairs * 2)) {
+          const size_t ci = ti - 2u;
+          const int p = static_cast<int>(ci / 2u);
+          const int sgn = (ci % 2u == 0u) ? -1 : +1;
+          const float fp = static_cast<float>(p) / static_cast<float>(kCaudaPairs - 1);
+          const float u0 = u_conus - 0.06f * (1.0f - fp);
+          const float u1 = std::min(0.99f, u_conus + (1.0f - u_conus) * (0.38f + 0.60f * fp));
           constexpr size_t kCR = 14u;
-          std::vector<V3> rp(kCR);
-          std::vector<float> rr(kCR, 0.00072f);
+          std::vector<V3> rp(kCR); std::vector<float> rr(kCR, 0.00072f);
           for (size_t r = 0; r < kCR; ++r) {
             const float fr = static_cast<float>(r) / static_cast<float>(kCR - 1u);
-            const float u = u0 + (u1 - u0) * fr;
-            const V3 c = eval_catmull_rom(canal_nodes, u);
+            const V3 c = eval_catmull_rom(canal_nodes, u0 + (u1 - u0) * fr);
             const float lat = static_cast<float>(sgn) * (0.0014f + 0.0024f * (1.0f - 0.45f * fp) + 0.0032f * fr * fr);
             const float ant = ((p % 2 == 0) ? 0.0014f : -0.0014f) * (0.5f + 0.5f * fr);
             rp[r] = c + V3{lat, 0.0f, ant};
             rr[r] = 0.00078f * (1.0f - 0.25f * fr);
           }
-          emit_spinal_tube(acc_spinal, rp, rr, rr, 6, false,
-                           static_cast<uint8_t>(BoneMaterialKind::PeripheralNerve), y_c1, y_t1, y_t12, y_l5);
-        }
-      }
-
-      // 4. 16 Bilateral Cervical/Thoracic Spinal Nerve Rootlet Pairs exiting cleanly toward intervertebral foramina
-      constexpr int kRootPairs = 16;
-      for (int p = 0; p < kRootPairs; ++p) {
-        const float f = 0.05f + 0.84f * (static_cast<float>(p) / static_cast<float>(kRootPairs - 1));
-        const float u = f * u_conus;
-        const V3 c = eval_catmull_rom(canal_nodes, u);
-        for (int sgn : {-1, +1}) {
-          std::vector<V3> rp = {
+          spinal_subs[ti] = build_spinal_tube_submesh(rp, rr, rr, 6, false,
+              static_cast<uint8_t>(BoneMaterialKind::PeripheralNerve), y_c1, y_t1, y_t12, y_l5);
+        } else {
+          const size_t ri = ti - (2u + static_cast<size_t>(kCaudaPairs * 2));
+          const int p = static_cast<int>(ri / 2u);
+          const int sgn = (ri % 2u == 0u) ? -1 : +1;
+          const float f = 0.05f + 0.84f * (static_cast<float>(p) / static_cast<float>(kRootPairs - 1));
+          const V3 c = eval_catmull_rom(canal_nodes, f * u_conus);
+          const std::vector<V3> rp = {
               c + V3{static_cast<float>(sgn) * 0.0038f, 0.0015f, 0.0006f},
               c + V3{static_cast<float>(sgn) * 0.0085f, -0.0025f, 0.0004f},
               c + V3{static_cast<float>(sgn) * 0.0128f, -0.0068f, 0.0000f},
           };
-          std::vector<float> rr = {0.00085f, 0.00095f, 0.00075f};
-          emit_spinal_tube(acc_spinal, rp, rr, rr, 6, false,
-                           static_cast<uint8_t>(BoneMaterialKind::PeripheralNerve), y_c1, y_t1, y_t12, y_l5);
+          const std::vector<float> rr = {0.00085f, 0.00095f, 0.00075f};
+          spinal_subs[ti] = build_spinal_tube_submesh(rp, rr, rr, 6, false,
+              static_cast<uint8_t>(BoneMaterialKind::PeripheralNerve), y_c1, y_t1, y_t12, y_l5);
         }
+      });
+      for (const auto& sub : spinal_subs) {
+        if (sub.active) append_prepared_cns(acc_spinal, sub);
       }
       ++res.procedural_structures_built;
       ++res.total_structures_built;
@@ -1038,16 +1194,21 @@ OrganThoracicClearanceReport audit_cns_endocranial_clearance(
   if (!vault.valid) return rep;
 
   const float tol_m = std::max(0.0f, penetration_tol_mm) * 0.001f;
+  std::vector<const ProceduralBoneMesh*> cns_parts;
   for (const auto& pt : skel.parts) {
-    if (!is_cns_organ_part(pt.name) || pt.name == "Organ_SpinalCord") continue;
+    if (is_cns_organ_part(pt.name) && pt.name != "Organ_SpinalCord") cns_parts.push_back(&pt);
+  }
+  std::vector<OrganThoracicClearanceReport> part_reps(cns_parts.size());
+  bs::parallel_for(0u, cns_parts.size(), [&](size_t pi) {
+    const auto& pt = *cns_parts[pi];
+    auto& pr = part_reps[pi];
     const size_t nv = pt.positions.size() / 3u;
     const bool allow_fm = (pt.name == "Organ_CerebellumBrainstem" || pt.name == "Organ_CerebralVessels" ||
                            pt.name == "Organ_DeepBrainVentricles");
     for (size_t i = 0; i < nv; ++i) {
-      // Skip optic nerves exiting anterior orbital apex
       if (i < pt.vertex_material.size() &&
           pt.vertex_material[i] == static_cast<uint8_t>(BoneMaterialKind::PeripheralNerve)) continue;
-      ++rep.total_organ_verts;
+      ++pr.total_organ_verts;
       const V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
       if (allow_fm && p.y < vault.y_fm &&
           std::hypot(p.x - vault.ctr.x, p.z - vault.ctr.z + 0.015f) < 0.025f) {
@@ -1056,17 +1217,24 @@ OrganThoracicClearanceReport audit_cns_endocranial_clearance(
       const V3 d = p - vault.ctr;
       const float r = len3(d);
       if (r < 0.014f) continue;
-      const V3 dir = d * (1.0f / r);
-      const float r_out = vault.sample_arr(vault.r_outer, dir);
-      const float prot = r - r_out;
+      const float prot = r - vault.sample_arr(vault.r_outer, d * (1.0f / r));
       if (prot > tol_m) {
-        ++rep.penetrating_verts;
-        if (prot * 1000.0f > rep.max_penetration_mm) {
-          rep.max_penetration_mm = prot * 1000.0f;
-          rep.worst_organ_part = pt.name;
-          rep.worst_bone_name = "Head";
+        ++pr.penetrating_verts;
+        if (prot * 1000.0f > pr.max_penetration_mm) {
+          pr.max_penetration_mm = prot * 1000.0f;
+          pr.worst_organ_part = pt.name;
+          pr.worst_bone_name = "Head";
         }
       }
+    }
+  });
+  for (const auto& pr : part_reps) {
+    rep.total_organ_verts += pr.total_organ_verts;
+    rep.penetrating_verts += pr.penetrating_verts;
+    if (pr.max_penetration_mm > rep.max_penetration_mm) {
+      rep.max_penetration_mm = pr.max_penetration_mm;
+      rep.worst_organ_part = pr.worst_organ_part;
+      rep.worst_bone_name = pr.worst_bone_name;
     }
   }
   if (emit_stderr_warnings && rep.penetrating_verts > 0u) {

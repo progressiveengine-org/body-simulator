@@ -29,6 +29,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -95,6 +96,12 @@ struct PubicHairSpec {
   // Pigmentation & follicular senescence
   float graying_01 = -1.0f;         // [0.0, 1.0], or -1.0 = auto-follow age/genotype
   float melanin_shift = 0.0f;       // [-0.5, +0.5] darker (+)/lighter (-) relative to scalp hair
+
+  // Grooming border softness, groin/perianal reach & post-shave regrowth texture
+  float edge_feathering_01 = 0.50f;           // [0.0, 1.0] 0 = crisp razor/wax border, 1 = soft natural transition
+  float inguinal_thigh_spread_01 = 0.20f;     // [0.0, 1.0] medial groin / inner-thigh follicular extension
+  float perianal_posterior_extent_01 = 0.30f; // [0.0, 1.0] posterior perineal / gluteal-cleft extension
+  float stubble_regrowth_01 = 0.0f;           // [0.0, 1.0] 0 = smooth/full-length, 1 = coarse 1-3d post-shave stubble
 
   // Interactive 2D mouse-painted spatial density map (`(u in [-1,1], v in [0,1])`)
   std::array<uint8_t, kPubicMaskDim * kPubicMaskDim> custom_mask{};
@@ -163,6 +170,8 @@ struct ScalpHairAppearanceSpec {
   float tip_sun_bleach_01 = 0.12f;                      // [0.0, 1.0]
   float dye_blend_01 = 0.0f;                            // [0.0, 1.0]
   std::array<float, 3> dye_rgb{0.25f, 0.16f, 0.10f};    // [0.0, 1.0] per channel
+  float graying_override_01 = -1.0f;                    // [0.0, 1.0], or -1.0 = auto-follow age/IRF4 genotype
+  float crown_thinning_01 = 0.0f;                       // [0.0, 1.0] vertex/crown thinning independent of hairline
 };
 
 /// Micro-scale cutaneous pigmentation, vascularity, relief, and aging controls.
@@ -178,6 +187,9 @@ struct SkinMicroAppearanceSpec {
   float wrinkle_depth_scale = 1.0f;      // [0.2, 2.0]
   float pore_size_scale = 1.0f;          // [0.5, 1.8]
   float scar_intensity_01 = 0.0f;        // [0.0, 1.0]
+  float melanin_offset = 0.0f;           // [-0.35, +0.35] manual epidermal melanin shift relative to genotype
+  float photoaging_elastosis_01 = 0.0f;  // [0.0, 1.0] actinic solar elastosis, lentigines & dermal thinning
+  float sebum_tzone_bias_01 = 0.50f;     // [0.0, 1.0] T-zone vs diffuse sebum distribution
 };
 
 /// Fingernail and toenail length, silhouette, and cosmetic polish controls.
@@ -289,6 +301,11 @@ void apply_pubic_mask_brush_stroke(
 [[nodiscard]] std::string_view validate_appearance_controls(
     const AppearanceControlsSpec& spec) noexcept;
 
+/// Sanitizes and clamps every float slider, RGB channel, and enum to physiological bounds
+/// (replacing NaN/Inf with safe defaults, preserving `-1.0f` auto sentinels), then enforces
+/// active compile-time edition policy (`BS_EDITION_CENSORED` vs `BS_EDITION_FULL`).
+void clamp_appearance_controls(AppearanceControlsSpec& spec) noexcept;
+
 /// Enforces compile-time edition rules (`BS_EDITION_CENSORED` vs `BS_EDITION_FULL`).
 /// In `BS_EDITION_CENSORED`, zeroes/neutralizes `pubic_hair` and bare `mammary_detail`
 /// while preserving ABI consistency and valid parameter invariants.
@@ -343,5 +360,200 @@ void enforce_edition_appearance_controls(AppearanceControlsSpec& spec) noexcept;
 [[nodiscard]] bool apply_appearance_cli_arg(
     AppearanceControlsSpec& spec,
     std::string_view arg) noexcept;
+
+// ================================================================================================
+// Ergonomic Inline Helpers: Pubic Preset Styling, Polyline Brush, Bilateral Mirror & Coverage Stats
+// ================================================================================================
+
+/// Integrated spatial coverage summary over the 160x160 mm anatomical mons pubis canvas.
+struct PubicHairCoverageStats {
+  float covered_area_cm2 = 0.0f;          // Integrated active mask area (cm^2, threshold-weighted)
+  float mean_mask_01 = 0.0f;              // Mean mask value across the 16x16 domain
+  float mean_effective_density_01 = 0.0f; // Edition-guarded mean follicle density
+  float centroid_x_mm = 0.0f;             // Weighted lateral centroid (mm, + = anatomical left)
+  float centroid_y_mm = 0.0f;             // Weighted vertical centroid (mm from inferior margin)
+  float bbox_width_mm = 0.0f;             // Active mask width (mask >= 0.15)
+  float bbox_height_mm = 0.0f;            // Active mask height (mask >= 0.15)
+};
+
+/// Applies curated anatomical/grooming defaults for a selected `PubicHairShapePreset`
+/// (FULL edition active; in CENSORED builds callers should follow with `enforce_edition_appearance_controls`).
+inline void apply_pubic_hair_preset_defaults(
+    PubicHairSpec& spec,
+    PubicHairShapePreset preset) noexcept {
+  spec.shape_preset = preset;
+  spec.custom_mask_active = (preset == PubicHairShapePreset::CustomPaintedMask);
+  switch (preset) {
+    case PubicHairShapePreset::NaturalTriangle:
+      spec.density_01 = 0.72f; spec.abundance_01 = 0.68f; spec.length_mm = 34.0f;
+      spec.superior_extent_01 = 0.55f; spec.lateral_width_01 = 0.55f;
+      spec.labial_inferior_extent_01 = 0.60f; spec.edge_feathering_01 = 0.65f;
+      spec.inguinal_thigh_spread_01 = 0.22f; spec.perianal_posterior_extent_01 = 0.30f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::FullNaturalExtended:
+      spec.density_01 = 0.86f; spec.abundance_01 = 0.84f; spec.length_mm = 42.0f;
+      spec.superior_extent_01 = 0.82f; spec.lateral_width_01 = 0.78f;
+      spec.labial_inferior_extent_01 = 0.78f; spec.edge_feathering_01 = 0.85f;
+      spec.inguinal_thigh_spread_01 = 0.65f; spec.perianal_posterior_extent_01 = 0.58f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::TrimmedNeat:
+      spec.density_01 = 0.70f; spec.abundance_01 = 0.52f; spec.length_mm = 8.0f;
+      spec.superior_extent_01 = 0.48f; spec.lateral_width_01 = 0.46f;
+      spec.labial_inferior_extent_01 = 0.45f; spec.edge_feathering_01 = 0.25f;
+      spec.inguinal_thigh_spread_01 = 0.05f; spec.perianal_posterior_extent_01 = 0.12f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::LandingStrip:
+      spec.density_01 = 0.74f; spec.abundance_01 = 0.50f; spec.length_mm = 10.0f;
+      spec.superior_extent_01 = 0.54f; spec.lateral_width_01 = 0.22f;
+      spec.labial_inferior_extent_01 = 0.28f; spec.edge_feathering_01 = 0.15f;
+      spec.inguinal_thigh_spread_01 = 0.0f; spec.perianal_posterior_extent_01 = 0.0f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::InvertedTriangle:
+      spec.density_01 = 0.72f; spec.abundance_01 = 0.54f; spec.length_mm = 12.0f;
+      spec.superior_extent_01 = 0.52f; spec.lateral_width_01 = 0.45f;
+      spec.labial_inferior_extent_01 = 0.25f; spec.edge_feathering_01 = 0.20f;
+      spec.inguinal_thigh_spread_01 = 0.0f; spec.perianal_posterior_extent_01 = 0.05f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::BrazilianMinimal:
+      spec.density_01 = 0.64f; spec.abundance_01 = 0.36f; spec.length_mm = 6.0f;
+      spec.superior_extent_01 = 0.32f; spec.lateral_width_01 = 0.24f;
+      spec.labial_inferior_extent_01 = 0.10f; spec.edge_feathering_01 = 0.15f;
+      spec.inguinal_thigh_spread_01 = 0.0f; spec.perianal_posterior_extent_01 = 0.0f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::BareShaved:
+      spec.density_01 = 0.0f; spec.abundance_01 = 0.0f; spec.length_mm = 0.0f;
+      spec.superior_extent_01 = 0.0f; spec.lateral_width_01 = 0.0f;
+      spec.labial_inferior_extent_01 = 0.0f; spec.edge_feathering_01 = 0.0f;
+      spec.inguinal_thigh_spread_01 = 0.0f; spec.perianal_posterior_extent_01 = 0.0f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::SparseSenescent:
+      spec.density_01 = 0.24f; spec.abundance_01 = 0.22f; spec.length_mm = 22.0f;
+      spec.superior_extent_01 = 0.34f; spec.lateral_width_01 = 0.36f;
+      spec.labial_inferior_extent_01 = 0.38f; spec.edge_feathering_01 = 0.85f;
+      spec.inguinal_thigh_spread_01 = 0.05f; spec.perianal_posterior_extent_01 = 0.10f;
+      spec.stubble_regrowth_01 = 0.0f;
+      break;
+    case PubicHairShapePreset::CustomPaintedMask:
+      break;
+  }
+}
+
+/// Applies a continuous smooth mouse-drag brush stroke from `(u0_01, v0_01)` to `(u1_01, v1_01)`.
+/// When `mirror_lr` is true, mirrors each dab symmetrically across `u_01 = 0.5`.
+inline void apply_pubic_mask_brush_segment(
+    PubicHairSpec& spec,
+    float u0_01,
+    float v0_01,
+    float u1_01,
+    float v1_01,
+    float radius_01,
+    float strength_01,
+    bool erase_mode,
+    bool mirror_lr = false) noexcept {
+  const float du = u1_01 - u0_01;
+  const float dv = v1_01 - v0_01;
+  const float dist = (du * du + dv * dv > 0.0f) ? std::sqrt(du * du + dv * dv) : 0.0f;
+  const float step_len = (radius_01 > 0.02f) ? (radius_01 * 0.35f) : 0.02f;
+  int steps = static_cast<int>(dist / step_len) + 1;
+  if (steps < 1) steps = 1;
+  if (steps > 32) steps = 32;
+  for (int i = 0; i <= steps; ++i) {
+    const float t = (steps > 0) ? (static_cast<float>(i) / static_cast<float>(steps)) : 0.0f;
+    const float u = u0_01 + du * t;
+    const float v = v0_01 + dv * t;
+    apply_pubic_mask_brush_stroke(spec, u, v, radius_01, strength_01, erase_mode);
+    if (mirror_lr) {
+      apply_pubic_mask_brush_stroke(spec, 1.0f - u, v, radius_01, strength_01, erase_mode);
+    }
+  }
+}
+
+/// Symmetrizes `spec.custom_mask` left-to-right (averaging L/R if `average_lr`, else mirroring left onto right).
+inline void mirror_pubic_custom_mask_bilateral(PubicHairSpec& spec, bool average_lr = true) noexcept {
+  constexpr size_t kDim = PubicHairSpec::kPubicMaskDim;
+  for (size_t row = 0u; row < kDim; ++row) {
+    for (size_t col = 0u; col < kDim / 2u; ++col) {
+      const size_t i_r = row * kDim + col;
+      const size_t i_l = row * kDim + (kDim - 1u - col);
+      const uint8_t sym = average_lr
+                              ? static_cast<uint8_t>((static_cast<unsigned int>(spec.custom_mask[i_r]) +
+                                                      static_cast<unsigned int>(spec.custom_mask[i_l]) + 1u) / 2u)
+                              : spec.custom_mask[i_l];
+      spec.custom_mask[i_r] = sym;
+      spec.custom_mask[i_l] = sym;
+    }
+  }
+}
+
+/// Integrates coverage area (cm^2), centroid, and bounding box of `PubicHairSpec` over the 160x160 mm canvas.
+[[nodiscard]] inline PubicHairCoverageStats compute_pubic_hair_coverage_stats(
+    const PubicHairSpec& spec) noexcept {
+  PubicHairCoverageStats out{};
+  constexpr int kN = 16;
+  const float cell_w_mm = (2.0f * PubicHairSpec::kPubicHalfSpanXMm) / static_cast<float>(kN);
+  const float cell_h_mm = PubicHairSpec::kPubicSpanYMm / static_cast<float>(kN);
+  const float cell_area_cm2 = (cell_w_mm * cell_h_mm) * 0.01f;
+
+  float sum_m = 0.0f;
+  float sum_eff = 0.0f;
+  float sum_mx = 0.0f;
+  float sum_my = 0.0f;
+  float min_x = 1e6f, max_x = -1e6f;
+  float min_y = 1e6f, max_y = -1e6f;
+  bool any_active = false;
+
+  for (int r = 0; r < kN; ++r) {
+    const float v_norm = (static_cast<float>(r) + 0.5f) / static_cast<float>(kN);
+    const float y_mm = v_norm * PubicHairSpec::kPubicSpanYMm;
+    for (int c = 0; c < kN; ++c) {
+      const float u_01 = (static_cast<float>(c) + 0.5f) / static_cast<float>(kN);
+      const float u_norm = 2.0f * u_01 - 1.0f;
+      const float x_mm = u_norm * PubicHairSpec::kPubicHalfSpanXMm;
+      const float m = sample_pubic_hair_mask(spec, u_norm, v_norm);
+      const float eff = sample_pubic_hair_effective_density(spec, u_norm, v_norm);
+      sum_m += m;
+      sum_eff += eff;
+      sum_mx += m * x_mm;
+      sum_my += m * y_mm;
+      if (m >= 0.15f) {
+        any_active = true;
+        if (x_mm < min_x) min_x = x_mm;
+        if (x_mm > max_x) max_x = x_mm;
+        if (y_mm < min_y) min_y = y_mm;
+        if (y_mm > max_y) max_y = y_mm;
+      }
+    }
+  }
+  const float inv_cells = 1.0f / static_cast<float>(kN * kN);
+  out.covered_area_cm2 = sum_m * cell_area_cm2;
+  out.mean_mask_01 = sum_m * inv_cells;
+  out.mean_effective_density_01 = sum_eff * inv_cells;
+  if (sum_m > 1e-5f) {
+    out.centroid_x_mm = sum_mx / sum_m;
+    out.centroid_y_mm = sum_my / sum_m;
+  }
+  if (any_active) {
+    out.bbox_width_mm = (max_x - min_x) + cell_w_mm;
+    out.bbox_height_mm = (max_y - min_y) + cell_h_mm;
+  }
+  return out;
+}
+
+/// Resolves effective scalp hair graying fraction `[0.0, 1.0]`, auto-following genotype when `< 0.0f`.
+[[nodiscard]] inline float resolve_scalp_hair_graying_01(
+    const ScalpHairAppearanceSpec& scalp,
+    const HumanGenotype& gt) noexcept {
+  if (scalp.graying_override_01 >= 0.0f && scalp.graying_override_01 <= 1.0f) {
+    return scalp.graying_override_01;
+  }
+  return evaluate_human_genotype(gt).hair_graying_fraction_01;
+}
 
 }  // namespace bs

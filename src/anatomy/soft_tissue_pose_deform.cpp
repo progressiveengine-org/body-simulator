@@ -374,15 +374,6 @@ std::vector<uint8_t> fair_open_boundary_mask(const ProceduralBoneMesh& m) {
   return open;
 }
 
-float eval_hip_flex_deg(const std::array<float, 16>& m_pel, const std::array<float, 16>& m_th) noexcept {
-  const P3 td = norm_p3({-m_th[4], -m_th[5], -m_th[6]});
-  const float ty = m_pel[4] * td.x + m_pel[5] * td.y + m_pel[6] * td.z;
-  const float tz = m_pel[8] * td.x + m_pel[9] * td.y + m_pel[10] * td.z;
-  float r = std::atan2(std::max(0.0f, tz), -ty);
-  if (ty > 0.0f && tz < 0.0f) r = 3.14159265f;
-  return r * (180.0f / 3.14159265f);
-}
-
 P3 xform_p3_m(const std::array<float, 16>& m, float x, float y, float z) noexcept {
   return {m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13],
           m[2] * x + m[6] * y + m[10] * z + m[14]};
@@ -390,34 +381,13 @@ P3 xform_p3_m(const std::array<float, 16>& m, float x, float y, float z) noexcep
 
 }  // namespace
 
-/// Anatomical deep hip-flexion DQS-to-LBS hybrid chord blend (Kavan 2007 bulge suppression):
-/// strict 0.000 mm no-op for hip flexion <= 45 deg; suppresses inferior crotch/inner-thigh DQS out-the-back
-/// semicircle ballooning and flattens stretched posterior gluteus maximus tautly across the ischium identically
-/// across Skin, Adipose, Muscles, and tight Clothing_BaseLayer!
+/// DQS-friendly, LBS-artifact-cancelling deep hip-flexion hybrid (delegated to hip_crease_deform.h):
+/// strict 0.000 mm no-op for hip flexion <= 45 deg; preserves anterior inguinal & lateral trochanteric
+/// volume under DQS while suppressing inferior crotch ballooning and smoothing posterior gluteal wrap!
 std::array<float, 3> blend_deep_hip_flex_lbs(
     uint8_t ja, uint8_t jb, float wa, const std::array<float, 3>& p_rest, const std::array<float, 3>& wp_dqs,
     const std::array<float, 16>& ma, const std::array<float, 16>& mb, const SkeletonRig& rig) noexcept {
-  const bool a_pel = (ja == 0u && (jb == 14u || jb == 15u));
-  const bool b_pel = (jb == 0u && (ja == 14u || ja == 15u));
-  if (!a_pel && !b_pel) return wp_dqs;
-  const uint8_t j_th = a_pel ? jb : ja;
-  const float w_pel = a_pel ? wa : (1.0f - wa);
-  const auto& m_pel = a_pel ? ma : mb;
-  const auto& m_th = a_pel ? mb : ma;
-  const float flex01 = smoothstep01(45.0f, 145.0f, eval_hip_flex_deg(m_pel, m_th));
-  const float y_span = rig.joints[3].pivot[1] - rig.joints[18].pivot[1];
-  if (flex01 < 1e-4f || y_span <= 0.6f) return wp_dqs;
-  const float hs = std::clamp(y_span / 1.355f, 0.72f, 1.35f);
-  const float dy = p_rest[1] - rig.joints[j_th].pivot[1], dz = p_rest[2] - rig.joints[j_th].pivot[2];
-  const float post_g = smoothstep01(-0.015f * hs, -0.075f * hs, dz) * smoothstep01(-0.140f * hs, -0.050f * hs, dy);
-  const float inf_sw = smoothstep01(-0.010f * hs, -0.095f * hs, dy) * (1.0f - 0.65f * post_g);
-  const float ant_gr = smoothstep01(-0.010f * hs, 0.050f * hs, dz);
-  const float alpha = flex01 * std::clamp(0.32f * post_g + 0.88f * std::max(inf_sw, 0.75f * ant_gr), 0.0f, 0.92f);
-  if (alpha < 1e-4f) return wp_dqs;
-  const P3 p_lbs = xform_p3_m(m_pel, p_rest[0], p_rest[1], p_rest[2]) * w_pel +
-                   xform_p3_m(m_th, p_rest[0], p_rest[1], p_rest[2]) * (1.0f - w_pel);
-  const float k1 = 1.0f - alpha;
-  return {wp_dqs[0] * k1 + p_lbs.x * alpha, wp_dqs[1] * k1 + p_lbs.y * alpha, wp_dqs[2] * k1 + p_lbs.z * alpha};
+  return hip_crease_detail::blend_deep_hip_flex_lbs_impl(ja, jb, wa, p_rest, wp_dqs, ma, mb, rig);
 }
 
 /// Systemic pose-aware crease fairing, anti-self-fold unfolding & unified seam normal smoothing
@@ -490,52 +460,9 @@ void apply_post_pose_joint_crease_fairing(
     else if (p.name == "Adipose_LimbsGluteal") sat_lmb = &p;
     else if (p.name == "Clothing_BaseLayer") cloth_base = &p;
   }
-  // Pose-general infragluteal / proximal-hamstring fullness preservation under deep hip flexion (> 55 deg):
   const float y_span_h = rig.joints[3].pivot[1] - rig.joints[18].pivot[1];
   if (y_span_h > 0.6f) {
     const float hs_h = std::clamp(y_span_h / 1.355f, 0.72f, 1.35f);
-    ProceduralBoneMesh* h_targets[5] = {skin_parts[0], skin_parts[1], sat_tor, sat_lmb, cloth_base};
-    for (uint8_t j_th : {uint8_t{14u}, uint8_t{15u}}) {
-      const float flex01 = smoothstep01(55.0f, 145.0f, eval_hip_flex_deg(jmats[0], jmats[j_th]));
-      if (flex01 < 1e-3f) continue;
-      const auto& m_th = jmats[j_th];
-      const float sgn = (j_th == 14u) ? 1.0f : -1.0f;
-      const uint8_t j_opp = (j_th == 14u) ? 15u : 14u;
-      const auto& ph = rig.joints[j_th].pivot;
-      P3 p_hip_w = xform_p3_m(jmats[0], ph[0], ph[1], ph[2]);
-      p_hip_w.y -= floor_shift_y;
-      const P3 th_dn = norm_p3({-m_th[4], -m_th[5], -m_th[6]});
-      const P3 th_post = norm_p3({-m_th[8], -m_th[9], -m_th[10]});
-      const P3 th_lat = norm_p3({m_th[0] * sgn, m_th[1] * sgn, m_th[2] * sgn});
-      for (ProceduralBoneMesh* pm : h_targets) {
-        if (!pm || pm->positions.empty()) continue;
-        const size_t nv = pm->positions.size() / 3u;
-        const bool hj = (pm->vertex_joint_id.size() == nv && pm->vertex_joint_id_b.size() == nv);
-        for (size_t i = 0u; i < nv; ++i) {
-          if (hj) {
-            const uint8_t ja = pm->vertex_joint_id[i], jb = pm->vertex_joint_id_b[i];
-            if ((ja >= 6u && ja <= 13u) || (ja == j_opp && jb == j_opp)) continue;
-          }
-          const P3 rel{pm->positions[i * 3u] - p_hip_w.x, pm->positions[i * 3u + 1u] - p_hip_w.y,
-                       pm->positions[i * 3u + 2u] - p_hip_w.z};
-          const float d_dn = dot_p3(rel, th_dn), d_post = dot_p3(rel, th_post);
-          if (d_dn < -0.04f * hs_h || d_dn > 0.18f * hs_h || d_post < 0.010f * hs_h) continue;
-          const float d_lat = dot_p3(rel, th_lat);
-          const float s_env = smoothstep01(-0.075f * hs_h, -0.015f * hs_h, d_lat) *
-                              (1.0f - smoothstep01(0.115f * hs_h, 0.175f * hs_h, d_lat));
-          const float h_bnd = smoothstep01(-0.04f * hs_h, 0.03f * hs_h, d_dn) *
-                              (1.0f - smoothstep01(0.10f * hs_h, 0.18f * hs_h, d_dn));
-          const float t_h = clamp01((d_dn + 0.02f * hs_h) / (0.18f * hs_h));
-          const float tgt = (0.088f * (1.0f - t_h) + 0.064f * t_h) * hs_h;
-          const float push = std::max(0.0f, tgt - d_post) * (0.55f * h_bnd * smoothstep01(0.010f * hs_h, 0.045f * hs_h, d_post) * s_env * flex01);
-          if (push > 1e-6f) {
-            pm->positions[i * 3u] += th_post.x * push; pm->positions[i * 3u + 1u] += th_post.y * push; pm->positions[i * 3u + 2u] += th_post.z * push;
-          }
-        }
-      }
-    }
-    (void)apply_inguinal_hip_flexion_crease_fairing(
-        skin_parts[0], skin_parts[1], sat_tor, sat_lmb, cloth_base, rig, jmats, floor_shift_y);
     // Pose-general anterior-cervical platysma tautness under deep neck extension (> 55 deg; 0 mm in upright/normal poses!):
     const float ext_nk = smoothstep01(55.0f, 115.0f, -(e[3][0] + e[4][0]));
     if (ext_nk > 1e-3f && (skin_parts[0] || skin_parts[4])) {
@@ -574,7 +501,13 @@ void apply_post_pose_joint_crease_fairing(
            m->vertex_joint_id_b.size() == nv &&
            m->vertex_joint_w_a.size() == nv;
   };
-  if (!valid_skin(skin_parts[0]) || !valid_skin(skin_parts[1])) return;
+  if (!valid_skin(skin_parts[0]) || !valid_skin(skin_parts[1])) {
+    if (y_span_h > 0.6f) {
+      (void)apply_inguinal_hip_flexion_crease_fairing(
+          skin_parts[0], skin_parts[1], sat_tor, sat_lmb, cloth_base, rig, jmats, floor_shift_y);
+    }
+    return;
+  }
   for (size_t k = 2u; k < 5u; ++k) {
     if (!valid_skin(skin_parts[k])) skin_parts[k] = nullptr;
   }
@@ -652,7 +585,7 @@ void apply_post_pose_joint_crease_fairing(
     const size_t nv = m.positions.size() / 3u;
     const bool hn = (m.normals.size() == nv * 3u);
     v_to_node[1].resize(nv);
-    const float r2_tl = 0.0018f * 0.0018f;
+    const float r2_tl = 0.0028f * 0.0028f;
     for (size_t i = 0u; i < nv; ++i) {
       const P3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
       const P3 n = hn ? norm_p3({m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]}) : P3{0, 1, 0};
@@ -954,6 +887,9 @@ void apply_post_pose_joint_crease_fairing(
       pos_now[u] = pos_init[u] + d * (cap / dl);
     }
   }
+  // Post-Taubin guaranteed zero-inversion Gauss-Seidel unflipping across all active joint creases!
+  (void)hip_crease_detail::unflip_inverted_welded_triangles(
+      pos_now, pos_init, all_tris, row_off, adj_flat, act, locked, 0.038f, 44, 0.48f);
 
   // Keep Skin_HeadFace lower neck collar locked 0.000 mm flush onto faired Skin_IntegumentTorso neck!
   if (skin_parts[4]) {
@@ -1038,6 +974,15 @@ void apply_post_pose_joint_crease_fairing(
   write_back(2u, nullptr);
   write_back(3u, nullptr);
   write_back(4u, nullptr);
+
+  // Run specialized deep hip-flexion, abduction, infragluteal & pelvic-lumbar fairing LAST so
+  // general Stage 2 Taubin never re-sharpens or re-inverts the faired hip/groin junction!
+  if (y_span_h > 0.6f) {
+    (void)apply_inguinal_hip_flexion_crease_fairing(
+        skin_parts[0], skin_parts[1], sat_tor, sat_lmb, cloth_base, rig, jmats, floor_shift_y);
+    if (sat_tor) recompute_smooth_normals(*sat_tor);
+    if (sat_lmb) recompute_smooth_normals(*sat_lmb);
+  }
 }
 
 void apply_posed_hair_gravity_drape(

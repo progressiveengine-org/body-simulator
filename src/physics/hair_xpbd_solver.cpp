@@ -110,7 +110,7 @@ inline float query_head_shell_radius(const HairHeadSphereShell& hs, const V3& di
   return r0 + (r1 - r0) * v;
 }
 
-/// Applies Macklin et al. (2016) XPBD position-based static/kinetic Coulomb sliding friction on a contact plane,
+/// Applies Macklin et al. (2016) XPBD regularized static/kinetic Coulomb sliding friction on a contact plane,
 /// then re-projects onto the curved collider boundary so friction never pulls a node back inside skin.
 inline void apply_coulomb_surface_friction(
     V3& p,
@@ -126,7 +126,8 @@ inline void apply_coulomb_surface_friction(
   const float t_len = len3(dp_t);
   if (t_len <= 1e-7f) return;
   const float max_static = mu * pen_depth;
-  const float slip_arrest = (t_len <= max_static) ? 1.0f : (max_static / t_len);
+  // Smooth regularized Stribeck-Coulomb slip prevents stick-slip snapping while gliding over neck/shoulders.
+  const float slip_arrest = std::min(0.86f, max_static / std::sqrt(t_len * t_len + 1.2e-7f));
   p = p - dp_t * slip_arrest;
   // Re-seat strictly outside the curved surface after tangential friction correction.
   const V3 d_post = p - center_or_closest;
@@ -145,7 +146,8 @@ inline bool resolve_node_collisions(
     V3& vel,
     const HairCollisionRig& rig,
     float clearance_m,
-    float friction_scale) noexcept {
+    float friction_scale,
+    float* out_contact_drag = nullptr) noexcept {
   bool pushed = false;
   const V3 hc = to_v3(rig.head.center);
 
@@ -160,10 +162,12 @@ inline bool resolve_node_collisions(
         if (r < r_lim) {
           const float pen = r_lim - r;
           p = hc + dir * r_lim;
-          apply_coulomb_surface_friction(p, prev_p, hc, dir, r_lim, pen, clampf(0.22f * friction_scale, 0.0f, 0.85f));
+          const float mu = clampf(0.24f * friction_scale, 0.0f, 0.85f);
+          apply_coulomb_surface_friction(p, prev_p, hc, dir, r_lim, pen, mu);
           const float vn = dot3(vel, dir);
           if (vn < 0.0f) vel = vel - dir * vn;
-          vel = vel * 0.82f;
+          vel = vel * (1.0f - 0.18f * mu);
+          if (out_contact_drag) *out_contact_drag = std::max(*out_contact_drag, 0.30f);
           pushed = true;
         }
       }
@@ -188,7 +192,8 @@ inline bool resolve_node_collisions(
         apply_coulomb_surface_friction(p, prev_p, cl, n, r_lim, pen, mu);
         const float vn = dot3(vel, n);
         if (vn < 0.0f) vel = vel - n * vn;
-        vel = vel * (1.0f - clamp01(cap.friction_01) * 0.65f);
+        vel = vel * (1.0f - clamp01(cap.friction_01) * 0.45f);
+        if (out_contact_drag) *out_contact_drag = std::max(*out_contact_drag, clampf(cap.friction_01, 0.28f, 0.48f));
         pushed = true;
       }
     }
@@ -234,7 +239,8 @@ inline bool project_outside_rig_geometric(
   return pushed;
 }
 
-/// Enforces exact segment length `L0` from `p_prev` while sliding `p_cur` tangentially outside contact surfaces.
+/// Enforces exact segment length `L0` from `p_prev` while sliding `p_cur` tangentially outside contact surfaces
+/// and checking the segment midpoint so fast-moving locks cannot clip across curved neck/shoulder capsules.
 inline void enforce_inextensible_slide(
     const V3& p_prev,
     V3& p_cur,
@@ -251,12 +257,21 @@ inline void enforce_inextensible_slide(
       p_cur = p_prev + rest_seg_fallback;
     }
     const V3 p_pre_col = p_cur;
-    if (!project_outside_rig_geometric(p_cur, rig, clearance_m)) {
+    bool hit = project_outside_rig_geometric(p_cur, rig, clearance_m);
+    // Mid-segment chord projection prevents curved capsule slicing on 2..4 cm hair segments.
+    V3 mid = (p_prev + p_cur) * 0.5f;
+    const V3 mid_orig = mid;
+    if (project_outside_rig_geometric(mid, rig, clearance_m)) {
+      p_cur = p_cur + (mid - mid_orig) * 1.65f;
+      (void)project_outside_rig_geometric(p_cur, rig, clearance_m);
+      hit = true;
+    }
+    if (!hit) {
       return;
     }
     // Slight outward lift along push direction rotates `p_cur` around sphere S(p_prev, L0) cleanly clear of skin.
     const V3 push = p_cur - p_pre_col;
-    p_cur = p_cur + push * 0.15f;
+    p_cur = p_cur + push * 0.14f;
   }
   // Guarantee exact inextensibility (< 0.5% strain) on final step.
   const V3 diff_f = p_cur - p_prev;
@@ -266,10 +281,19 @@ inline void enforce_inextensible_slide(
   }
 }
 
+struct StrandCohesionLink {
+  size_t nb_wi = 0u;
+  uint16_t ia = 0u;
+  uint16_t ib = 0u;
+  float rest_dist = 0.0f;
+  float coh_weight = 0.0f;
+};
+
 struct StrandWorkData {
   size_t strand_idx = 0u;
   size_t n = 0u;
   float total_len = 0.0f;
+  float heavy_density = 1.0f;
   std::vector<V3> rest_seg;
   std::vector<V3> rest_dir;
   std::vector<float> arc_u;
@@ -277,6 +301,9 @@ struct StrandWorkData {
   std::vector<float> bend_stiff;
   std::vector<V3> prev_p;
   std::vector<V3> ftl_corr;
+  std::vector<V3> coll_push;
+  std::vector<float> contact_drag;
+  std::vector<StrandCohesionLink> coh_links;
 };
 
 struct ClumpNodeLink {
@@ -317,9 +344,9 @@ inline std::vector<ClumpEdge> build_clump_cohesion_edges(
   if (nw < 2u) return edges;
 
   constexpr float kCellSize = 0.018f;
-  constexpr float kMaxRootDist = 0.022f;
+  constexpr float kMaxRootDist = 0.024f;
   constexpr float kMaxRootDist2 = kMaxRootDist * kMaxRootDist;
-  constexpr size_t kMaxNeighborsPerStrand = 3u;
+  constexpr size_t kMaxNeighborsPerStrand = 4u;
 
   std::vector<RootCellEntry> cells(nw);
   for (size_t wi = 0u; wi < nw; ++wi) {
@@ -377,7 +404,9 @@ inline std::vector<ClumpEdge> build_clump_cohesion_edges(
       }
 
       if (cands.empty()) continue;
-      std::sort(cands.begin(), cands.end(), [](const Cand& u, const Cand& v) { return u.dist2 < v.dist2; });
+      std::sort(cands.begin(), cands.end(), [](const Cand& u, const Cand& v) {
+        return (u.dist2 != v.dist2) ? (u.dist2 < v.dist2) : (u.wb < v.wb);
+      });
       const size_t take = std::min(kMaxNeighborsPerStrand, cands.size());
       auto& out_wa = per_strand_edges[wa];
       out_wa.reserve(take);
@@ -560,15 +589,17 @@ HairPhysicsReport solve_hair_strands_xpbd(
   // Wet hair gains +45% effective gravitational weight while softening curl springiness and increasing cohesion.
   const V3 grav = to_v3(params.gravity_mps2) * (1.0f + 0.45f * wet);
   const V3 wind_base = to_v3(params.wind_mps);
-  const float damp = 1.0f - clampf(params.damping_01 + 0.10f * wet, 0.0f, 0.88f);
+  // Dt-invariant exponential user damping prevents weightless snapping across varying substep sizes.
+  const float damp_user = std::exp(-(clampf(params.damping_01, 0.0f, 0.90f) * 5.2f + 0.55f * wet) * dt);
   const float base_stiff = clampf(params.stiffness_01 * (1.0f - 0.48f * wet), 0.04f, 0.98f);
   const float curl_mem = clamp01(params.curl_retention_01 * (1.0f - 0.55f * wet));
-  const float friction_scale = 0.85f + 0.35f * wet;
+  const float friction_scale = 0.90f + 0.35f * wet;
   // Derive tip clump breakup physically from wetness, curl retention & airflow turbulence.
   const float clump_tip_breakup_01 = clampf(
-      0.68f - 0.36f * wet - 0.16f * curl_mem + 0.14f * clamp01(params.turbulence_01), 0.18f, 0.92f);
+      0.64f - 0.36f * wet - 0.16f * curl_mem + 0.14f * clamp01(params.turbulence_01), 0.16f, 0.90f);
 
-  // 1. Precompute per-strand Cosserat rest frames, true normalized arc-lengths & 3-zone bending stiffness profile.
+  // 1. Precompute per-strand Cosserat rest frames, true normalized arc-lengths, physical mass density &
+  //    3-zone longitudinal bending stiffness profile along the strand / ponytail length.
   std::vector<StrandWorkData> work;
   work.reserve(strands.size());
   for (size_t si = 0u; si < strands.size(); ++si) {
@@ -604,6 +635,8 @@ HairPhysicsReport solve_hair_strands_xpbd(
     wd.bend_stiff.assign(n, 0.1f);
     wd.prev_p.resize(n);
     wd.ftl_corr.assign(n, V3{0.0f, 0.0f, 0.0f});
+    wd.coll_push.assign(n, V3{0.0f, 0.0f, 0.0f});
+    wd.contact_drag.assign(n, 0.0f);
 
     float cum = 0.0f;
     for (size_t i = 0u; i + 1u < n; ++i) {
@@ -617,36 +650,69 @@ HairPhysicsReport solve_hair_strands_xpbd(
       wd.arc_u[i] = clamp01(wd.arc_u[i] / wd.total_len);
     }
 
-    // Tapered node mass along root -> mid-shaft -> supple tips + 3-zone Cosserat bending stiffness profile:
-    //   - s < 0.15 : stiff follicular emergence zone anchored to dermal papilla
-    //   - 0.15..0.65: elastic mid-shaft carrying curl/wave memory
-    //   - s > 0.65 : supple flowing distal tips responding smoothly to wind & shoulder contact
+    // Calibrated heavy-mass linear keratin density along ponytail length:
+    //   - Long locks & wet strands carry greater cumulative inertial mass (authentic pendulum follow-through).
+    //   - Gentle taper across proximal/mid belly (0..0.72), feathering smoothly at distal tips (0.72..1.0).
+    //   - 3-zone Cosserat bending stiffness profile (stiff follicle/tie exit -> elastic mid-shaft -> supple tips).
+    const float mean_l = wd.total_len / std::max(1.0f, static_cast<float>(n - 1u));
+    const float long_w = smoothstep01(0.16f, 0.45f, wd.total_len);
+    wd.heavy_density = (1.0f + 0.45f * wet) * (1.0f + 0.42f * long_w);
+    const float long_soften = 1.0f - 0.20f * long_w;
     wd.inv_m[0] = 0.0f;
     for (size_t i = 1u; i < n; ++i) {
+      const float u = wd.arc_u[i];
       if (st.pin_second_node && i == 1u) {
         wd.inv_m[i] = 0.0f;
       } else {
-        const float u = wd.arc_u[i];
-        const float shaft_mass = 0.38f + 0.62f * (1.0f - 0.68f * u);
-        wd.inv_m[i] = 1.0f / std::max(0.25f, shaft_mass);
+        const float seg_l = (i + 1u < n) ? 0.5f * (st.seg_len[i - 1u] + st.seg_len[i]) : st.seg_len[i - 1u];
+        const float len_w = clampf(seg_l / std::max(1e-5f, mean_l), 0.55f, 1.85f);
+        const float taper = 1.0f - 0.24f * smoothstep01(0.0f, 0.72f, u) - 0.28f * smoothstep01(0.72f, 1.0f, u);
+        const float node_mass = std::max(0.40f, len_w * taper * wd.heavy_density);
+        wd.inv_m[i] = 1.0f / node_mass;
       }
-      const float u = wd.arc_u[i];
-      const float root_zone = 1.0f - smoothstep01(0.0f, 0.15f, u);
-      const float mid_decay = 1.0f - 0.42f * smoothstep01(0.15f, 0.65f, u);
-      const float tip_supple = 1.0f - 0.56f * smoothstep01(0.62f, 1.0f, u);
-      const float zone_k = base_stiff * mid_decay * tip_supple + params.root_stiffness_boost * root_zone;
+      const float root_zone = 1.0f - smoothstep01(0.0f, 0.16f, u);
+      const float mid_decay = 1.0f - 0.48f * smoothstep01(0.14f, 0.68f, u);
+      const float tip_supple = 1.0f - 0.62f * smoothstep01(0.60f, 1.0f, u);
+      float zone_k = base_stiff * mid_decay * tip_supple * long_soften + params.root_stiffness_boost * root_zone;
+      if (rig.has_tie_ring && rig.tie_pin_node > 0u && i >= rig.tie_pin_node) {
+        const float du_tie = clamp01(u - wd.arc_u[std::min(rig.tie_pin_node, n - 1u)]);
+        zone_k += 0.24f * (1.0f - smoothstep01(0.0f, 0.18f, du_tie));
+      }
       wd.bend_stiff[i] = clampf(zone_k * st.stiffness_mult, 0.015f, 1.45f);
     }
   }, 32u);
 
-  // 2. Build deterministic inter-strand clump-cohesion neighbor links for multi-strand batches.
+  // 2. Build deterministic symmetric per-strand clump-cohesion adjacency lists so multi-strand position &
+  //    cohesive sliding-viscosity sweeps run in parallel via `bs::parallel_for` with 1T == 8T bit-exact parity!
   const std::vector<ClumpEdge> clump_edges =
       (nw > 1u && steps > 0)
           ? build_clump_cohesion_edges(strands, work, clump_tip_breakup_01, wet)
           : std::vector<ClumpEdge>{};
+  const bool has_cohesion = !clump_edges.empty();
+  if (has_cohesion) {
+    for (const auto& edge : clump_edges) {
+      auto& la = work[edge.wa].coh_links;
+      auto& lb = work[edge.wb].coh_links;
+      for (const auto& lnk : edge.links) {
+        la.push_back({edge.wb, static_cast<uint16_t>(lnk.ia), static_cast<uint16_t>(lnk.ib), lnk.rest_dist, lnk.coh_weight});
+        lb.push_back({edge.wa, static_cast<uint16_t>(lnk.ib), static_cast<uint16_t>(lnk.ia), lnk.rest_dist, lnk.coh_weight});
+      }
+    }
+  }
 
   // 3. Coupled XPBD / Cosserat / FTL integration loop across all strands in lockstep.
   std::vector<size_t> strand_pushes(nw, 0u);
+  std::vector<std::vector<V3>> snap_pos;
+  std::vector<std::vector<V3>> snap_vel;
+  if (has_cohesion) {
+    snap_pos.resize(nw);
+    snap_vel.resize(nw);
+    for (size_t wi = 0u; wi < nw; ++wi) {
+      snap_pos[wi].resize(work[wi].n);
+      snap_vel[wi].resize(work[wi].n);
+    }
+  }
+
   auto predict_strand = [&](size_t wi, float t_sub) {
     auto& wd = work[wi];
     auto& st = strands[wd.strand_idx];
@@ -654,6 +720,8 @@ HairPhysicsReport solve_hair_strands_xpbd(
     for (size_t i = 0u; i < n; ++i) {
       wd.prev_p[i] = to_v3(st.pos[i]);
       wd.ftl_corr[i] = {0.0f, 0.0f, 0.0f};
+      wd.coll_push[i] = {0.0f, 0.0f, 0.0f};
+      wd.contact_drag[i] = 0.0f;
     }
 
     for (size_t i = 1u; i < n; ++i) {
@@ -662,48 +730,38 @@ HairPhysicsReport solve_hair_strands_xpbd(
       V3 p = to_v3(st.pos[i]);
       V3 v = to_v3(st.vel[i]);
 
-      // Anisotropic aerodynamic drag: perpendicular airflow exerts stronger drag than tangential slip.
+      // Heavy-mass anisotropic viscous + quadratic aerodynamic drag (unconditionally stable exponential decay).
       const V3 seg_t = safe_norm3(p - to_v3(st.pos[i - 1u]), wd.rest_dir[i - 1u]);
-      const V3 w_loc = eval_turbulent_wind(p, wind_base, params.turbulence_01, t_sub, st.seed);
-      const V3 v_rel = w_loc - v;
-      const V3 v_perp = v_rel - seg_t * dot3(v_rel, seg_t);
-      const float drag_k = (2.65f - 0.85f * wet) * (0.35f + 0.65f * u);
-      const V3 a_wind = v_perp * drag_k + v_rel * (0.28f * drag_k);
+      const V3 v_par = seg_t * dot3(v, seg_t);
+      const V3 v_perp = v - v_par;
+      const float k_dp = (1.85f + 0.85f * u) * (1.0f - 0.15f * wet);
+      const float k_dp_eff = k_dp * (1.0f + 0.55f * len3(v_perp));
+      const float k_dpar = 0.65f + 0.30f * u;
+      v = (v_perp * std::exp(-k_dp_eff * dt) + v_par * std::exp(-k_dpar * dt)) * damp_user;
 
-      // Gravity builds smoothly away from the pinned scalp follicle.
-      const float grav_w = 0.22f + 0.78f * std::pow(u, 0.60f);
-      v = (v + (grav * grav_w + a_wind) * dt) * damp;
+      // Mass-weighted anisotropic wind forcing (heavier & wet locks resist wind lift and droop lower).
+      const V3 w_loc = eval_turbulent_wind(p, wind_base, params.turbulence_01, t_sub, st.seed);
+      if (len3(w_loc) > 1e-4f) {
+        const V3 v_rel = w_loc - v;
+        const V3 vr_par = seg_t * dot3(v_rel, seg_t);
+        const V3 vr_perp = v_rel - vr_par;
+        const float inv_m_wind = clampf(wd.inv_m[i], 0.35f, 1.25f);
+        const float c_wp = (1.65f - 0.65f * wet) * (0.34f + 0.66f * u) * inv_m_wind;
+        const float c_wpar = 0.22f * c_wp;
+        v = v + (vr_perp * c_wp + vr_par * c_wpar) * dt;
+      }
+
+      // Full gravitational dominance past immediate follicular emergence for authentic heavy pendulum weight.
+      const float grav_w = 0.34f + 0.66f * smoothstep01(0.02f, 0.34f, u);
+      v = v + grav * (grav_w * dt);
       p = p + v * dt;
 
-      // Cosserat root-to-tip bending & biological curl-memory projection:
-      //   - At follicular emergence (i == 1), anchors exit tangent to scalp rest frame.
-      //   - Along mid-shaft and tips (i >= 2), transports rest curvature by minimal rotation of the live parent
-      //     segment so curls bend & swing freely under wind/head-tilt without artificial world-space lock!
-      const V3 p_parent = to_v3(st.pos[i - 1u]);
-      V3 cosserat_seg = wd.rest_seg[i - 1u];
-      if (i >= 2u) {
-        const V3 cur_parent_dir = safe_norm3(p_parent - to_v3(st.pos[i - 2u]), wd.rest_dir[i - 2u]);
-        cosserat_seg = rotate_minimal_from_to(wd.rest_dir[i - 2u], cur_parent_dir, wd.rest_seg[i - 1u]);
-        // Blend gentle global-frame styling memory strictly in proximal root/crown zone (u < 0.30).
-        const float crown_hold = (1.0f - smoothstep01(0.08f, 0.32f, u)) *
-                                 clampf(base_stiff * st.stiffness_mult * 0.45f, 0.0f, 0.55f);
-        cosserat_seg = cosserat_seg * (1.0f - crown_hold) + wd.rest_seg[i - 1u] * crown_hold;
-      }
-      const V3 cosserat_tgt = p_parent + cosserat_seg;
-
-      // XPBD compliant bending relaxation governed by 3-zone longitudinal stiffness `wd.bend_stiff[i]`.
-      const float eff_bend = wd.bend_stiff[i] * (0.26f + 0.74f * curl_mem);
-      const float alpha_bend = 0.0024f / std::max(0.015f, eff_bend);
-      const float w_i = wd.inv_m[i];
-      const float k_bend = clampf(w_i / (w_i + alpha_bend * inv_dt2), 0.008f, 0.52f);
-      p = p + (cosserat_tgt - p) * k_bend;
-
-      // Extra follicular root emergence stiffness for s < 0.15 (dermal papilla exit clamping).
-      if (u < 0.15f) {
-        const float root_w = 1.0f - smoothstep01(0.0f, 0.15f, u);
+      // Extra follicular root emergence stiffness for s < 0.16 (dermal papilla exit clamping).
+      if (u < 0.16f) {
+        const float root_w = 1.0f - smoothstep01(0.0f, 0.16f, u);
         const float k_root = clampf(
-            (base_stiff + params.root_stiffness_boost) * st.stiffness_mult * 0.34f * root_w,
-            0.03f, 0.68f);
+            (base_stiff + params.root_stiffness_boost) * st.stiffness_mult * 0.32f * root_w,
+            0.03f, 0.62f);
         p = p + (to_v3(st.rest_pos[i]) - p) * k_root;
       }
 
@@ -719,6 +777,42 @@ HairPhysicsReport solve_hair_strands_xpbd(
 
       st.pos[i] = to_a3(p);
       st.vel[i] = to_a3(v);
+    }
+
+    // Momentum-conserving symmetric 3-node XPBD Cosserat bending compliance sweep along strand length.
+    // Heavier mass nodes yield with genuine inertial lag while preserving biological curl/wave rest memory.
+    if (n >= 2u && !st.pin_second_node) {
+      const float eff_b1 = wd.bend_stiff[1] * (0.28f + 0.72f * curl_mem);
+      const float alpha1 = 0.0028f / std::max(0.012f, eff_b1);
+      const float k1 = clampf(wd.inv_m[1] / (wd.inv_m[1] + alpha1 * inv_dt2), 0.008f, 0.44f);
+      const V3 tgt1 = to_v3(st.pos[0]) + wd.rest_seg[0];
+      st.pos[1] = to_a3(to_v3(st.pos[1]) + (tgt1 - to_v3(st.pos[1])) * k1);
+    }
+    for (size_t i = 2u; i < n; ++i) {
+      const float w0 = wd.inv_m[i - 2u];
+      const float w1 = wd.inv_m[i - 1u];
+      const float w2 = wd.inv_m[i];
+      const float w_tot = w0 + 4.0f * w1 + w2;
+      if (w_tot <= 1e-6f) continue;
+
+      const V3 p0 = to_v3(st.pos[i - 2u]);
+      const V3 p1 = to_v3(st.pos[i - 1u]);
+      const V3 p2 = to_v3(st.pos[i]);
+      const V3 cur_parent_dir = safe_norm3(p1 - p0, wd.rest_dir[i - 2u]);
+      V3 cos_seg = rotate_minimal_from_to(wd.rest_dir[i - 2u], cur_parent_dir, wd.rest_seg[i - 1u]);
+      const float crown_hold = (1.0f - smoothstep01(0.08f, 0.30f, wd.arc_u[i])) *
+                               clampf(base_stiff * st.stiffness_mult * 0.40f, 0.0f, 0.48f);
+      cos_seg = cos_seg * (1.0f - crown_hold) + wd.rest_seg[i - 1u] * crown_hold;
+
+      const float eff_bend = wd.bend_stiff[i] * (0.26f + 0.74f * curl_mem);
+      const float alpha_bend = 0.0014f / std::max(0.012f, eff_bend);
+      const float denom = w_tot + alpha_bend * inv_dt2;
+      const V3 err = (p2 - p1) - cos_seg;
+      const float k_cap = std::min(0.55f, w_tot / denom);
+      const V3 corr = err * (k_cap / w_tot);
+      if (w0 > 0.0f) st.pos[i - 2u] = to_a3(p0 - corr * w0);
+      if (w1 > 0.0f) st.pos[i - 1u] = to_a3(p1 + corr * (2.0f * w1));
+      if (w2 > 0.0f) st.pos[i] = to_a3(p2 - corr * w2);
     }
   };
 
@@ -779,39 +873,71 @@ HairPhysicsReport solve_hair_strands_xpbd(
           p_cur = p_prev + wd.rest_seg[i - 1u];
         }
 
-        if (resolve_node_collisions(p_cur, wd.prev_p[i], v_cur, rig, params.strand_clearance_m, friction_scale)) {
+        const V3 p_pre_col = p_cur;
+        float cdrag = 0.0f;
+        if (resolve_node_collisions(p_cur, wd.prev_p[i], v_cur, rig, params.strand_clearance_m, friction_scale, &cdrag)) {
           ++loc_pushes;
+          wd.contact_drag[i] = std::max(wd.contact_drag[i], cdrag);
           // Coupled inextensible tangent slide: preserves < 0.5% strain while draping smoothly over shoulders/back.
           enforce_inextensible_slide(p_prev, p_cur, L0, rig, params.strand_clearance_m, wd.rest_seg[i - 1u]);
+          wd.coll_push[i] = wd.coll_push[i] + (p_cur - p_pre_col);
         }
 
         if (iter == 1) {
-          wd.ftl_corr[i] = p_cur - p_before;
+          wd.ftl_corr[i] = p_pre_col - p_before;
         }
         st.pos[i] = to_a3(p_cur);
         st.vel[i] = to_a3(v_cur);
       }
     }
 
-    // 3D. XPBD velocity update with Mueller et al. (2012) Follow-the-Leader child-correction damping.
+    // 3D. XPBD velocity update with inelastic collision depenetration (zero bounce-kick!),
+    //     FTL child-correction damping & symmetric Rayleigh strain-rate damping along the strand.
+    const float vel_retain = (params.velocity_damping_override >= 0.0f)
+                                 ? clampf(params.velocity_damping_override, 0.10f, 0.999f)
+                                 : 0.78f;
     for (size_t i = 1u; i < n; ++i) {
       const V3 p_cur = to_v3(st.pos[i]);
       V3 v_new = (p_cur - wd.prev_p[i]) * inv_dt;
       if (i + 1u < n) {
-        v_new = v_new - wd.ftl_corr[i + 1u] * (0.28f * inv_dt);
+        v_new = v_new - wd.ftl_corr[i + 1u] * (0.24f * inv_dt);
       }
-      const float vel_retain = (params.velocity_damping_override >= 0.0f)
-                                   ? clampf(params.velocity_damping_override, 0.10f, 0.999f)
-                                   : 0.74f;
-      v_new = v_new * vel_retain;
+      // Inelastic e=0 contact depenetration prevents hair snapping/bouncing off neck, clavicle, or shoulders.
+      const float c_len = len3(wd.coll_push[i]);
+      if (c_len > 1e-6f) {
+        const V3 n_c = wd.coll_push[i] * (1.0f / c_len);
+        const float v_n = dot3(v_new, n_c);
+        if (v_n > 0.0f) {
+          v_new = v_new - n_c * (v_n - std::min(v_n * 0.18f, 0.14f));
+        }
+      }
+      const float slide_retain = (wd.contact_drag[i] > 0.0f) ? std::exp(-(22.0f * wd.contact_drag[i]) * dt) : 1.0f;
+      v_new = v_new * (vel_retain * slide_retain);
       const float vm = len3(v_new);
-      if (vm > 8.0f) v_new = v_new * (8.0f / vm);
+      if (vm > 3.6f) v_new = v_new * (3.6f / vm);
       st.vel[i] = to_a3(v_new);
+    }
+
+    // Mass-weighted Rayleigh transverse strain-rate damping: kills twitchy whip while preserving heavy swing!
+    const float om_ray = 18.0f + 10.0f * smoothstep01(0.18f, 0.45f, wd.total_len) + 8.0f * wet;
+    const float k_ray = clampf(1.0f - std::exp(-om_ray * dt), 0.0f, 0.26f);
+    for (int r_it = 0; r_it < 2; ++r_it) {
+      for (size_t i = 1u; i < n; ++i) {
+        const float w0 = wd.inv_m[i - 1u];
+        const float w1 = wd.inv_m[i];
+        const float ws = w0 + w1;
+        if (ws <= 1e-6f) continue;
+        const V3 t_seg = safe_norm3(to_v3(st.pos[i]) - to_v3(st.pos[i - 1u]), wd.rest_dir[i - 1u]);
+        const V3 dv = to_v3(st.vel[i]) - to_v3(st.vel[i - 1u]);
+        const V3 dv_perp = dv - t_seg * dot3(dv, t_seg);
+        if (w0 > 0.0f) st.vel[i - 1u] = to_a3(to_v3(st.vel[i - 1u]) + dv_perp * (k_ray * (w0 / ws)));
+        st.vel[i] = to_a3(to_v3(st.vel[i]) - dv_perp * (k_ray * (w1 / ws)));
+      }
     }
     strand_pushes[wi] += loc_pushes;
   };
 
-  if (clump_edges.empty() && steps > 0) {
+  if (!has_cohesion && steps > 0) {
     // Fully independent strands across all substeps -> single parallel dispatch with zero barrier overhead.
     bs::parallel_for(0u, nw, [&](size_t wi) {
       for (int sub = 0; sub < steps; ++sub) {
@@ -824,52 +950,88 @@ HairPhysicsReport solve_hair_strands_xpbd(
     for (int sub = 0; sub < steps; ++sub) {
       const float t_sub = params.wind_time_s + static_cast<float>(sub) * dt;
 
-      // 3A. Symplectic prediction (gravity + anisotropic aerodynamic drag) + Cosserat bend/curl memory.
+      // 3A. Symplectic heavy-mass prediction (gravity + anisotropic quadratic air drag) + symmetric Cosserat bend.
       bs::parallel_for(0u, nw, [&](size_t wi) { predict_strand(wi, t_sub); }, 16u);
 
-      // 3B. Inter-strand clump-cohesion soft XPBD constraints (Gauss-Seidel; strictly sequential & bit-exact).
-      for (const auto& edge : clump_edges) {
-        auto& sta = strands[work[edge.wa].strand_idx];
-        auto& stb = strands[work[edge.wb].strand_idx];
-        const auto& wa_inv = work[edge.wa].inv_m;
-        const auto& wb_inv = work[edge.wb].inv_m;
-
-        for (const auto& lnk : edge.links) {
-          const float wi_a = wa_inv[lnk.ia];
-          const float wi_b = wb_inv[lnk.ib];
+      // 3B. Parallel deterministic Jacobi inter-strand clump-cohesion position constraint (`1T == 8T` bit-exact).
+      bs::parallel_for(0u, nw, [&](size_t wi) {
+        const auto& st = strands[work[wi].strand_idx];
+        for (size_t i = 0u; i < work[wi].n; ++i) snap_pos[wi][i] = to_v3(st.pos[i]);
+      }, 32u);
+      bs::parallel_for(0u, nw, [&](size_t wi) {
+        const auto& wd = work[wi];
+        if (wd.coh_links.empty()) return;
+        auto& st = strands[wd.strand_idx];
+        std::vector<V3> dp_acc(wd.n, V3{0.0f, 0.0f, 0.0f});
+        std::vector<float> w_cnt(wd.n, 0.0f);
+        for (const auto& lnk : wd.coh_links) {
+          const float wi_a = wd.inv_m[lnk.ia];
+          const float wi_b = work[lnk.nb_wi].inv_m[lnk.ib];
           const float w_sum = wi_a + wi_b;
           if (w_sum <= 1e-6f) continue;
-
-          V3 pa = to_v3(sta.pos[lnk.ia]);
-          V3 pb = to_v3(stb.pos[lnk.ib]);
+          const V3 pa = snap_pos[wi][lnk.ia];
+          const V3 pb = snap_pos[lnk.nb_wi][lnk.ib];
           const V3 delta = pb - pa;
           const float d = len3(delta);
           if (d <= 1e-6f) continue;
           const V3 dir = delta * (1.0f / d);
-
           const float hi_lim = lnk.rest_dist * 1.06f;
-          const float lo_lim = lnk.rest_dist * 0.48f;
+          const float lo_lim = lnk.rest_dist * 0.50f;
           if (d > hi_lim) {
             const float C = d - hi_lim;
             const float alpha_coh = 0.0014f / std::max(0.03f, lnk.coh_weight);
             const float dl = std::min(C * 0.28f, C / (w_sum + alpha_coh * inv_dt2));
-            pa = pa + dir * (wi_a * dl);
-            pb = pb - dir * (wi_b * dl);
-            sta.pos[lnk.ia] = to_a3(pa);
-            stb.pos[lnk.ib] = to_a3(pb);
+            dp_acc[lnk.ia] = dp_acc[lnk.ia] + dir * (wi_a * dl);
+            w_cnt[lnk.ia] += 1.0f;
           } else if (d < lo_lim) {
             const float C = lo_lim - d;
             const float corr = C * 0.14f / w_sum;
-            pa = pa - dir * (wi_a * corr);
-            pb = pb + dir * (wi_b * corr);
-            sta.pos[lnk.ia] = to_a3(pa);
-            stb.pos[lnk.ib] = to_a3(pb);
+            dp_acc[lnk.ia] = dp_acc[lnk.ia] - dir * (wi_a * corr);
+            w_cnt[lnk.ia] += 1.0f;
           }
         }
-      }
+        for (size_t i = 1u; i < wd.n; ++i) {
+          if (w_cnt[i] > 0.0f) {
+            // Jacobi under-relaxation guarantees stability and bit-exact symmetry without Gauss-Seidel order bias.
+            const float scale = 0.55f / std::max(1.0f, w_cnt[i] * 0.55f);
+            st.pos[i] = to_a3(snap_pos[wi][i] + dp_acc[i] * scale);
+          }
+        }
+      }, 16u);
 
-      // 3C + 3D. Bidirectional XPBD stretch + Coulomb-friction sliding collisions + FTL velocity update.
+      // 3C + 3D. Bidirectional XPBD stretch + Coulomb-friction sliding collisions + inelastic FTL + Rayleigh damp.
       bs::parallel_for(0u, nw, [&](size_t wi) { solve_strand_and_vel(wi); }, 16u);
+
+      // 3E. Parallel deterministic Jacobi inter-strand cohesive sliding friction / viscosity (`1T == 8T` bit-exact).
+      bs::parallel_for(0u, nw, [&](size_t wi) {
+        const auto& st = strands[work[wi].strand_idx];
+        for (size_t i = 0u; i < work[wi].n; ++i) {
+          snap_pos[wi][i] = to_v3(st.pos[i]);
+          snap_vel[wi][i] = to_v3(st.vel[i]);
+        }
+      }, 32u);
+      bs::parallel_for(0u, nw, [&](size_t wi) {
+        const auto& wd = work[wi];
+        if (wd.coh_links.empty()) return;
+        auto& st = strands[wd.strand_idx];
+        std::vector<V3> v_sum(wd.n, V3{0.0f, 0.0f, 0.0f});
+        std::vector<float> w_sum(wd.n, 0.0f);
+        for (const auto& lnk : wd.coh_links) {
+          const float d = len3(snap_pos[lnk.nb_wi][lnk.ib] - snap_pos[wi][lnk.ia]);
+          const float exc = std::max(0.0f, d - lnk.rest_dist * 1.30f);
+          const float w = lnk.coh_weight / (1.0f + (exc / 0.042f) * (exc / 0.042f));
+          v_sum[lnk.ia] = v_sum[lnk.ia] + snap_vel[lnk.nb_wi][lnk.ib] * w;
+          w_sum[lnk.ia] += w;
+        }
+        for (size_t i = 1u; i < wd.n; ++i) {
+          if (wd.inv_m[i] <= 0.0f || w_sum[i] <= 1e-5f) continue;
+          const float om_visc = (26.0f + 18.0f * wet) * (1.0f - 0.24f * wd.arc_u[i]);
+          const float kv = clampf(1.0f - std::exp(-om_visc * dt), 0.0f, 0.42f);
+          const V3 v_mean = v_sum[i] * (1.0f / w_sum[i]);
+          const V3 vi = snap_vel[wi][i];
+          st.vel[i] = to_a3(vi + (v_mean - vi) * kv);
+        }
+      }, 16u);
     }
   }
 

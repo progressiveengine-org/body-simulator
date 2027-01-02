@@ -303,6 +303,58 @@ void applyWetFilmToSkin(
   applyWetFilmToSkinFull(
       fluid, coverage, -1.0, porosity, albedo, roughness, clearcoat, coatRoughness, tmpIor, tmpSss);
 }
+
+void evalWetWhiteCottonOptics(
+    vec3 dryClothAlbedo,
+    vec3 skinUnderlayAlbedo,
+    float saturation,
+    float fiberIor,
+    float liquidIor,
+    float clothThicknessMm,
+    float drySigmaS,
+    out vec3 outAlbedo,
+    out float outTranslucency,
+    out float outRoughness,
+    out float outClearcoat) {
+  float sat = clamp(saturation, 0.0, 1.0);
+  vec3 dryAlb = clamp(dryClothAlbedo, vec3(0.02), vec3(0.98));
+  float nF = clamp(fiberIor, 1.25, 1.80);
+  float nL = clamp(liquidIor, 1.15, nF - 0.02);
+  float num = nF - nL;
+  float den = max(0.05, nF - 1.0);
+  float sRatio = clamp((num * num) / (den * den), 0.02, 1.0);
+
+  float ssDry = max(100.0, drySigmaS);
+  float ssWet = ssDry * (1.0 - sat * (1.0 - sRatio));
+  float yDry = clamp(dot(dryAlb, vec3(0.2126, 0.7152, 0.0722)), 0.04, 0.98);
+  float sigK = ssDry * (((1.0 - yDry) * (1.0 - yDry)) / max(0.08, 2.0 * yDry));
+  float dM = max(5.0e-5, clothThicknessMm * 1e-3);
+
+  float aD = 1.0 + sigK / ssDry;
+  float bD = sqrt(max(1e-6, aD * aD - 1.0));
+  float eD = exp(-min(40.0, 2.0 * bD * ssDry * dM));
+  float rDry = clamp((1.0 - eD) / max(1e-5, (aD + bD) - (aD - bD) * eD), 0.0, 0.99);
+
+  float aW = 1.0 + sigK / max(1.0, ssWet);
+  float bW = sqrt(max(1e-6, aW * aW - 1.0));
+  float eW = exp(-min(40.0, 2.0 * bW * max(1.0, ssWet) * dM));
+  float denW = max(1e-5, (aW + bW) - (aW - bW) * eW);
+  float rWet = clamp((1.0 - eW) / denW, 0.0, 0.99);
+  float tWet = clamp((2.0 * bW * exp(-min(40.0, bW * max(1.0, ssWet) * dM))) / denW, 0.0, 0.98);
+
+  float rInt = sat * clamp(1.0 - 1.0 / (nL * nL), 0.0, 0.65);
+  float rTw = ((1.0 - 0.04 * sat) * (1.0 - rInt) * rWet) / max(0.15, 1.0 - rInt * rWet);
+  float whiteW = smoothstep(0.76, 0.90, yDry);
+  float rawScale = clamp(rTw / max(0.05, rDry), 0.42, 1.0);
+  float wetScale = mix(1.0, clamp(mix(0.60, rawScale, 0.55) + 0.10 * whiteW, 0.54, 0.86), pow(max(1e-5, sat), 0.76));
+  vec3 pearlWet = dryAlb * wetScale * mix(vec3(1.0), vec3(0.97, 0.98, 1.00), sat * whiteW * 0.40);
+
+  outTranslucency = clamp(tWet * mix(0.08, 1.12, pow(max(1e-5, sat), 1.15)), 0.0, 0.68);
+  float skinBlend = clamp(outTranslucency * (0.48 + 0.24 * whiteW) * smoothstep(0.06, 0.92, sat), 0.0, 0.52);
+  outAlbedo = clamp(mix(pearlWet, clamp(skinUnderlayAlbedo, vec3(0.04), vec3(0.95)), skinBlend), vec3(0.02), vec3(0.96));
+  outRoughness = mix(0.74, 0.16, smoothstep(0.14, 0.92, sat));
+  outClearcoat = clamp(0.62 * smoothstep(0.28, 0.96, sat), 0.0, 0.85);
+}
 )GLSL";
 
 }  // namespace
@@ -415,15 +467,15 @@ BioFluidOpticalParams make_biofluid_optical_params(
 
     case BioFluidOpticalKind::Saliva: {
       p.ior = mix_f(1.340f, 1.345f, m);
-      p.roughness = mix_f(0.012f, 0.024f, m);
-      p.sigma_a_rgb = mix_rgb({1.2f, 1.0f, 1.4f}, {3.2f, 3.2f, 4.6f}, m);
-      p.sigma_s_rgb = mix_rgb({6.0f, 7.5f, 10.0f}, {54.0f, 61.5f, 74.0f}, m);
-      p.g_hg = mix_f(0.62f, 0.72f, m);
-      p.turbidity_01 = mix_f(0.04f, 0.28f, m);
-      p.meniscus_wet_darkening_01 = 0.23f;
+      p.roughness = mix_f(0.010f, 0.022f, m);
+      p.sigma_a_rgb = mix_rgb({0.95f, 0.85f, 1.20f}, {3.0f, 3.0f, 4.4f}, m);
+      p.sigma_s_rgb = mix_rgb({4.5f, 5.8f, 8.0f}, {52.0f, 60.0f, 72.0f}, m);
+      p.g_hg = mix_f(0.64f, 0.72f, m);
+      p.turbidity_01 = mix_f(0.03f, 0.26f, m);
+      p.meniscus_wet_darkening_01 = 0.18f;
       p.film_thickness_mm = 0.30f;
-      p.scatter_tint_rgb = {0.96f, 0.97f, 0.98f};
-      p.clearcoat_boost_01 = 0.97f;
+      p.scatter_tint_rgb = {0.97f, 0.98f, 0.99f};
+      p.clearcoat_boost_01 = 0.98f;
       return p;
     }
 
@@ -559,32 +611,32 @@ BioFluidOpticalParams make_biofluid_optical_params(
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
     case BioFluidOpticalKind::CervicalMucus: {
-      // 0.0: egg-white stretchy translucent (IOR 1.348) -> 1.0: thick creamy-white luteal mucin
+      // 0.0: crystal-clear opalescent egg-white hydrogel (IOR 1.348) -> 1.0: creamy-white luteal mucin
       p.ior = mix_f(1.348f, 1.354f, m);
-      p.roughness = mix_f(0.016f, 0.040f, m);
-      p.sigma_a_rgb = mix_rgb({1.4f, 1.6f, 2.5f}, {8.0f, 10.0f, 18.0f}, m);
-      p.sigma_s_rgb = mix_rgb({16.0f, 19.0f, 25.0f}, {520.0f, 580.0f, 660.0f}, m);
-      p.g_hg = 0.68f;
-      p.turbidity_01 = mix_f(0.08f, 0.64f, m);
-      p.meniscus_wet_darkening_01 = 0.22f;
-      p.film_thickness_mm = 0.40f;
-      p.scatter_tint_rgb = {0.97f, 0.97f, 0.96f};
-      p.clearcoat_boost_01 = 0.97f;
+      p.roughness = mix_f(0.011f, 0.036f, m);
+      p.sigma_a_rgb = mix_rgb({0.95f, 1.05f, 1.65f}, {7.5f, 9.5f, 17.0f}, m);
+      p.sigma_s_rgb = mix_rgb({11.0f, 13.5f, 18.0f}, {520.0f, 580.0f, 660.0f}, m);
+      p.g_hg = 0.72f;
+      p.turbidity_01 = mix_f(0.04f, 0.64f, m);
+      p.meniscus_wet_darkening_01 = 0.18f;
+      p.film_thickness_mm = 0.38f;
+      p.scatter_tint_rgb = {0.98f, 0.985f, 0.995f};
+      p.clearcoat_boost_01 = 0.99f;
       return p;
     }
 
     case BioFluidOpticalKind::VestibularLubrication: {
-      // Crystal-clear silky fluid (IOR 1.342, roughness 0.012) + subtle opalescence
+      // Crystal-clear silky refractive hydrogel (IOR 1.342, roughness 0.012) + crisp dielectric caustics
       p.ior = mix_f(1.342f, 1.345f, m);
       p.roughness = mix_f(0.012f, 0.016f, m);
-      p.sigma_a_rgb = mix_rgb({0.8f, 0.9f, 1.4f}, {1.6f, 1.8f, 2.8f}, m);
-      p.sigma_s_rgb = mix_rgb({6.0f, 7.5f, 10.5f}, {22.0f, 26.0f, 34.0f}, m);
-      p.g_hg = 0.64f;
-      p.turbidity_01 = mix_f(0.02f, 0.08f, m);
-      p.meniscus_wet_darkening_01 = 0.24f;
+      p.sigma_a_rgb = mix_rgb({0.65f, 0.75f, 1.15f}, {1.5f, 1.7f, 2.6f}, m);
+      p.sigma_s_rgb = mix_rgb({4.2f, 5.4f, 7.6f}, {20.0f, 24.0f, 32.0f}, m);
+      p.g_hg = 0.66f;
+      p.turbidity_01 = mix_f(0.015f, 0.075f, m);
+      p.meniscus_wet_darkening_01 = 0.18f;
       p.film_thickness_mm = 0.22f;
-      p.scatter_tint_rgb = {0.98f, 0.98f, 0.99f};
-      p.clearcoat_boost_01 = 0.98f;
+      p.scatter_tint_rgb = {0.985f, 0.99f, 1.00f};
+      p.clearcoat_boost_01 = 0.99f;
       return p;
     }
 

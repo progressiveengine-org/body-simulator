@@ -11,6 +11,7 @@
 #pragma once
 
 #include "anatomy/hair/hair_build_state.h"
+#include "anatomy/hair/hannah_hair_photoreal.h"
 
 namespace bs::anatomy::hair_detail {
 
@@ -52,47 +53,7 @@ inline void eval_hannah_ponytail_frame_grav(const V3& tie_pt,
                                             const V3& grav_local_dir,
                                             V3& out_center,
                                             V3& out_n_out) noexcept {
-  const float inv_w = smoothstep01(-0.84f, -0.30f, grav_local_dir.y);
-  auto eval_c = [&](float s) noexcept -> V3 {
-    const float sc = std::max(0.0f, s);
-    // Gentle upper-crown arch right at the hair tie (+10..15 mm net lift), then natural
-    // C2-delayed downward gravitational cascade hugging the occiput, nape and upper back
-    // (no stiff backward flagpole!).
-    const float t_l = sc / 0.27f;
-    const float lift_shape =
-        (t_l > 0.0f) ? (std::pow(t_l, 0.42f) * std::exp(0.42f * (1.0f - t_l))) : 0.0f;
-    const float y_lift = (arch_scale * 0.371f) * lift_shape;
-    const float grav_ratio = sc / (sc + 1.0f);
-    const float grav_ramp = (sc * grav_ratio * grav_ratio) * std::sqrt(std::sqrt(grav_ratio));
-    const float y_grav = -t_len * 4.136f * grav_ramp;
-    // Compact gentle backward launch behind occiput followed by quadratic spine flow and
-    // a soft nape-hug plateau that tracks the natural occiput/nape/scapular contour.
-    const float z_launch = -0.040f * (1.0f - std::exp(-3.40f * sc));
-    const float z_flow = -0.049f * (sc * sc);
-    const float z_hug = 0.020f * smoothstep01(0.31f, 0.41f, sc);
-    const float x_drape = 0.0040f * smoothstep01(0.14f, 0.70f, sc) *
-                          (1.0f - 0.12f * smoothstep01(0.78f, 1.0f, sc));
-    const V3 p_up = tie_pt - tie_dir_h * (0.0012f * hs) +
-                    V3{x_drape * hs, y_lift * hs + y_grav, (z_launch + z_flow + z_hug) * hs};
-    if (inv_w <= 1e-4f) return p_up;
-    // Cohesive single-bundle inverted drape: lift smoothly out of the tie and fall cleanly
-    // off to Hannah's left (+X) side as ONE unified ponytail (zero twin-curtain split over eyes).
-    const float exit_r = 0.048f * hs * (1.0f - std::exp(-3.6f * sc));
-    const float drop_r = t_len * (1.22f * sc * sc / (sc + 0.28f));
-    const float side_sweep_x = 0.046f * hs * smoothstep01(0.06f, 0.56f, sc) *
-                               (1.0f - 0.12f * smoothstep01(0.80f, 1.0f, sc));
-    const V3 p_inv = tie_pt - tie_dir_h * (0.0024f * hs) +
-                     tie_dir_h * exit_r + grav_local_dir * drop_r + V3{side_sweep_x, 0.0f, 0.0f};
-    return p_up * (1.0f - inv_w) + p_inv * inv_w;
-  };
-  out_center = eval_c(u);
-  const float du = 0.012f;
-  const V3 c_prev = eval_c(std::max(0.0f, u - du));
-  const V3 c_next = eval_c(std::min(1.0f, u + du));
-  const V3 tang = (u < 0.01f) ? norm3(tie_dir_h * 0.42f + norm3(c_next - c_prev) * 0.58f)
-                              : norm3(c_next - c_prev);
-  const V3 ref_x = (std::fabs(tang.x) < 0.90f) ? V3{1.0f, 0.0f, 0.0f} : V3{0.0f, 0.0f, 1.0f};
-  out_n_out = norm3(cross3(ref_x, tang));
+  eval_hannah_c2_ponytail_frame_grav(tie_pt, tie_dir_h, t_len, arch_scale, hs, u, grav_local_dir, out_center, out_n_out);
 }
 
 /// Upright convenience wrapper preserving exact 8-argument call signature.
@@ -257,12 +218,8 @@ inline float eval_hannah_crown_temple_loft_m(float top_apex,
                                              float nape_hug,
                                              float loft_t,
                                              float t) noexcept {
-  const float front_delay = 1.0f - front_z_w * (1.0f - smoothstep01(0.20f, 0.46f, t));
-  const float temple_delay = 1.0f - temple_lat * (1.0f - smoothstep01(0.14f, 0.36f, t));
-  const float crown_vol = 0.0036f + 0.0052f * top_apex + 0.0012f * front_z_w;
-  const float temple_vol = (0.0044f * side_lat + 0.0024f * temple_lat) * (1.0f - 0.55f * nape_hug);
-  const float base = std::max(0.0004f, crown_vol + temple_vol + ridge_relief * 1.25f + (is_cross_strand ? 0.0008f : 0.0f));
-  return base * std::sin(t * kPi * 0.94f) * loft_t * front_delay * temple_delay * (1.0f - 0.76f * nape_hug);
+  return eval_hannah_sleek_crown_loft_m(top_apex, side_lat, temple_lat, front_z_w, ridge_relief,
+                                        is_cross_strand, nape_hug, loft_t, t);
 }
 
 /// Convenience 2-argument overload for clean 1-line hook in `hair_scalp_builder.cpp`.
@@ -271,25 +228,8 @@ inline void adjust_hannah_ponytail_tie_pt(const HairBuildState& st, V3& tie_pt) 
 }
 
 /// Organic softly-rounded Scandinavian frontal hairline height Y(x) for young-adult HighPonytail.
-/// Combines a graceful rounded oval dome arch, gentle central widow's-peak softness, and natural
-/// temple-bay curvature (`head_natural_background.png` & `Side_view_left_head-part_2k.png`),
-/// eliminating any flat straight-cut horizontal helmet bar across the forehead.
 inline float hannah_oval_hairline_recess_y(const HairBuildState& st, float px) noexcept {
-  const float hs = st.h_scale;
-  const float ax = std::fabs(px);
-  const float u_x = clamp01(ax / (0.064f * hs));
-  const float oval_rise = 0.0266f * std::pow(clamp01(1.0f - u_x * u_x), 1.06f);
-  // Gentle natural lateral temple-bay curvature rising smoothly around ax = 22..54 mm.
-  const float temp_bay = 0.0072f * smoothstep01(0.018f * hs, 0.038f * hs, ax) *
-                         (1.0f - smoothstep01(0.050f * hs, 0.068f * hs, ax));
-  // Subtle soft organic widow's-peak central curve (-3.2 mm over +/- 15 mm, never a sharp V).
-  const float center_soft = -0.0032f * std::exp(-std::pow(px / (0.015f * hs), 2.0f));
-  const float lat_fade = 1.0f - smoothstep01(0.054f * hs, 0.074f * hs, ax);
-  const float asym = 0.0012f * std::sin(px * 24.0f + 0.35f) * lat_fade;
-  const float micro = (0.0016f * std::sin(px * 48.0f + 0.55f) +
-                       0.0007f * std::cos(px * 112.0f - 0.70f) +
-                       0.0003f * std::sin(px * 215.0f + 1.10f)) * kHannahHairlineSoftness * lat_fade;
-  return st.head_c.y + (0.0566f + oval_rise + temp_bay + center_soft + asym + micro) * hs;
+  return eval_hannah_hairline_oval_y(st, px);
 }
 
 /// Anatomical anterior Z(y) border of Hannah's swept temple, temporal peak & pre-auricular sideburn
@@ -510,9 +450,10 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
         const float dist_front = z_tf - r0.z;
         const float edge_w = 1.0f - smoothstep01(0.0f, 0.010f * hs, dist_front);
         if (edge_w > 0.01f) {
-          r0.z -= (-0.0014f + 0.0052f * std::pow(rand01(tseed + 3u), 0.85f)) * edge_w * hs;
+          r0.z -= (-0.0010f + 0.0058f * std::pow(rand01(tseed + 3u), 0.85f)) * edge_w * hs;
         }
-        r0 = snap_skull(r0, 0.00038f * hs);
+        // Embed leading temporal hairline roots slightly sub-dermally so zero bristle dots appear.
+        r0 = snap_skull(r0, (-0.00020f * edge_w + 0.00030f * (1.0f - edge_w)) * hs);
 
         const float low_pre_w = 1.0f - smoothstep01(st.ear_max_y - 0.016f * hs, st.ear_max_y + 0.008f * hs, r0.y);
         const float y_hi_frac = clamp01((r0.y - (st.ear_max_y - 0.018f * hs)) / (0.072f * hs));
@@ -531,8 +472,9 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
         float lock_frac = 0.0f;
         float lock_crest = 0.0f;
         eval_ponytail_combed_ribbon(std::atan2(r0.y - st.head_c.y, r0.z - st.head_c.z + 1e-4f), lock_frac, lock_crest);
-        const float loft_t = (0.0034f + 0.0046f * y_hi_frac + 0.0018f * std::max(0.0f, lock_crest)) *
-                             (1.0f - 0.55f * low_pre_w) * hs;
+        // Sleek skull-hugging lateral temple ribbons (eliminates boxy side ear-muff puff!).
+        const float loft_t = (0.0017f + 0.0024f * y_hi_frac + 0.0011f * std::max(0.0f, lock_crest)) *
+                             (1.0f - 0.58f * low_pre_w) * hs;
         const float wph = rand01(tseed + 5u) * 2.0f * kPi;
 
         sp.clear();
@@ -549,46 +491,47 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
           const float env = std::sin(u * kPi) * smoothstep01(0.14f, 0.42f, u);
           const float r_off = 0.00028f * hs * (1.0f - sm_t) + off1 * sm_t * (1.0f - 0.55f * low_pre_w) + loft_t * env;
           V3 q = st.head_c + dt * (st.collider.query_radius(dt) + r_off) +
-                 V3{0.0f, (-lock_frac * 0.0020f + std::sin(u * 1.7f * kPi + wph) * 0.0009f) * env * hs, 0.0f};
+                 V3{0.0f, (-lock_frac * 0.0018f + std::sin(u * 1.7f * kPi + wph) * 0.0007f) * env * hs, 0.0f};
           if (t < 0.90f) {
             q = st.deflect_around_auricles(q);
-            q = st.collider.push_outside(q, (0.00045f + 0.00110f * smoothstep01(0.04f, 0.28f, u)) * hs);
+            q = st.collider.push_outside(q, (0.00038f + 0.00085f * smoothstep01(0.04f, 0.28f, u)) * hs);
             q = st.deflect_around_auricles(q);
           }
           sp.push_back(q);
         }
         smooth_hair_spine_c2(sp, 2);
         for (size_t k = 1u; k + 1u < sp.size(); ++k) {
-          sp[k] = st.collider.push_outside(st.deflect_around_auricles(sp[k]), 0.00055f * hs);
+          sp[k] = st.collider.push_outside(st.deflect_around_auricles(sp[k]), 0.00046f * hs);
         }
         const uint8_t mat = st.pick_strand_mat(tseed, r0, false);
-        const float ao0 = clampf(0.55f + 0.05f * edge_w + 0.02f * low_pre_w + 0.08f * lock_crest, 0.50f, 0.68f);
-        const float ao1 = clampf(0.66f + 0.10f * lock_crest, 0.58f, 0.77f);
+        const float depth_t = 1.0f - edge_w;
+        const auto base_tone = eval_hannah_photoreal_ribbon_tone(lock_crest, depth_t, 0.0f, tseed, false);
         if ((ti % 4) == 0 && low_pre_w < 0.55f) {
           emit_tapered_strand_tube(scalp_mesh, sp, 0.00026f * st.shaft_scale * hs, 1.38f,
-                                   mat, 4u, 4u, 1.0f, ao0, ao1, rand_signed(tseed + 6u) * 0.05f, false);
+                                   mat, 4u, 4u, 1.0f, base_tone.ao_root, base_tone.ao_tip, base_tone.jitter, false);
         }
         fsp.resize(sp.size());
-        const int n_sf = (low_pre_w > 0.45f) ? 3 : 3;
+        constexpr int n_sf = 4;
         for (int sf = 0; sf < n_sf; ++sf) {
           const uint32_t ss = tseed ^ static_cast<uint32_t>((sf + 1) * 3266489917u);
-          const float ang = static_cast<float>(sf) * (2.0f * kPi / static_cast<float>(n_sf)) + rand01(ss + 1u) * 0.65f;
-          const float off_m = (0.00018f + 0.00022f * rand01(ss + 2u)) * hs;
+          const float slot = (static_cast<float>(sf) - 1.5f) / 1.5f;  // [-1..+1]
+          const float off_y = (slot * 0.00030f + rand_signed(ss + 1u) * 0.00004f) * hs;
+          const float off_z = (slot * 0.00018f + rand_signed(ss + 2u) * 0.00003f) * hs;
           for (size_t k = 0u; k < sp.size(); ++k) {
             const float uk = static_cast<float>(k) / static_cast<float>(sp.size() - 1u);
-            const float env = 0.25f + 0.75f * std::sin(uk * kPi);
+            const float env = 0.35f + 0.65f * std::sin(uk * kPi);
             const V3 dn = norm3(sp[k] - st.head_c);
-            V3 qs = sp[k] + V3{0.0f, std::cos(ang) * off_m * env, std::sin(ang) * off_m * 0.65f * env} +
-                    dn * (0.00026f * env * hs);
+            V3 qs = sp[k] + V3{0.0f, off_y * env, off_z * env} + dn * ((1.0f - slot * slot) * 0.00014f * env * hs);
             if (k > 0u && k + 1u < sp.size()) {
-              qs = st.collider.push_outside(st.deflect_around_auricles(qs), 0.00055f * hs);
+              qs = st.collider.push_outside(st.deflect_around_auricles(qs), 0.00046f * hs);
             }
             fsp[k] = qs;
           }
-          const float fr = ((low_pre_w > 0.45f) ? (0.000026f + 0.000009f * rand01(ss + 3u))
-                                                : (0.000030f + 0.000012f * rand01(ss + 3u))) *
-                           (1.0f - 0.10f * edge_w) * st.shaft_scale * hs;
-          emit_native_hair_curve(scalp_mesh, fsp, fr, mat, 4u, 4u, 1.0f, ao0, ao1, rand_signed(ss + 4u) * 0.05f);
+          const float fr = ((low_pre_w > 0.45f) ? (0.000042f + 0.000016f * rand01(ss + 3u))
+                                                : (0.000050f + 0.000022f * rand01(ss + 3u))) *
+                           (1.0f - 0.16f * edge_w) * st.shaft_scale * hs;
+          const auto tone = eval_hannah_photoreal_ribbon_tone(lock_crest, depth_t, slot, ss, false);
+          emit_native_hair_curve(scalp_mesh, fsp, fr, mat, 4u, 4u, 1.0f, tone.ao_root, tone.ao_tip, tone.jitter);
         }
         ++st.res.scalp_strands;
       }
@@ -803,9 +746,9 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
       const float crown_top_w = smoothstep01(0.28f, 0.84f, u0.y);
       const float front_parietal_w = smoothstep01(-0.08f, 0.56f, u0.z) * smoothstep01(0.22f, 0.78f, u0.y);
       const float side_vol_w = smoothstep01(0.34f, 0.78f, std::fabs(u0.x)) * (1.0f - 0.50f * crown_top_w);
-      // Fuller natural brushed-back crown & upper-temple volume matching 2K front/side refs & HEAD_3D.
-      const float loft_peak = (0.0044f + 0.0048f * crown_top_w + 0.0024f * front_parietal_w +
-                               0.0044f * side_vol_w + 0.0024f * std::max(0.0f, lock_crest)) * hs;
+      // Softly rounded parietal crown dome + sleek skull-hugging lateral temples (zero ear-muff bulge!).
+      const float loft_peak = (0.0036f + 0.0050f * crown_top_w + 0.0020f * front_parietal_w +
+                               0.0016f * side_vol_w + 0.0018f * std::max(0.0f, lock_crest)) * hs;
       const float wave_ph = rand01(cseed + 3u) * 2.0f * kPi;
       sp.clear();
       sp.push_back(r0);
@@ -815,163 +758,52 @@ inline void emit_hannah_temple_and_crown_loft(HairBuildState& st,
         const V3 dt = geodesic_slerp_dir(u0, u1, t);
         const float sm_t = t * t * (3.0f - 2.0f * t);
         const float arch_env = std::sin(t * kPi) *
-                               smoothstep01(0.16f + 0.14f * front_parietal_w, 0.44f + 0.14f * front_parietal_w, t);
-        const float r_off = 0.00040f * hs * (1.0f - sm_t) + off1 * sm_t + loft_peak * arch_env;
-        const float side_damp = 1.0f - 0.45f * smoothstep01(0.42f, 0.78f, std::fabs(dt.x));
+                               quintic_step01(0.16f + 0.14f * front_parietal_w, 0.46f + 0.14f * front_parietal_w, t);
+        const float r_off = 0.00036f * hs * (1.0f - sm_t) + off1 * sm_t + loft_peak * arch_env;
+        const float side_damp = 1.0f - 0.55f * smoothstep01(0.38f, 0.76f, std::fabs(dt.x));
         const float org_lat = eval_hannah_crown_organic_lat_wave(st, r0, cseed, t, front_parietal_w) * side_damp;
         V3 q = st.head_c + dt * (st.collider.query_radius(dt) + r_off) +
-               safe_lat(dt) * (org_lat + (-lock_frac * 0.0026f + std::sin(t * 1.8f * kPi + wave_ph) * 0.0008f) * arch_env * hs);
-        if (t < 0.90f) q = st.deflect_around_auricles(st.collider.push_outside(st.deflect_around_auricles(q), 0.00060f * hs));
+               safe_lat(dt) * (org_lat + (-lock_frac * 0.0022f + std::sin(t * 1.8f * kPi + wave_ph) * 0.0007f) * arch_env * hs);
+        if (t < 0.90f) q = st.deflect_around_auricles(st.collider.push_outside(st.deflect_around_auricles(q), 0.00050f * hs));
         sp.push_back(q);
       }
       smooth_hair_spine_c2(sp, 2);
       for (size_t k = 1u; k + 1u < sp.size(); ++k) {
-        sp[k] = st.collider.push_outside(st.deflect_around_auricles(sp[k]), 0.00055f * hs);
+        sp[k] = st.collider.push_outside(st.deflect_around_auricles(sp[k]), 0.00048f * hs);
       }
       const uint8_t mat = st.pick_strand_mat(cseed, r0, false);
-      const float ao0 = clampf(0.55f + 0.09f * lock_crest, 0.51f, 0.67f);
-      const float ao1 = clampf(0.67f + 0.09f * lock_crest, 0.60f, 0.77f);
+      const float depth_c = eval_hannah_hairline_depth_01(st, r0);
+      const auto c_tone0 = eval_hannah_photoreal_ribbon_tone(lock_crest, depth_c, 0.0f, cseed, false);
       if ((ci % 3) == 0) {
         emit_tapered_strand_tube(scalp_mesh, sp, 0.00030f * st.shaft_scale * hs, 1.40f,
-                                 mat, 4u, 4u, 1.0f, ao0, ao1, rand_signed(cseed + 4u) * 0.06f, false);
+                                 mat, 4u, 4u, 1.0f, c_tone0.ao_root, c_tone0.ao_tip, c_tone0.jitter, false);
       }
       fsp.resize(sp.size());
-      for (int sf = 0; sf < 2; ++sf) {
+      for (int sf = 0; sf < 3; ++sf) {
         const uint32_t ss = cseed ^ static_cast<uint32_t>((sf + 1) * 3266489917u);
-        const float ang = static_cast<float>(sf) * kPi + rand01(ss + 1u) * 1.1f;
-        const float off_m = (0.00042f + 0.00052f * rand01(ss + 2u)) * hs;
+        const float slot = static_cast<float>(sf) - 1.0f;  // [-1, 0, +1]
+        const float off_lat = (slot * 0.00032f + rand_signed(ss + 1u) * 0.00005f) * hs;
+        const float off_rad = (1.0f - slot * slot) * 0.00014f * hs;
         for (size_t k = 0u; k < sp.size(); ++k) {
-          const float env = std::sin(static_cast<float>(k) / static_cast<float>(sp.size() - 1u) * kPi);
+          const float env = 0.40f + 0.60f * std::sin(static_cast<float>(k) / static_cast<float>(sp.size() - 1u) * kPi);
           const V3 dn = norm3(sp[k] - st.head_c);
-          V3 qs = sp[k] + safe_lat(dn) * (std::cos(ang) * off_m * env) + dn * (std::sin(ang) * off_m * 0.45f * env);
-          if (k > 0u && k + 1u < sp.size()) qs = st.collider.push_outside(st.deflect_around_auricles(qs), 0.00060f * hs);
+          V3 qs = sp[k] + safe_lat(dn) * (off_lat * env) + dn * (off_rad * env);
+          if (k > 0u && k + 1u < sp.size()) qs = st.collider.push_outside(st.deflect_around_auricles(qs), 0.00050f * hs);
           fsp[k] = qs;
         }
-        emit_native_hair_curve(scalp_mesh, fsp, (0.000038f + 0.000020f * rand01(ss + 3u)) * st.shaft_scale * hs,
-                               mat, 4u, 4u, 1.0f, ao0, ao1, rand_signed(ss + 4u) * 0.07f);
+        const auto tone = eval_hannah_photoreal_ribbon_tone(lock_crest, depth_c, slot, ss, false);
+        emit_native_hair_curve(scalp_mesh, fsp, (0.000056f + 0.000024f * rand01(ss + 3u)) * st.shaft_scale * hs,
+                               mat, 4u, 4u, 1.0f, tone.ao_root, tone.ao_tip, tone.jitter);
       }
       ++st.res.scalp_strands;
     }
   }
 }
 
-/// Young-Hannah volumetric canopy self-shadowing pass (Round-5 Scandinavian Honey-Ash Blonde sweet spot):
-///   - Preserves matte-black hair elastic (`ao < 0.14f`) verbatim.
-///   - Balances scalp/root AO into `0.45..0.64` (authentic medium honey-ash blonde roots, right between Round 3
-///     espresso and Round 4 bleached platinum) with warm golden-blonde outer streaks up to `0.78..0.84`.
-///   - Keeps occipital nape softly lit (`-7%`) with balanced free-tail depth (`0.44..0.84`).
+/// Young-Hannah photorealistic volumetric canopy self-shadowing pass (delegates to `hannah_hair_photoreal.h`).
 inline void apply_hannah_canopy_self_shadowing(const HairBuildState& st,
                                                ProceduralBoneMesh& scalp_mesh) {
-  constexpr int kCPhi = HeadSurfaceCollider::kPhi;
-  constexpr int kCTh = HeadSurfaceCollider::kTheta;
-  std::array<float, kCPhi * kCTh> r_canopy{};
-  r_canopy.fill(0.0f);
-  const float hs = st.h_scale;
-  const size_t snv = scalp_mesh.positions.size() / 3u;
-  for (size_t i = 0u; i < snv; ++i) {
-    const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
-    const V3 d = p - st.collider.center;
-    const float r = len3(d);
-    if (r < 1e-4f) continue;
-    const float ph = std::atan2(d.x, d.z);
-    const float th = std::acos(clampf(d.y / r, -1.0f, 1.0f));
-    const int ip = std::clamp(static_cast<int>((ph + kPi) / (2.0f * kPi) * static_cast<float>(kCPhi)), 0, kCPhi - 1);
-    const int it = std::clamp(static_cast<int>(th / kPi * static_cast<float>(kCTh)), 0, kCTh - 1);
-    float& cell = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
-    if (r > cell) cell = r;
-  }
-  for (int spass = 0; spass < 2; ++spass) {
-    auto sm = r_canopy;
-    for (int it = 0; it < kCTh; ++it) {
-      for (int ip = 0; ip < kCPhi; ++ip) {
-        const float c0 = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
-        if (c0 <= 1e-5f) continue;
-        float acc = c0 * 2.0f, w = 2.0f;
-        const float cl = r_canopy[static_cast<size_t>(it * kCPhi + ((ip + kCPhi - 1) % kCPhi))];
-        const float cr = r_canopy[static_cast<size_t>(it * kCPhi + ((ip + 1) % kCPhi))];
-        if (cl > 1e-5f) { acc += cl; w += 1.0f; }
-        if (cr > 1e-5f) { acc += cr; w += 1.0f; }
-        if (it > 0 && r_canopy[static_cast<size_t>((it - 1) * kCPhi + ip)] > 1e-5f) {
-          acc += r_canopy[static_cast<size_t>((it - 1) * kCPhi + ip)]; w += 1.0f;
-        }
-        if (it + 1 < kCTh && r_canopy[static_cast<size_t>((it + 1) * kCPhi + ip)] > 1e-5f) {
-          acc += r_canopy[static_cast<size_t>((it + 1) * kCPhi + ip)]; w += 1.0f;
-        }
-        sm[static_cast<size_t>(it * kCPhi + ip)] = acc / w;
-      }
-    }
-    r_canopy = sm;
-  }
-  auto sample_canopy = [&](float ph, float th) noexcept -> float {
-    const float fp = ((ph + kPi) / (2.0f * kPi)) * static_cast<float>(kCPhi) - 0.5f;
-    const float ft = (th / kPi) * static_cast<float>(kCTh) - 0.5f;
-    const int ip0 = ((static_cast<int>(std::floor(fp)) % kCPhi) + kCPhi) % kCPhi;
-    const int ip1 = (ip0 + 1) % kCPhi;
-    const int it0 = std::clamp(static_cast<int>(std::floor(ft)), 0, kCTh - 1);
-    const int it1 = std::min(kCTh - 1, it0 + 1);
-    const float tx = fp - std::floor(fp);
-    const float ty = clamp01(ft - static_cast<float>(it0));
-    const float c00 = r_canopy[static_cast<size_t>(it0 * kCPhi + ip0)];
-    const float c10 = r_canopy[static_cast<size_t>(it0 * kCPhi + ip1)];
-    const float c01 = r_canopy[static_cast<size_t>(it1 * kCPhi + ip0)];
-    const float c11 = r_canopy[static_cast<size_t>(it1 * kCPhi + ip1)];
-    return (c00 * (1.0f - tx) + c10 * tx) * (1.0f - ty) + (c01 * (1.0f - tx) + c11 * tx) * ty;
-  };
-  const uint8_t kPigmentStrand = static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-  const uint8_t kGrayStrand = static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
-  auto shade_ao = [&](const V3& p, float ao_in, bool is_curve, uint8_t mat_id) noexcept -> float {
-    // Preserve matte-black hair elastic (`ao = 0.08f` lash band) strictly untouched!
-    if (ao_in < 0.14f) return ao_in;
-    const bool is_pig = (mat_id == kPigmentStrand);
-    const float ao_min = is_pig ? 0.515f : 0.48f;
-    const V3 d = p - st.collider.center;
-    const float r = len3(d);
-    if (r < 1e-4f) return clampf(ao_in, ao_min, 0.775f);
-    const V3 dir = d * (1.0f / r);
-    const float r_out = sample_canopy(std::atan2(dir.x, dir.z), std::acos(clampf(dir.y, -1.0f, 1.0f)));
-    const float h_skull = std::max(0.0f, r - st.collider.query_radius(dir));
-    const float free_tail = smoothstep01(0.028f * hs, 0.062f * hs, h_skull);
-    const float depth_in = std::max(0.0f, r_out - r) * (1.0f - 0.94f * free_tail);
-    const float canopy_vis = std::exp(-depth_in / std::max(0.004f, 0.0115f * hs));
-    if (is_pig) {
-      // Unified Northern-German medium honey-ash blonde: soft ash-blonde roots (`0.52..0.64`,
-      // zero dark espresso buzz-cut rim!) harmonizing smoothly with warm honey-ash crown &
-      // ponytail ribbons (`0.60..0.77`, strictly <= 0.775 to prevent chalky-white TT blowout!).
-      const float root_elev = smoothstep01(0.0004f * hs, 0.0042f * hs, h_skull);
-      const float skull_vis = (is_curve ? 0.92f : 0.89f) + (is_curve ? 0.08f : 0.11f) * root_elev;
-      const float nape_vis = 1.0f - 0.030f * (1.0f - free_tail) * smoothstep01(0.10f, -0.58f, dir.y);
-      const float can_mix = 0.80f + 0.20f * canopy_vis;
-      const float front_soft = 0.052f * smoothstep01(0.26f, 0.62f, dir.z) * (1.0f - free_tail) *
-                               (1.0f - 0.50f * root_elev);
-      const float sun_crown = 0.058f * canopy_vis * (0.50f + 0.50f * root_elev) *
-                              smoothstep01(-0.12f, 0.70f, dir.y) * (1.0f - free_tail);
-      const float scalp_ao = ao_in * can_mix * skull_vis * nape_vis + sun_crown + front_soft;
-      const float tail_ao = ao_in * (0.87f + 0.08f * canopy_vis);
-      const float ao_out = scalp_ao * (1.0f - free_tail) + tail_ao * free_tail;
-      const float ao_lo = ao_min * (1.0f - free_tail) + 0.505f * free_tail;
-      const float ao_hi = 0.775f;
-      return clampf(ao_out, ao_lo, ao_hi);
-    }
-    const float skull_vis = (is_curve ? 0.82f : 0.78f) +
-                            (is_curve ? 0.18f : 0.22f) * smoothstep01(0.0004f * hs, 0.0055f * hs, h_skull);
-    const float nape_vis = 1.0f - 0.08f * (1.0f - free_tail) * smoothstep01(0.15f, -0.58f, dir.y);
-    return clampf(ao_in * (0.66f + 0.34f * canopy_vis) * skull_vis * nape_vis, ao_min, 0.94f);
-  };
-  for (size_t i = 0u; i < snv && i < scalp_mesh.vertex_ao.size(); ++i) {
-    const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
-    const uint8_t vmat = (i < scalp_mesh.vertex_material.size()) ? scalp_mesh.vertex_material[i] : kPigmentStrand;
-    if (vmat != kPigmentStrand && vmat != kGrayStrand) continue;
-    const float ao_old = static_cast<float>(scalp_mesh.vertex_ao[i]) / 255.0f;
-    if (ao_old < 0.14f) continue;
-    const float ao_new = shade_ao(p, ao_old, false, vmat);
-    scalp_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new * 255.0f), 128L, 198L));
-  }
-  for (auto& seg : scalp_mesh.hair_curves) {
-    if (seg.mat_id == kPigmentStrand || seg.mat_id == kGrayStrand) {
-      seg.ao0 = shade_ao({seg.p0[0], seg.p0[1], seg.p0[2]}, seg.ao0, true, seg.mat_id);
-      seg.ao1 = shade_ao({seg.p1[0], seg.p1[1], seg.p1[2]}, seg.ao1, true, seg.mat_id);
-    }
-  }
+  apply_hannah_photoreal_canopy_ao(st, scalp_mesh);
 }
 
 }  // namespace bs::anatomy::hair_detail

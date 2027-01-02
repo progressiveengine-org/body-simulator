@@ -63,6 +63,36 @@ inline float smoothstep01(float e0, float e1, float x) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 
+inline float fclamp(float v, float lo, float hi) noexcept { return (v < lo) ? lo : ((v > hi) ? hi : v); }
+inline float fsmooth01(float t) noexcept { const float c = fclamp(t, 0.0f, 1.0f); return c * c * (3.0f - 2.0f * c); }
+
+// Branchless SSE2 range-reduced sin/cos (< 2e-5 error, zero libm calls, 1T == 8T bit-identical).
+inline void fast_sincos(float x, float& out_s, float& out_c) noexcept {
+  constexpr float kInvTwoPi = 0.15915494309189533577f;
+  const float z = (x + kPi) * kInvTwoPi;
+  const int32_t zi = static_cast<int32_t>(z);
+  const float fl = static_cast<float>(zi - ((z < static_cast<float>(zi)) ? 1 : 0));
+  float t = x - fl * kTwoPi, sign_c = 1.0f;
+  if (t > 0.5f * kPi) { t = kPi - t; sign_c = -1.0f; }
+  else if (t < -0.5f * kPi) { t = -kPi - t; sign_c = -1.0f; }
+  const float t2 = t * t;
+  out_s = t * (1.0f + t2 * (-0.166666567f + t2 * (0.008332161f - 0.000195153f * t2)));
+  out_c = sign_c * (1.0f + t2 * (-0.499999940f + t2 * (0.041663585f - 0.001385370f * t2)));
+}
+
+// Leaf-function L1-seeded Newton-Raphson vector length clamp (zero libm calls, 1T == 8T exact).
+inline void clamp_vec3_len_leaf(V3& v, float max_l, float max_l2) noexcept {
+  const float l2 = dot3(v, v);
+  if (l2 > max_l2) {
+    float r = std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z);
+    if (r > 1.0e-7f) {
+      r = 0.5f * (r + l2 / r); r = 0.5f * (r + l2 / r); r = 0.5f * (r + l2 / r);
+      const float s = max_l / r;
+      v.x *= s; v.y *= s; v.z *= s;
+    }
+  }
+}
+
 template <typename RangeFn>
 inline void dispatch_parallel_range(
     uint32_t thread_count, size_t begin, size_t end, RangeFn&& fn, size_t min_chunk = 512u) {
@@ -349,12 +379,27 @@ SkinFluidIndentationReport FluidSkinIndentationSolver::step(
         const float vol = sf->volume_m3[j];
         if (!(vol > 1.0e-12f)) continue;
         const uint32_t sp = (j < sf->species_id.size() && sf->species_id[j] != 0u) ? sf->species_id[j] : 1u;
-        const float m_j = clampf(fluid_solver->get_rheology(sp).rest_density_kg_m3, 500.0f, 2000.0f) * vol;
+        const auto& rheo = fluid_solver->get_rheology(sp);
+        const float m_j = clampf(rheo.rest_density_kg_m3, 500.0f, 2000.0f) * vol;
         const V3 nj = to_v3(n_rest_[j]);
         const float g_in = dot3(grav, neg3(nj));
         const float f_n = (g_in >= 0.0f) ? (m_j * g_in) : (m_j * std::max(g_in, -0.20f * g_mag));
+        // Couple sliding rivulet wall-shear / contact-line pinning impulse with exact 3rd-law balance.
+        V3 j_tan{};
+        if (j < sf->rivulet_velocity.size()) {
+          const V3 rv = to_v3(sf->rivulet_velocity[j]);
+          const V3 rv_t = rv - nj * dot3(rv, nj);
+          const float rspd = len3(rv_t);
+          if (rspd > 1.0e-4f) {
+            const float h_j = std::max(sf->thickness_m[j], 1.0e-5f);
+            const float f_shear = std::min(m_j * g_mag * 0.85f,
+                                           (rheo.viscosity_zero_pa_s * rspd / h_j) * area_m2_[j] +
+                                           rheo.surface_tension_n_m * std::sqrt(area_m2_[j]) * 0.12f);
+            j_tan = rv_t * ((f_shear * dt) / rspd);
+          }
+        }
         total_mass_kg += static_cast<double>(m_j); total_normal_f += static_cast<double>(std::max(0.0f, f_n));
-        const V3 j_ft = neg3(nj) * (f_n * dt);
+        const V3 j_ft = neg3(nj) * (f_n * dt) + j_tan;
         net_j_f_on_t = net_j_f_on_t + j_ft; net_j_t_on_f = net_j_t_on_f + neg3(j_ft);
         const V3 pj = to_v3(p_rest_[j]); const float wp = std::max(std::fabs(f_n), 1.0e-9f);
         cells.push_back({pack_grid_key(static_cast<int>(std::floor(pj.x * inv_cell)),
@@ -401,10 +446,21 @@ SkinFluidIndentationReport FluidSkinIndentationSolver::step(
       if (h_n < -r_p * 2.5f || h_n > h_env || d_lat > h_env * 2.2f) continue;
       const float w_prox = (h_n <= r_p * 1.1f) ? 1.0f : smoothstep01(h_env, r_p * 1.1f, h_n);
       if (w_prox <= 1.0e-4f) continue;
-      const float v_in = std::max(0.0f, dot3(to_v3(p.velocity) - neg3(nv_dir) * v_live_[vi], neg3(nv_dir)));
+      const V3 v_rel = to_v3(p.velocity) - neg3(nv_dir) * v_live_[vi];
+      const float v_in = std::max(0.0f, dot3(v_rel, neg3(nv_dir)));
       const float f_w = m_p * std::max(0.0f, dot3(grav, neg3(nv_dir))) * w_prox;
       const float j_imp = (1.0f + e_restit) * m_p * v_in * w_prox;
-      const V3 j_ft = neg3(nv_dir) * (f_w * dt + j_imp), j_tf = neg3(j_ft);
+      // Contact-line pinning & oblique sliding traction (exact 3D Newton's 3rd-law impulse).
+      V3 j_tan{};
+      const V3 v_t = v_rel - nv_dir * dot3(v_rel, nv_dir);
+      const float vt_mag = len3(v_t);
+      if (vt_mag > 1.0e-4f) {
+        const float gamma_s = (fluid_solver != nullptr) ? fluid_solver->get_rheology(p.species_id).surface_tension_n_m : 0.064f;
+        const float f_pin = gamma_s * kPi * r_p * 0.35f;
+        const float jt_mag = std::min(m_p * vt_mag * 0.45f, (f_pin * dt + 0.18f * (f_w * dt + j_imp))) * w_prox;
+        j_tan = v_t * (jt_mag / vt_mag);
+      }
+      const V3 j_ft = neg3(nv_dir) * (f_w * dt + j_imp) + j_tan, j_tf = neg3(j_ft);
       net_j_f_on_t = net_j_f_on_t + j_ft; net_j_t_on_f = net_j_t_on_f + j_tf;
       total_mass_kg += static_cast<double>(m_p * w_prox); total_normal_f += static_cast<double>(f_w + j_imp / dt);
       const V3 dv = j_tf * (1.0f / std::max(m_p, 1.0e-12f));
@@ -569,11 +625,11 @@ namespace {
 
 inline void build_fallback_near_jet(
     const V3& meatus_pos, const V3& meatus_dir, float v_jet, float d_jet, std::vector<UrinaryJetNode>& out) {
-  out.clear(); out.reserve(4u);
+  out.clear(); out.reserve(3u);
   const V3 dir = safe_norm3(meatus_dir, {0.0f, -0.94f, 0.34f});
   const float r0 = 0.5f * std::max(0.002f, d_jet);
-  for (int k = 0; k < 4; ++k) {
-    const float s = 0.025f * static_cast<float>(k), tf = s / std::max(v_jet, 0.25f);
+  for (int k = 0; k < 3; ++k) {
+    const float s = 0.032f * static_cast<float>(k), tf = s / std::max(v_jet, 0.25f);
     UrinaryJetNode nd{};
     const V3 p = meatus_pos + dir * s + V3{0.0f, -4.905f * tf * tf, 0.0f};
     const V3 v = dir * v_jet + V3{0.0f, -9.81f * tf, 0.0f};
@@ -583,27 +639,26 @@ inline void build_fallback_near_jet(
   }
 }
 
-struct JetSegPrecomp { V3 a{}, ab{}, t{}; float inv_ab2 = 0.0f, s0 = 0.0f, ds = 0.0f, r0 = 0.002f, dr = 0.0f; };
+struct JetSegPrecomp { V3 a{}, ab{}, t{}; float inv_ab2 = 0.0f, s0 = 0.0f, ds = 0.0f; };
 
 inline void closest_point_on_jet_precomp(
-    const V3& query, const V3& p0, const V3& t0, float r0,
+    const V3& query, const V3& p0, const V3& t0,
     const JetSegPrecomp* segs, size_t n_segs,
-    V3& out_q, V3& out_t, float& out_s, float& out_r_jet, float& out_d2) noexcept {
+    V3& out_t, float& out_s, float& out_d2) noexcept {
   float best_d2 = std::numeric_limits<float>::max();
-  out_q = p0; out_t = t0; out_s = 0.0f; out_r_jet = r0;
-  const float s_up = dot3(query - p0, t0);
+  out_t = t0; out_s = 0.0f;
+  const V3 qp0 = query - p0;
+  const float s_up = dot3(qp0, t0);
   if (s_up < 0.0f && s_up > -0.016f) {
-    const V3 q0 = p0 + t0 * s_up; const float d2 = len2_3(query - q0);
-    if (d2 < best_d2) { best_d2 = d2; out_q = q0; out_s = s_up; }
+    const float d2 = len2_3(qp0 - t0 * s_up);
+    if (d2 < best_d2) { best_d2 = d2; out_s = s_up; }
   }
   for (size_t k = 0u; k < n_segs; ++k) {
     const JetSegPrecomp& sg = segs[k];
-    const float u = clamp01(dot3(query - sg.a, sg.ab) * sg.inv_ab2);
-    const V3 q = sg.a + sg.ab * u;
-    const float d2 = len2_3(query - q);
-    if (d2 < best_d2) {
-      best_d2 = d2; out_q = q; out_t = sg.t; out_s = sg.s0 + u * sg.ds; out_r_jet = sg.r0 + u * sg.dr;
-    }
+    const V3 qa = query - sg.a;
+    const float u = fclamp(dot3(qa, sg.ab) * sg.inv_ab2, 0.0f, 1.0f);
+    const float d2 = len2_3(qa - sg.ab * u);
+    if (d2 < best_d2) { best_d2 = d2; out_t = sg.t; out_s = sg.s0 + u * sg.ds; }
   }
   out_d2 = best_d2;
 }
@@ -644,7 +699,7 @@ bool UrinaryPerinealFsiCoupler::build_topology_and_cache(
   ref_introitus_m_ = has_landmarks ? introitus_ref : to_a3(m_ctr + V3{0.0f, 0.0f, -0.010f});
 
   const V3 mid_o = to_v3(midline_origin_m_), m_ref = to_v3(ref_meatus_m_);
-  const float intro_y = ref_introitus_m_[1];
+  const float intro_y = ref_introitus_m_[1], half_clr = 0.5f * clampf(cfg_.bilateral_clearance_m, 0.0002f, 0.003f);
   float minora_lat_max = 0.008f;
   for (size_t i = 0u; i < nv_; ++i) {
     if (subregions_[i] == FsiSubRegion::LabiaMinoraL || subregions_[i] == FsiSubRegion::LabiaMinoraR) {
@@ -652,89 +707,100 @@ bool UrinaryPerinealFsiCoupler::build_topology_and_cache(
     }
   }
   const float y_span = std::max(0.008f, minora_y_max - minora_y_min);
-  fold_mobility_.assign(nv_, 0.0f);
+  std::vector<float> full_mob(nv_, 0.0f);
   active_verts_.clear();
   for (size_t i = 0u; i < nv_; ++i) {
     const V3 p = to_v3(p_rest_[i]);
     const float lx = std::fabs(dot3(p - mid_o, left_ax));
+    float mob = 0.0f, r_act = 0.019f;
     switch (subregions_[i]) {
       case FsiSubRegion::Pinned:
-      case FsiSubRegion::Mons: fold_mobility_[i] = 0.0f; break;
+      case FsiSubRegion::Mons: mob = 0.0f; break;
       case FsiSubRegion::LabiaMinoraL:
       case FsiSubRegion::LabiaMinoraR: {
         const float free_y = clamp01((minora_y_max - p.y) / y_span);
-        fold_mobility_[i] = clampf((0.45f + 0.55f * free_y) * (1.0f - 0.35f * clamp01(lx / std::max(minora_lat_max, 0.006f))), 0.20f, 1.0f);
+        mob = clampf((0.45f + 0.55f * free_y) * (1.0f - 0.35f * clamp01(lx / std::max(minora_lat_max, 0.006f))), 0.20f, 1.0f);
+        r_act = 0.020f;
         break;
       }
       case FsiSubRegion::VestibuleIntroitus:
-        // External urinary jet acts on vestibule and superficial introital lip, not deep recessed vault.
-        fold_mobility_[i] = (has_landmarks && p.y > intro_y + 0.010f) ? 0.0f : 0.80f;
-        break;
-      case FsiSubRegion::FourchettePerineal: fold_mobility_[i] = 0.68f; break;
-      case FsiSubRegion::ClitoralFrenulumHood: fold_mobility_[i] = 0.72f; break;
-      case FsiSubRegion::ClitoralGlans: fold_mobility_[i] = 0.35f; break;
+        mob = (has_landmarks && p.y > intro_y + 0.009f) ? 0.0f : 0.80f; r_act = 0.019f; break;
+      case FsiSubRegion::FourchettePerineal: mob = 0.68f; r_act = 0.019f; break;
+      case FsiSubRegion::ClitoralFrenulumHood: mob = 0.72f; r_act = 0.0185f; break;
+      case FsiSubRegion::ClitoralGlans: mob = 0.35f; r_act = 0.014f; break;
       case FsiSubRegion::LabiaMajoraL:
       case FsiSubRegion::LabiaMajoraR:
-        fold_mobility_[i] = (n_rest_[i][1] > 0.50f) ? 0.0f
-                                                    : (0.15f + 0.38f * (1.0f - clamp01((lx - 0.012f) / 0.025f)));
-        break;
+        mob = (n_rest_[i][1] > 0.50f) ? 0.0f : (0.15f + 0.38f * (1.0f - clamp01((lx - 0.012f) / 0.025f)));
+        r_act = 0.015f; break;
     }
-    const float r_act = (subregions_[i] == FsiSubRegion::LabiaMajoraL ||
-                         subregions_[i] == FsiSubRegion::LabiaMajoraR ||
-                         subregions_[i] == FsiSubRegion::ClitoralGlans)
-                            ? 0.028f
-                            : 0.038f;
-    if (fold_mobility_[i] > 1.0e-4f && p.y <= m_ref.y + 0.022f && len2_3(p - m_ref) <= r_act * r_act) {
+    full_mob[i] = mob;
+    if (mob > 1.0e-4f && p.y <= m_ref.y + 0.012f && len2_3(p - m_ref) <= r_act * r_act) {
       active_verts_.push_back(static_cast<uint32_t>(i));
     }
   }
 
-  // Cache sorted unique triangles & incident vertices for fast deterministic active-zone normal updates.
-  std::vector<uint8_t> tri_mark(nt_, 0u), vtx_mark(nv_, 0u);
-  active_tris_.clear(); active_normal_verts_.clear();
-  for (uint32_t vi : active_verts_) {
-    for (uint32_t k = v2tri_offsets_[vi]; k < v2tri_offsets_[vi + 1u]; ++k) {
-      const uint32_t t = v2tri_list_[k];
-      if (!tri_mark[t]) {
-        tri_mark[t] = 1u; active_tris_.push_back(t);
-        for (int c = 0; c < 3; ++c) {
-          const uint32_t u = indices_[t * 3u + static_cast<size_t>(c)];
-          if (u < nv_) vtx_mark[u] = 1u;
-        }
-      }
-    }
-  }
-  std::sort(active_tris_.begin(), active_tris_.end());
-  for (size_t i = 0u; i < nv_; ++i) if (vtx_mark[i]) active_normal_verts_.push_back(static_cast<uint32_t>(i));
-
+  // Pack active-vertex attributes contiguously (0..na-1) + precomputed unit parting direction & clearance side.
+  const size_t na = active_verts_.size();
+  std::vector<float> act_area(na), act_mob(na);
+  std::vector<FsiSubRegion> act_sub(na);
+  disp_tmp_.resize(na); adj_offsets_.assign(na, 0u);
   corridor_l_verts_.clear(); corridor_r_verts_.clear();
   double l_sum = 0.0, r_sum = 0.0;
-  for (uint32_t vi : active_verts_) {
-    const auto r = subregions_[vi];
-    if ((r != FsiSubRegion::LabiaMinoraL && r != FsiSubRegion::LabiaMinoraR) || fold_mobility_[vi] < 0.52f) continue;
-    const V3 p = to_v3(p_rest_[vi]);
-    if (len2_3(p - m_ref) > 0.028f * 0.028f) continue;
-    const float lx = dot3(p - mid_o, left_ax);
-    if (r == FsiSubRegion::LabiaMinoraL && lx > 0.0005f) { l_sum += static_cast<double>(lx); corridor_l_verts_.push_back(vi); }
-    if (r == FsiSubRegion::LabiaMinoraR && lx < -0.0005f) { r_sum += static_cast<double>(lx); corridor_r_verts_.push_back(vi); }
+  for (size_t idx = 0u; idx < na; ++idx) {
+    const uint32_t vi = active_verts_[idx];
+    const auto sr = subregions_[vi];
+    act_area[idx] = area_m2_[vi]; act_mob[idx] = full_mob[vi]; act_sub[idx] = sr;
+    const V3 p = to_v3(p_rest_[vi]), n0 = to_v3(n_rest_[vi]);
+    const float lx_r = dot3(p - mid_o, left_ax);
+    if (sr == FsiSubRegion::LabiaMinoraL || sr == FsiSubRegion::LabiaMajoraL) {
+      disp_tmp_[idx] = to_a3(left_ax);
+      if (lx_r > half_clr) adj_offsets_[idx] = 1u;
+    } else if (sr == FsiSubRegion::LabiaMinoraR || sr == FsiSubRegion::LabiaMajoraR) {
+      disp_tmp_[idx] = to_a3(neg3(left_ax));
+      if (lx_r < -half_clr) adj_offsets_[idx] = 2u;
+    } else {
+      V3 rv = p - m_ref; rv.y = 0.0f;
+      const V3 rv_u = (len2_3(rv) > 1.0e-10f) ? safe_norm3(rv, n0) : safe_norm3(p - m_ref, n0);
+      disp_tmp_[idx] = to_a3(safe_norm3(rv_u * 0.65f + neg3(n0) * 0.35f, n0));
+    }
+    if ((sr == FsiSubRegion::LabiaMinoraL || sr == FsiSubRegion::LabiaMinoraR) && act_mob[idx] >= 0.52f) {
+      if (sr == FsiSubRegion::LabiaMinoraL && lx_r > 0.0005f) { l_sum += static_cast<double>(lx_r); corridor_l_verts_.push_back(static_cast<uint32_t>(idx)); }
+      if (sr == FsiSubRegion::LabiaMinoraR && lx_r < -0.0005f) { r_sum += static_cast<double>(lx_r); corridor_r_verts_.push_back(static_cast<uint32_t>(idx)); }
+    }
   }
+  area_m2_ = std::move(act_area); fold_mobility_ = std::move(act_mob); subregions_ = std::move(act_sub);
   rest_aperture_m_ = (!corridor_l_verts_.empty() && !corridor_r_verts_.empty())
                          ? clampf(static_cast<float>(l_sum / static_cast<double>(corridor_l_verts_.size()) -
                                                      r_sum / static_cast<double>(corridor_r_verts_.size())),
                                   0.0015f, 0.045f)
                          : 0.0070f;
 
-  disp_live_.assign(nv_, {0.0f, 0.0f, 0.0f}); disp_mean_.assign(nv_, {0.0f, 0.0f, 0.0f});
-  vel_live_.assign(nv_, {0.0f, 0.0f, 0.0f}); disp_tmp_.assign(nv_, {0.0f, 0.0f, 0.0f});
-  peak_shear_scratch_.assign(nv_, 0.0f); peak_force_scratch_.assign(nv_, 0.0f);
+  // Cache sorted unique active triangles + sequential triangle triples in `adj_neighbors_`.
+  std::vector<uint8_t> tri_mark(nt_, 0u);
+  active_tris_.clear();
+  for (uint32_t vi : active_verts_) {
+    for (uint32_t k = v2tri_offsets_[vi]; k < v2tri_offsets_[vi + 1u]; ++k) {
+      const uint32_t t = v2tri_list_[k];
+      if (!tri_mark[t]) { tri_mark[t] = 1u; active_tris_.push_back(t); }
+    }
+  }
+  std::sort(active_tris_.begin(), active_tris_.end());
+  adj_neighbors_.resize(active_tris_.size() * 3u);
+  for (size_t k = 0u; k < active_tris_.size(); ++k) {
+    const uint32_t t = active_tris_[k];
+    adj_neighbors_[k * 3u] = indices_[t * 3u]; adj_neighbors_[k * 3u + 1u] = indices_[t * 3u + 1u]; adj_neighbors_[k * 3u + 2u] = indices_[t * 3u + 2u];
+  }
+  active_normal_verts_ = active_verts_;
+
+  disp_live_.assign(na, {0.0f, 0.0f, 0.0f}); disp_mean_.assign(na, {0.0f, 0.0f, 0.0f});
+  vel_live_.assign(na, {0.0f, 0.0f, 0.0f});
+  peak_shear_scratch_.assign(na, 0.0f); peak_force_scratch_.assign(na, 0.0f);
   moved_flag_.assign(nv_, 0u);
   tri_normals_scratch_.assign(nt_, {0.0f, 0.0f, 0.0f});
-  // Pre-seed rest triangle normals so non-active border triangles remain exact during active-zone updates.
   for (size_t t = 0u; t < nt_; ++t) {
     const uint32_t a = indices_[t * 3u], b = indices_[t * 3u + 1u], c = indices_[t * 3u + 2u];
     if (a < nv_ && b < nv_ && c < nv_) {
-      tri_normals_scratch_[t] = to_a3(cross3(to_v3(p_rest_[b]) - to_v3(p_rest_[a]),
-                                             to_v3(p_rest_[c]) - to_v3(p_rest_[a])));
+      tri_normals_scratch_[t] = to_a3(cross3(to_v3(p_rest_[b]) - to_v3(p_rest_[a]), to_v3(p_rest_[c]) - to_v3(p_rest_[a])));
     }
   }
   sim_time_s_ = 0.0; initialized_ = true; return true;
@@ -747,15 +813,16 @@ bool UrinaryPerinealFsiCoupler::initialize(
   if (nv < 3u || xpbd_regions.size() != nv) return false;
   std::vector<FsiSubRegion> subs(nv, FsiSubRegion::VestibuleIntroitus);
   for (size_t i = 0u; i < nv; ++i) {
-    switch (static_cast<PerinealTissueRegion>(xpbd_regions[i])) {
-      case PerinealTissueRegion::PubicFasciaAnchor: subs[i] = FsiSubRegion::Pinned; break;
-      case PerinealTissueRegion::MonsPubisAdipose: subs[i] = FsiSubRegion::Mons; break;
-      case PerinealTissueRegion::LabiaMajoraL: subs[i] = FsiSubRegion::LabiaMajoraL; break;
-      case PerinealTissueRegion::LabiaMajoraR: subs[i] = FsiSubRegion::LabiaMajoraR; break;
-      case PerinealTissueRegion::LabiaMinoraL: subs[i] = FsiSubRegion::LabiaMinoraL; break;
-      case PerinealTissueRegion::LabiaMinoraR: subs[i] = FsiSubRegion::LabiaMinoraR; break;
-      case PerinealTissueRegion::ClitoralHood: subs[i] = FsiSubRegion::ClitoralFrenulumHood; break;
-      case PerinealTissueRegion::ClitoralGlans: subs[i] = FsiSubRegion::ClitoralGlans; break;
+    using PR = PerinealTissueRegion;
+    switch (static_cast<PR>(xpbd_regions[i])) {
+      case PR::PubicFasciaAnchor: subs[i] = FsiSubRegion::Pinned; break;
+      case PR::MonsPubisAdipose: subs[i] = FsiSubRegion::Mons; break;
+      case PR::LabiaMajoraL: subs[i] = FsiSubRegion::LabiaMajoraL; break;
+      case PR::LabiaMajoraR: subs[i] = FsiSubRegion::LabiaMajoraR; break;
+      case PR::LabiaMinoraL: subs[i] = FsiSubRegion::LabiaMinoraL; break;
+      case PR::LabiaMinoraR: subs[i] = FsiSubRegion::LabiaMinoraR; break;
+      case PR::ClitoralHood: subs[i] = FsiSubRegion::ClitoralFrenulumHood; break;
+      case PR::ClitoralGlans: subs[i] = FsiSubRegion::ClitoralGlans; break;
       default: subs[i] = FsiSubRegion::VestibuleIntroitus; break;
     }
   }
@@ -776,29 +843,23 @@ bool UrinaryPerinealFsiCoupler::initialize_from_perineal_anatomy(
       case SR::LabiaMajoraR: subs[i] = FsiSubRegion::LabiaMajoraR; break;
       case SR::LabiaMinoraL: subs[i] = FsiSubRegion::LabiaMinoraL; break;
       case SR::LabiaMinoraR: subs[i] = FsiSubRegion::LabiaMinoraR; break;
-      case SR::ClitoralHood:
-      case SR::ClitoralFrenulum: subs[i] = FsiSubRegion::ClitoralFrenulumHood; break;
+      case SR::ClitoralHood: case SR::ClitoralFrenulum: subs[i] = FsiSubRegion::ClitoralFrenulumHood; break;
       case SR::ClitoralGlans: subs[i] = FsiSubRegion::ClitoralGlans; break;
-      case SR::Vestibule:
-      case SR::UrethralMeatus:
-      case SR::VaginalIntroitus: subs[i] = FsiSubRegion::VestibuleIntroitus; break;
-      case SR::Fourchette:
-      case SR::PerinealBody: subs[i] = FsiSubRegion::FourchettePerineal; break;
+      case SR::Vestibule: case SR::UrethralMeatus: case SR::VaginalIntroitus: subs[i] = FsiSubRegion::VestibuleIntroitus; break;
+      case SR::Fourchette: case SR::PerinealBody: subs[i] = FsiSubRegion::FourchettePerineal; break;
       default: subs[i] = FsiSubRegion::Pinned; break;
     }
   }
-  return build_topology_and_cache(
-      anatomy.mesh, subs, cfg, anatomy.landmarks.valid,
-      anatomy.landmarks.skene_urethral_pos, anatomy.landmarks.introitus_emitter_pos);
+  return build_topology_and_cache(anatomy.mesh, subs, cfg, anatomy.landmarks.valid,
+                                  anatomy.landmarks.skene_urethral_pos, anatomy.landmarks.introitus_emitter_pos);
 }
 
 void UrinaryPerinealFsiCoupler::reset(bs::anatomy::ProceduralBoneMesh& perineal_mesh) {
   if (!initialized_) return;
   sim_time_s_ = 0.0; p_base_ = p_rest_;
-  std::fill(disp_live_.begin(), disp_live_.end(), std::array<float, 3>{0.0f, 0.0f, 0.0f});
-  std::fill(disp_mean_.begin(), disp_mean_.end(), std::array<float, 3>{0.0f, 0.0f, 0.0f});
-  std::fill(vel_live_.begin(), vel_live_.end(), std::array<float, 3>{0.0f, 0.0f, 0.0f});
-  std::fill(moved_flag_.begin(), moved_flag_.end(), 0u);
+  const std::array<float, 3> z3{0.0f, 0.0f, 0.0f};
+  std::fill(disp_live_.begin(), disp_live_.end(), z3); std::fill(disp_mean_.begin(), disp_mean_.end(), z3);
+  std::fill(vel_live_.begin(), vel_live_.end(), z3); std::fill(moved_flag_.begin(), moved_flag_.end(), 0u);
   restore_mesh_from_rest(perineal_mesh, p_rest_, n_rest_);
 }
 
@@ -817,8 +878,7 @@ UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step(
   }
   UrinaryPerinealFsiReport rep = step_with_jet_state(
       perineal_mesh, urinary_engine.state(), urinary_engine.jet_nodes(),
-      urinary_engine.config().meatus_position_m, urinary_engine.config().meatus_direction,
-      dt_s, xpbd_solver, xpbd_params);
+      urinary_engine.config().meatus_position_m, urinary_engine.config().meatus_direction, dt_s, xpbd_solver, xpbd_params);
   if (rep.executed && cfg_.enable_two_way_jet_feedback) {
     if (rep.flow_rate_ml_s > 0.10f && rep.feedback.active) {
       urinary_engine.set_meatus_pose(urinary_engine.config().meatus_position_m, rep.feedback.deflected_jet_direction);
@@ -835,33 +895,23 @@ UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step(
 }
 
 UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(
-    bs::anatomy::ProceduralBoneMesh& perineal_mesh,
-    const UrodynamicStepState& jet_state,
-    const std::vector<UrinaryJetNode>& jet_nodes,
-    const std::array<float, 3>& meatus_pos_m,
-    const std::array<float, 3>& meatus_dir,
-    float dt_s,
-    PerinealSoftTissueXpbdSolver* xpbd_solver,
-    const PerinealPhysicsParams* xpbd_params) {
+    bs::anatomy::ProceduralBoneMesh& perineal_mesh, const UrodynamicStepState& jet_state,
+    const std::vector<UrinaryJetNode>& jet_nodes, const std::array<float, 3>& meatus_pos_m,
+    const std::array<float, 3>& meatus_dir, float dt_s,
+    PerinealSoftTissueXpbdSolver* xpbd_solver, const PerinealPhysicsParams* xpbd_params) {
   const auto t0 = std::chrono::steady_clock::now();
   UrinaryPerinealFsiReport rep{}; rep.edition_enabled = true;
   if (!initialized_ || perineal_mesh.positions.size() != nv_ * 3u) return rep;
-
   const float dt = clampf(dt_s, 1.0e-4f, 0.050f);
   sim_time_s_ += static_cast<double>(dt);
   const bool ran_xpbd = (xpbd_solver != nullptr && xpbd_solver->is_initialized() && xpbd_solver->vertex_count() == nv_);
   if (ran_xpbd) {
     for (size_t i = 0u; i < nv_; ++i) {
-      perineal_mesh.positions[i * 3u] = p_base_[i][0];
-      perineal_mesh.positions[i * 3u + 1u] = p_base_[i][1];
-      perineal_mesh.positions[i * 3u + 2u] = p_base_[i][2];
+      perineal_mesh.positions[i * 3u] = p_base_[i][0]; perineal_mesh.positions[i * 3u + 1u] = p_base_[i][1]; perineal_mesh.positions[i * 3u + 2u] = p_base_[i][2];
     }
     PerinealPhysicsParams xp = (xpbd_params != nullptr) ? *xpbd_params : PerinealPhysicsParams{};
-    xp.recompute_normals = false;
-    (void)xpbd_solver->step(perineal_mesh, xp, {}, dt);
-    for (size_t i = 0u; i < nv_; ++i) {
-      p_base_[i] = {perineal_mesh.positions[i * 3u], perineal_mesh.positions[i * 3u + 1u], perineal_mesh.positions[i * 3u + 2u]};
-    }
+    xp.recompute_normals = false; (void)xpbd_solver->step(perineal_mesh, xp, {}, dt);
+    for (size_t i = 0u; i < nv_; ++i) p_base_[i] = {perineal_mesh.positions[i * 3u], perineal_mesh.positions[i * 3u + 1u], perineal_mesh.positions[i * 3u + 2u]};
   }
 
   const float q_ml_s = std::max(0.0f, jet_state.flow_rate_ml_s), v_jet = std::max(0.0f, jet_state.exit_speed_m_s);
@@ -872,12 +922,17 @@ UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(
   const float we = std::max(0.0f, jet_state.weber_number);
   const bool flow_active = (q_ml_s > 0.05f && v_jet > 0.05f);
   const float q_dyn_pa = flow_active ? (0.5f * rho * v_jet * v_jet) : 0.0f;
+  // Direct mass-flow momentum flux F_mom = rho * Q * v_jet distributed over labial grazing footprint.
+  const float f_mom_n = flow_active ? (rho * (q_ml_s * 1.0e-6f) * v_jet) : 0.0f;
+  const float p_mom_pa = flow_active ? (f_mom_n / std::max(kPi * d_jet * 0.022f, 1.0e-4f)) : 0.0f;
+  const float p_eff_pa = q_dyn_pa + 0.35f * p_mom_pa;
   const float cf_lam = 16.0f / std::max(re, 12.0f), cf_turb = 0.079f * std::pow(std::max(re, 1800.0f), -0.25f);
   const float c_f = (re < 1800.0f) ? cf_lam : (cf_lam + (cf_turb - cf_lam) * smoothstep01(1800.0f, 3200.0f, re));
   const float tau_w_pa = flow_active ? (c_f * q_dyn_pa) : 0.0f;
   const float coanda_we = flow_active ? std::max(clamp01(jet_state.coanda_cling_fraction_01), smoothstep01(140.0f, 18.0f, we)) : 0.0f;
   const float coanda_suction_pa = flow_active ? (0.28f * clampf(cfg_.coanda_suction_scale, 0.0f, 2.0f) * coanda_we * q_dyn_pa) : 0.0f;
-  const float f_dom_hz = flow_active ? clampf(0.22f * v_jet / 0.016f, 12.0f, 38.0f) : 0.0f;
+  // Strouhal-scaled high-frequency labial micro-flutter locked in physiological [15..35] Hz band.
+  const float f_dom_hz = flow_active ? clampf(0.21f * v_jet / (0.012f + 0.85f * d_jet), 15.0f, 35.0f) : 0.0f;
   const float i_turb = flow_active ? clampf(0.22f * std::pow(std::max(re, 400.0f) / 4000.0f, 0.15f), 0.10f, 0.34f) : 0.0f;
   const float flut_scale = clampf(cfg_.flutter_intensity_scale, 0.0f, 2.0f);
 
@@ -912,20 +967,16 @@ UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(
       for (size_t k = 0u; k + 1u < near_jet.size() && n_jet_segs < jet_segs.size(); ++k) {
         const V3 a = to_v3(near_jet[k].position_m), ab = to_v3(near_jet[k + 1u].position_m) - a;
         const float ab2 = len2_3(ab);
-        const float r0 = std::max(0.0012f, near_jet[k].eq_radius_m);
-        const float r1 = std::max(0.0012f, near_jet[k + 1u].eq_radius_m);
         jet_segs[n_jet_segs++] = {a, ab, safe_norm3(ab, jet_t0), (ab2 > 1.0e-12f) ? (1.0f / ab2) : 0.0f,
-                                  near_jet[k].arc_length_m, near_jet[k + 1u].arc_length_m - near_jet[k].arc_length_m, r0, r1 - r0};
+                                  near_jet[k].arc_length_m, near_jet[k + 1u].arc_length_m - near_jet[k].arc_length_m};
       }
     }
   }
-  jet_bb_min = jet_bb_min - V3{0.036f, 0.036f, 0.036f}; jet_bb_max = jet_bb_max + V3{0.036f, 0.036f, 0.036f};
+  jet_bb_min = jet_bb_min - V3{0.032f, 0.032f, 0.032f}; jet_bb_max = jet_bb_max + V3{0.032f, 0.032f, 0.032f};
 
   const int n_sub = std::clamp(static_cast<int>(std::ceil(dt / 0.0050f)), 2, 8);
   const float dt_sub = dt / static_cast<float>(n_sub), t_start = static_cast<float>(sim_time_s_) - dt;
-  const float u_conv = std::max(0.45f, 0.65f * v_jet);
-  // Half-fundamental base w0 gives 0.5*f, 1.0*f, 1.5*f harmonics via exact single-trig identities.
-  const float w0 = 0.5f * kTwoPi * f_dom_hz;
+  const float u_conv = std::max(0.45f, 0.65f * v_jet), w0 = 0.5f * kTwoPi * f_dom_hz;
   std::array<float, 8> s1t{}, c1t{}, s2t{}, c2t{}, s3t{}, c3t{};
   if (flow_active && f_dom_hz > 1.0f) {
     for (int sub = 0; sub < n_sub; ++sub) {
@@ -946,155 +997,186 @@ UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(
   const float half_clr = 0.5f * clampf(cfg_.bilateral_clearance_m, 0.0002f, 0.003f);
   const float lp_alpha = 1.0f - std::exp(-dt / (flow_active ? 0.14f : 0.035f));
 
-  // Fused parallel hydrodynamic traction + modal flutter integration strictly over `active_verts_`.
+  // Precomputed 10-entry subregion table with quadratic fits for inv_m_dt(w), inv_damp(w), and d^2 falloff (zero sqrt/div in hot loop).
+  struct SubPhys { float k_area, m0, m1, m2, d0, d1, d2, r_inf2, inv_r2_span, reg_gain, flut_gain, half_side_phase; };
+  const float r_jet_ref2 = std::max(0.0012f, jet_r0) * std::max(0.0012f, jet_r0) * 0.5625f;
+  auto mk_sp = [&](float e_pa, float t_m, float l_eff, float r_inf, float rg, float fg, float sph) {
+    const float ka = (e_pa * t_m) / (l_eff * l_eff), mb = 1020.0f * t_m, dm = rho * 0.0026f, ri2 = r_inf * r_inf;
+    auto ev_m = [&](float w) { return dt_sub / (mb + dm * w); };
+    auto ev_d = [&](float w) { return 1.0f / (1.0f + 2.0f * zeta * clampf(std::sqrt(ka / std::max(mb + dm * w, 1.0e-4f)), 70.0f, 320.0f) * dt_sub); };
+    const float im0 = ev_m(0.0f), im5 = ev_m(0.5f), im1 = ev_m(1.0f);
+    const float id0 = ev_d(0.0f), id5 = ev_d(0.5f), id1 = ev_d(1.0f);
+    return SubPhys{ka, im0, 4.0f * im5 - 3.0f * im0 - im1, 2.0f * (im0 - 2.0f * im5 + im1),
+                   id0, 4.0f * id5 - 3.0f * id0 - id1, 2.0f * (id0 - 2.0f * id5 + id1),
+                   ri2, 1.0f / std::max(ri2 - r_jet_ref2, 1.0e-6f), rg, fg, 0.5f * sph};
+  };
+  const SubPhys sp_vest = mk_sp(e_vest, 0.0040f, 0.0135f, 0.020f, 0.74f, 0.70f, 0.55f);
+  const std::array<SubPhys, 10> sub_lut{{
+      sp_vest, sp_vest,
+      mk_sp(e_majora, 0.0100f, 0.0180f, 0.016f, 0.42f, 0.22f, 0.00f),
+      mk_sp(e_majora, 0.0100f, 0.0180f, 0.016f, 0.42f, 0.22f, 1.18f),
+      mk_sp(e_minora, 0.0030f, 0.0145f, 0.021f, 0.62f, 0.66f, 0.00f),
+      mk_sp(e_minora, 0.0030f, 0.0145f, 0.021f, 0.62f, 0.66f, 1.18f),
+      mk_sp(e_fren,   0.0032f, 0.0120f, 0.020f, 0.64f, 0.58f, 0.55f),
+      mk_sp(e_fren * 1.45f, 0.0055f, 0.0100f, 0.015f, 0.28f, 0.18f, 0.55f),
+      sp_vest, sp_vest,
+  }};
+  const float inv_u_conv = w0 / u_conv, max_defl2 = max_defl * max_defl;
+  const float p_part_base = 0.48f * p_eff_pa, p_tang_base = tau_w_pa + 0.18f * p_eff_pa;
+  const float p_flut_base = flut_scale * (1.00f * i_turb * p_eff_pa), rho_film_g = rho * 9.81f * 0.00045f;
+  const float inv_v_jet = flow_active ? (1.0f / std::max(v_jet, 0.25f)) : 0.0f;
+  const bool has_jet = flow_active && (n_jet_segs > 0u);
+  const size_t na = active_verts_.size();
+
+  // Hoist raw pointers so parallel leaf loops stay register-resident (zero `this` aliasing or libm calls).
+  const uint32_t *act_v_ptr = active_verts_.data(), *clr_ptr = adj_offsets_.data();
+  const std::array<float, 3> *p_base_ptr = p_base_.data(), *p_dir_ptr = disp_tmp_.data();
+  const float *mob_ptr = fold_mobility_.data(), *area_ptr = area_m2_.data();
+  const FsiSubRegion* sub_ptr = subregions_.data();
+  std::array<float, 3> *d_live_ptr = disp_live_.data(), *d_mean_ptr = disp_mean_.data(), *v_live_ptr = vel_live_.data();
+  float *shear_ptr = peak_shear_scratch_.data(), *force_ptr = peak_force_scratch_.data(), *mesh_pos = perineal_mesh.positions.data();
+  uint8_t* moved_ptr = moved_flag_.data();
+  const JetSegPrecomp* jseg_ptr = jet_segs.data();
+  const SubPhys* lut_ptr = sub_lut.data();
+
   dispatch_parallel_range(
-      cfg_.thread_count, 0u, active_verts_.size(),
-      [&](size_t ab, size_t ae) {
+      cfg_.thread_count, 0u, na,
+      [=](size_t ab, size_t ae) {
         for (size_t idx = ab; idx < ae; ++idx) {
-          const uint32_t i = active_verts_[idx];
-          const float mob = fold_mobility_[i]; const auto sr = subregions_[i];
-          peak_shear_scratch_[i] = 0.0f; peak_force_scratch_[i] = 0.0f;
-          const V3 pb = to_v3(p_base_[i]);
-          const bool in_bb = flow_active && !near_jet.empty() &&
-                             pb.x >= jet_bb_min.x && pb.x <= jet_bb_max.x &&
-                             pb.y >= jet_bb_min.y && pb.y <= jet_bb_max.y &&
-                             pb.z >= jet_bb_min.z && pb.z <= jet_bb_max.z;
-          V3 d_cur = to_v3(disp_live_[i]), v_cur = to_v3(vel_live_[i]);
-          if (!in_bb && len2_3(d_cur) < 1.0e-12f && len2_3(v_cur) < 1.0e-10f) { moved_flag_[i] = 0u; continue; }
-          moved_flag_[i] = 1u;
-
-          float e_pa = e_vest, t_m = 0.0040f, l_eff = 0.0135f, r_inf = 0.028f, reg_gain = 0.72f, flut_gain = 0.70f;
-          if (sr == FsiSubRegion::LabiaMinoraL || sr == FsiSubRegion::LabiaMinoraR) {
-            e_pa = e_minora; t_m = 0.0030f; l_eff = 0.0145f; r_inf = 0.028f; reg_gain = 0.60f; flut_gain = 0.66f;
-          } else if (sr == FsiSubRegion::ClitoralFrenulumHood) {
-            e_pa = e_fren; t_m = 0.0032f; l_eff = 0.0120f; r_inf = 0.032f; reg_gain = 0.58f; flut_gain = 0.58f;
-          } else if (sr == FsiSubRegion::LabiaMajoraL || sr == FsiSubRegion::LabiaMajoraR) {
-            e_pa = e_majora; t_m = 0.0100f; l_eff = 0.0180f; r_inf = 0.036f; reg_gain = 0.42f; flut_gain = 0.22f;
-          } else if (sr == FsiSubRegion::ClitoralGlans) {
-            e_pa = e_fren * 1.45f; t_m = 0.0055f; l_eff = 0.0100f; r_inf = 0.026f; reg_gain = 0.28f; flut_gain = 0.18f;
+          const uint32_t i = act_v_ptr[idx];
+          const V3 pb = to_v3(p_base_ptr[i]);
+          V3 d_cur = to_v3(d_live_ptr[idx]), v_cur = to_v3(v_live_ptr[idx]);
+          const bool in_bb = has_jet && pb.x >= jet_bb_min.x && pb.x <= jet_bb_max.x &&
+                             pb.y >= jet_bb_min.y && pb.y <= jet_bb_max.y && pb.z >= jet_bb_min.z && pb.z <= jet_bb_max.z;
+          if (!in_bb && len2_3(d_cur) < 1.0e-12f && len2_3(v_cur) < 1.0e-10f) {
+            shear_ptr[idx] = 0.0f; force_ptr[idx] = 0.0f; moved_ptr[i] = 0u; continue;
           }
-
-          float w_jet = 0.0f, p_flut_amp = 0.0f, s_jet = 0.0f, side_phase = 0.55f;
+          const SubPhys& sp = lut_ptr[static_cast<size_t>(sub_ptr[idx])];
+          float w_jet = 0.0f, p_flut_amp = 0.0f, s_jet = 0.0f;
           V3 f_steady_pa{}, flut_axis{};
-          if (in_bb && n_jet_segs > 0u) {
-            V3 q_jet{}, t_jet{}; float r_jet = 0.002f, d2_perp = 1.0f;
-            closest_point_on_jet_precomp(pb, jet_p0, jet_t0, jet_r0, jet_segs.data(), n_jet_segs, q_jet, t_jet, s_jet, r_jet, d2_perp);
-            if (d2_perp < r_inf * r_inf && s_jet > -0.018f && s_jet < 0.072f) {
-              w_jet = smoothstep01(r_inf, r_jet * 0.75f, std::sqrt(d2_perp)) *
-                      smoothstep01(-0.018f, -0.002f, s_jet) * smoothstep01(0.072f, 0.026f, s_jet) * mob;
-              if (w_jet > 1.0e-4f) {
-                V3 part_dir{};
-                if (sr == FsiSubRegion::LabiaMinoraL || sr == FsiSubRegion::LabiaMajoraL) {
-                  part_dir = left_ax; side_phase = 0.0f;
-                } else if (sr == FsiSubRegion::LabiaMinoraR || sr == FsiSubRegion::LabiaMajoraR) {
-                  part_dir = neg3(left_ax); side_phase = 1.18f;
-                } else {
-                  const V3 n0 = to_v3(n_rest_[i]);
-                  V3 rv = pb - q_jet; rv = rv - t_jet * dot3(rv, t_jet);
-                  part_dir = safe_norm3(safe_norm3(rv, n0) * 0.65f + neg3(n0) * 0.35f, n0);
-                }
-                f_steady_pa = part_dir * (0.48f * reg_gain * q_dyn_pa * w_jet - coanda_suction_pa * 0.55f * w_jet) +
-                              t_jet * ((tau_w_pa + 0.18f * q_dyn_pa) * reg_gain * w_jet);
-                p_flut_amp = flut_scale * flut_gain * (1.15f * i_turb * q_dyn_pa) * w_jet;
+          if (in_bb) {
+            V3 t_jet{}; float d2_perp = 1.0f;
+            closest_point_on_jet_precomp(pb, jet_p0, jet_t0, jseg_ptr, n_jet_segs, t_jet, s_jet, d2_perp);
+            if (d2_perp < sp.r_inf2 && s_jet > -0.018f && s_jet < 0.068f) {
+              w_jet = fsmooth01((sp.r_inf2 - d2_perp) * sp.inv_r2_span) *
+                      fsmooth01((s_jet + 0.018f) * 62.5f) * fsmooth01((0.068f - s_jet) * 22.727272f) * mob_ptr[idx];
+              if (w_jet > 1.0e-3f) {
+                const V3 part_dir = to_v3(p_dir_ptr[idx]);
+                const float v_rel_fac = fclamp(1.0f - dot3(v_cur, t_jet) * inv_v_jet, 0.45f, 1.35f);
+                const float rg_vr_w = sp.reg_gain * v_rel_fac * w_jet;
+                const float p_n = p_part_base * rg_vr_w - coanda_suction_pa * 0.55f * w_jet;
+                f_steady_pa = part_dir * p_n + t_jet * (p_tang_base * rg_vr_w);
+                f_steady_pa.y -= rho_film_g * w_jet;
+                p_flut_amp = p_flut_base * sp.flut_gain * w_jet;
                 flut_axis = part_dir * 0.94f + t_jet * 0.26f;
-                peak_shear_scratch_[i] = tau_w_pa * w_jet;
-                peak_force_scratch_[i] = (0.48f * reg_gain * q_dyn_pa * w_jet) * area_m2_[i];
-              }
-            }
-          }
-          if (w_jet <= 1.0e-4f && len2_3(d_cur) < 1.0e-12f && len2_3(v_cur) < 1.0e-10f) { moved_flag_[i] = 0u; continue; }
+                shear_ptr[idx] = tau_w_pa * w_jet;
+                force_ptr[idx] = (p_part_base * rg_vr_w) * area_ptr[idx];
+              } else { shear_ptr[idx] = 0.0f; force_ptr[idx] = 0.0f; }
+            } else { shear_ptr[idx] = 0.0f; force_ptr[idx] = 0.0f; }
+          } else { shear_ptr[idx] = 0.0f; force_ptr[idx] = 0.0f; }
 
-          const float k_area = (e_pa * t_m) / (l_eff * l_eff);
-          const float m_area = 1020.0f * t_m + rho * 0.0026f * w_jet;
-          const float omega_n = clampf(std::sqrt(k_area / std::max(m_area, 1.0e-4f)), 70.0f, 320.0f);
-          const float inv_m_dt = dt_sub / m_area, inv_damp = 1.0f / (1.0f + 2.0f * zeta * omega_n * dt_sub);
-          const float max_defl2 = max_defl * max_defl;
-          float sb1 = 0.0f, cb1 = 1.0f, sb2 = 0.0f, cb2 = 1.0f, sb3 = 0.0f, cb3 = 1.0f;
-          const bool do_flut = (p_flut_amp > 1.0e-4f && f_dom_hz > 1.0f);
-          if (do_flut) {
-            // Single sin/cos pair generates exact 1x, 2x, 3x harmonic spatial phase offsets.
-            const float b0 = w0 * (s_jet / u_conv) - 0.5f * side_phase;
-            sb3 = std::sin(b0); cb3 = std::cos(b0);
-            sb1 = 2.0f * sb3 * cb3; cb1 = cb3 * cb3 - sb3 * sb3;
-            sb2 = sb3 * (3.0f - 4.0f * sb3 * sb3); cb2 = cb3 * (4.0f * cb3 * cb3 - 3.0f);
-          }
-          for (int sub = 0; sub < n_sub; ++sub) {
-            V3 f_tot = f_steady_pa;
-            if (do_flut) {
+          if (w_jet <= 1.0e-3f && len2_3(d_cur) < 1.0e-12f && len2_3(v_cur) < 1.0e-10f) { moved_ptr[i] = 0u; continue; }
+          moved_ptr[i] = 1u;
+          const float k_area = sp.k_area;
+          const float inv_m_dt = sp.m0 + w_jet * (sp.m1 + w_jet * sp.m2);
+          const float inv_damp = sp.d0 + w_jet * (sp.d1 + w_jet * sp.d2);
+          if (p_flut_amp > 1.5f && f_dom_hz > 1.0f) {
+            float sb3 = 0.0f, cb3 = 1.0f;
+            fast_sincos(s_jet * inv_u_conv - sp.half_side_phase, sb3, cb3);
+            const float sb1 = 2.0f * sb3 * cb3, cb1 = cb3 * cb3 - sb3 * sb3;
+            const float sb2 = sb3 * (3.0f - 4.0f * sb3 * sb3), cb2 = cb3 * (4.0f * cb3 * cb3 - 3.0f);
+            for (int sub = 0; sub < n_sub; ++sub) {
               const float wave = 0.58f * (s1t[sub] * cb1 - c1t[sub] * sb1) +
                                  0.28f * (s2t[sub] * cb2 - c2t[sub] * sb2) +
                                  0.14f * (s3t[sub] * cb3 - c3t[sub] * sb3);
-              f_tot = f_tot + flut_axis * (p_flut_amp * wave);
+              const V3 f_tot = f_steady_pa + flut_axis * (p_flut_amp * wave);
+              v_cur = (v_cur + (f_tot - d_cur * k_area) * inv_m_dt) * inv_damp;
+              d_cur = d_cur + v_cur * dt_sub;
             }
-            v_cur = (v_cur + (f_tot - d_cur * k_area) * inv_m_dt) * inv_damp;
-            const float vl2 = len2_3(v_cur); if (vl2 > 1.44f) v_cur = v_cur * (1.2f / std::sqrt(vl2));
-            d_cur = d_cur + v_cur * dt_sub;
-            const float dl2 = len2_3(d_cur); if (dl2 > max_defl2) d_cur = d_cur * (max_defl / std::sqrt(dl2));
+          } else {
+            for (int sub = 0; sub < n_sub; ++sub) {
+              v_cur = (v_cur + (f_steady_pa - d_cur * k_area) * inv_m_dt) * inv_damp;
+              d_cur = d_cur + v_cur * dt_sub;
+            }
           }
+          clamp_vec3_len_leaf(v_cur, 1.2f, 1.44f);
+          clamp_vec3_len_leaf(d_cur, max_defl, max_defl2);
           V3 p_out = pb + d_cur;
-          if (sr == FsiSubRegion::LabiaMinoraL || sr == FsiSubRegion::LabiaMajoraL) {
-            const float lx_r = dot3(to_v3(p_rest_[i]) - mid_o, left_ax), lx_l = dot3(p_out - mid_o, left_ax);
-            if (lx_r > half_clr && lx_l < half_clr) { p_out = p_out + left_ax * (half_clr - lx_l); d_cur = p_out - pb; }
-          } else if (sr == FsiSubRegion::LabiaMinoraR || sr == FsiSubRegion::LabiaMajoraR) {
-            const float lx_r = dot3(to_v3(p_rest_[i]) - mid_o, left_ax), lx_l = dot3(p_out - mid_o, left_ax);
-            if (lx_r < -half_clr && lx_l > -half_clr) { p_out = p_out + neg3(left_ax) * (lx_l + half_clr); d_cur = p_out - pb; }
+          const uint32_t cf = clr_ptr[idx];
+          if (cf == 1u) {
+            const float lx_l = dot3(p_out - mid_o, left_ax);
+            if (lx_l < half_clr) { p_out = p_out + left_ax * (half_clr - lx_l); d_cur = p_out - pb; }
+          } else if (cf == 2u) {
+            const float lx_l = dot3(p_out - mid_o, left_ax);
+            if (lx_l > -half_clr) { p_out = p_out + neg3(left_ax) * (lx_l + half_clr); d_cur = p_out - pb; }
           }
-          disp_live_[i] = to_a3(d_cur); vel_live_[i] = to_a3(v_cur);
-          const V3 dm = to_v3(disp_mean_[i]); disp_mean_[i] = to_a3(dm + (d_cur - dm) * lp_alpha);
-          perineal_mesh.positions[i * 3u] = p_out.x;
-          perineal_mesh.positions[i * 3u + 1u] = p_out.y;
-          perineal_mesh.positions[i * 3u + 2u] = p_out.z;
+          d_live_ptr[idx] = to_a3(d_cur); v_live_ptr[idx] = to_a3(v_cur);
+          const V3 dm = to_v3(d_mean_ptr[idx]); d_mean_ptr[idx] = to_a3(dm + (d_cur - dm) * lp_alpha);
+          mesh_pos[i * 3u] = p_out.x; mesh_pos[i * 3u + 1u] = p_out.y; mesh_pos[i * 3u + 2u] = p_out.z;
         }
       },
-      1024u);
+      4096u);
 
   if (cfg_.recompute_normals) {
     if (ran_xpbd) {
       recompute_mesh_normals_deterministic(
           perineal_mesh, n_rest_, indices_, v2tri_offsets_, v2tri_list_, tri_normals_scratch_, cfg_.thread_count);
     } else {
-      // Fast active-zone deterministic normal update (updates only triangles/vertices with non-zero FSI motion).
       perineal_mesh.normals.resize(nv_ * 3u);
+      const float* pos_ptr = perineal_mesh.positions.data();
+      const uint32_t *tri_v = adj_neighbors_.data(), *act_t = active_tris_.data();
+      std::array<float, 3>* tri_n = tri_normals_scratch_.data();
       dispatch_parallel_range(
           cfg_.thread_count, 0u, active_tris_.size(),
-          [&](size_t tb, size_t te) {
+          [=](size_t tb, size_t te) {
             for (size_t k = tb; k < te; ++k) {
-              const uint32_t t = active_tris_[k];
-              const uint32_t a = indices_[t * 3u], b = indices_[t * 3u + 1u], c = indices_[t * 3u + 2u];
-              if ((moved_flag_[a] | moved_flag_[b] | moved_flag_[c]) == 0u) continue;
-              const V3 pa{perineal_mesh.positions[a * 3u], perineal_mesh.positions[a * 3u + 1u], perineal_mesh.positions[a * 3u + 2u]};
-              const V3 pb{perineal_mesh.positions[b * 3u], perineal_mesh.positions[b * 3u + 1u], perineal_mesh.positions[b * 3u + 2u]};
-              const V3 pc{perineal_mesh.positions[c * 3u], perineal_mesh.positions[c * 3u + 1u], perineal_mesh.positions[c * 3u + 2u]};
-              tri_normals_scratch_[t] = to_a3(cross3(pb - pa, pc - pa));
+              const uint32_t a = tri_v[k * 3u], b = tri_v[k * 3u + 1u], c = tri_v[k * 3u + 2u];
+              if ((moved_ptr[a] | moved_ptr[b] | moved_ptr[c]) == 0u) continue;
+              const float ax = pos_ptr[a * 3u], ay = pos_ptr[a * 3u + 1u], az = pos_ptr[a * 3u + 2u];
+              const float ex = pos_ptr[b * 3u] - ax, ey = pos_ptr[b * 3u + 1u] - ay, ez = pos_ptr[b * 3u + 2u] - az;
+              const float fx = pos_ptr[c * 3u] - ax, fy = pos_ptr[c * 3u + 1u] - ay, fz = pos_ptr[c * 3u + 2u] - az;
+              tri_n[act_t[k]] = {ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx};
             }
           },
-          2048u);
+          8192u);
+      float* nrm_out = perineal_mesh.normals.data();
+      const uint32_t *v2o = v2tri_offsets_.data(), *v2l = v2tri_list_.data();
+      const std::array<float, 3>* nr_ptr = n_rest_.data();
       dispatch_parallel_range(
-          cfg_.thread_count, 0u, active_normal_verts_.size(),
-          [&](size_t vb, size_t ve) {
+          cfg_.thread_count, 0u, na,
+          [=](size_t vb, size_t ve) {
             for (size_t k = vb; k < ve; ++k) {
-              const uint32_t i = active_normal_verts_[k];
-              if (moved_flag_[i] == 0u) continue;
-              V3 acc{};
-              for (uint32_t j = v2tri_offsets_[i]; j < v2tri_offsets_[i + 1u]; ++j) acc = acc + to_v3(tri_normals_scratch_[v2tri_list_[j]]);
-              const V3 nrm = safe_norm3(acc, to_v3(n_rest_[i]));
-              perineal_mesh.normals[i * 3u] = nrm.x; perineal_mesh.normals[i * 3u + 1u] = nrm.y; perineal_mesh.normals[i * 3u + 2u] = nrm.z;
+              const uint32_t i = act_v_ptr[k];
+              if (moved_ptr[i] == 0u) continue;
+              float ax = 0.0f, ay = 0.0f, az = 0.0f;
+              for (uint32_t j = v2o[i]; j < v2o[i + 1u]; ++j) {
+                const auto& tn = tri_n[v2l[j]]; ax += tn[0]; ay += tn[1]; az += tn[2];
+              }
+              const float l2 = ax * ax + ay * ay + az * az;
+              if (l2 > 1.0e-14f) {
+                float r = std::fabs(ax) + std::fabs(ay) + std::fabs(az);
+                r = 0.5f * (r + l2 / r); r = 0.5f * (r + l2 / r); r = 0.5f * (r + l2 / r);
+                const float inv = 1.0f / r;
+                nrm_out[i * 3u] = ax * inv; nrm_out[i * 3u + 1u] = ay * inv; nrm_out[i * 3u + 2u] = az * inv;
+              } else {
+                nrm_out[i * 3u] = nr_ptr[i][0]; nrm_out[i * 3u + 1u] = nr_ptr[i][1]; nrm_out[i * 3u + 2u] = nr_ptr[i][2];
+              }
             }
           },
-          2048u);
+          4096u);
     }
   }
 
   float peak_minora2 = 0.0f, peak_intro2 = 0.0f, peak_fren2 = 0.0f, max_shear = 0.0f;
   double sum_minora = 0.0, flut_minora_sq = 0.0, flut_intro_sq = 0.0, tot_force = 0.0;
   size_t cnt_minora = 0u, cnt_intro = 0u, non_fin = 0u;
-  for (uint32_t i : active_verts_) {
-    const V3 d = to_v3(disp_live_[i]);
+  for (size_t idx = 0u; idx < na; ++idx) {
+    const V3 d = to_v3(disp_live_[idx]);
     if (!is_fin3(d)) { ++non_fin; continue; }
-    const float dm2 = len2_3(d), dac2 = len2_3(d - to_v3(disp_mean_[i]));
-    max_shear = std::max(max_shear, peak_shear_scratch_[i]);
-    tot_force += static_cast<double>(peak_force_scratch_[i]);
-    const auto sr = subregions_[i];
+    const float dm2 = len2_3(d), dac2 = len2_3(d - to_v3(disp_mean_[idx]));
+    max_shear = std::max(max_shear, peak_shear_scratch_[idx]);
+    tot_force += static_cast<double>(peak_force_scratch_[idx]);
+    const auto sr = subregions_[idx];
     if (sr == FsiSubRegion::LabiaMinoraL || sr == FsiSubRegion::LabiaMinoraR) {
       peak_minora2 = std::max(peak_minora2, dm2);
       sum_minora += static_cast<double>(std::sqrt(dm2));
@@ -1109,11 +1191,11 @@ UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(
   float live_ap_m = rest_aperture_m_, asym_m = 0.0f;
   if (!corridor_l_verts_.empty() && !corridor_r_verts_.empty()) {
     double ls = 0.0, rs = 0.0;
-    for (uint32_t i : corridor_l_verts_) {
-      ls += static_cast<double>(dot3((to_v3(p_base_[i]) + to_v3(disp_live_[i])) - mid_o, left_ax));
+    for (uint32_t idx : corridor_l_verts_) {
+      ls += static_cast<double>(dot3((to_v3(p_base_[active_verts_[idx]]) + to_v3(disp_live_[idx])) - mid_o, left_ax));
     }
-    for (uint32_t i : corridor_r_verts_) {
-      rs += static_cast<double>(dot3((to_v3(p_base_[i]) + to_v3(disp_live_[i])) - mid_o, left_ax));
+    for (uint32_t idx : corridor_r_verts_) {
+      rs += static_cast<double>(dot3((to_v3(p_base_[active_verts_[idx]]) + to_v3(disp_live_[idx])) - mid_o, left_ax));
     }
     const float lx_l = static_cast<float>(ls / static_cast<double>(corridor_l_verts_.size()));
     const float lx_r = static_cast<float>(rs / static_cast<double>(corridor_r_verts_.size()));
@@ -1150,22 +1232,14 @@ UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(
 
 #else  // BS_EDITION_FULL == 0 (CENSORED zero-geometry no-op stubs)
 
-bool UrinaryPerinealFsiCoupler::initialize(
-    const bs::anatomy::ProceduralBoneMesh&, const std::vector<uint8_t>&, const UrinaryPerinealFsiConfig& cfg) {
-  thread_count_ = cfg.thread_count; return false;
-}
+bool UrinaryPerinealFsiCoupler::initialize(const bs::anatomy::ProceduralBoneMesh&, const std::vector<uint8_t>&, const UrinaryPerinealFsiConfig& cfg) { thread_count_ = cfg.thread_count; return false; }
 void UrinaryPerinealFsiCoupler::reset(bs::anatomy::ProceduralBoneMesh&) {}
 void UrinaryPerinealFsiCoupler::set_thread_count(uint32_t threads) noexcept { thread_count_ = threads; }
 uint32_t UrinaryPerinealFsiCoupler::thread_count() const noexcept { return thread_count_; }
 bool UrinaryPerinealFsiCoupler::is_initialized() const noexcept { return false; }
 size_t UrinaryPerinealFsiCoupler::vertex_count() const noexcept { return 0u; }
-UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step(
-    bs::anatomy::ProceduralBoneMesh&, UrinaryFlowEngine&, float,
-    PerinealSoftTissueXpbdSolver*, const PerinealPhysicsParams*, uint32_t) { return {}; }
-UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(
-    bs::anatomy::ProceduralBoneMesh&, const UrodynamicStepState&, const std::vector<UrinaryJetNode>&,
-    const std::array<float, 3>&, const std::array<float, 3>&, float,
-    PerinealSoftTissueXpbdSolver*, const PerinealPhysicsParams*) { return {}; }
+UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step(bs::anatomy::ProceduralBoneMesh&, UrinaryFlowEngine&, float, PerinealSoftTissueXpbdSolver*, const PerinealPhysicsParams*, uint32_t) { return {}; }
+UrinaryPerinealFsiReport UrinaryPerinealFsiCoupler::step_with_jet_state(bs::anatomy::ProceduralBoneMesh&, const UrodynamicStepState&, const std::vector<UrinaryJetNode>&, const std::array<float, 3>&, const std::array<float, 3>&, float, PerinealSoftTissueXpbdSolver*, const PerinealPhysicsParams*) { return {}; }
 
 #endif
 
@@ -1195,26 +1269,21 @@ OrganHydrostaticFsiSolver::EffectiveOrganProps OrganHydrostaticFsiSolver::resolv
   return p;
 }
 
-bool OrganHydrostaticFsiSolver::initialize(
-    const bs::anatomy::ProceduralBoneMesh& rest_organ_mesh, const HollowOrganFsiConfig& cfg) {
+bool OrganHydrostaticFsiSolver::initialize(const bs::anatomy::ProceduralBoneMesh& rest_organ_mesh, const HollowOrganFsiConfig& cfg) {
   initialized_ = false;
   nv_ = rest_organ_mesh.positions.size() / 3u; nt_ = rest_organ_mesh.indices.size() / 3u;
   if (nv_ < 4u || nt_ == 0u) return false;
   cfg_ = cfg; cfg_.age_years = clamp_adult_age(cfg_.age_years);
-  build_deterministic_mesh_topology(
-      rest_organ_mesh, p_rest_, n_rest_, nullptr, v2tri_offsets_, v2tri_list_, indices_,
-      nullptr, nullptr, nullptr, nullptr);
+  build_deterministic_mesh_topology(rest_organ_mesh, p_rest_, n_rest_, nullptr, v2tri_offsets_, v2tri_list_, indices_, nullptr, nullptr, nullptr, nullptr);
   p_live_ = p_rest_;
   const double vol_m3 = compute_enclosed_volume_m3(rest_organ_mesh.positions, indices_);
   rest_mesh_volume_ml_ = static_cast<float>(vol_m3 * 1.0e6);
   rest_equiv_radius_m_ = static_cast<float>(std::cbrt(std::max(vol_m3, 1.0e-6) * 3.0 / (4.0 * kPi)));
   V3 c_sum{}; for (size_t i = 0u; i < nv_; ++i) c_sum = c_sum + to_v3(p_rest_[i]);
-  const V3 ctr = c_sum * (1.0f / static_cast<float>(nv_)); rest_centroid_ = to_a3(ctr);
-  const V3 g_hat = safe_norm3(to_v3(cfg_.gravity_m_s2), {0.0f, -1.0f, 0.0f});
+  const V3 ctr = c_sum * (1.0f / static_cast<float>(nv_)), g_hat = safe_norm3(to_v3(cfg_.gravity_m_s2), {0.0f, -1.0f, 0.0f});
+  rest_centroid_ = to_a3(ctr);
   float max_gp = -std::numeric_limits<float>::max(); V3 inf_p = ctr;
-  for (size_t i = 0u; i < nv_; ++i) {
-    const float gp = dot3(to_v3(p_rest_[i]), g_hat); if (gp > max_gp) { max_gp = gp; inf_p = to_v3(p_rest_[i]); }
-  }
+  for (size_t i = 0u; i < nv_; ++i) { const float gp = dot3(to_v3(p_rest_[i]), g_hat); if (gp > max_gp) { max_gp = gp; inf_p = to_v3(p_rest_[i]); } }
   inferior_anchor_ = to_a3(inf_p);
   p_hydro_pa_.assign(nv_, 0.0f); hoop_stress_pa_.assign(nv_, 0.0f);
   tri_normals_scratch_.resize(nt_); last_report_ = {}; initialized_ = true; return true;
@@ -1222,10 +1291,8 @@ bool OrganHydrostaticFsiSolver::initialize(
 
 void OrganHydrostaticFsiSolver::reset(bs::anatomy::ProceduralBoneMesh& organ_mesh) {
   if (!initialized_) return;
-  p_live_ = p_rest_;
-  std::fill(p_hydro_pa_.begin(), p_hydro_pa_.end(), 0.0f);
-  std::fill(hoop_stress_pa_.begin(), hoop_stress_pa_.end(), 0.0f);
-  last_report_ = {};
+  p_live_ = p_rest_; std::fill(p_hydro_pa_.begin(), p_hydro_pa_.end(), 0.0f);
+  std::fill(hoop_stress_pa_.begin(), hoop_stress_pa_.end(), 0.0f); last_report_ = {};
   restore_mesh_from_rest(organ_mesh, p_rest_, n_rest_);
 }
 
@@ -1355,31 +1422,25 @@ OrganHydrostaticFsiReport OrganHydrostaticFsiSolver::step(
 }
 
 float OrganHydrostaticFsiSolver::apply_visceral_load_to_adjacent_tissue(
-    bs::anatomy::ProceduralBoneMesh& adjacent_mesh,
-    const bs::anatomy::ProceduralBoneMesh& adjacent_rest_mesh,
+    bs::anatomy::ProceduralBoneMesh& adjacent_mesh, const bs::anatomy::ProceduralBoneMesh& adjacent_rest_mesh,
     float adjacent_modulus_kpa, float coupling_radius_m) const {
   if (!initialized_) return 0.0f;
   const size_t nva = adjacent_rest_mesh.positions.size() / 3u;
   if (nva == 0u || adjacent_mesh.positions.size() != nva * 3u) return 0.0f;
-  const float f_weight = std::max(0.0f, last_report_.fluid_weight_n);
-  const float e_pa = clampf(adjacent_modulus_kpa, 6.0f, 150.0f) * 1000.0f;
+  const float f_weight = std::max(0.0f, last_report_.fluid_weight_n), e_pa = clampf(adjacent_modulus_kpa, 6.0f, 150.0f) * 1000.0f;
   const float a_c = clampf(coupling_radius_m, 0.015f, 0.150f);
   const V3 g_hat = safe_norm3(to_v3(cfg_.gravity_m_s2), {0.0f, -1.0f, 0.0f}), anchor = to_v3(inferior_anchor_);
   constexpr float kNu = 0.48f, kOneMinusNu2 = 1.0f - kNu * kNu;
-
   std::vector<float> sag_v(nva, 0.0f);
-  dispatch_parallel_range(
-      cfg_.thread_count, 0u, nva,
-      [&](size_t vb, size_t ve) {
-        for (size_t i = vb; i < ve; ++i) {
-          const V3 pr{adjacent_rest_mesh.positions[i * 3u], adjacent_rest_mesh.positions[i * 3u + 1u], adjacent_rest_mesh.positions[i * 3u + 2u]};
-          const float u_sag = (f_weight > 1.0e-5f) ? clampf(boussinesq_kernel_m_per_n(len3(pr - anchor), a_c, kOneMinusNu2, e_pa, false, kNu) * f_weight, 0.0f, 0.018f) : 0.0f;
-          sag_v[i] = u_sag;
-          const V3 pd = pr + g_hat * u_sag;
-          adjacent_mesh.positions[i * 3u] = pd.x; adjacent_mesh.positions[i * 3u + 1u] = pd.y; adjacent_mesh.positions[i * 3u + 2u] = pd.z;
-        }
-      },
-      2048u);
+  dispatch_parallel_range(cfg_.thread_count, 0u, nva, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      const V3 pr{adjacent_rest_mesh.positions[i * 3u], adjacent_rest_mesh.positions[i * 3u + 1u], adjacent_rest_mesh.positions[i * 3u + 2u]};
+      const float u_sag = (f_weight > 1.0e-5f) ? clampf(boussinesq_kernel_m_per_n(len3(pr - anchor), a_c, kOneMinusNu2, e_pa, false, kNu) * f_weight, 0.0f, 0.018f) : 0.0f;
+      sag_v[i] = u_sag;
+      const V3 pd = pr + g_hat * u_sag;
+      adjacent_mesh.positions[i * 3u] = pd.x; adjacent_mesh.positions[i * 3u + 1u] = pd.y; adjacent_mesh.positions[i * 3u + 2u] = pd.z;
+    }
+  }, 2048u);
   float max_sag = 0.0f;
   for (float s : sag_v) max_sag = std::max(max_sag, s);
   return max_sag * 1000.0f;
@@ -1390,20 +1451,17 @@ float OrganHydrostaticFsiSolver::apply_visceral_load_to_adjacent_tissue(
 // ============================================================================
 
 void TwoWayFluidTissueFsi::set_thread_count(uint32_t threads) noexcept {
-  thread_count_ = threads;
-  skin_solver_.set_thread_count(threads);
-  perineal_coupler_.set_thread_count(threads);
-  organ_solver_.set_thread_count(threads);
+  thread_count_ = threads; skin_solver_.set_thread_count(threads);
+  perineal_coupler_.set_thread_count(threads); organ_solver_.set_thread_count(threads);
 }
 
 TwoWayFsiTickReport TwoWayFluidTissueFsi::step_urinary_voiding_fsi(
-    UrinaryFlowEngine& urinary_engine, float dt_s,
-    bs::anatomy::ProceduralBoneMesh* bladder_mesh, bs::anatomy::ProceduralBoneMesh* perineal_mesh,
-    PerinealSoftTissueXpbdSolver* perineal_xpbd, const PerinealPhysicsParams* perineal_xpbd_params,
-    bs::anatomy::ProceduralBoneMesh* skin_mesh, const SkinTissueComplianceParams* skin_params, uint32_t skin_surface_id) {
+    UrinaryFlowEngine& urinary_engine, float dt_s, bs::anatomy::ProceduralBoneMesh* bladder_mesh,
+    bs::anatomy::ProceduralBoneMesh* perineal_mesh, PerinealSoftTissueXpbdSolver* perineal_xpbd,
+    const PerinealPhysicsParams* perineal_xpbd_params, bs::anatomy::ProceduralBoneMesh* skin_mesh,
+    const SkinTissueComplianceParams* skin_params, uint32_t skin_surface_id) {
   const auto t0 = std::chrono::steady_clock::now();
-  TwoWayFsiTickReport out{};
-  const UrodynamicStepState& st = urinary_engine.state();
+  TwoWayFsiTickReport out{}; const UrodynamicStepState& st = urinary_engine.state();
   if (bladder_mesh != nullptr && organ_solver_.is_initialized()) {
     out.organ_report = organ_solver_.step(*bladder_mesh, st.bladder_volume_ml, dt_s, std::max(0.0f, st.p_ves_cmh2o) * 98.0665f);
   }

@@ -35,10 +35,11 @@ inline float bralette_measure_z_mid(const SkinSubstrate& sub, float hs) noexcept
 inline V3 bralette_sanitize_nrm(const V3& p, const V3& n_in, float z_mid, float hs) noexcept {
   V3 n = (len3(n_in) > 1e-6f) ? norm3(n_in) : V3{0.0f, 0.0f, 1.0f};
   const float axh = std::fabs(p.x) / hs, yh = p.y / hs, zh = (p.z - z_mid) / hs;
-  if (zh > 0.015f && yh > 1.165f && yh < 1.310f && axh < 0.036f) {
-    const float w = (1.0f - smoothstep01(0.012f, 0.036f, axh)) * smoothstep01(0.015f, 0.045f, zh);
-    n.x *= (1.0f - 0.72f * w);
-    n.z = std::max(n.z, 0.45f * w);
+  if (zh > 0.015f && yh > 1.160f && yh < 1.295f && axh < 0.032f) {
+    // Gentle sternal-cleft normal regularization (never flattens gore into a stiff billboard plank)
+    const float w = (1.0f - smoothstep01(0.010f, 0.032f, axh)) * smoothstep01(0.015f, 0.045f, zh);
+    n.x *= (1.0f - 0.30f * w);
+    n.z = std::max(n.z, 0.38f * w);
     n = norm3(n);
   }
   return n;
@@ -46,14 +47,21 @@ inline V3 bralette_sanitize_nrm(const V3& p, const V3& n_in, float z_mid, float 
 
 inline float bralette_bot_yh(float axh, float zh) noexcept {
   const float wb = smoothstep01(0.025f, -0.055f, zh);
-  return 1.1520f + 0.0040f * wb - 0.0020f * smoothstep01(0.075f, 0.130f, axh) * (1.0f - wb);
+  const float gore_arch = 0.0014f * (1.0f - smoothstep01(0.000f, 0.048f, axh)) * (1.0f - wb);
+  return 1.1535f + 0.0040f * wb + gore_arch;
 }
 
 inline float bralette_top_yh(float axh, float zh) noexcept {
   const float wb = smoothstep01(0.030f, -0.055f, zh);
-  const float front_cup = 1.214f + 0.112f * std::pow(smoothstep01(0.000f, 0.084f, axh), 0.88f)
-                                 - 0.102f * std::pow(smoothstep01(0.084f, 0.156f, axh), 1.30f);
-  const float back_scoop = 1.202f + 0.022f * smoothstep01(0.015f, 0.135f, axh);
+  // Soft-cotton triangle/scoop bralette cup: low seated central V-gore (1.193) sweeping smoothly over
+  // natural medial breast curvature up to a softly rounded strap apex (1.308 at axh ~ 0.080), then
+  // curving cleanly through a concave armhole sweep into the sleek side/back wing (1.204 -> 1.195).
+  const float s_m = std::sqrt(axh * axh + 0.011f * 0.011f) - 0.011f;
+  const float u_in = clamp01(s_m / 0.072f);
+  const float med_arc = 0.34f * u_in + 0.66f * (u_in * u_in * (3.0f - 2.0f * u_in));
+  const float u_out = smoothstep01(0.072f, 0.152f, axh);
+  const float front_cup = 1.1930f + 0.1190f * med_arc - 0.1080f * std::pow(u_out, 1.18f);
+  const float back_scoop = 1.1950f + 0.0140f * smoothstep01(0.018f, 0.132f, axh);
   return front_cup * (1.0f - wb) + back_scoop * wb;
 }
 
@@ -338,12 +346,13 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     }
     gt.swap(nt);
   }
-  const float min_clr = 0.00090f * hs;
+  const float min_clr = 0.00086f * hs;
   for (BraletteVert& v : gv) {
     const float yh = v.base_p.y / hs, axh = std::fabs(v.base_p.x) / hs, zh = (v.base_p.z - z_mid) / hs;
-    const float cup_w = smoothstep01(0.015f, 0.055f, zh) * smoothstep01(1.168f, 1.195f, yh) * (1.0f - smoothstep01(1.295f, 1.335f, yh));
-    const float cleft_w = (1.0f - smoothstep01(0.008f, 0.036f, axh)) * smoothstep01(0.015f, 0.048f, zh) * smoothstep01(1.175f, 1.210f, yh);
-    v.pos = v.base_p + v.base_n * ((0.00102f + 0.00024f * cup_w + 0.00060f * cleft_w) * hs);
+    const float cup_w = smoothstep01(0.015f, 0.055f, zh) * smoothstep01(1.168f, 1.195f, yh) * (1.0f - smoothstep01(1.288f, 1.320f, yh));
+    // Seat central gore cleanly close to the sternum (never bridging outward like a rigid cardboard plank)
+    const float cleft_w = (1.0f - smoothstep01(0.008f, 0.030f, axh)) * smoothstep01(0.015f, 0.048f, zh) * smoothstep01(1.170f, 1.200f, yh);
+    v.pos = v.base_p + v.base_n * ((0.00094f + 0.00020f * cup_w + 0.00010f * cleft_w) * hs);
   }
 
   // 2. Smooth SDF Marching-Triangles Clipping (phi <= 0) + largest component + ear/sliver pruning
@@ -647,20 +656,28 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     }
   }
 
-  // 4. Interior Bust-Cup & Ribcage Fairing + Winding / Dihedral Guard (inv == 0, maxDih < 80 deg!)
+  // 4. Interior Bust-Cup & Ribcage Fairing + Sternal Gore Seating + Winding / Dihedral Guard (inv == 0, maxDih < 80 deg!)
   for (int rp = 0; rp < 12; ++rp) {
     std::vector<V3> nxt(nv);
     for (size_t i = 0u; i < nv; ++i) {
       nxt[i] = cv[i].pos; if (cv[i].is_boundary || tri_adj[i].empty()) continue;
       const uint8_t rk = bnd_ring[i]; const float yh = cv[i].base_p.y / hs, axh = std::fabs(cv[i].base_p.x) / hs, zh = (cv[i].base_p.z - z_mid) / hs;
-      float w = (rk == 1u) ? 0.54f : ((rk == 2u) ? 0.34f : 0.18f);
-      if (zh > 0.020f && yh > 1.175f && yh < 1.310f) {
-        if (axh < 0.036f) w = std::max(w, 0.56f * (1.0f - smoothstep01(0.012f, 0.036f, axh)));
-        else if (axh > 0.045f && axh < 0.100f && yh > 1.205f && yh < 1.280f) w = std::max(w, 0.30f);
+      float w = (rk == 1u) ? 0.50f : ((rk == 2u) ? 0.30f : 0.16f);
+      if (zh > 0.020f && yh > 1.170f && yh < 1.300f) {
+        if (axh < 0.032f) w = std::min(w, 0.24f);
+        else if (axh > 0.042f && axh < 0.098f && yh > 1.195f && yh < 1.278f) w = std::max(w, 0.28f);
       }
       V3 avg{}; for (uint32_t nb : tri_adj[i]) avg = avg + cv[nb].pos;
       V3 p = cv[i].pos * (1.0f - w) + (avg * (1.0f / float(tri_adj[i].size()))) * w;
-      sk_proj.enforce_min_clearance(p, cv[i].base_n, hs, (rk == 1u) ? (0.00095f * hs) : min_clr, z_mid); nxt[i] = p;
+      // Gently seat central gore close to the sternal skin so it never bridges across the breasts like cardboard
+      if (zh > 0.015f && axh < 0.028f && yh > 1.155f && yh < 1.210f) {
+        V3 gq{}, gn{}; float gdn = 0.0f;
+        if (sk_proj.project(p, cv[i].base_n, hs, z_mid, gq, gn, gdn) && gdn > 0.00118f * hs) {
+          const float gw = (1.0f - smoothstep01(0.010f, 0.028f, axh)) * smoothstep01(0.015f, 0.042f, zh);
+          p = p - gn * ((gdn - 0.00105f * hs) * (0.48f * gw));
+        }
+      }
+      sk_proj.enforce_min_clearance(p, cv[i].base_n, hs, (rk == 1u) ? (0.00090f * hs) : min_clr, z_mid); nxt[i] = p;
     }
     for (size_t i = 0u; i < nv; ++i) cv[i].pos = nxt[i];
   }
@@ -703,57 +720,110 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
   };
   relax_sharp_and_flipped(16);
 
-  // 5. Sculpt 18 mm Ribbed Elastic Underband, 7 mm Scoop Bindings, Rear Clasp Placket & Soft Cotton Cup Seams
+  // 5. Sculpt 20 mm Soft-Ribbed Elastic Underband, Crisp Flat-Sewn 6 mm Scoop Bindings,
+  //    Subtle Cotton-Jersey Tension Micro-Wrinkles (Strap Apex, Lateral Wing & Gore) & Rear Clasp Placket
   const uint8_t mat_cotton = uint8_t(BoneMaterialKind::ClothLayer0Cotton), mat_trim = uint8_t(BoneMaterialKind::ClothLayer3Accent);
   std::vector<V3> top_pts; top_pts.reserve(512u);
   for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && !cv[i].is_bot_bnd) top_pts.push_back(cv[i].pos);
+
+  auto add_cup_ripple = [](float sd_h, float sig_h, float amp_m, float ao_gain, float env_w, float& disp, float& ao_drop) noexcept {
+    if (env_w < 1e-4f) return;
+    const float u = sd_h / std::max(1e-4f, sig_h);
+    if (std::fabs(u) > 3.5f) return;
+    const float ut = (sd_h + 1.02f * sig_h) / (0.85f * std::max(1e-4f, sig_h));
+    const float tr = std::exp(-0.5f * ut * ut);
+    disp += (std::exp(-0.5f * u * u) - 0.24f * tr) * amp_m * env_w;
+    ao_drop += tr * ao_gain * env_w;
+  };
 
   for (size_t i = 0u; i < nv; ++i) {
     BraletteVert& sv = cv[i];
     const float yh = sv.base_p.y / hs, axh = std::fabs(sv.base_p.x) / hs, zh = (sv.base_p.z - z_mid) / hs, d_bot = yh - bralette_bot_yh(axh, zh);
     float d_top = 0.020f * hs;
     if (d_bot > 0.015f) {
-      float bd2 = (0.012f * hs) * (0.012f * hs);
-      for (const V3& bp : top_pts) if (std::fabs(bp.y - sv.pos.y) <= 0.012f * hs) bd2 = std::min(bd2, dot3(sv.pos - bp, sv.pos - bp));
+      float bd2 = (0.010f * hs) * (0.010f * hs);
+      for (const V3& bp : top_pts) if (std::fabs(bp.y - sv.pos.y) <= 0.010f * hs) bd2 = std::min(bd2, dot3(sv.pos - bp, sv.pos - bp));
       d_top = std::sqrt(bd2);
     }
     float dm = 0.0f, ao = 0.972f;
-    const bool in_ub = (d_bot <= 0.0240f) || (sv.is_boundary && sv.is_bot_bnd);
-    const bool in_tb = (!in_ub) && ((d_top <= 0.0072f * hs) || (sv.is_boundary && !sv.is_bot_bnd));
+    const bool in_ub = (d_bot <= 0.0205f) || (sv.is_boundary && sv.is_bot_bnd);
+    const bool in_tb = (!in_ub) && ((d_top <= 0.0062f * hs) || (sv.is_boundary && !sv.is_bot_bnd));
     if (in_ub && !sv.is_boundary) {
-      const float u = clamp01(d_bot / 0.0240f), env = smoothstep01(0.06f, 0.18f, u) * (1.0f - smoothstep01(0.84f, 1.00f, u));
+      const float u = clamp01(d_bot / 0.0205f), env = smoothstep01(0.06f, 0.18f, u) * (1.0f - smoothstep01(0.84f, 1.00f, u));
       const float theta = std::atan2(sv.base_p.x, sv.base_p.z - z_mid);
-      // Fine horizontal micro-ribbed soft elastic underband ridges (`~0.30 mm` pitch) + twin-needle coverstitch placket
-      const float rib_wave = 0.5f + 0.5f * std::sin(d_bot * 215.0f + 0.55f * std::sin(theta * 26.0f));
+      // Delicate 20 mm horizontal micro-ribbed elastic underband + crisp twin-needle coverstitch channels
+      // (AO dips cleanly into 0.908..0.922 along stitch seams -> authentic white-on-white coverstitch shading)
+      const float rib_wave = 0.5f + 0.5f * std::sin(d_bot * 260.0f + 0.45f * std::sin(theta * 24.0f));
       const float micro_ridge = rib_wave - 0.5f;
-      const float st_top = std::exp(-std::pow((d_bot - 0.0222f) / 0.00065f, 2.0f));
-      const float st_bot = std::exp(-std::pow((d_bot - 0.0026f) / 0.00065f, 2.0f));
-      const float st_mid = std::exp(-std::pow((d_bot - 0.0124f) / 0.00085f, 2.0f));
-      const float dash = std::fabs(std::sin(theta * 44.0f));
-      dm += ((0.00024f + 0.000055f * micro_ridge) * env - 0.000055f * (st_top + st_bot) * (0.85f + 0.15f * dash) + 0.000028f * st_mid) * hs;
-      ao = clampf(0.966f + 0.008f * micro_ridge * env - 0.028f * (st_top + st_bot) - 0.010f * st_mid,
-                  0.932f, 0.978f);
+      const float st_top = std::exp(-std::pow((d_bot - 0.0188f) / 0.00075f, 2.0f));
+      const float st_bot = std::exp(-std::pow((d_bot - 0.0024f) / 0.00070f, 2.0f));
+      const float st_mid = std::exp(-std::pow((d_bot - 0.0106f) / 0.00090f, 2.0f));
+      const float dash = 0.5f + 0.5f * std::sin(theta * 68.0f);
+      dm += ((0.00020f + 0.000055f * micro_ridge) * env -
+             0.000110f * st_top * (0.82f + 0.18f * dash) -
+             0.000065f * st_bot * (0.85f + 0.15f * dash) +
+             0.000030f * st_mid) * hs;
+      ao = clampf(0.964f + 0.010f * micro_ridge * env - 0.052f * st_top - 0.044f * st_bot - 0.016f * st_mid,
+                  0.908f, 0.978f);
     } else if (in_tb && !sv.is_boundary) {
-      const float u = clamp01(d_top / (0.0072f * hs)), env = smoothstep01(0.08f, 0.28f, u) * (1.0f - smoothstep01(0.82f, 1.00f, u));
-      dm += 0.00012f * env * hs;
-      ao = clampf(0.968f - 0.030f * std::exp(-std::pow((d_top - 0.0058f * hs) / (0.0014f * hs), 2.0f)), 0.936f, 0.980f);
+      // Crisp 6 mm flat-sewn jersey elastic binding along V-scoop neckline & armhole curves
+      const float u = clamp01(d_top / (0.0062f * hs)), env = smoothstep01(0.08f, 0.28f, u) * (1.0f - smoothstep01(0.82f, 1.00f, u));
+      const float st_line = std::exp(-std::pow((d_top - 0.0049f * hs) / (0.00115f * hs), 2.0f));
+      dm += (0.00013f * env - 0.000065f * st_line) * hs;
+      ao = clampf(0.966f - 0.050f * st_line, 0.910f, 0.978f);
     } else if (!in_ub && !in_tb) {
-      if (zh < -0.060f && axh < 0.022f && yh > 1.158f && yh < 1.198f) {
-        const float pe = (1.0f - smoothstep01(0.014f, 0.022f, axh)) * smoothstep01(1.158f, 1.164f, yh) * (1.0f - smoothstep01(1.192f, 1.198f, yh));
-        const float seam_c = std::exp(-std::pow(axh / 0.0022f, 2.0f)) * pe;
-        dm += (0.00032f * pe - 0.00006f * seam_c) * hs; ao = clampf(ao - 0.024f * seam_c - 0.008f * pe, 0.938f, 0.980f);
-      } else if (zh > 0.012f && axh < 0.024f && yh > 1.156f && yh < 1.218f) {
-        // Center-front V-scoop gore subtle vertical micro-seam & delicate radial tension gather
-        const float gy = smoothstep01(1.156f, 1.168f, yh) * (1.0f - smoothstep01(1.202f, 1.218f, yh));
-        const float gore_seam = std::exp(-std::pow(axh / 0.0020f, 2.0f)) * gy;
-        const float gather_env = (1.0f - smoothstep01(0.002f, 0.016f, axh)) * smoothstep01(1.164f, 1.184f, yh) * (1.0f - smoothstep01(1.198f, 1.214f, yh));
-        const float micro_gath = std::sin(yh * 320.0f) * gather_env;
-        dm += (0.00018f * gore_seam + 0.00010f * micro_gath) * hs;
-        ao = clampf(ao - 0.026f * gore_seam - 0.012f * std::max(0.0f, -micro_gath), 0.936f, 0.980f);
-      } else if (zh > 0.020f && axh > 0.050f && axh < 0.095f && yh > 1.174f && yh < 1.245f) {
-        const float dart = std::exp(-std::pow((axh - 0.072f) / 0.0030f, 2.0f)) * smoothstep01(1.174f, 1.186f, yh) * (1.0f - smoothstep01(1.225f, 1.245f, yh));
-        ao = clampf(ao - 0.014f * dart, 0.954f, 0.980f);
+      float fd = 0.0f, fa = 0.0f;
+      // Soft under-bust cup-to-band fold transition right above the IMF seam
+      if (zh > 0.018f && d_bot > 0.0205f && d_bot < 0.040f && axh > 0.024f && axh < 0.125f) {
+        const float ub_x = smoothstep01(0.024f, 0.048f, axh) * (1.0f - smoothstep01(0.100f, 0.125f, axh)) * smoothstep01(0.018f, 0.052f, zh);
+        const float ub_tuck = std::exp(-std::pow((d_bot - 0.0235f) / 0.0048f, 2.0f)) * ub_x;
+        const float ub_lip = std::exp(-std::pow((d_bot - 0.0265f) / 0.0055f, 2.0f)) * ub_x;
+        fd += 0.00012f * ub_lip * hs;
+        fa += 0.036f * ub_tuck;
       }
+      // Subtle cotton-jersey tension micro-wrinkles radiating from strap apex (axh ~ 0.078, yh ~ 1.304)
+      if (zh > 0.012f && yh > 1.215f && yh < 1.308f && axh > 0.026f && axh < 0.122f) {
+        const float apex_env = smoothstep01(0.012f, 0.044f, zh) *
+                               smoothstep01(1.220f, 1.248f, yh) * (1.0f - smoothstep01(1.294f, 1.308f, yh)) *
+                               smoothstep01(0.028f, 0.048f, axh) * (1.0f - smoothstep01(0.102f, 0.122f, axh));
+        // Keep central nipple dome smooth while draping tension lines into upper/inner/outer slopes
+        const float dome_guard = 1.0f - 0.65f * std::exp(-std::pow((axh - 0.070f) / 0.020f, 2.0f) - std::pow((yh - 1.240f) / 0.020f, 2.0f));
+        const float ae = apex_env * dome_guard;
+        const float dx_a = axh - 0.078f, dy_a = 1.305f - yh;
+        add_cup_ripple(dx_a + 0.34f * dy_a, 0.0058f, 0.00024f * hs, 0.030f, ae, fd, fa);
+        add_cup_ripple(dx_a - 0.30f * dy_a, 0.0056f, 0.00022f * hs, 0.028f, ae, fd, fa);
+        add_cup_ripple(dx_a + 0.06f * dy_a, 0.0052f, 0.00018f * hs, 0.024f, ae * smoothstep01(1.258f, 1.280f, yh), fd, fa);
+      }
+      // Subtle cotton-jersey tension micro-wrinkles fanning from lateral breast contour into side wing
+      if (axh > 0.092f && yh > 1.174f && yh < 1.248f && zh > -0.045f && zh < 0.055f) {
+        const float wing_e = smoothstep01(0.092f, 0.114f, axh) * (1.0f - smoothstep01(0.146f, 0.165f, axh)) *
+                             smoothstep01(1.174f, 1.186f, yh) * (1.0f - smoothstep01(1.228f, 1.248f, yh)) *
+                             smoothstep01(-0.045f, -0.015f, zh) * (1.0f - smoothstep01(0.035f, 0.055f, zh));
+        add_cup_ripple((yh - 1.196f) + 0.14f * zh, 0.0050f, 0.00026f * hs, 0.032f, wing_e, fd, fa);
+        add_cup_ripple((yh - 1.214f) - 0.10f * zh, 0.0052f, 0.00022f * hs, 0.028f, wing_e, fd, fa);
+      }
+      // Posterior hook-and-eye placket seam & center-front gore micro-seam / radial gather
+      if (zh < -0.055f && axh < 0.022f && yh > 1.160f && yh < 1.195f) {
+        const float pe = (1.0f - smoothstep01(0.014f, 0.022f, axh)) * smoothstep01(1.160f, 1.165f, yh) * (1.0f - smoothstep01(1.189f, 1.195f, yh));
+        const float seam_c = std::exp(-std::pow(axh / 0.0022f, 2.0f)) * pe;
+        fd += (0.00026f * pe - 0.00006f * seam_c) * hs;
+        fa += 0.038f * seam_c + 0.014f * pe;
+      } else if (zh > 0.012f && axh < 0.038f && yh > 1.170f && yh < 1.216f) {
+        const float gy = smoothstep01(1.170f, 1.176f, yh) * (1.0f - smoothstep01(1.198f, 1.212f, yh));
+        const float gore_seam = std::exp(-std::pow(axh / 0.0020f, 2.0f)) * gy;
+        const float gather_env = smoothstep01(0.004f, 0.012f, axh) * (1.0f - smoothstep01(0.024f, 0.038f, axh)) * gy;
+        add_cup_ripple((yh - 1.184f) - 0.28f * axh, 0.0042f, 0.00018f * hs, 0.026f, gather_env, fd, fa);
+        fd += 0.00014f * gore_seam * hs;
+        fa += 0.044f * gore_seam;
+      } else if (zh > 0.020f && axh > 0.052f && axh < 0.088f && yh > 1.174f && yh < 1.236f) {
+        // Subtle lower-cup shaping dart seam (clean tonal white-on-white vertical dart)
+        const float dart = std::exp(-std::pow((axh - 0.070f) / 0.0026f, 2.0f)) *
+                           smoothstep01(1.174f, 1.184f, yh) * (1.0f - smoothstep01(1.220f, 1.236f, yh));
+        fd += 0.00008f * dart * hs;
+        fa += 0.034f * dart;
+      }
+      dm += fd;
+      ao = clampf(ao - fa, 0.916f, 0.978f);
     }
     if (std::fabs(dm) > 1e-7f) sv.pos = sv.pos + sv.base_n * dm;
     sv.ao = ao;
@@ -796,11 +866,11 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary) { const V3 io = b_in[i] - b_nrm[i] * dot3(b_in[i], b_nrm[i]); b_in[i] = (len3(io) > 1e-7f) ? norm3(io) : V3{0.0f, 0.0f, 0.0f}; }
     for (int it = 0; it < 36; ++it) { auto nxt = b_in; for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && b_adj[i].size() >= 2u && len3(b_in[i]) >= 0.5f) { V3 acc = b_in[i] * 2.0f; for (uint32_t nb : b_adj[i]) if (len3(b_in[nb]) > 0.5f) acc = acc + b_in[nb]; acc = acc - b_nrm[i] * dot3(acc, b_nrm[i]); if (len3(acc) > 1e-6f) nxt[i] = norm3(acc); } b_in.swap(nxt); }
     constexpr int kCuff = 7;
-    constexpr float kOutDh[kCuff] = {-1.05f, 0.35f, 0.78f, 1.00f, 0.96f, 0.56f, 0.00f};
-    constexpr float kHFrac[kCuff] = { 0.00f, 0.00f, 0.15f, 0.46f, 0.84f, 1.06f, 1.00f};
-    constexpr float kCuffAo[kCuff] = {0.954f, 0.962f, 0.970f, 0.976f, 0.982f, 0.984f, 0.972f};
-    const float h_tuck = 0.00014f * hs;
-    std::vector<float> dh_v(nv, 0.00090f * hs), sc_out(nv, 1.0f), sc_in(nv, 1.0f); std::vector<uint8_t> has_cuff(nv, 0u);
+    constexpr float kOutDh[kCuff] = {-0.96f, 0.30f, 0.68f, 0.88f, 0.84f, 0.48f, 0.00f};
+    constexpr float kHFrac[kCuff] = { 0.00f, 0.00f, 0.16f, 0.48f, 0.84f, 1.04f, 1.00f};
+    constexpr float kCuffAo[kCuff] = {0.926f, 0.940f, 0.954f, 0.968f, 0.978f, 0.982f, 0.964f};
+    const float h_tuck = 0.00016f * hs;
+    std::vector<float> dh_v(nv, 0.00078f * hs), sc_out(nv, 1.0f), sc_in(nv, 1.0f); std::vector<uint8_t> has_cuff(nv, 0u);
     auto smooth_bnd_f = [&](std::vector<float>& arr, int passes, int mode) {
       const std::vector<float> orig = arr;
       for (int sp = 0; sp < passes; ++sp) {
@@ -814,7 +884,7 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     };
     for (size_t i = 0u; i < nv; ++i) if (cv[i].is_boundary && len3(b_in[i]) >= 0.5f) {
       has_cuff[i] = 1u; V3 ql = cv[i].base_p, nl = b_nrm[i]; float dnl = h_bnd;
-      if (sk_proj.project(cv[i].pos, b_nrm[i], hs, z_mid, ql, nl, dnl)) dh_v[i] = clampf(dnl - h_tuck, 0.00078f * hs, 0.00102f * hs);
+      if (sk_proj.project(cv[i].pos, b_nrm[i], hs, z_mid, ql, nl, dnl)) dh_v[i] = clampf(dnl - h_tuck, 0.00068f * hs, 0.00088f * hs);
     }
     smooth_bnd_f(dh_v, 14, 0);
     for (const auto& [u, v] : bnd_edges) if (has_cuff[u] && has_cuff[v]) {
@@ -868,23 +938,25 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     }
   }
 
-  // 7. Delicate 9 mm Shoulder Straps Over Trapezius-Deltoid Groove (16-station edge-clustered smooth ellipse -> maxDih < 72 deg!)
+  // 7. Slender 8.8 mm Flat-Ribbon Adjustable Shoulder Straps Sitting Flush Over Deltoid-Clavicle Groove
   std::array<std::array<V3, 52>, 2> strap_ctr{}, strap_nrm{}, strap_side{}, strap_upn{};
   {
     constexpr int kNS = 52, kNP = 16;
-    const float half_w = 0.0045f * hs, half_t = 0.00085f * hs, strap_h = 0.00125f * hs;
+    const float half_w = 0.0044f * hs, half_t = 0.00054f * hs, strap_h = 0.00078f * hs;
     for (int side = -1; side <= 1; side += 2) {
       const float sx = float(side); std::array<V3, kNS> ctr{}, nrm{}; std::array<uint8_t, kNS> jid{};
-      float y_crest = 1.456f;
+      float y_crest = 1.454f;
       for (size_t i = 0u; i < snv; ++i) if (sub.is_torso[i] != 0u) {
         const float xh = sub.pos[i].x / hs, yh = sub.pos[i].y / hs, zh = (sub.pos[i].z - z_mid) / hs;
-        if (xh * sx > 0.080f && xh * sx < 0.106f && zh > -0.105f && zh < -0.040f && yh > 1.38f) y_crest = std::max(y_crest, yh);
+        if (xh * sx > 0.076f && xh * sx < 0.102f && zh > -0.105f && zh < -0.040f && yh > 1.38f) y_crest = std::max(y_crest, yh);
       }
       for (int k = 0; k < kNS; ++k) {
         const float t = float(k) / float(kNS - 1), u = (t <= 0.44f) ? (t / 0.44f) : ((t - 0.44f) / 0.56f);
-        const float axh = (t <= 0.44f) ? (0.084f + 0.011f * smoothstep01(0.0f, 1.0f, u)) : (0.095f - 0.023f * smoothstep01(0.0f, 1.0f, u));
-        const float yh = (t <= 0.44f) ? (1.316f + (y_crest - 1.316f) * std::sin(u * 1.5707963f)) : (y_crest - (y_crest - 1.196f) * (1.0f - std::cos(u * 1.5707963f)));
-        const float zh = (t <= 0.44f) ? (0.055f - 0.130f * (u * u * 0.55f + u * 0.45f)) : (-0.075f - 0.077f * std::sin(u * 1.5707963f));
+        // Anchor directly into the softly rounded cup apex (axh=0.079, yh=1.300), sweep flush over
+        // clavicle/trapezius hollow (0.088), then taper medially down the back to rear band (0.068, 1.188)
+        const float axh = (t <= 0.44f) ? (0.079f + 0.009f * smoothstep01(0.0f, 1.0f, u)) : (0.088f - 0.020f * smoothstep01(0.0f, 1.0f, u));
+        const float yh = (t <= 0.44f) ? (1.300f + (y_crest - 1.300f) * std::sin(u * 1.5707963f)) : (y_crest - (y_crest - 1.188f) * (1.0f - std::cos(u * 1.5707963f)));
+        const float zh = (t <= 0.44f) ? (0.056f - 0.130f * (u * u * 0.55f + u * 0.45f)) : (-0.074f - 0.078f * std::sin(u * 1.5707963f));
         const V3 pref_n = (t <= 0.44f) ? norm3({sx * 0.12f, std::sin(u * 1.5707963f), std::cos(u * 1.5707963f)}) : norm3({sx * 0.12f, std::cos(u * 1.5707963f), -std::sin(u * 1.5707963f)});
         const V3 guess{sx * axh * hs, yh * hs, z_mid + zh * hs}; V3 q = guess, n = pref_n; float dn = 0.0f;
         if (sk_proj.project(guess, pref_n, hs, z_mid, q, n, dn, 0.065f)) { ctr[size_t(k)] = q + n * strap_h; nrm[size_t(k)] = n; }
@@ -913,8 +985,8 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
           V3 side_v{}, up_n{}; strap_frame(k, side_v, up_n); float req = 0.0f;
           for (int e = -2; e <= 2; ++e) {
             V3 sn{}; float sd = 0.0f;
-            if (sk_proj.nearest_sd(ctr[size_t(k)] + side_v * (float(e) * 0.5f * half_w * 1.15f) - up_n * (half_t * 1.15f), hs, sd, sn, 0.022f) && sd < 0.00024f * hs)
-              req = std::max(req, 0.00028f * hs - sd);
+            if (sk_proj.nearest_sd(ctr[size_t(k)] + side_v * (float(e) * 0.5f * half_w * 1.12f) - up_n * (half_t * 1.12f), hs, sd, sn, 0.022f) && sd < 0.00020f * hs)
+              req = std::max(req, 0.00024f * hs - sd);
           }
           slift[size_t(k)] = req;
         }
@@ -931,13 +1003,15 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
         strap_nrm[size_t(side > 0 ? 1 : 0)][size_t(k)] = nrm[size_t(k)];
         strap_side[size_t(side > 0 ? 1 : 0)][size_t(k)] = side_v;
         strap_upn[size_t(side > 0 ? 1 : 0)][size_t(k)] = up_n;
-        const float adj = std::exp(-std::pow((float(k) / float(kNS - 1) - 0.86f) / 0.024f, 2.0f));
-        const float rw = half_w * (1.0f + 0.16f * adj), rt = half_t * (1.0f + 0.45f * adj), ao_k = clampf(0.974f - 0.024f * adj, 0.946f, 0.980f);
+        const float adj = std::exp(-std::pow((float(k) / float(kNS - 1) - 0.72f) / 0.022f, 2.0f));
+        const float rw = half_w * (1.0f + 0.12f * adj), rt = half_t * (1.0f + 0.38f * adj);
         for (int p = 0; p < kNP; ++p) {
-          const float u_a = (float(p) / float(kNP)) * kPi2, ang = u_a - 0.28f * std::sin(2.0f * u_a), ca = std::cos(ang), sa = std::sin(ang);
+          // Flat-ribbon elastic cross-section (crisp edges with subtle edge-stitch shadow AO, never round spaghetti!)
+          const float u_a = (float(p) / float(kNP)) * kPi2, ang = u_a - 0.36f * std::sin(2.0f * u_a), ca = std::cos(ang), sa = std::sin(ang);
           const V3 pt = ctr[size_t(k)] + side_v * (ca * rw) + up_n * (sa * rt);
           const V3 pn = norm3(side_v * (ca / std::max(1e-4f, rw)) + up_n * (sa / std::max(1e-4f, rt)));
-          (void)push_dst_v(pt, pn, mat_trim, ao_k, jid[size_t(k)], jid[size_t(k)], 1.0f);
+          const float edge_ao = clampf(0.972f - 0.024f * adj - 0.032f * std::pow(std::fabs(ca), 4.0f) - 0.018f * std::max(0.0f, -sa), 0.916f, 0.980f);
+          (void)push_dst_v(pt, pn, mat_trim, edge_ao, jid[size_t(k)], jid[size_t(k)], 1.0f);
         }
       }
       for (int k = 0; k < kNS - 1; ++k) for (int p = 0; p < kNP; ++p) {
@@ -953,11 +1027,14 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     for (int side = -1; side <= 1; side += 2) {
       const float sx = float(side); std::array<V3, kNU * kNV> lp{}, ln{}; std::array<uint8_t, kNU * kNV> ok{};
       for (int iv = 0; iv < kNV; ++iv) for (int iu = 0; iu < kNU; ++iu) {
-        const float tx = sx * (0.036f + (float(iu) / float(kNU - 1)) * 0.072f) * hs, ty = (1.186f + (float(iv) / float(kNV - 1)) * 0.104f) * hs;
+        const float ax_cur = 0.042f + (float(iu) / float(kNU - 1)) * 0.064f;
+        const float y_lo_c = 1.182f;
+        const float y_hi_c = std::max(y_lo_c + 0.024f, bralette_top_yh(ax_cur, 0.06f) - 0.015f);
+        const float tx = sx * ax_cur * hs, ty = (y_lo_c + (float(iv) / float(kNV - 1)) * (y_hi_c - y_lo_c)) * hs;
         V3 ap{}, an{}; float ws_c = 0.0f;
         for (size_t i = 0u; i < nv; ++i) if ((cv[i].base_p.z - z_mid) >= 0.015f * hs) {
           const float d2 = (cv[i].pos.x - tx) * (cv[i].pos.x - tx) + (cv[i].pos.y - ty) * (cv[i].pos.y - ty);
-          if (d2 <= (0.022f * hs) * (0.022f * hs)) { const float w = std::exp(-d2 / (2.0f * (0.008f * hs) * (0.008f * hs))); ap = ap + cv[i].pos * w; an = an + v_nrm[i] * w; ws_c += w; }
+          if (d2 <= (0.024f * hs) * (0.024f * hs)) { const float w = std::exp(-d2 / (2.0f * (0.0085f * hs) * (0.0085f * hs))); ap = ap + cv[i].pos * w; an = an + v_nrm[i] * w; ws_c += w; }
         }
         if (ws_c > 1e-4f) { const V3 sn = norm3(an); V3 p = ap * (1.0f / ws_c) + sn * (-0.00040f * hs); sk_proj.enforce_min_clearance(p, sn, hs, 0.00042f * hs, z_mid); lp[size_t(iv * kNU + iu)] = p; ok[size_t(iv * kNU + iu)] = 1u; }
       }
@@ -972,10 +1049,11 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     }
   }
 
-  // 7B. Delicate Fine Picot / Rolled Elastic Edge Trim Along V-Scoop Neckline & Armhole Edges
+  // 7B. Crisp Low-Profile Flat-Sewn Elastic Edge Piping Along V-Scoop Neckline & Armhole Edges
+  //     (Zero aliased picot ripples or bulky clay cords -> sleek couture flat-sewn trim!)
   {
     std::vector<uint8_t> vis(nv, 0u);
-    const float min_clr_tr = 0.00036f, kPi2 = 6.28318530718f;
+    const float min_clr_tr = 0.00032f, kPi2 = 6.28318530718f;
     for (size_t i = 0u; i < nv; ++i) {
       if (vis[i] || cv[i].is_bot_bnd || b_adj[i].size() != 2u) continue;
       std::vector<uint32_t> loop;
@@ -988,36 +1066,31 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
       if (loop.size() < 24u) continue;
       std::vector<V3> path; path.reserve(loop.size());
       for (uint32_t vi : loop) {
-        const V3 pbase = cv[vi].pos + norm3(cv[vi].base_n * 0.85f + v_nrm[vi] * 0.15f) * (0.00028f * hs);
         const V3 pn = (len3(v_nrm[vi]) > 1e-5f) ? v_nrm[vi] : cv[vi].base_n;
-        const float dx = pbase.x - cv[vi].base_p.x, dy = pbase.y - cv[vi].base_p.y, dz = pbase.z - cv[vi].base_p.z;
-        if (dx * pn.x + dy * pn.y + dz * pn.z < -0.00003f * hs) { path.push_back(cv[vi].pos + cv[vi].base_n * (0.00030f * hs)); continue; }
-        path.push_back(pbase);
+        path.push_back(cv[vi].pos + norm3(cv[vi].base_n * 0.85f + pn * 0.15f) * (0.00014f * hs));
       }
       constexpr int kNC = 8;
-      const float r_cord = 0.00032f * hs, r_ridge = 0.00044f * hs;
+      const float r_flat_w = 0.00032f * hs, r_flat_t = 0.00019f * hs;
       const uint32_t vb_t = uint32_t(dst.positions.size() / 3u);
       const size_t np = path.size();
       for (size_t k = 0u; k < np; ++k) {
         const V3& p0 = path[k];
-        const V3& pn = (len3(v_nrm[loop[k]]) > 1e-5f) ? v_nrm[loop[k]] : cv[loop[k]].base_n;
+        const V3 pn = (len3(v_nrm[loop[k]]) > 1e-5f) ? v_nrm[loop[k]] : cv[loop[k]].base_n;
         const V3 tang = norm3(path[(k + 1u) % np] - path[(k + np - 1u) % np]);
         V3 bin = cross3(pn, tang);
         bin = (len3(bin) > 1e-5f) ? norm3(bin) : V3{0.0f, 1.0f, 0.0f};
-        const V3 nrm_t = norm3(cross3(tang, bin));
-        const float u = float(k) / float(np);
-        // Subtle fine elastic embroidered trim (soft low-relief scallop, max ~0.58 mm instead of spiky ruff!)
-        const float pic = std::pow(0.5f + 0.5f * std::sin(u * 112.0f * kPi2), 2.0f);
+        const V3 up_n = norm3(cross3(tang, bin));
         const uint8_t ja = cv[loop[k]].jid_a, jb = cv[loop[k]].jid_b;
         const float jw = cv[loop[k]].jw_a;
         for (int p = 0; p < kNC; ++p) {
-          const float ua = (float(p) / float(kNC)) * kPi2, ang = ua - 0.28f * std::sin(2.0f * ua);
+          const float ua = (float(p) / float(kNC)) * kPi2, ang = ua - 0.30f * std::sin(2.0f * ua);
           const float ca = std::cos(ang), sa = std::sin(ang);
-          const float r_off = 1.00f + 0.32f * pic * (0.5f + 0.5f * sa);
-          V3 pt = p0 + bin * (ca * r_cord * 0.85f) + (pn * sa) * (r_ridge * r_off);
+          V3 pt = p0 + bin * (ca * r_flat_w) + up_n * (sa * r_flat_t);
           V3 sn{}; float sd = 0.0f;
           if (sk_proj.nearest_sd(pt, hs, sd, sn, 0.018f) && sd < min_clr_tr * hs) pt = pt + sn * (min_clr_tr * hs - sd);
-          (void)bralette_push_v(dst, pt, nrm_t * 0.70f + pn * 0.30f, mat_trim, clampf(0.974f + 0.004f * pic, 0.955f, 0.985f), ja, jb, jw, hs);
+          const V3 c_nrm = norm3(bin * (ca / std::max(1e-5f, r_flat_w)) + up_n * (sa / std::max(1e-5f, r_flat_t)));
+          const float trim_ao = clampf(0.968f - 0.028f * std::max(0.0f, -sa) - 0.014f * std::fabs(ca), 0.924f, 0.978f);
+          (void)bralette_push_v(dst, pt, c_nrm, mat_trim, trim_ao, ja, jb, jw, hs);
         }
       }
       for (size_t k = 0u; k < np; ++k) {
@@ -1032,70 +1105,72 @@ inline void emit_hannah_white_bralette(ProceduralBoneMesh& dst, const Procedural
     }
   }
 
-  // 8B. Tiny Center-Front Satin Bow & Knot Accent at V-Scoop Center Gore
+  // 8B. Petite Flush-Seated Center-Front Satin Bow & Knot Accent at V-Scoop Center Gore
   {
-    float best_z = -1e9f, best_y = 1.205f * hs;
+    float best_z = -1e9f, best_y = 1.190f * hs;
+    bool found_gore = false;
     for (const V3& tp : top_pts) {
-      if (std::fabs(tp.x) < 0.016f * hs && (tp.z - z_mid) > 0.025f * hs && tp.z > best_z) { best_z = tp.z; best_y = tp.y; }
+      if (std::fabs(tp.x) < 0.016f * hs && (tp.z - z_mid) > 0.025f * hs && tp.z > best_z) {
+        best_z = tp.z; best_y = tp.y; found_gore = true;
+      }
     }
-    V3 g_guess{0.0f, best_y - 0.0045f * hs, z_mid + best_z};
+    V3 g_guess{0.0f, best_y - 0.0050f * hs, found_gore ? best_z : (z_mid + 0.064f * hs)};
     V3 gq{}, gn{}; float gdn = 0.0f;
     if (!(sk_proj.project(g_guess, V3{0.0f, 0.0f, 1.0f}, hs, z_mid, gq, gn, gdn, 0.045f))) {
       gq = g_guess; gn = V3{0.0f, 0.0f, 1.0f};
     }
-    const V3 gctr = gq + gn * (0.00125f * hs);
+    const V3 gctr = gq + gn * (0.00110f * hs);
     const V3 g_right = norm3(cross3(V3{0.0f, 1.0f, 0.0f}, gn));
     const V3 g_up = norm3(cross3(gn, g_right));
     for (int s = -1; s <= 1; s += 2) {
       const float sx = float(s);
-      const V3 bc = gctr + g_right * (sx * 0.0058f * hs) + g_up * (0.0008f * hs) + gn * (0.00035f * hs);
+      const V3 bc = gctr + g_right * (sx * 0.0044f * hs) + g_up * (0.0006f * hs) + gn * (0.00024f * hs);
       bralette_emit_ellipsoid(dst, bc, g_right, g_up, gn,
-                              {0.0056f * hs, 0.0029f * hs, 0.00078f * hs},
-                              mat_trim, 0.972f, 2u, hs, sk_proj, 0.00055f);
-      const V3 tail_c = gctr + g_right * (sx * 0.0026f * hs) - g_up * (0.0042f * hs) + gn * (0.00025f * hs);
+                              {0.0042f * hs, 0.0022f * hs, 0.00056f * hs},
+                              mat_trim, 0.962f, 2u, hs, sk_proj, 0.00055f);
+      const V3 tail_c = gctr + g_right * (sx * 0.0021f * hs) - g_up * (0.0034f * hs) + gn * (0.00018f * hs);
       const V3 tmx = norm3(g_right * (sx * 0.55f) - g_up * 0.83f);
       bralette_emit_ellipsoid(dst, tail_c, tmx, norm3(cross3(gn, tmx)), gn,
-                              {0.0044f * hs, 0.0013f * hs, 0.00050f * hs},
-                              mat_trim, 0.964f, 2u, hs, sk_proj, 0.00055f);
+                              {0.0034f * hs, 0.0010f * hs, 0.00038f * hs},
+                              mat_trim, 0.950f, 2u, hs, sk_proj, 0.00055f);
     }
-    bralette_emit_ellipsoid(dst, gctr + gn * (0.00055f * hs), g_right, g_up, gn,
-                            {0.0022f * hs, 0.0023f * hs, 0.00115f * hs},
-                            mat_trim, 0.976f, 2u, hs, sk_proj, 0.00055f);
+    bralette_emit_ellipsoid(dst, gctr + gn * (0.00036f * hs), g_right, g_up, gn,
+                            {0.0018f * hs, 0.0019f * hs, 0.00078f * hs},
+                            mat_trim, 0.970f, 2u, hs, sk_proj, 0.00055f);
   }
 
-  // 9. Brushed-Silver Strap-Adjuster Sliders (`11 x 6 x 1.2 mm`) & Rear Strap-to-Band O-Rings (`GearMetalHardware`)
+  // 9. Sleek Posterior Brushed-Silver Strap-Adjuster Sliders (`9.6 x 5.0 x 0.9 mm`) & Rear O-Rings (`GearMetalHardware`)
   {
     const uint8_t mat_metal = uint8_t(BoneMaterialKind::GearMetalHardware);
-    const float hs_s = hs, min_clr_m = 0.00042f;
+    const float hs_s = hs, min_clr_m = 0.00040f;
     constexpr int kNS = 52;
     for (int si = 0; si < 2; ++si) {
-      const int k_adj = std::clamp(int(std::lround(0.42f * float(kNS - 1))), 2, kNS - 3);
-      const int k_ring = std::clamp(int(std::lround(0.84f * float(kNS - 1))), 2, kNS - 3);
+      // Place adjuster slider authentically on the posterior upper-back strap (t = 0.72), keeping clavicle clean
+      const int k_adj = std::clamp(int(std::lround(0.72f * float(kNS - 1))), 2, kNS - 3);
+      const int k_ring = std::clamp(int(std::lround(0.90f * float(kNS - 1))), 2, kNS - 3);
       const V3 c_adj = strap_ctr[size_t(si)][size_t(k_adj)];
       const V3 t_adj = norm3(strap_ctr[size_t(si)][size_t(k_adj + 1)] - strap_ctr[size_t(si)][size_t(k_adj - 1)]);
       V3 side_a = strap_side[size_t(si)][size_t(k_adj)];
       V3 up_a = norm3(cross3(t_adj, side_a));
       side_a = norm3(cross3(up_a, t_adj));
       const V3 ax_w = side_a, ax_t = t_adj;
-      const float bar_maj_x = 0.0038f * hs_s, bar_maj_y = 0.0052f * hs_s;
-      const float bar_rx = 0.00142f * hs_s, bar_ry = 0.00068f * hs_s;
-      const V3 c_sl = c_adj + up_a * (0.00034f * hs_s);
-      bralette_emit_tube_loop(dst, bralette_rounded_rect_path(c_sl, ax_w, ax_t, bar_maj_x, bar_maj_y, 0.0009f * hs_s, 24),
+      const float bar_maj_x = 0.0046f * hs_s, bar_maj_y = 0.0028f * hs_s;
+      const float bar_rx = 0.00088f * hs_s, bar_ry = 0.00048f * hs_s;
+      const V3 c_sl = c_adj + up_a * (0.00024f * hs_s);
+      bralette_emit_tube_loop(dst, bralette_rounded_rect_path(c_sl, ax_w, ax_t, bar_maj_x, bar_maj_y, 0.0007f * hs_s, 24),
                               up_a, bar_rx, bar_ry, mat_metal, 0.975f, 2u, hs_s, sk_proj, min_clr_m);
-      // Center crossbar of strap-adjuster slider (`2.0 mm` bridge wire along X)
-      for (int s = -1; s <= 1; s += 2) {
-        const V3 bc = c_sl + ax_w * (float(s) * 0.0018f * hs_s) + up_a * (0.00022f * hs_s);
-        bralette_emit_ellipsoid(dst, bc, ax_t, ax_w, up_a, {0.0040f * hs_s, 0.00085f * hs_s, 0.00055f * hs_s},
-                                mat_metal, 0.972f, 2u, hs_s, sk_proj, min_clr_m);
-      }
-      // Miniature rear strap-to-band O-ring (`5.6 x 4.4 mm` oval loop) where strap joins rear band
-      const V3 c_rg = strap_ctr[size_t(si)][size_t(k_ring)] + strap_nrm[size_t(si)][size_t(k_ring)] * (0.00045f * hs_s);
+      // Slim horizontal center bar of strap-adjuster slider
+      bralette_emit_ellipsoid(dst, c_sl + up_a * (0.00018f * hs_s), ax_w, ax_t, up_a,
+                              {0.0044f * hs_s, 0.00062f * hs_s, 0.00042f * hs_s},
+                              mat_metal, 0.972f, 2u, hs_s, sk_proj, min_clr_m);
+      // Miniature rear strap-to-band O-ring (`5.0 x 4.2 mm` oval loop) where strap joins rear band
+      const V3 c_rg = strap_ctr[size_t(si)][size_t(k_ring)] + strap_nrm[size_t(si)][size_t(k_ring)] * (0.00032f * hs_s);
       const V3 t_rg = norm3(strap_ctr[size_t(si)][size_t(std::min(kNS - 1, k_ring + 1))] -
                             strap_ctr[size_t(si)][size_t(std::max(0, k_ring - 1))]);
       V3 side_r = strap_side[size_t(si)][size_t(k_ring)];
       V3 up_r = norm3(cross3(t_rg, side_r));
       side_r = norm3(cross3(up_r, t_rg));
-      const float rmj_x = 0.0029f * hs_s, rmj_y = 0.0030f * hs_s, r_mi = 0.00078f * hs_s;
+      const float rmj_x = 0.0026f * hs_s, rmj_y = 0.0024f * hs_s, r_mi = 0.00064f * hs_s;
       std::vector<V3> ring_path; ring_path.reserve(20u);
       for (int k = 0; k < 20; ++k) {
         const float th = (float(k) / 20.0f) * 6.28318530718f;
@@ -1221,7 +1296,7 @@ inline BraletteXpbdResult simulate_hannah_bralette_xpbd(ProceduralSkeleton& skel
     }
     for (size_t i = 0u; i < nv; ++i) if (inv_m[i] > 0.0f) if (const float dl = len3(pos[i] - rest[i]); dl > 0.00060f * hs) pos[i] = rest[i] + (pos[i] - rest[i]) * ((0.00060f * hs) / dl);
   }
-  for (size_t i = 0u; i < nv; ++i) if (inv_m[i] > 0.0f) { V3 sn{}; float sd = 0.0f; if (sk_proj.nearest_sd(pos[i], hs, sd, sn, 0.018f) && sd < 0.00010f * hs) pos[i] = pos[i] + sn * (0.00011f * hs - sd); }
+  for (size_t i = 0u; i < nv; ++i) if (inv_m[i] > 0.0f) { V3 sn{}; float sd = 0.0f; if (sk_proj.nearest_sd(pos[i], hs, sd, sn, 0.018f) && sd < 0.00013f * hs) pos[i] = pos[i] + sn * (0.000145f * hs - sd); }
   float max_d = 0.0f;
   for (size_t i = 0u; i < nv; ++i) { max_d = std::max(max_d, len3(pos[i] - rest[i])); base->positions[i * 3u] = pos[i].x; base->positions[i * 3u + 1u] = pos[i].y; base->positions[i * 3u + 2u] = pos[i].z; }
   std::vector<V3> nn(nv, {0.0f, 0.0f, 0.0f});

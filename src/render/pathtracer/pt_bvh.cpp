@@ -33,40 +33,44 @@ struct Aabb {
   }
 };
 
+struct PrimInfo {
+  Aabb bounds{};
+  V3 centroid{};
+};
+
 struct SahBin {
   Aabb bounds{};
   uint32_t count = 0u;
 };
 
-// Single-node 8-bin SAH split and in-place Hoare partition.
-// Returns true and outputs child indices `(out_left, out_right)` if split, false if leaf.
-bool split_bvh_node(
-    std::vector<PtBvhNode>& nodes,
-    std::vector<uint32_t>& tri_indices,
-    const std::vector<V3>& centroids,
-    const std::vector<Aabb>& tri_aabbs,
-    uint32_t node_idx,
-    uint32_t& out_left,
-    uint32_t& out_right) {
-  PtBvhNode& node = nodes[node_idx];
-  Aabb nb{};
-  Aabb cb{};
-  for (uint32_t i = 0u; i < node.tri_count; ++i) {
-    const uint32_t ti = tri_indices[node.left_first + i];
-    nb.grow(tri_aabbs[ti]);
-    cb.grow(centroids[ti]);
-  }
-  node.bmin = {nb.mn.x, nb.mn.y, nb.mn.z};
-  node.bmax = {nb.mx.x, nb.mx.y, nb.mx.z};
+constexpr int kSahBins = 8;
+constexpr int kMaxBvhDepth = 60;
 
-  if (node.tri_count <= 4u) return false;
+struct alignas(64) SliceBins {
+  SahBin bins[3][kSahBins]{};
+};
 
-  // 8-bin Surface Area Heuristic split search across all 3 axes
-  constexpr int kBins = 8;
-  float best_cost = nb.half_area() * static_cast<float>(node.tri_count);
-  int best_axis = -1;
-  float best_split = 0.0f;
+struct alignas(64) SlicePartStats {
+  uint32_t left_cnt = 0u;
+  Aabb lnb{};
+  Aabb lcb{};
+  Aabb rnb{};
+  Aabb rcb{};
+};
 
+struct SahSplitPlan {
+  int axis = -1;
+  float split = 0.0f;
+};
+
+inline SahSplitPlan eval_sah_bins(
+    const SahBin (&bins)[3][kSahBins],
+    const Aabb& nb,
+    const Aabb& cb,
+    uint32_t tri_count) noexcept {
+  const float nb_area = nb.half_area();
+  float best_cost = nb_area * static_cast<float>(tri_count);
+  SahSplitPlan plan{};
   const float cmin_a[3] = {cb.mn.x, cb.mn.y, cb.mn.z};
   const float cmax_a[3] = {cb.mx.x, cb.mx.y, cb.mx.z};
 
@@ -74,174 +78,496 @@ bool split_bvh_node(
     const float span = cmax_a[axis] - cmin_a[axis];
     if (span < 1e-6f) continue;
 
-    SahBin bins[kBins]{};
-    const float scale = static_cast<float>(kBins) / span;
-    for (uint32_t i = 0u; i < node.tri_count; ++i) {
-      const uint32_t ti = tri_indices[node.left_first + i];
-      const V3& c = centroids[ti];
-      const float cv = (axis == 0) ? c.x : ((axis == 1) ? c.y : c.z);
-      const int bi = std::clamp(static_cast<int>((cv - cmin_a[axis]) * scale), 0, kBins - 1);
-      bins[bi].bounds.grow(tri_aabbs[ti]);
-      ++bins[bi].count;
-    }
-
-    float left_area[kBins - 1]{};
-    uint32_t left_cnt[kBins - 1]{};
+    float left_area[kSahBins - 1]{};
+    uint32_t left_cnt[kSahBins - 1]{};
     Aabb lbox{};
     uint32_t lsum = 0u;
-    for (int i = 0; i < kBins - 1; ++i) {
-      lsum += bins[i].count;
-      lbox.grow(bins[i].bounds);
+    for (int i = 0; i < kSahBins - 1; ++i) {
+      lsum += bins[axis][i].count;
+      lbox.grow(bins[axis][i].bounds);
       left_cnt[i] = lsum;
       left_area[i] = lbox.half_area();
     }
 
     Aabb rbox{};
     uint32_t rsum = 0u;
-    for (int i = kBins - 1; i >= 1; --i) {
-      rsum += bins[i].count;
-      rbox.grow(bins[i].bounds);
+    for (int i = kSahBins - 1; i >= 1; --i) {
+      rsum += bins[axis][i].count;
+      rbox.grow(bins[axis][i].bounds);
       const uint32_t lc = left_cnt[i - 1];
       if (lc == 0u || rsum == 0u) continue;
-      const float cost = 0.5f * nb.half_area() +
+      const float cost = 0.5f * nb_area +
                          left_area[i - 1] * static_cast<float>(lc) +
                          rbox.half_area() * static_cast<float>(rsum);
       if (cost < best_cost) {
         best_cost = cost;
-        best_axis = axis;
-        best_split = cmin_a[axis] + span * (static_cast<float>(i) / static_cast<float>(kBins));
+        plan.axis = axis;
+        plan.split = cmin_a[axis] + span * (static_cast<float>(i) / static_cast<float>(kSahBins));
       }
     }
   }
+  return plan;
+}
 
-  if (best_axis < 0) return false;
+inline void bin_range_fused(
+    const std::vector<uint32_t>& tri_indices,
+    const std::vector<PrimInfo>& prims,
+    uint32_t beg,
+    uint32_t end,
+    const Aabb& cb,
+    SahBin (&bins)[3][kSahBins]) noexcept {
+  const float sx = cb.mx.x - cb.mn.x;
+  const float sy = cb.mx.y - cb.mn.y;
+  const float sz = cb.mx.z - cb.mn.z;
+  const float scx = (sx >= 1e-6f) ? (static_cast<float>(kSahBins) / sx) : 0.0f;
+  const float scy = (sy >= 1e-6f) ? (static_cast<float>(kSahBins) / sy) : 0.0f;
+  const float scz = (sz >= 1e-6f) ? (static_cast<float>(kSahBins) / sz) : 0.0f;
+  const float mx = cb.mn.x, my = cb.mn.y, mz = cb.mn.z;
 
-  // In-place Hoare partition around SAH split plane
-  uint32_t i = node.left_first;
-  uint32_t j = node.left_first + node.tri_count - 1u;
+  if (scx > 0.0f && scy > 0.0f && scz > 0.0f) {
+    for (uint32_t i = beg; i < end; ++i) {
+      const PrimInfo& p = prims[tri_indices[i]];
+      const int bx = std::clamp(static_cast<int>((p.centroid.x - mx) * scx), 0, kSahBins - 1);
+      bins[0][bx].bounds.grow(p.bounds);
+      ++bins[0][bx].count;
+      const int by = std::clamp(static_cast<int>((p.centroid.y - my) * scy), 0, kSahBins - 1);
+      bins[1][by].bounds.grow(p.bounds);
+      ++bins[1][by].count;
+      const int bz = std::clamp(static_cast<int>((p.centroid.z - mz) * scz), 0, kSahBins - 1);
+      bins[2][bz].bounds.grow(p.bounds);
+      ++bins[2][bz].count;
+    }
+    return;
+  }
+  for (uint32_t i = beg; i < end; ++i) {
+    const PrimInfo& p = prims[tri_indices[i]];
+    if (scx > 0.0f) {
+      const int bx = std::clamp(static_cast<int>((p.centroid.x - mx) * scx), 0, kSahBins - 1);
+      bins[0][bx].bounds.grow(p.bounds);
+      ++bins[0][bx].count;
+    }
+    if (scy > 0.0f) {
+      const int by = std::clamp(static_cast<int>((p.centroid.y - my) * scy), 0, kSahBins - 1);
+      bins[1][by].bounds.grow(p.bounds);
+      ++bins[1][by].count;
+    }
+    if (scz > 0.0f) {
+      const int bz = std::clamp(static_cast<int>((p.centroid.z - mz) * scz), 0, kSahBins - 1);
+      bins[2][bz].bounds.grow(p.bounds);
+      ++bins[2][bz].count;
+    }
+  }
+}
+
+// Single-node fused 3-axis 8-bin SAH split and in-place Hoare partition computing child bounds in one pass.
+bool split_bvh_node_local(
+    std::vector<uint32_t>& tri_indices,
+    const std::vector<PrimInfo>& prims,
+    uint32_t first,
+    uint32_t count,
+    const Aabb& nb,
+    const Aabb& cb,
+    int depth,
+    uint32_t& out_left_count,
+    Aabb& out_lnb,
+    Aabb& out_lcb,
+    Aabb& out_rnb,
+    Aabb& out_rcb) noexcept {
+  if (count <= 4u || depth >= kMaxBvhDepth) return false;
+
+  SahBin bins[3][kSahBins]{};
+  bin_range_fused(tri_indices, prims, first, first + count, cb, bins);
+  const SahSplitPlan plan = eval_sah_bins(bins, nb, cb, count);
+  if (plan.axis < 0) return false;
+
+  out_lnb = {}; out_lcb = {};
+  out_rnb = {}; out_rcb = {};
+  uint32_t i = first;
+  uint32_t j = first + count - 1u;
   while (i <= j) {
-    const V3& c = centroids[tri_indices[i]];
-    const float cv = (best_axis == 0) ? c.x : ((best_axis == 1) ? c.y : c.z);
-    if (cv < best_split) {
+    const PrimInfo& p = prims[tri_indices[i]];
+    const float cv = (plan.axis == 0) ? p.centroid.x : ((plan.axis == 1) ? p.centroid.y : p.centroid.z);
+    if (cv < plan.split) {
+      out_lnb.grow(p.bounds);
+      out_lcb.grow(p.centroid);
       ++i;
     } else {
+      out_rnb.grow(p.bounds);
+      out_rcb.grow(p.centroid);
       std::swap(tri_indices[i], tri_indices[j]);
       if (j == 0u) break;
       --j;
     }
   }
-  const uint32_t left_count = i - node.left_first;
-  if (left_count == 0u || left_count == node.tri_count) return false;
+  const uint32_t left_count = i - first;
+  if (left_count == 0u || left_count == count) return false;
+  out_left_count = left_count;
+  return true;
+}
 
-  const uint32_t first_orig = node.left_first;
-  const uint32_t total_orig = node.tri_count;
-  const uint32_t left_idx = static_cast<uint32_t>(nodes.size());
-  const uint32_t right_idx = left_idx + 1u;
-  nodes.emplace_back();
-  nodes.emplace_back();
+// Deterministic parallel SAH binning + 2-pass count/scatter partition from `src_indices` into `dst_indices`
+// (zero copy-back barrier via ping-pong buffers, zero per-node heap allocs when buffers are reused!).
+bool split_bvh_node_parallel(
+    const std::vector<uint32_t>& src_indices,
+    std::vector<uint32_t>& dst_indices,
+    const std::vector<PrimInfo>& prims,
+    uint32_t first,
+    uint32_t count,
+    const Aabb& nb,
+    const Aabb& cb,
+    int depth,
+    size_t n_threads,
+    std::vector<SliceBins>& slice_bins,
+    std::vector<SlicePartStats>& stats,
+    std::vector<uint32_t>& left_off,
+    std::vector<uint32_t>& right_off,
+    uint32_t& out_left_count,
+    Aabb& out_lnb,
+    Aabb& out_lcb,
+    Aabb& out_rnb,
+    Aabb& out_rcb) {
+  if (count <= 4u || depth >= kMaxBvhDepth) return false;
 
-  nodes[left_idx].left_first = first_orig;
-  nodes[left_idx].tri_count = left_count;
-  nodes[right_idx].left_first = i;
-  nodes[right_idx].tri_count = total_orig - left_count;
+  const size_t n_slices = std::clamp<size_t>(count / 4096u, n_threads, std::min<size_t>(n_threads * 2u, 32u));
+  slice_bins.assign(n_slices, SliceBins{});
+  bs::parallel_for(0u, n_slices, [&](size_t s) {
+    const uint32_t sb = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * s) / n_slices);
+    const uint32_t se = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * (s + 1u)) / n_slices);
+    bin_range_fused(src_indices, prims, sb, se, cb, slice_bins[s].bins);
+  }, 1u);
 
-  // Update parent after `emplace_back` (avoid invalidated reference!)
-  nodes[node_idx].left_first = left_idx;
-  nodes[node_idx].tri_count = 0u;
-  out_left = left_idx;
-  out_right = right_idx;
+  SahBin bins[3][kSahBins]{};
+  for (size_t s = 0u; s < n_slices; ++s) {
+    for (int a = 0; a < 3; ++a) {
+      for (int b = 0; b < kSahBins; ++b) {
+        bins[a][b].bounds.grow(slice_bins[s].bins[a][b].bounds);
+        bins[a][b].count += slice_bins[s].bins[a][b].count;
+      }
+    }
+  }
+  const SahSplitPlan plan = eval_sah_bins(bins, nb, cb, count);
+  if (plan.axis < 0) return false;
+
+  stats.assign(n_slices, SlicePartStats{});
+  bs::parallel_for(0u, n_slices, [&](size_t s) {
+    const uint32_t sb = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * s) / n_slices);
+    const uint32_t se = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * (s + 1u)) / n_slices);
+    auto& st = stats[s];
+    for (uint32_t i = sb; i < se; ++i) {
+      const PrimInfo& p = prims[src_indices[i]];
+      const float cv = (plan.axis == 0) ? p.centroid.x : ((plan.axis == 1) ? p.centroid.y : p.centroid.z);
+      if (cv < plan.split) {
+        ++st.left_cnt;
+        st.lnb.grow(p.bounds);
+        st.lcb.grow(p.centroid);
+      } else {
+        st.rnb.grow(p.bounds);
+        st.rcb.grow(p.centroid);
+      }
+    }
+  }, 1u);
+
+  left_off.resize(n_slices);
+  right_off.resize(n_slices);
+  uint32_t total_left = 0u;
+  out_lnb = {}; out_lcb = {};
+  out_rnb = {}; out_rcb = {};
+  for (size_t s = 0u; s < n_slices; ++s) {
+    left_off[s] = first + total_left;
+    total_left += stats[s].left_cnt;
+    out_lnb.grow(stats[s].lnb);
+    out_lcb.grow(stats[s].lcb);
+    out_rnb.grow(stats[s].rnb);
+    out_rcb.grow(stats[s].rcb);
+  }
+  if (total_left == 0u || total_left == count) return false;
+
+  uint32_t total_right = 0u;
+  for (size_t s = 0u; s < n_slices; ++s) {
+    const uint32_t sb = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * s) / n_slices);
+    const uint32_t se = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * (s + 1u)) / n_slices);
+    right_off[s] = first + total_left + total_right;
+    total_right += (se - sb) - stats[s].left_cnt;
+  }
+
+  bs::parallel_for(0u, n_slices, [&](size_t s) {
+    const uint32_t sb = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * s) / n_slices);
+    const uint32_t se = first + static_cast<uint32_t>((static_cast<uint64_t>(count) * (s + 1u)) / n_slices);
+    uint32_t lp = left_off[s];
+    uint32_t rp = right_off[s];
+    for (uint32_t i = sb; i < se; ++i) {
+      const uint32_t ti = src_indices[i];
+      const V3& c = prims[ti].centroid;
+      const float cv = (plan.axis == 0) ? c.x : ((plan.axis == 1) ? c.y : c.z);
+      if (cv < plan.split) dst_indices[lp++] = ti;
+      else dst_indices[rp++] = ti;
+    }
+  }, 1u);
+
+  out_left_count = total_left;
   return true;
 }
 
 void build_bvh_recursive(
     std::vector<PtBvhNode>& nodes,
     std::vector<uint32_t>& tri_indices,
-    const std::vector<V3>& centroids,
-    const std::vector<Aabb>& tri_aabbs,
-    uint32_t node_idx) {
-  uint32_t left_idx = 0u;
-  uint32_t right_idx = 0u;
-  if (!split_bvh_node(nodes, tri_indices, centroids, tri_aabbs, node_idx, left_idx, right_idx)) {
+    const std::vector<PrimInfo>& prims,
+    uint32_t node_idx,
+    const Aabb& nb,
+    const Aabb& cb,
+    int depth) {
+  nodes[node_idx].bmin = {nb.mn.x, nb.mn.y, nb.mn.z};
+  nodes[node_idx].bmax = {nb.mx.x, nb.mx.y, nb.mx.z};
+
+  const uint32_t first = nodes[node_idx].left_first;
+  const uint32_t count = nodes[node_idx].tri_count;
+  uint32_t left_count = 0u;
+  Aabb lnb{}, lcb{}, rnb{}, rcb{};
+  if (!split_bvh_node_local(tri_indices, prims, first, count, nb, cb, depth, left_count, lnb, lcb, rnb, rcb)) {
+    if (count > 1u) {
+      std::sort(tri_indices.begin() + static_cast<std::ptrdiff_t>(first),
+                tri_indices.begin() + static_cast<std::ptrdiff_t>(first + count));
+    }
     return;
   }
-  build_bvh_recursive(nodes, tri_indices, centroids, tri_aabbs, left_idx);
-  build_bvh_recursive(nodes, tri_indices, centroids, tri_aabbs, right_idx);
+
+  const uint32_t left_idx = static_cast<uint32_t>(nodes.size());
+  const uint32_t right_idx = left_idx + 1u;
+  nodes.emplace_back();
+  nodes.emplace_back();
+  nodes[left_idx].left_first = first;
+  nodes[left_idx].tri_count = left_count;
+  nodes[right_idx].left_first = first + left_count;
+  nodes[right_idx].tri_count = count - left_count;
+  nodes[node_idx].left_first = left_idx;
+  nodes[node_idx].tri_count = 0u;
+
+  build_bvh_recursive(nodes, tri_indices, prims, left_idx, lnb, lcb, depth + 1);
+  build_bvh_recursive(nodes, tri_indices, prims, right_idx, rnb, rcb, depth + 1);
 }
 
 void build_bvh_parallel(
     PtScene& sc,
-    const std::vector<V3>& centroids,
-    const std::vector<Aabb>& tri_aabbs) {
+    const std::vector<PrimInfo>& prims,
+    const Aabb& root_nb,
+    const Aabb& root_cb) {
   const size_t n_threads = bs::default_num_threads();
   const uint32_t total_prims = sc.nodes[0].tri_count;
   if (n_threads <= 1u || total_prims < 4096u) {
-    build_bvh_recursive(sc.nodes, sc.tri_indices, centroids, tri_aabbs, 0u);
+    build_bvh_recursive(sc.nodes, sc.tri_indices, prims, 0u, root_nb, root_cb, 0);
     return;
   }
 
-  // Top-down balanced frontier split: always split the largest subtree until we have
-  // enough disjoint subtrees to saturate all worker threads cleanly.
-  const size_t target_frontier = std::clamp<size_t>(n_threads * 8u, 16u, 64u);
-  std::vector<uint32_t> frontier;
-  frontier.reserve(target_frontier + 2u);
-  frontier.push_back(0u);
+  // Low-barrier hybrid top-down parallel BVH builder:
+  //   1. Huge top-level nodes (>= 48K prims while frontier < 4) use ping-pong parallel binning + scatter (zero copy-back!).
+  //   2. Medium frontier waves split all disjoint frontier nodes concurrently in 1 barrier per wave!
+  //   3. Balanced frontier subtrees build in parallel in LPT (largest-first) order and stitch in parallel!
+  struct FrontierItem {
+    uint32_t node_idx = 0u;
+    Aabb nb{};
+    Aabb cb{};
+    int depth = 0;
+    bool in_scratch = false;
+  };
+  const size_t target_frontier = std::clamp<size_t>(n_threads * 4u, 16u, 64u);
+  constexpr uint32_t kParNodeThresh = 65536u;
+  constexpr uint32_t kMinSplitCount = 1024u;
+
+  std::vector<uint32_t> scratch_indices;
+  std::vector<SliceBins> slice_bins;
+  std::vector<SlicePartStats> part_stats;
+  std::vector<uint32_t> left_off, right_off;
+  std::vector<FrontierItem> frontier;
+  frontier.reserve(target_frontier + 8u);
+  frontier.push_back({0u, root_nb, root_cb, 0, false});
+
+  auto commit_split = [&](uint32_t parent_idx, uint32_t first, uint32_t count, uint32_t left_count,
+                          const Aabb& pnb, uint32_t& out_left, uint32_t& out_right) {
+    sc.nodes[parent_idx].bmin = {pnb.mn.x, pnb.mn.y, pnb.mn.z};
+    sc.nodes[parent_idx].bmax = {pnb.mx.x, pnb.mx.y, pnb.mx.z};
+    out_left = static_cast<uint32_t>(sc.nodes.size());
+    out_right = out_left + 1u;
+    sc.nodes.emplace_back();
+    sc.nodes.emplace_back();
+    sc.nodes[out_left].left_first = first;
+    sc.nodes[out_left].tri_count = left_count;
+    sc.nodes[out_right].left_first = first + left_count;
+    sc.nodes[out_right].tri_count = count - left_count;
+    sc.nodes[parent_idx].left_first = out_left;
+    sc.nodes[parent_idx].tri_count = 0u;
+  };
 
   while (frontier.size() < target_frontier) {
     size_t best_pos = frontier.size();
-    uint32_t best_cnt = 2048u;
+    uint32_t best_cnt = kMinSplitCount;
     for (size_t k = 0u; k < frontier.size(); ++k) {
-      const uint32_t c = sc.nodes[frontier[k]].tri_count;
-      if (c > best_cnt) {
+      const uint32_t c = sc.nodes[frontier[k].node_idx].tri_count;
+      if (c > best_cnt && frontier[k].depth < kMaxBvhDepth) {
         best_cnt = c;
         best_pos = k;
       }
     }
     if (best_pos == frontier.size()) break;
 
-    const uint32_t node_idx = frontier[best_pos];
-    uint32_t left_idx = 0u;
-    uint32_t right_idx = 0u;
-    if (split_bvh_node(sc.nodes, sc.tri_indices, centroids, tri_aabbs, node_idx, left_idx, right_idx)) {
-      frontier[best_pos] = left_idx;
-      frontier.push_back(right_idx);
-    } else {
-      // Cannot split further (already finalized as leaf); remove from active frontier.
-      frontier.erase(frontier.begin() + static_cast<std::ptrdiff_t>(best_pos));
+    if (best_cnt >= kParNodeThresh && frontier.size() < 4u) {
+      if (scratch_indices.empty()) scratch_indices.resize(total_prims);
+      const FrontierItem it = frontier[best_pos];
+      const uint32_t first = sc.nodes[it.node_idx].left_first;
+      const uint32_t count = sc.nodes[it.node_idx].tri_count;
+      const auto& src_idx = it.in_scratch ? scratch_indices : sc.tri_indices;
+      auto& dst_idx = it.in_scratch ? sc.tri_indices : scratch_indices;
+      uint32_t left_count = 0u;
+      Aabb lnb{}, lcb{}, rnb{}, rcb{};
+      if (split_bvh_node_parallel(src_idx, dst_idx, prims, first, count, it.nb, it.cb, it.depth, n_threads,
+                                  slice_bins, part_stats, left_off, right_off, left_count, lnb, lcb, rnb, rcb)) {
+        uint32_t l_idx = 0u, r_idx = 0u;
+        commit_split(it.node_idx, first, count, left_count, it.nb, l_idx, r_idx);
+        frontier[best_pos] = {l_idx, lnb, lcb, it.depth + 1, !it.in_scratch};
+        frontier.push_back({r_idx, rnb, rcb, it.depth + 1, !it.in_scratch});
+      } else {
+        if (it.in_scratch) {
+          std::copy(scratch_indices.begin() + static_cast<std::ptrdiff_t>(first),
+                    scratch_indices.begin() + static_cast<std::ptrdiff_t>(first + count),
+                    sc.tri_indices.begin() + static_cast<std::ptrdiff_t>(first));
+        }
+        sc.nodes[it.node_idx].bmin = {it.nb.mn.x, it.nb.mn.y, it.nb.mn.z};
+        sc.nodes[it.node_idx].bmax = {it.nb.mx.x, it.nb.mx.y, it.nb.mx.z};
+        if (count > 1u) {
+          std::sort(sc.tri_indices.begin() + static_cast<std::ptrdiff_t>(first),
+                    sc.tri_indices.begin() + static_cast<std::ptrdiff_t>(first + count));
+        }
+        frontier.erase(frontier.begin() + static_cast<std::ptrdiff_t>(best_pos));
+        if (frontier.empty()) break;
+      }
+      continue;
+    }
+
+    // Wave-parallel split across all remaining splittable frontier nodes (strictly disjoint index slices!)
+    std::vector<size_t> wave;
+    wave.reserve(frontier.size());
+    for (size_t k = 0u; k < frontier.size(); ++k) {
+      const uint32_t c = sc.nodes[frontier[k].node_idx].tri_count;
+      if (c > kMinSplitCount && frontier[k].depth < kMaxBvhDepth) wave.push_back(k);
+    }
+    if (wave.empty()) break;
+    std::sort(wave.begin(), wave.end(), [&](size_t a, size_t b) {
+      const uint32_t ca = sc.nodes[frontier[a].node_idx].tri_count;
+      const uint32_t cb_n = sc.nodes[frontier[b].node_idx].tri_count;
+      return (ca != cb_n) ? (ca > cb_n) : (a < b);
+    });
+    const size_t budget = target_frontier - frontier.size();
+    if (wave.size() > budget) wave.resize(budget);
+
+    struct WaveOut {
+      bool ok = false;
+      uint32_t left_count = 0u;
+      Aabb lnb{}, lcb{}, rnb{}, rcb{};
+    };
+    std::vector<WaveOut> wout(wave.size());
+    bs::parallel_for(0u, wave.size(), [&](size_t wi) {
+      const FrontierItem& it = frontier[wave[wi]];
+      const uint32_t first = sc.nodes[it.node_idx].left_first;
+      const uint32_t count = sc.nodes[it.node_idx].tri_count;
+      if (it.in_scratch) {
+        std::copy(scratch_indices.begin() + static_cast<std::ptrdiff_t>(first),
+                  scratch_indices.begin() + static_cast<std::ptrdiff_t>(first + count),
+                  sc.tri_indices.begin() + static_cast<std::ptrdiff_t>(first));
+      }
+      wout[wi].ok = split_bvh_node_local(sc.tri_indices, prims, first, count, it.nb, it.cb, it.depth,
+                                         wout[wi].left_count, wout[wi].lnb, wout[wi].lcb, wout[wi].rnb, wout[wi].rcb);
+    }, 1u);
+
+    std::vector<size_t> dead_pos;
+    for (size_t wi = 0u; wi < wave.size(); ++wi) {
+      const size_t pos = wave[wi];
+      const FrontierItem it = frontier[pos];
+      if (wout[wi].ok) {
+        const uint32_t first = sc.nodes[it.node_idx].left_first;
+        const uint32_t count = sc.nodes[it.node_idx].tri_count;
+        uint32_t l_idx = 0u, r_idx = 0u;
+        commit_split(it.node_idx, first, count, wout[wi].left_count, it.nb, l_idx, r_idx);
+        frontier[pos] = {l_idx, wout[wi].lnb, wout[wi].lcb, it.depth + 1, false};
+        frontier.push_back({r_idx, wout[wi].rnb, wout[wi].rcb, it.depth + 1, false});
+      } else {
+        sc.nodes[it.node_idx].bmin = {it.nb.mn.x, it.nb.mn.y, it.nb.mn.z};
+        sc.nodes[it.node_idx].bmax = {it.nb.mx.x, it.nb.mx.y, it.nb.mx.z};
+        const uint32_t first = sc.nodes[it.node_idx].left_first;
+        const uint32_t count = sc.nodes[it.node_idx].tri_count;
+        if (count > 1u) {
+          std::sort(sc.tri_indices.begin() + static_cast<std::ptrdiff_t>(first),
+                    sc.tri_indices.begin() + static_cast<std::ptrdiff_t>(first + count));
+        }
+        dead_pos.push_back(pos);
+      }
+    }
+    if (!dead_pos.empty()) {
+      std::sort(dead_pos.begin(), dead_pos.end(), std::greater<size_t>());
+      for (size_t pos : dead_pos) frontier.erase(frontier.begin() + static_cast<std::ptrdiff_t>(pos));
       if (frontier.empty()) break;
     }
   }
 
   if (frontier.empty()) return;
 
-  // Build each disjoint frontier subtree in parallel into its own local node buffer.
-  // Every subtree owns a strictly disjoint slice of `sc.tri_indices`, so partitioning is race-free.
+  // Build each disjoint frontier subtree in parallel in LPT (largest-first) order for near-zero tail latency.
+  std::vector<size_t> work_order(frontier.size());
+  std::iota(work_order.begin(), work_order.end(), 0u);
+  std::sort(work_order.begin(), work_order.end(), [&](size_t a, size_t b) {
+    const uint32_t ca = sc.nodes[frontier[a].node_idx].tri_count;
+    const uint32_t cb_n = sc.nodes[frontier[b].node_idx].tri_count;
+    return (ca != cb_n) ? (ca > cb_n) : (a < b);
+  });
+
   std::vector<std::vector<PtBvhNode>> sub_trees(frontier.size());
-  bs::parallel_for(0u, frontier.size(), [&](size_t k) {
+  bs::parallel_for(0u, work_order.size(), [&](size_t wi) {
+    const size_t k = work_order[wi];
     auto& local_nodes = sub_trees[k];
-    const PtBvhNode root_k = sc.nodes[frontier[k]];
-    local_nodes.reserve(static_cast<size_t>(root_k.tri_count) * 2u);
+    const FrontierItem& it = frontier[k];
+    const PtBvhNode root_k = sc.nodes[it.node_idx];
+    if (it.in_scratch) {
+      std::copy(scratch_indices.begin() + static_cast<std::ptrdiff_t>(root_k.left_first),
+                scratch_indices.begin() + static_cast<std::ptrdiff_t>(root_k.left_first + root_k.tri_count),
+                sc.tri_indices.begin() + static_cast<std::ptrdiff_t>(root_k.left_first));
+    }
+    local_nodes.reserve(static_cast<size_t>(root_k.tri_count) + 64u);
     local_nodes.push_back(root_k);
-    build_bvh_recursive(local_nodes, sc.tri_indices, centroids, tri_aabbs, 0u);
+    build_bvh_recursive(local_nodes, sc.tri_indices, prims, 0u, it.nb, it.cb, it.depth);
   }, 1u);
 
-  // Deterministically stitch local subtrees into `sc.nodes` preserving adjacent `(left, left+1)` child pairs.
+  // Deterministically compute exact stitched offsets & copy/patch all subtrees into `sc.nodes`.
+  std::vector<uint32_t> dst_beg(frontier.size(), 0u);
+  uint32_t cursor = static_cast<uint32_t>(sc.nodes.size());
   for (size_t k = 0u; k < frontier.size(); ++k) {
-    const uint32_t f_idx = frontier[k];
+    dst_beg[k] = cursor;
+    if (sub_trees[k].size() > 1u) {
+      cursor += static_cast<uint32_t>(sub_trees[k].size() - 1u);
+    }
+  }
+  sc.nodes.resize(cursor);
+  auto stitch_one = [&](size_t k) {
+    const uint32_t f_idx = frontier[k].node_idx;
     const auto& sub = sub_trees[k];
-    if (sub.empty()) continue;
+    if (sub.empty()) return;
     if (sub.size() == 1u) {
       sc.nodes[f_idx] = sub[0];
-      continue;
+      return;
     }
-    const uint32_t base = static_cast<uint32_t>(sc.nodes.size()) - 1u;
+    const uint32_t base = dst_beg[k] - 1u;
     PtBvhNode patched_root = sub[0];
     if (patched_root.tri_count == 0u) patched_root.left_first += base;
     sc.nodes[f_idx] = patched_root;
-    for (size_t m = 1u; m < sub.size(); ++m) {
+    PtBvhNode* dst = sc.nodes.data() + dst_beg[k];
+    const size_t n_sub = sub.size();
+    for (size_t m = 1u; m < n_sub; ++m) {
       PtBvhNode n = sub[m];
       if (n.tri_count == 0u) n.left_first += base;
-      sc.nodes.push_back(n);
+      dst[m - 1u] = n;
     }
+  };
+  if (cursor >= 262144u) {
+    bs::parallel_for(0u, frontier.size(), stitch_one, 1u);
+  } else {
+    for (size_t k = 0u; k < frontier.size(); ++k) stitch_one(k);
   }
 }
 
@@ -371,51 +697,64 @@ PtScene build_pathtracer_scene_from_primitives(
   if (np == 0u) return sc;
 
   sc.tri_indices.resize(np);
-  std::iota(sc.tri_indices.begin(), sc.tri_indices.end(), 0u);
+  std::vector<PrimInfo> prims(np);
 
-  std::vector<V3> centroids(np);
-  std::vector<Aabb> prim_aabbs(np);
-  bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
-    for (size_t i = b; i < e; ++i) {
-      const V3 a = to_v3(sc.tris[i].p0);
-      const V3 b_p = to_v3(sc.tris[i].p1);
-      const V3 c = to_v3(sc.tris[i].p2);
-      centroids[i] = (a + b_p + c) * (1.0f / 3.0f);
+  const size_t n_blk = std::clamp<size_t>(np / 4096u, 1u, std::max<size_t>(1u, bs::default_num_threads() * 4u));
+  struct alignas(64) BlockBounds {
+    Aabb nb{};
+    Aabb cb{};
+  };
+  std::vector<BlockBounds> blk_bounds(n_blk);
+  bs::parallel_for(0u, n_blk, [&](size_t bk) {
+    const size_t beg = (np * bk) / n_blk;
+    const size_t end = (np * (bk + 1u)) / n_blk;
+    Aabb lnb{}, lcb{};
+    for (size_t pi = beg; pi < end; ++pi) {
+      sc.tri_indices[pi] = static_cast<uint32_t>(pi);
       Aabb box{};
-      box.grow(a);
-      box.grow(b_p);
-      box.grow(c);
-      prim_aabbs[i] = box;
+      V3 cent{};
+      if (pi < nt) {
+        const auto& tr = sc.tris[pi];
+        const V3 a = to_v3(tr.p0);
+        const V3 b_p = to_v3(tr.p1);
+        const V3 c = to_v3(tr.p2);
+        cent = (a + b_p + c) * (1.0f / 3.0f);
+        box.grow(a);
+        box.grow(b_p);
+        box.grow(c);
+      } else {
+        const auto& seg = sc.hair_segs[pi - nt];
+        const V3 a = to_v3(seg.p0);
+        const V3 b_p = to_v3(seg.p1);
+        const float ra = seg.r0 + 1.5e-5f;
+        const float rb = seg.r1 + 1.5e-5f;
+        cent = (a + b_p) * 0.5f;
+        box.grow(a - V3{ra, ra, ra});
+        box.grow(a + V3{ra, ra, ra});
+        box.grow(b_p - V3{rb, rb, rb});
+        box.grow(b_p + V3{rb, rb, rb});
+      }
+      prims[pi] = {box, cent};
+      lnb.grow(box);
+      lcb.grow(cent);
     }
-  }, 2048u);
-  bs::parallel_for_range(0u, nh, [&](size_t b, size_t e) {
-    for (size_t j = b; j < e; ++j) {
-      const auto& seg = sc.hair_segs[j];
-      const V3 a = to_v3(seg.p0);
-      const V3 b_p = to_v3(seg.p1);
-      const float ra = seg.r0 + 1.5e-5f;
-      const float rb = seg.r1 + 1.5e-5f;
-      const size_t pi = nt + j;
-      centroids[pi] = (a + b_p) * 0.5f;
-      Aabb box{};
-      box.grow(a - V3{ra, ra, ra});
-      box.grow(a + V3{ra, ra, ra});
-      box.grow(b_p - V3{rb, rb, rb});
-      box.grow(b_p + V3{rb, rb, rb});
-      prim_aabbs[pi] = box;
-    }
-  }, 2048u);
-  Aabb glob{};
-  for (size_t i = 0u; i < np; ++i) glob.grow(prim_aabbs[i]);
-  sc.bmin = {glob.mn.x, glob.mn.y, glob.mn.z};
-  sc.bmax = {glob.mx.x, glob.mx.y, glob.mx.z};
+    blk_bounds[bk] = {lnb, lcb};
+  }, 1u);
 
-  sc.nodes.reserve(np * 2u);
+  Aabb root_nb{}, root_cb{};
+  for (size_t bk = 0u; bk < n_blk; ++bk) {
+    root_nb.grow(blk_bounds[bk].nb);
+    root_cb.grow(blk_bounds[bk].cb);
+  }
+  sc.bmin = {root_nb.mn.x, root_nb.mn.y, root_nb.mn.z};
+  sc.bmax = {root_nb.mx.x, root_nb.mx.y, root_nb.mx.z};
+
+  sc.nodes.reserve(np + (np >> 2u) + 64u);
   PtBvhNode root{};
   root.left_first = 0u;
   root.tri_count = static_cast<uint32_t>(np);
   sc.nodes.push_back(root);
-  build_bvh_parallel(sc, centroids, prim_aabbs);
+  build_bvh_parallel(sc, prims, root_nb, root_cb);
 
   // Tag native hair curve indices with `kHairSegFlag` after SAH partitioning so `build_bvh_recursive` stays branchless!
   if (nh > 0u) {
@@ -675,6 +1014,7 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
   if (scene.nodes.empty()) return false;
 
   uint32_t stack[64];
+  float dist_stack[64];
   int sp = 0;
   uint32_t cur = 0u;
   if (intersect_aabb_dist(scene.nodes[0], ray, ray.tmax) >= 1e29f) return false;
@@ -685,6 +1025,17 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
   bool best_is_hair = false;
   V3 best_hn{}, best_ht{};
   bool any = false;
+
+  auto pop_next = [&]() noexcept -> bool {
+    while (sp > 0) {
+      --sp;
+      if (dist_stack[sp] < best_t) {
+        cur = stack[sp];
+        return true;
+      }
+    }
+    return false;
+  };
 
   for (;;) {
     const PtBvhNode& node = scene.nodes[cur];
@@ -717,8 +1068,7 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
           }
         }
       }
-      if (sp == 0) break;
-      cur = stack[--sp];
+      if (!pop_next()) break;
     } else {
       const uint32_t c0 = node.left_first;
       const uint32_t c1 = c0 + 1u;
@@ -726,10 +1076,10 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
       const float d1 = intersect_aabb_dist(scene.nodes[c1], ray, best_t);
       if (d0 < 1e29f && d1 < 1e29f) {
         if (d0 <= d1) {
-          if (sp < 64) stack[sp++] = c1;
+          if (sp < 64) { stack[sp] = c1; dist_stack[sp] = d1; ++sp; }
           cur = c0;
         } else {
-          if (sp < 64) stack[sp++] = c0;
+          if (sp < 64) { stack[sp] = c0; dist_stack[sp] = d0; ++sp; }
           cur = c1;
         }
       } else if (d0 < 1e29f) {
@@ -737,8 +1087,7 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
       } else if (d1 < 1e29f) {
         cur = c1;
       } else {
-        if (sp == 0) break;
-        cur = stack[--sp];
+        if (!pop_next()) break;
       }
     }
   }
@@ -798,6 +1147,7 @@ bool intersect_bvh_sss_exit(
   const uint8_t kSkin = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HumanSkin);
   const uint8_t kLip  = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::LipMucosa);
   uint32_t stack[64];
+  float dist_stack[64];
   int sp = 0;
   uint32_t cur = 0u;
   if (intersect_aabb_dist(scene.nodes[0], ray, ray.tmax) >= 1e29f) return false;
@@ -806,6 +1156,17 @@ bool intersect_bvh_sss_exit(
   float best_u = 0.0f, best_v = 0.0f;
   uint32_t best_tri = 0u;
   bool any = false;
+
+  auto pop_next = [&]() noexcept -> bool {
+    while (sp > 0) {
+      --sp;
+      if (dist_stack[sp] < best_t) {
+        cur = stack[sp];
+        return true;
+      }
+    }
+    return false;
+  };
 
   for (;;) {
     const PtBvhNode& node = scene.nodes[cur];
@@ -828,8 +1189,7 @@ bool intersect_bvh_sss_exit(
           any = true;
         }
       }
-      if (sp == 0) break;
-      cur = stack[--sp];
+      if (!pop_next()) break;
     } else {
       const uint32_t c0 = node.left_first;
       const uint32_t c1 = c0 + 1u;
@@ -837,10 +1197,10 @@ bool intersect_bvh_sss_exit(
       const float d1 = intersect_aabb_dist(scene.nodes[c1], ray, best_t);
       if (d0 < 1e29f && d1 < 1e29f) {
         if (d0 <= d1) {
-          if (sp < 64) stack[sp++] = c1;
+          if (sp < 64) { stack[sp] = c1; dist_stack[sp] = d1; ++sp; }
           cur = c0;
         } else {
-          if (sp < 64) stack[sp++] = c0;
+          if (sp < 64) { stack[sp] = c0; dist_stack[sp] = d0; ++sp; }
           cur = c1;
         }
       } else if (d0 < 1e29f) {
@@ -848,8 +1208,7 @@ bool intersect_bvh_sss_exit(
       } else if (d1 < 1e29f) {
         cur = c1;
       } else {
-        if (sp == 0) break;
-        cur = stack[--sp];
+        if (!pop_next()) break;
       }
     }
   }
@@ -919,8 +1278,13 @@ bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) n
       const float d0 = intersect_aabb_dist(scene.nodes[c0], ray, ray.tmax);
       const float d1 = intersect_aabb_dist(scene.nodes[c1], ray, ray.tmax);
       if (d0 < 1e29f && d1 < 1e29f) {
-        if (sp < 64) stack[sp++] = c1;
-        cur = c0;
+        if (d0 <= d1) {
+          if (sp < 64) stack[sp++] = c1;
+          cur = c0;
+        } else {
+          if (sp < 64) stack[sp++] = c0;
+          cur = c1;
+        }
       } else if (d0 < 1e29f) {
         cur = c0;
       } else if (d1 < 1e29f) {
@@ -1019,8 +1383,13 @@ V3 eval_shadow_transmittance_bvh(
       const float d0 = intersect_aabb_dist(scene.nodes[c0], ray, ray.tmax);
       const float d1 = intersect_aabb_dist(scene.nodes[c1], ray, ray.tmax);
       if (d0 < 1e29f && d1 < 1e29f) {
-        if (sp < 64) stack[sp++] = c1;
-        cur = c0;
+        if (d0 <= d1) {
+          if (sp < 64) stack[sp++] = c1;
+          cur = c0;
+        } else {
+          if (sp < 64) stack[sp++] = c0;
+          cur = c1;
+        }
       } else if (d0 < 1e29f) {
         cur = c0;
       } else if (d1 < 1e29f) {

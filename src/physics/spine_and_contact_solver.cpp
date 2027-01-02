@@ -1223,24 +1223,22 @@ void apply_posed_kinematics_to_skeleton(
   const float yH = rig.joints[4].pivot[1];
   const float zSpine = rig.joints[2].pivot[2];
 
-  auto sample_spine_mat_by_y = [&](float y, float z, bool is_thorax_anterior) -> Mat4 {
+  auto sample_spine_mat_by_y = [&](float y, float z, bool is_anterior_coupled) -> Mat4 {
     float ye = y;
-    if (is_thorax_anterior && z > zSpine + 0.015f) {
+    if (is_anterior_coupled && z > zSpine + 0.015f) {
       const float top_fade = 1.0f - smooth01_f(yC - 0.085f, yC - 0.015f, y);
-      ye = std::min(yC - 0.008f, y + std::clamp((z - zSpine) * 0.28f, 0.0f, 0.085f) * top_fade);
+      const float bot_fade = smooth01_f(yL - 0.035f, yL + 0.025f, y);
+      ye = std::min(yC - 0.008f, y + std::clamp((z - zSpine) * 0.28f, 0.0f, 0.085f) * top_fade * bot_fade);
     }
+    if (ye < yL) return blend_rigid_mat4(jmats[0], sp.segments[0].world_mat, smooth01_f(yL - 0.032f, yL, ye));
     float sf = 0.0f;
-    if (ye <= yT) {
-      sf = std::clamp((ye - yL) / std::max(0.02f, yT - yL), 0.0f, 1.0f) * 5.0f;
-    } else if (ye <= yC) {
-      sf = 5.0f + std::clamp((ye - yT) / std::max(0.02f, yC - yT), 0.0f, 1.0f) * 12.0f;
-    } else {
-      sf = 17.0f + std::clamp((ye - yC) / std::max(0.02f, yH - yC), 0.0f, 1.0f) * 6.0f;
-    }
+    if (ye <= yT) sf = std::clamp((ye - yL) / std::max(0.02f, yT - yL), 0.0f, 1.0f) * 5.0f;
+    else if (ye <= yC) sf = 5.0f + std::clamp((ye - yT) / std::max(0.02f, yC - yT), 0.0f, 1.0f) * 12.0f;
+    else sf = 17.0f + std::clamp((ye - yC) / std::max(0.02f, yH - yC), 0.0f, 1.0f) * 6.0f;
     const int i0 = std::clamp(static_cast<int>(std::floor(sf)), 0, static_cast<int>(kMobileVertebraCount) - 2);
-    const float fr = std::clamp(sf - static_cast<float>(i0), 0.0f, 1.0f);
     return blend_rigid_mat4(sp.segments[static_cast<size_t>(i0)].world_mat,
-                            sp.segments[static_cast<size_t>(i0 + 1)].world_mat, fr);
+                            sp.segments[static_cast<size_t>(i0 + 1)].world_mat,
+                            std::clamp(sf - static_cast<float>(i0), 0.0f, 1.0f));
   };
 
   const V3 head_up_chk = norm3(xform_dir(jmats[4], {0.0f, 1.0f, 0.0f}));
@@ -1282,7 +1280,7 @@ void apply_posed_kinematics_to_skeleton(
                                part.name.rfind("Muscles_", 0) == 0 || part.name.rfind("Clothing_", 0) == 0);
     auto mat_for_joint = [&](uint8_t jid, const V3& pt) -> Mat4 {
       const uint8_t cj = std::min<uint8_t>(jid, anatomy::kRigJointCount - 1u);
-      if (cj >= 1u && cj <= 3u) return sample_spine_mat_by_y(pt.y, pt.z, cj == 2u);
+      if (cj >= 1u && cj <= 3u) return sample_spine_mat_by_y(pt.y, pt.z, cj == 1u || cj == 2u);
       if (is_soft_part && (cj == 10u || cj == 11u) && std::fabs(e[cj][1]) > 0.5f) {
         return eval_progressive_forearm_mat(rig, jmats, e, cj, {pt.x, pt.y, pt.z});
       }

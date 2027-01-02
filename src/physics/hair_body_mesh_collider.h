@@ -151,32 +151,44 @@ inline VoronoiTriHit closest_point_on_triangle(
   return {q, 1.0f - v - w, v, w, mlen2(p - q)};
 }
 
+/// Exact Moller-Trumbore front-face entry test for swept segment `p0 -> p0 + d` against `(a, b, c)`.
+inline bool segment_enters_triangle(
+    const MV3& p0, const MV3& d, const MV3& a, const MV3& b, const MV3& c, const MV3& fn,
+    float& out_t, float& out_u, float& out_v, float& out_w) noexcept {
+  if (mdot(d, fn) >= -1e-6f) return false;
+  if (mdot(p0 - a, fn) < -0.0025f) return false;
+  const MV3 e1 = b - a, e2 = c - a, h = mcross(d, e2);
+  const float det = mdot(e1, h);
+  if (std::fabs(det) < 1e-12f) return false;
+  const float inv_det = 1.0f / det;
+  const MV3 s = p0 - a;
+  const float v = mdot(s, h) * inv_det;
+  if (v < -1e-4f || v > 1.0001f) return false;
+  const MV3 q = mcross(s, e1);
+  const float w = mdot(d, q) * inv_det;
+  if (w < -1e-4f || v + w > 1.0001f) return false;
+  const float t = mdot(e2, q) * inv_det;
+  if (t < -1e-4f || t > 1.0001f) return false;
+  out_t = std::clamp(t, 0.0f, 1.0f);
+  out_v = std::clamp(v, 0.0f, 1.0f);
+  out_w = std::clamp(w, 0.0f, 1.0f - out_v);
+  out_u = std::max(0.0f, 1.0f - out_v - out_w);
+  return true;
+}
+
 /// Classifies exterior skin/auricle/clothing meshes eligible for live hair collision.
 inline bool classify_exterior_body_part(
     const std::string& name, bool has_skin_head_face, BodySurfaceRole& out_role) noexcept {
-  if (name == "Skin_HeadFace") {
-    out_role = BodySurfaceRole::HeadFace;
-    return true;
+  if (name == "Skin_HeadFace" || (!has_skin_head_face && name == "Head") ||
+      (name.rfind("Auricle_", 0) == 0 && name != "Auricle_ElasticCartilage")) {
+    out_role = BodySurfaceRole::HeadFace; return true;
   }
-  if (!has_skin_head_face && name == "Head") {
-    out_role = BodySurfaceRole::HeadFace;
-    return true;
-  }
-  if (name.rfind("Auricle_", 0) == 0 && name != "Auricle_ElasticCartilage") {
-    out_role = BodySurfaceRole::HeadFace;
-    return true;
-  }
-  if (name == "Skin_IntegumentTorso" || name == "Skin_Torso") {
-    out_role = BodySurfaceRole::Torso;
-    return true;
-  }
+  if (name == "Skin_IntegumentTorso" || name == "Skin_Torso") { out_role = BodySurfaceRole::Torso; return true; }
   if (name == "Skin_IntegumentLimbs" || name == "Skin_Limbs" || name == "Skin_Extremities") {
-    out_role = BodySurfaceRole::Limb;
-    return true;
+    out_role = BodySurfaceRole::Limb; return true;
   }
   if (name == "Clothing_BaseLayer" || name == "Clothing_OuterLayer" || name == "Clothing_LowerLayer") {
-    out_role = BodySurfaceRole::Clothing;
-    return true;
+    out_role = BodySurfaceRole::Clothing; return true;
   }
   return false;
 }
@@ -193,23 +205,11 @@ class HairBodyMeshCollider {
   };
 
   void clear() noexcept {
-    active_part_indices_.clear();
-    active_verts_.clear();
-    tri_refs_.clear();
-    tris_.clear();
-    tri_spheres_.clear();
-    tri_boxes_.clear();
-    cell_offsets_.clear();
-    cell_tris_.clear();
-    cell_roles_.clear();
-    cell_counts_.clear();
-    write_ptr_.clear();
-    computed_nrm_.clear();
+    active_part_indices_.clear(); active_verts_.clear(); tri_refs_.clear(); tris_.clear();
+    tri_spheres_.clear(); tri_boxes_.clear(); cell_offsets_.clear(); cell_tris_.clear();
+    cell_roles_.clear(); cell_counts_.clear(); write_ptr_.clear(); computed_nrm_.clear();
     nx_ = ny_ = nz_ = 0;
-    has_head_mesh_ = false;
-    has_torso_or_cloth_mesh_ = false;
-    has_body_bounds_ = false;
-    has_head_bounds_ = false;
+    has_head_mesh_ = has_torso_or_cloth_mesh_ = has_body_bounds_ = has_head_bounds_ = false;
   }
 
   /// Extracts hair-reachable exterior mesh topology ONCE during animator initialization.
@@ -592,22 +592,14 @@ class HairBodyMeshCollider {
 
   /// Queries closest skin/body, clothing, and optional head/neck surface hits with center-first cell AABB pruning.
   void query_closest_hits(
-      const std::array<float, 3>& p_arr,
-      bool include_head,
-      BodySurfaceHit& out_body,
-      BodySurfaceHit& out_cloth,
-      BodySurfaceHit& out_head,
-      float max_query_d_m = 0.0f) const noexcept {
+      const std::array<float, 3>& p_arr, bool include_head, BodySurfaceHit& out_body,
+      BodySurfaceHit& out_cloth, BodySurfaceHit& out_head, float max_query_d_m = 0.0f) const noexcept {
     using namespace hair_mesh_detail;
-    out_body = {};
-    out_cloth = {};
-    out_head = {};
+    out_body = {}; out_cloth = {}; out_head = {};
     if (nx_ <= 0 || ny_ <= 0 || nz_ <= 0 || tris_.empty()) return;
 
     const MV3 p = mv3(p_arr);
-    if (p.x < bmin_.x || p.x > bmax_.x || p.y < bmin_.y || p.y > bmax_.y || p.z < bmin_.z || p.z > bmax_.z) {
-      return;
-    }
+    if (p.x < bmin_.x || p.x > bmax_.x || p.y < bmin_.y || p.y > bmax_.y || p.z < bmin_.z || p.z > bmax_.z) return;
     if (include_head && (!has_head_bounds_ || p.x < head_bmin_.x || p.x > head_bmax_.x ||
                          p.y < head_bmin_.y || p.y > head_bmax_.y || p.z < head_bmin_.z || p.z > head_bmax_.z)) {
       include_head = false;
@@ -625,19 +617,12 @@ class HairBodyMeshCollider {
     const int iz0 = std::max(0, cz - 1), iz1 = std::min(nz_ - 1, cz + 1);
 
     const float max_d = (max_query_d_m > 1e-4f) ? std::min(cell_size_, max_query_d_m) : cell_size_;
-    struct Track {
-      float d2 = 0.0f;
-      float d = 0.0f;
-      uint32_t tid = UINT32_MAX;
-      VoronoiTriHit vh{};
-      BodySurfaceRole role = BodySurfaceRole::Torso;
-    };
+    struct Track { float d2 = 0.0f, d = 0.0f; uint32_t tid = UINT32_MAX; VoronoiTriHit vh{}; BodySurfaceRole role = BodySurfaceRole::Torso; };
     Track tb{max_d * max_d, max_d, UINT32_MAX, {}, BodySurfaceRole::Torso};
     Track tc{max_d * max_d, max_d, UINT32_MAX, {}, BodySurfaceRole::Clothing};
     Track th{max_d * max_d, max_d, UINT32_MAX, {}, BodySurfaceRole::HeadFace};
 
-    const size_t stride_y = static_cast<size_t>(nx_);
-    const size_t stride_z = static_cast<size_t>(nx_) * static_cast<size_t>(ny_);
+    const size_t stride_y = static_cast<size_t>(nx_), stride_z = stride_y * static_cast<size_t>(ny_);
     const uint8_t want_mask = static_cast<uint8_t>((in_body ? 3u : 0u) | (include_head ? 4u : 0u));
 
     auto scan_cell = [&](size_t ci, float cell_d2) noexcept {
@@ -648,42 +633,26 @@ class HairBodyMeshCollider {
       const bool need_h = ((rmask & 4u) != 0u) && (cell_d2 < th.d2);
       if (!need_b && !need_c && !need_h) return;
 
-      const uint32_t beg = cell_offsets_[ci];
-      const uint32_t end = cell_offsets_[ci + 1u];
-      for (uint32_t k = beg; k < end; ++k) {
+      for (uint32_t k = cell_offsets_[ci], end = cell_offsets_[ci + 1u]; k < end; ++k) {
         const uint32_t tid = cell_tris_[k];
         const TriSphere& sp = tri_spheres_[tid];
         Track* dst = nullptr;
-        if (sp.role == static_cast<uint8_t>(BodySurfaceRole::Clothing)) {
-          if (!need_c) continue;
-          dst = &tc;
-        } else if (sp.role == static_cast<uint8_t>(BodySurfaceRole::HeadFace)) {
-          if (!need_h) continue;
-          dst = &th;
-        } else {
-          if (!need_b) continue;
-          dst = &tb;
-        }
-        const float dx = p.x - sp.cx, dy = p.y - sp.cy, dz = p.z - sp.cz;
-        const float lim = dst->d + sp.rad;
+        if (sp.role == static_cast<uint8_t>(BodySurfaceRole::Clothing)) { if (!need_c) continue; dst = &tc; }
+        else if (sp.role == static_cast<uint8_t>(BodySurfaceRole::HeadFace)) { if (!need_h) continue; dst = &th; }
+        else { if (!need_b) continue; dst = &tb; }
+        const float dx = p.x - sp.cx, dy = p.y - sp.cy, dz = p.z - sp.cz, lim = dst->d + sp.rad;
         if (dx * dx + dy * dy + dz * dz >= lim * lim) continue;
-
         const TriGeom& tr = tris_[tid];
         const VoronoiTriHit vh = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
         if (vh.d2 < dst->d2 - 1e-12f || (std::fabs(vh.d2 - dst->d2) <= 1e-12f && tid < dst->tid)) {
-          dst->d2 = vh.d2;
-          dst->d = std::sqrt(std::max(0.0f, vh.d2));
-          dst->tid = tid;
-          dst->vh = vh;
-          dst->role = tr.role;
+          dst->d2 = vh.d2; dst->d = std::sqrt(std::max(0.0f, vh.d2));
+          dst->tid = tid; dst->vh = vh; dst->role = tr.role;
         }
       }
     };
 
     // Visit center cell first to tighten `tb/tc/th.d2` immediately before checking any neighbor cell!
-    const size_t c_idx = static_cast<size_t>(cz) * stride_z + static_cast<size_t>(cy) * stride_y + static_cast<size_t>(cx);
-    scan_cell(c_idx, 0.0f);
-
+    scan_cell(static_cast<size_t>(cz) * stride_z + static_cast<size_t>(cy) * stride_y + static_cast<size_t>(cx), 0.0f);
     for (int iz = iz0; iz <= iz1; ++iz) {
       const float z0 = bmin_.z + static_cast<float>(iz) * cell_size_;
       const float dz = (p.z < z0) ? (z0 - p.z) : ((p.z > z0 + cell_size_) ? (p.z - (z0 + cell_size_)) : 0.0f);
@@ -711,39 +680,118 @@ class HairBodyMeshCollider {
       const bool interior = (tk.vh.u > 1e-4f && tk.vh.v > 1e-4f && tk.vh.w > 1e-4f);
       const float sd = interior ? mdot(diff, tr.fn) : mdot(diff, n_sm);
       MV3 n_out = (mdot(n_sm, tr.fn) > 0.15f) ? n_sm : tr.fn;
-      if (sd > 0.0f && tk.d > 1e-6f) {
-        n_out = diff * (1.0f / tk.d);
-      }
-      out.hit = true;
-      out.pt = ma3(tk.vh.q);
-      out.normal = ma3(n_out);
-      out.signed_dist_m = sd;
-      out.dist_m = tk.d;
-      out.role = tk.role;
+      if (sd > 0.0f && tk.d > 1e-6f) n_out = diff * (1.0f / tk.d);
+      out = {true, ma3(tk.vh.q), ma3(n_out), sd, tk.d, tk.role};
     };
-    finalize(tb, out_body);
-    finalize(tc, out_cloth);
-    finalize(th, out_head);
+    finalize(tb, out_body); finalize(tc, out_cloth); finalize(th, out_head);
+  }
+
+  /// Deterministic continuous swept segment-vs-triangle entry query (`1T == 8T` bit-exact).
+  bool query_swept_entry(
+      const std::array<float, 3>& p0_arr, const std::array<float, 3>& p1_arr, bool include_head,
+      float& out_t, std::array<float, 3>& out_q, std::array<float, 3>& out_n, BodySurfaceRole& out_role) const noexcept {
+    using namespace hair_mesh_detail;
+    if (nx_ <= 0 || ny_ <= 0 || nz_ <= 0 || tris_.empty()) return false;
+    const MV3 p0 = mv3(p0_arr), p1 = mv3(p1_arr), d = p1 - p0;
+    const float d2 = mlen2(d);
+    if (d2 < 1e-10f) return false;
+    const float smin_x = std::min(p0.x, p1.x), smax_x = std::max(p0.x, p1.x);
+    const float smin_y = std::min(p0.y, p1.y), smax_y = std::max(p0.y, p1.y);
+    const float smin_z = std::min(p0.z, p1.z), smax_z = std::max(p0.z, p1.z);
+    if (smax_x < bmin_.x || smin_x > bmax_.x || smax_y < bmin_.y || smin_y > bmax_.y ||
+        smax_z < bmin_.z || smin_z > bmax_.z) return false;
+    const int ix0 = std::clamp(static_cast<int>(std::floor((smin_x - bmin_.x) * inv_cell_)), 0, nx_ - 1);
+    const int ix1 = std::clamp(static_cast<int>(std::floor((smax_x - bmin_.x) * inv_cell_)), 0, nx_ - 1);
+    const int iy0 = std::clamp(static_cast<int>(std::floor((smin_y - bmin_.y) * inv_cell_)), 0, ny_ - 1);
+    const int iy1 = std::clamp(static_cast<int>(std::floor((smax_y - bmin_.y) * inv_cell_)), 0, ny_ - 1);
+    const int iz0 = std::clamp(static_cast<int>(std::floor((smin_z - bmin_.z) * inv_cell_)), 0, nz_ - 1);
+    const int iz1 = std::clamp(static_cast<int>(std::floor((smax_z - bmin_.z) * inv_cell_)), 0, nz_ - 1);
+    if ((ix1 - ix0 + 1) * (iy1 - iy0 + 1) * (iz1 - iz0 + 1) > 125) return false;
+
+    const float inv_d2 = 1.0f / d2;
+    const size_t stride_y = static_cast<size_t>(nx_), stride_z = stride_y * static_cast<size_t>(ny_);
+    const uint8_t want_mask = static_cast<uint8_t>(3u | (include_head ? 4u : 0u));
+    float best_t = 2.0f, bu = 1.0f, bv = 0.0f, bw = 0.0f;
+    uint32_t best_tid = UINT32_MAX;
+
+    for (int iz = iz0; iz <= iz1; ++iz) {
+      const size_t oz = static_cast<size_t>(iz) * stride_z;
+      for (int iy = iy0; iy <= iy1; ++iy) {
+        const size_t oy = oz + static_cast<size_t>(iy) * stride_y;
+        for (int ix = ix0; ix <= ix1; ++ix) {
+          const size_t ci = oy + static_cast<size_t>(ix);
+          if ((cell_roles_[ci] & want_mask) == 0u) continue;
+          for (uint32_t k = cell_offsets_[ci], end = cell_offsets_[ci + 1u]; k < end; ++k) {
+            const uint32_t tid = cell_tris_[k];
+            const TriSphere& sp = tri_spheres_[tid];
+            if (!include_head && sp.role == static_cast<uint8_t>(BodySurfaceRole::HeadFace)) continue;
+            const MV3 sc{sp.cx, sp.cy, sp.cz};
+            const float pr = std::clamp(mdot(sc - p0, d) * inv_d2, 0.0f, 1.0f), rl = sp.rad + 0.001f;
+            if (mlen2(sc - (p0 + d * pr)) > rl * rl) continue;
+            const TriGeom& tr = tris_[tid];
+            float t_hit = 0.0f, u = 0.0f, v = 0.0f, w = 0.0f;
+            if (segment_enters_triangle(p0, d, tr.a, tr.b, tr.c, tr.fn, t_hit, u, v, w)) {
+              if (t_hit < best_t - 1e-6f || (std::fabs(t_hit - best_t) <= 1e-6f && tid < best_tid)) {
+                best_t = t_hit; best_tid = tid; bu = u; bv = v; bw = w;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (best_tid == UINT32_MAX) return false;
+    const TriGeom& tr = tris_[best_tid];
+    const MV3 n_sm = mnorm(tr.na * bu + tr.nb * bv + tr.nc * bw, tr.fn);
+    out_t = best_t; out_q = ma3(p0 + d * best_t);
+    out_n = ma3((mdot(n_sm, tr.fn) > 0.15f) ? n_sm : tr.fn);
+    out_role = tr.role;
+    return true;
+  }
+
+  /// Catches fast-moving particles tunneling across neck/clavicle/shoulder/back triangles with gentle tangent glide.
+  bool resolve_swept_motion(
+      std::array<float, 3>& p_arr, const std::array<float, 3>& prev_p_arr, std::array<float, 3>* vel_arr,
+      float head_clr_m, float body_clr_m, float cloth_clr_m, float fric_scale,
+      std::array<float, 3>* out_q = nullptr, std::array<float, 3>* out_n = nullptr,
+      float* out_contact_drag = nullptr) const noexcept {
+    using namespace hair_mesh_detail;
+    const MV3 prev_p = mv3(prev_p_arr), p = mv3(p_arr), d = p - prev_p;
+    if (mlen2(d) <= 0.0022f * 0.0022f) return false;
+    float t_hit = 0.0f;
+    std::array<float, 3> q_arr{}, n_arr{};
+    BodySurfaceRole role = BodySurfaceRole::Torso;
+    if (!query_swept_entry(prev_p_arr, p_arr, head_clr_m > 0.0f, t_hit, q_arr, n_arr, role)) return false;
+    const float clr = (role == BodySurfaceRole::Clothing) ? cloth_clr_m
+                      : ((role == BodySurfaceRole::HeadFace) ? head_clr_m : body_clr_m);
+    const float base_mu = (role == BodySurfaceRole::Clothing) ? 0.38f
+                          : ((role == BodySurfaceRole::HeadFace) ? 0.26f : 0.32f);
+    const float drag_v = (role == BodySurfaceRole::Clothing) ? 0.42f
+                         : ((role == BodySurfaceRole::HeadFace) ? 0.32f : 0.38f);
+    const MV3 q = mv3(q_arr), n = mv3(n_arr), rem = d * (1.0f - t_hit);
+    const MV3 rem_t = rem - n * mdot(rem, n);
+    const float mu = std::clamp(base_mu * fric_scale, 0.0f, 0.85f);
+    p_arr = ma3(q + n * (clr + 0.00030f) + rem_t * std::clamp(1.0f - 0.50f * mu, 0.28f, 0.92f));
+    if (vel_arr) {
+      MV3 v = mv3(*vel_arr);
+      const float vn = mdot(v, n);
+      if (vn < 0.0f) v = v - n * vn;
+      *vel_arr = ma3(v * (1.0f - 0.14f * mu));
+    }
+    if (out_q) *out_q = q_arr;
+    if (out_n) *out_n = n_arr;
+    if (out_contact_drag) *out_contact_drag = std::max(*out_contact_drag, drag_v);
+    return true;
   }
 
   /// Resolves point `p` strictly outside live skin, neck/head, and clothing triangles with Coulomb friction.
   bool resolve_point(
-      std::array<float, 3>& p_arr,
-      const std::array<float, 3>* prev_p_arr,
-      std::array<float, 3>* vel_arr,
-      float head_clr_m,
-      float body_clr_m,
-      float cloth_clr_m,
-      float fric_scale,
-      int max_passes,
-      std::array<float, 3>* out_q = nullptr,
-      std::array<float, 3>* out_n = nullptr,
-      float* out_contact_drag = nullptr,
-      bool head_penetrate_only = false,
+      std::array<float, 3>& p_arr, const std::array<float, 3>* prev_p_arr, std::array<float, 3>* vel_arr,
+      float head_clr_m, float body_clr_m, float cloth_clr_m, float fric_scale, int max_passes,
+      std::array<float, 3>* out_q = nullptr, std::array<float, 3>* out_n = nullptr,
+      float* out_contact_drag = nullptr, bool head_penetrate_only = false,
       bool* out_near_surface = nullptr) const noexcept {
     using namespace hair_mesh_detail;
     if (nx_ <= 0 || tris_.empty()) return false;
-
     bool any_pushed = false;
     const bool want_head = (head_clr_m > 0.0f);
     const float q_lim = std::max({head_clr_m, body_clr_m, cloth_clr_m}) + 0.0085f;
@@ -751,30 +799,23 @@ class HairBodyMeshCollider {
       BodySurfaceHit hb{}, hc{}, hh{};
       query_closest_hits(p_arr, want_head, hb, hc, hh, q_lim);
       if (out_near_surface && (hb.hit || hc.hit || hh.hit)) *out_near_surface = true;
-
       bool pass_pushed = false;
       auto apply_hit = [&](const BodySurfaceHit& h, float clr, float base_mu, float drag_v, bool pen_only) {
         if (!h.hit) return;
         const float eff_sd = (h.signed_dist_m <= 0.0f) ? h.signed_dist_m : h.dist_m;
-        if (pen_only && eff_sd >= 0.0005f) return;
-        if (eff_sd >= clr) return;
-
+        if ((pen_only && eff_sd >= 0.0005f) || eff_sd >= clr) return;
         // +0.25 mm hysteresis pad prevents floating-point re-triggering on the very next pass/micro-iteration!
-        const float clr_push = clr + 0.00025f;
-        MV3 p = mv3(p_arr);
-        const MV3 q = mv3(h.pt);
-        const MV3 n = mv3(h.normal);
-        const float pen = clr_push - eff_sd;
-        p = q + n * clr_push;
-
+        const float clr_push = clr + 0.00025f, pen = clr_push - eff_sd;
+        const MV3 q = mv3(h.pt), n = mv3(h.normal);
+        MV3 p = q + n * clr_push;
         if (prev_p_arr && vel_arr && pass == 0) {
           const float mu = std::clamp(base_mu * fric_scale, 0.0f, 0.85f);
           if (mu > 1e-4f && pen > 1e-7f) {
-            const MV3 dp = p - mv3(*prev_p_arr);
-            const MV3 dp_t = dp - n * mdot(dp, n);
+            const MV3 dp = p - mv3(*prev_p_arr), dp_t = dp - n * mdot(dp, n);
             const float tl = mlen(dp_t);
             if (tl > 1e-7f) {
-              const float slip = (tl <= mu * pen) ? 1.0f : ((mu * pen) / tl);
+              // Smooth regularized Coulomb slip avoids stick-slip popping along neck/clavicle/back.
+              const float slip = std::min(0.86f, (mu * pen) / std::sqrt(tl * tl + 1.2e-7f));
               p = p - dp_t * slip;
               const float h_post = mdot(p - q, n);
               if (h_post < clr_push) p = p + n * (clr_push - h_post);
@@ -782,17 +823,15 @@ class HairBodyMeshCollider {
           }
           MV3 v = mv3(*vel_arr);
           const float vn = mdot(v, n);
-          if (vn < 0.0f) *vel_arr = ma3(v - n * vn);
+          if (vn < 0.0f) v = v - n * vn;
+          *vel_arr = ma3(v * (1.0f - 0.12f * mu));
         }
-
         p_arr = ma3(p);
         if (out_q) *out_q = h.pt;
         if (out_n) *out_n = h.normal;
         if (out_contact_drag) *out_contact_drag = std::max(*out_contact_drag, drag_v);
-        pass_pushed = true;
-        any_pushed = true;
+        pass_pushed = any_pushed = true;
       };
-
       // Priority order: Torso/Limb skin first, then Head/Neck skin, then overlying Clothing straps/garments.
       apply_hit(hb, body_clr_m, 0.32f, 0.38f, false);
       if (want_head) apply_hit(hh, head_clr_m, 0.26f, 0.32f, head_penetrate_only);
@@ -804,46 +843,54 @@ class HairBodyMeshCollider {
 
   /// Clears curved shoulder/neck/trapezius/strap chord penetrations along segment `(p_prev, p_cur)`.
   bool resolve_segment_chord(
-      const std::array<float, 3>& p_prev_arr,
-      std::array<float, 3>& p_cur_arr,
-      float head_clr_m,
-      float body_clr_m,
-      float cloth_clr_m,
-      std::array<float, 3>* out_q = nullptr,
-      std::array<float, 3>* out_n = nullptr,
+      const std::array<float, 3>& p_prev_arr, std::array<float, 3>& p_cur_arr,
+      float head_clr_m, float body_clr_m, float cloth_clr_m,
+      std::array<float, 3>* out_q = nullptr, std::array<float, 3>* out_n = nullptr,
       bool check_quarters = true) const noexcept {
     using namespace hair_mesh_detail;
     if (nx_ <= 0 || tris_.empty()) return false;
-
     const MV3 p0 = mv3(p_prev_arr);
     MV3 p1 = mv3(p_cur_arr);
     if (std::max(p0.x, p1.x) < bmin_.x || std::min(p0.x, p1.x) > bmax_.x ||
         std::max(p0.y, p1.y) < bmin_.y || std::min(p0.y, p1.y) > bmax_.y ||
-        std::max(p0.z, p1.z) < bmin_.z || std::min(p0.z, p1.z) > bmax_.z) {
-      return false;
-    }
+        std::max(p0.z, p1.z) < bmin_.z || std::min(p0.z, p1.z) > bmax_.z) return false;
     const float seg_len = mlen(p1 - p0);
     if (seg_len < 1e-5f) return false;
 
-    const float ts_long[3] = {0.50f, 0.25f, 0.75f};
-    const int n_t = (check_quarters && seg_len > 0.015f) ? 3 : 1;
-
     bool any_pushed = false;
+    // Continuous segment-vs-triangle piercing guard prevents fast segments slicing through clavicle/neck ridges.
+    float t_hit = 0.0f;
+    std::array<float, 3> hq{}, hn{};
+    BodySurfaceRole hrole = BodySurfaceRole::Torso;
+    if (query_swept_entry(p_prev_arr, p_cur_arr, head_clr_m > 0.0f, t_hit, hq, hn, hrole)) {
+      const float hclr = (hrole == BodySurfaceRole::Clothing) ? cloth_clr_m
+                         : ((hrole == BodySurfaceRole::HeadFace) ? head_clr_m : body_clr_m);
+      const MV3 n = mv3(hn), q = mv3(hq);
+      const float d_end = mdot(p1 - q, n);
+      if (d_end < hclr + 0.00025f) {
+        const float lev = std::clamp(1.0f / std::max(t_hit, 0.38f), 1.0f, 2.15f);
+        p1 = p1 + n * ((hclr + 0.00025f - d_end) * std::min(1.0f, 0.65f * lev));
+        p_cur_arr = ma3(p1);
+        if (out_q) *out_q = hq;
+        if (out_n) *out_n = hn;
+        any_pushed = true;
+      }
+    }
+
+    const float ts_long[3] = {0.50f, 0.25f, 0.75f};
+    const int n_t = ((check_quarters && seg_len > 0.014f) || seg_len > 0.020f) ? 3 : 1;
     for (int iter = 0; iter < 2; ++iter) {
       bool iter_pushed = false;
       for (int ti = 0; ti < n_t; ++ti) {
         const float t = ts_long[ti];
         const MV3 m_orig = p0 * (1.0f - t) + p1 * t;
-        std::array<float, 3> m_cur = ma3(m_orig);
-        std::array<float, 3> mq{}, mn{};
+        std::array<float, 3> m_cur = ma3(m_orig), mq{}, mn{};
         if (resolve_point(m_cur, nullptr, nullptr, head_clr_m, body_clr_m, cloth_clr_m, 1.0f, 1, &mq, &mn)) {
-          const MV3 dm = mv3(m_cur) - m_orig;
-          const float lev = std::min(3.0f, 1.0f / t);
-          p1 = p1 + dm * lev;
+          // Damped geometric leverage eliminates outward snapping/popping on curved shoulder/clavicle chords.
+          p1 = p1 + (mv3(m_cur) - m_orig) * std::min(2.25f, 1.0f / std::max(t, 0.38f));
           if (out_q) *out_q = mq;
           if (out_n) *out_n = mn;
-          iter_pushed = true;
-          any_pushed = true;
+          iter_pushed = any_pushed = true;
         }
       }
       if (!iter_pushed) break;
@@ -856,68 +903,44 @@ class HairBodyMeshCollider {
   }
 
   /// Projects `p_cur` onto the exact circle intersecting sphere `(p_prev, L0)` and the tangent
-  /// clearance plane at `p_cur` with outward normal `contact_n`, preserving exact segment length
-  /// without ever dipping back inside the surface tangent plane.
+  /// clearance plane at `p_cur` with outward normal `contact_n`, preserving exact segment length.
   static std::array<float, 3> slide_on_tangent_plane_inextensible(
-      const std::array<float, 3>& p_prev_arr,
-      const std::array<float, 3>& p_cur_arr,
-      float L0,
-      const std::array<float, 3>& contact_n_arr,
-      const std::array<float, 3>& rest_fb_arr) noexcept {
+      const std::array<float, 3>& p_prev_arr, const std::array<float, 3>& p_cur_arr, float L0,
+      const std::array<float, 3>& contact_n_arr, const std::array<float, 3>& rest_fb_arr) noexcept {
     using namespace hair_mesh_detail;
-    const MV3 p_prev = mv3(p_prev_arr);
-    const MV3 p_cur = mv3(p_cur_arr);
+    const MV3 p_prev = mv3(p_prev_arr), p_cur = mv3(p_cur_arr), fb = mv3(rest_fb_arr);
     const MV3 n = mnorm(mv3(contact_n_arr), {0.0f, 1.0f, 0.0f});
-    const MV3 fb = mv3(rest_fb_arr);
     const float h = mdot(p_prev - p_cur, n);
     if (h >= L0 * 0.995f || h <= -L0 * 0.98f) {
       const MV3 df = p_cur - p_prev;
       const float ld = mlen(df);
       return ma3((ld > 1e-7f) ? (p_prev + df * (L0 / ld)) : (p_prev + fb));
     }
-    const MV3 c_plane = p_prev - n * h;
-    const MV3 tang_raw = p_cur - c_plane;
+    const MV3 c_plane = p_prev - n * h, tang_raw = p_cur - c_plane;
     const MV3 tang_proj = tang_raw - n * mdot(tang_raw, n);
     const float r_circ = std::sqrt(std::max(0.0f, L0 * L0 - h * h));
-    const MV3 fb_t = fb - n * mdot(fb, n);
-    const MV3 t_dir = mnorm(tang_proj, mnorm(fb_t, {0.0f, -1.0f, 0.0f}));
+    const MV3 t_dir = mnorm(tang_proj, mnorm(fb - n * mdot(fb, n), {0.0f, -1.0f, 0.0f}));
     return ma3(c_plane + t_dir * r_circ);
   }
 
   /// Computes per-role minimum surface clearances accounting for fiber/ribbon thickness and root taper.
   static void compute_role_clearances(
-      uint8_t sclass_u8,
-      float free_u,
-      float user_clr_m,
-      float max_seg_rad_m,
-      bool has_head_mesh,
-      float& out_head_clr,
-      float& out_body_clr,
-      float& out_cloth_clr) noexcept {
+      uint8_t sclass_u8, float free_u, float user_clr_m, float max_seg_rad_m, bool has_head_mesh,
+      float& out_head_clr, float& out_body_clr, float& out_cloth_clr) noexcept {
     const float body_base = std::max(user_clr_m, 0.0042f) + max_seg_rad_m + 0.0005f;
-    out_body_clr = body_base;
-    out_cloth_clr = body_base;
-    if (!has_head_mesh) {
-      out_head_clr = 0.0f;
-      return;
-    }
+    out_body_clr = out_cloth_clr = body_base;
+    if (!has_head_mesh) { out_head_clr = 0.0f; return; }
     auto sm01 = [](float e0, float e1, float x) noexcept {
       const float t = std::clamp((x - e0) / std::max(1e-6f, e1 - e0), 0.0f, 1.0f);
       return t * t * (3.0f - 2.0f * t);
     };
     if (sclass_u8 == 0u) {  // RigidScalp
       out_head_clr = 0.0014f + max_seg_rad_m;
-      out_body_clr = std::max(user_clr_m, 0.0036f) + max_seg_rad_m + 0.0004f;
-      out_cloth_clr = out_body_clr;
+      out_body_clr = out_cloth_clr = std::max(user_clr_m, 0.0036f) + max_seg_rad_m + 0.0004f;
     } else if (sclass_u8 == 1u) {  // FaceWisp
-      const float w = sm01(0.0f, 0.35f, free_u);
-      out_head_clr = 0.0018f + (0.0034f + max_seg_rad_m - 0.0018f) * w;
-    } else if (sclass_u8 == 2u) {  // PonytailTail
-      const float w = sm01(0.0f, 0.14f, free_u);
-      const float root_c = std::max(user_clr_m, 0.0022f);
-      out_head_clr = root_c + (body_base - root_c) * w;
-    } else {  // LooseWave
-      const float w = sm01(0.0f, 0.18f, free_u);
+      out_head_clr = 0.0018f + (0.0034f + max_seg_rad_m - 0.0018f) * sm01(0.0f, 0.35f, free_u);
+    } else {  // PonytailTail / LooseWave
+      const float w = sm01(0.0f, (sclass_u8 == 2u) ? 0.14f : 0.18f, free_u);
       const float root_c = std::max(user_clr_m, 0.0022f);
       out_head_clr = root_c + (body_base - root_c) * w;
     }
@@ -1086,6 +1109,15 @@ class HairBodyMeshCollider {
             out_caps.push_back({ma3(p_med), ma3(p_lat), r, 0.40f, j_sh, j_arm});
             ++added;
           }
+          // 4. Anterior clavicle core capsule prevents forward bends/turns pushing locks inside collarbone hollows.
+          float r_cl = std::clamp(r * 0.68f, 0.020f * hs, 0.044f * hs);
+          const float z_cl = zc + 0.34f * (zf - zc);
+          const MV3 cl_m{sgn * 0.044f * hs, neck_bot.y - 0.026f * hs, z_cl};
+          const MV3 cl_l{sh.x * 0.86f, sh.y + 0.008f * hs, zc + 0.22f * (zf - zc)};
+          if (clamp_capsule_inside_skin(cl_m, cl_l, r_cl, 0.018f * hs, 0.005f)) {
+            out_caps.push_back({ma3(cl_m), ma3(cl_l), r_cl, 0.34f, j_sh, j_arm});
+            ++added;
+          }
         }
       }
     }
@@ -1191,7 +1223,7 @@ inline void apply_curved_coulomb_friction(
   const MV3 dp_t = dp - n_u * mdot(dp, n_u);
   const float tl = mlen(dp_t);
   if (tl <= 1e-7f) return;
-  const float slip = (tl <= mu * pen) ? 1.0f : ((mu * pen) / tl);
+  const float slip = std::min(0.86f, (mu * pen) / std::sqrt(tl * tl + 1.2e-7f));
   p = p - dp_t * slip;
   const MV3 d2 = p - anchor;
   const float dist2 = mlen(d2);
@@ -1251,6 +1283,19 @@ inline bool resolve_hybrid_hair_collisions(
   const bool mesh_body = (mesh && mesh->has_torso_or_cloth());
   const float head_shell_clr = mesh_head ? 0.0004f : clearance_m;
   const float cap_clr = mesh_body ? 0.0f : clearance_m;
+
+  // Tier-0 Continuous Swept CCD: catch fast-moving nodes entering outer skin/clothing before deep tunneling.
+  if (mesh && mesh->has_any_triangles() && prev_p_arr) {
+    std::array<float, 3> sq{}, sn{};
+    if (mesh->resolve_swept_motion(p_arr, *prev_p_arr, vel_arr, head_clr, body_clr, cloth_clr, fric_scale,
+                                   &sq, &sn, out_contact_drag)) {
+      p = mv3(p_arr);
+      if (out_q) *out_q = sq;
+      if (out_n) *out_n = sn;
+      if (out_near_mesh) *out_near_mesh = true;
+      pushed = true;
+    }
+  }
 
   for (int pass = 0; pass < passes; ++pass) {
     std::array<float, 3> pa = ma3(p);
@@ -1368,7 +1413,15 @@ inline void enforce_inextensible_hair_slide(
         p_cur_arr, nullptr, nullptr, rig, mesh, fk, clearance_m, head_clr, body_clr, cloth_clr,
         1.0f, side_sign, rest_near_face, 2);
     if (has_mesh) {
-      (void)mesh->resolve_segment_chord(p_prev_arr, p_cur_arr, head_clr, body_clr, cloth_clr, nullptr, nullptr, true);
+      std::array<float, 3> mq{}, mn{};
+      if (mesh->resolve_segment_chord(p_prev_arr, p_cur_arr, head_clr, body_clr, cloth_clr, &mq, &mn, true)) {
+        const MV3 p0 = mv3(p_prev_arr), df = mv3(p_cur_arr) - p0;
+        const float ld = mlen(df);
+        if (ld > 1e-6f && std::fabs(ld - L0) > 0.003f * L0) {
+          p_cur_arr = HairBodyMeshCollider::slide_on_tangent_plane_inextensible(
+              p_prev_arr, p_cur_arr, L0, mn, rest_fb_arr);
+        }
+      }
     }
   }
   if (io_prev_near) *io_prev_near = true;

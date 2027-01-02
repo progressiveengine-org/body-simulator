@@ -67,6 +67,19 @@ inline float sstep(float e0, float e1, float x) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 inline float sgn_nz(float x) noexcept { return (x < 0.0f) ? -1.0f : 1.0f; }
+inline void smin_c2(float a, float b, float k, float& out_d, float& out_h) noexcept {
+  smin_cubic(a, b, k, out_d, out_h);
+}
+inline void smax_c2(float a, float b, float k, float& out_d, float& out_h) noexcept {
+  smax_cubic(a, b, k, out_d, out_h);
+}
+// Delicate micro-ambient occlusion strictly at the separated white Lycra swimsuit-to-skin hem (0..4.5 mm).
+inline float eval_garment_skin_edge_ao(float d_garment_m) noexcept {
+  if (d_garment_m <= 0.0f || d_garment_m >= 0.0048f) return 1.0f;
+  const float u = c01(d_garment_m / 0.0048f);
+  const float sm = u * u * u * (u * (u * 6.0f - 15.0f) + 10.0f);
+  return 0.82f + 0.18f * sm;
+}
 inline float hash3(V3 p) noexcept { const float s = std::sin(p.x * 127.1f + p.y * 311.7f + p.z * 74.7f) * 43758.5453123f; return s - std::floor(s); }
 inline float noise3(V3 p) noexcept {
   const V3 i{std::floor(p.x), std::floor(p.y), std::floor(p.z)};
@@ -201,20 +214,24 @@ inline void map_to_canonical_torso(const TorsoRigFrame& rig, V3 p, float& xh, fl
 inline float eval_swimsuit_cutout_m(float xh, float yh, float zh, float sc) noexcept {
   const float ax = std::fabs(xh), w_f = sstep(-0.025f, 0.025f, zh), w_af = sstep(-0.042f, 0.042f, zh);
   const float d_top = yh - 1.448f, d_nc = mixf(-0.060f, (1.02f - std::hypot(xh / 0.064f, zh / 0.064f)) * 0.064f, sstep(1.370f, 1.415f, yh));
-  float d_nf = -0.060f, d_nb = -0.060f, d_af = -0.060f, d_ab = -0.060f;
-  if (yh > 1.240f) d_nf = (yh <= 1.440f) ? ((1.0f - std::pow(std::pow(ax / 0.072f, 2.25f) + std::pow(std::max(0.0f, 1.440f - yh) / 0.132f, 2.25f), 1.0f / 2.25f)) * 0.085f) : (0.072f - ax);
-  if (yh > 1.300f) d_nb = (yh <= 1.440f) ? ((1.0f - std::pow(std::pow(ax / 0.072f, 1.65f) + std::pow(std::max(0.0f, 1.440f - yh) / 0.102f, 1.90f), 1.0f / 1.78f)) * 0.070f) : (0.072f - ax);
-  if (yh > 1.160f) {
-    d_af = mixf(-0.060f, ax - (0.106f + 0.050f * std::pow(1.0f - c01((yh - 1.185f) / 0.255f), 1.90f)), sstep(1.168f, 1.260f, yh));
-    const float x_ab = (yh >= 1.295f) ? (0.044f + 0.062f * std::pow(c01((yh - 1.295f) / 0.145f), 1.38f)) : (0.044f + 0.112f * std::pow(c01((1.295f - yh) / 0.110f), 1.95f));
-    d_ab = mixf(-0.060f, ax - x_ab, sstep(1.168f, 1.245f, yh));
-  }
+  const float dy_hi = std::max(0.0f, 1.440f - yh);
+  const float d_nf_u = (1.0f - std::pow(std::pow(ax / 0.072f, 2.25f) + std::pow(dy_hi / 0.132f, 2.25f), 1.0f / 2.25f)) * 0.085f;
+  const float d_nf = mixf(-0.060f, mixf(d_nf_u, 0.072f - ax, sstep(1.432f, 1.444f, yh)), sstep(1.230f, 1.265f, yh));
+  const float d_nb_u = (1.0f - std::pow(std::pow(ax / 0.072f, 1.65f) + std::pow(dy_hi / 0.102f, 1.90f), 1.0f / 1.78f)) * 0.070f;
+  const float d_nb = mixf(-0.060f, mixf(d_nb_u, 0.072f - ax, sstep(1.432f, 1.444f, yh)), sstep(1.290f, 1.320f, yh));
+  const float d_af = mixf(-0.060f, ax - (0.106f + 0.050f * std::pow(1.0f - c01((yh - 1.185f) / 0.255f), 1.90f)), sstep(1.168f, 1.260f, yh));
+  const float x_ab_hi = 0.044f + 0.062f * std::pow(c01((yh - 1.295f) / 0.145f), 1.38f);
+  const float x_ab_lo = 0.044f + 0.112f * std::pow(c01((1.295f - yh) / 0.110f), 1.95f);
+  const float x_ab = mixf(x_ab_lo, x_ab_hi, sstep(1.280f, 1.310f, yh));
+  const float d_ab = mixf(-0.060f, ax - x_ab, sstep(1.168f, 1.245f, yh));
   const float d_arm = mixf(mixf(d_ab, d_af, w_af), ax - 0.106f, sstep(1.410f, 1.442f, yh));
   const float ax_sm = std::sqrt(ax * ax + 0.008f * 0.008f) - 0.008f;
   const float d_leg = (mixf(0.780f + 0.136f * std::pow(c01((ax_sm - 0.016f) / 0.154f), 1.48f), 0.788f + 0.130f * std::pow(c01((ax_sm - 0.012f) / 0.156f), 0.86f), w_f) - yh) * 0.76f;
-  float d1 = 0.0f, d2 = 0.0f, d3 = 0.0f, h = 0.0f;
-  smax_cubic(mixf(d_nb, d_nf, w_f), d_arm, 0.007f, d1, h); smax_cubic(d1, d_leg, 0.010f, d2, h);
-  smax_cubic(d2, std::max({d_top, d_nc, ax - 0.195f, std::fabs(zh) - 0.190f}), 0.006f, d3, h);
+  float d1 = 0.0f, d2 = 0.0f, d3 = 0.0f, d_lim = 0.0f, h = 0.0f;
+  smax_c2(mixf(d_nb, d_nf, w_f), d_arm, 0.0085f, d1, h); smax_c2(d1, d_leg, 0.011f, d2, h);
+  smax_c2(d_top, d_nc, 0.006f, d_lim, h); smax_c2(d_lim, ax - 0.195f, 0.006f, d_lim, h);
+  smax_c2(d_lim, std::fabs(zh) - 0.190f, 0.006f, d_lim, h);
+  smax_c2(d2, d_lim, 0.007f, d3, h);
   return d3 * sc;
 }
 
@@ -243,15 +260,17 @@ inline AnalyticGarmentEval eval_analytic_garment_shell(
                 0.00060f * sstep(-0.025f, -0.068f, zh) * (1.0f - sstep(0.015f, 0.052f, ax)) * sstep(0.800f, 0.855f, yh) * (1.0f - sstep(0.930f, 0.985f, yh));
   if (rig.female) off_m += 0.00072f * sstep(0.015f, 0.065f, zh) * (1.0f - sstep(0.018f, 0.075f, ax)) * sstep(1.160f, 1.235f, yh) * (1.0f - sstep(1.295f, 1.350f, yh));
   off_m = std::clamp(off_m, cfg.cloth_offset_min_m, cfg.cloth_offset_max_m);
-  const float pip_u = (d_cut + 0.0030f * rig.scale) / std::max(1e-4f, 0.0024f * rig.scale);
-  const float piping = std::exp(0.0f - pip_u * pip_u) * (1.0f - sstep(0.0004f, 0.0030f, d_cut));
+  const float pip_u = (d_cut + 0.0026f * rig.scale) / std::max(1e-4f, 0.0022f * rig.scale);
+  const float piping = std::exp(0.0f - pip_u * pip_u) * (1.0f - sstep(0.0002f, 0.0024f, d_cut));
   const float waist_z = sstep(0.86f, 0.95f, yh) * (1.0f - sstep(1.16f, 1.26f, yh));
   const float fold_wave = std::sin(yh * 145.0f + ax * 52.0f + std::sin(xh * 35.0f) * 0.7f);
-  const float d_wall = std::fabs(d_body - (off_m + 0.00028f * waist_z * fold_wave * (1.0f - piping))) - (cfg.half_thick_m + cfg.piping_ridge_m * piping);
+  const float edge_tuck = 0.00038f * rig.scale * piping;
+  const float d_wall = std::fabs(d_body - (off_m - edge_tuck + 0.00026f * waist_z * fold_wave * (1.0f - piping))) - (cfg.half_thick_m + cfg.piping_ridge_m * piping);
   float d_g = 0.0f, h_g = 0.0f;
-  smax_cubic(d_wall, d_cut, 0.0014f * rig.scale, d_g, h_g);
+  smax_c2(d_wall, d_cut, 0.0012f * rig.scale, d_g, h_g);
   out.d_garment = d_g; out.d_cutout = d_cut; out.cloth_offset_m = off_m; out.piping_01 = piping;
-  out.shade_mul = std::clamp(1.0f + 0.016f * fold_wave * waist_z + 0.010f * std::sin(xh * 1400.0f + zh * 900.0f) + 0.015f * piping, 0.92f, 1.04f);
+  const float edge_ao = 1.0f - 0.08f * piping * (1.0f - sstep(-0.0035f * rig.scale, 0.0005f * rig.scale, d_cut));
+  out.shade_mul = std::clamp((1.0f + 0.015f * fold_wave * waist_z + 0.008f * std::sin(xh * 1400.0f + zh * 900.0f) + 0.012f * piping) * edge_ao, 0.88f, 1.04f);
   return out;
 }
 
@@ -319,23 +338,23 @@ inline void append_sculpted_body_primitives(
       push_ellip(xf_world(xf[2], {sgn * 0.072f * sc, 0.064f * sc, 0.092f * sc}), xf[2].rot, {0.054f * sc, 0.049f * sc, 0.049f * sc}, 0.022f * sc, sk, 0.44f, sk_m);
     }
   }
-  push_cone(xf_world(xf[2], {0.0f - sh_w * 0.72f, 0.178f * sc, -0.006f * sc}), xf_world(xf[2], {sh_w * 0.72f, 0.178f * sc, -0.006f * sc}), 0.037f * sc, 0.037f * sc, 0.036f * sc, sk, 0.45f, sk_m);
+  push_cone(xf_world(xf[2], {0.0f - sh_w * 0.72f, 0.178f * sc, -0.006f * sc}), xf_world(xf[2], {sh_w * 0.72f, 0.178f * sc, -0.006f * sc}), 0.037f * sc, 0.037f * sc, 0.042f * sc, sk, 0.45f, sk_m);
   for (float sgn : {-1.0f, 1.0f}) {
-    push_cone(xf_world(xf[2], {sgn * 0.024f * sc, 0.194f * sc, 0.044f * sc}), xf_world(xf[2], {sgn * sh_w * 0.70f, 0.186f * sc, 0.004f * sc}), 0.010f * sc, 0.0085f * sc, 0.018f * sc, sk, 0.44f, sk_m);
-    push_cone(xf_world(xf[2], {sgn * 0.026f * sc, 0.240f * sc, -0.010f * sc}), xf_world(xf[2], {sgn * sh_w * 0.68f, 0.182f * sc, -0.010f * sc}), 0.022f * sc, 0.020f * sc, 0.032f * sc, sk, 0.45f, sk_m);
-    push_cone(xf_world(xf[4], {sgn * 0.026f * sc, 0.010f * sc, -0.006f * sc}), xf_world(xf[2], {sgn * 0.015f * sc, 0.196f * sc, 0.038f * sc}), 0.009f * sc, 0.008f * sc, 0.018f * sc, sk, 0.44f, sk_m);
+    push_cone(xf_world(xf[2], {sgn * 0.024f * sc, 0.194f * sc, 0.044f * sc}), xf_world(xf[2], {sgn * sh_w * 0.70f, 0.186f * sc, 0.004f * sc}), 0.010f * sc, 0.0085f * sc, 0.024f * sc, sk, 0.44f, sk_m);
+    push_cone(xf_world(xf[2], {sgn * 0.026f * sc, 0.240f * sc, -0.010f * sc}), xf_world(xf[2], {sgn * sh_w * 0.68f, 0.182f * sc, -0.010f * sc}), 0.022f * sc, 0.020f * sc, 0.038f * sc, sk, 0.45f, sk_m);
+    push_cone(xf_world(xf[4], {sgn * 0.026f * sc, 0.010f * sc, -0.006f * sc}), xf_world(xf[2], {sgn * 0.015f * sc, 0.196f * sc, 0.038f * sc}), 0.009f * sc, 0.008f * sc, 0.024f * sc, sk, 0.44f, sk_m);
   }
-  push_cone(xf_world(xf[2], {0.0f, 0.204f * sc, -0.002f * sc}), xf_world(xf[4], {0.0f, 0.018f * sc, -0.004f * sc}), 0.044f * sc, 0.040f * sc, 0.028f * sc, sk, 0.44f, sk_m);
+  push_cone(xf_world(xf[2], {0.0f, 0.204f * sc, -0.002f * sc}), xf_world(xf[4], {0.0f, 0.018f * sc, -0.004f * sc}), 0.044f * sc, 0.040f * sc, 0.036f * sc, sk, 0.44f, sk_m);
   out_torso_end = scene.primitives.size();
 
   // --- 2. Refined Oval Feminine Facial Sculpture ---
-  push_ellip(xf_world(xf[4], {0.0f, 0.090f * sc, 0.002f * sc}), xf[4].rot, {0.072f * sc, 0.093f * sc, 0.086f * sc}, 0.022f * sc, sk, 0.42f, sk_m);
-  push_ellip(xf_world(xf[4], {0.0f, 0.032f * sc, 0.028f * sc}), xf[4].rot, {0.055f * sc, 0.055f * sc, 0.057f * sc}, 0.028f * sc, sk, 0.42f, sk_m);
-  push_ellip(xf_world(xf[4], {0.0f, -0.004f * sc, 0.056f * sc}), xf[4].rot, {0.022f * sc, 0.020f * sc, 0.022f * sc}, 0.022f * sc, sk, 0.41f, sk_m);
+  push_ellip(xf_world(xf[4], {0.0f, 0.090f * sc, 0.002f * sc}), xf[4].rot, {0.072f * sc, 0.093f * sc, 0.086f * sc}, 0.028f * sc, sk, 0.42f, sk_m);
+  push_ellip(xf_world(xf[4], {0.0f, 0.032f * sc, 0.028f * sc}), xf[4].rot, {0.055f * sc, 0.055f * sc, 0.057f * sc}, 0.034f * sc, sk, 0.42f, sk_m);
+  push_ellip(xf_world(xf[4], {0.0f, -0.004f * sc, 0.056f * sc}), xf[4].rot, {0.022f * sc, 0.020f * sc, 0.022f * sc}, 0.026f * sc, sk, 0.41f, sk_m);
   for (float sgn : {-1.0f, 1.0f}) {
-    push_ellip(xf_world(xf[4], {sgn * 0.033f * sc, 0.050f * sc, 0.051f * sc}), xf[4].rot, {0.024f * sc, 0.024f * sc, 0.024f * sc}, 0.028f * sc, sk, 0.41f, sk_m);
-    push_cone(xf_world(xf[4], {sgn * 0.044f * sc, 0.030f * sc, 0.022f * sc}), xf_world(xf[4], {sgn * 0.013f * sc, -0.003f * sc, 0.056f * sc}), 0.021f * sc, 0.016f * sc, 0.024f * sc, sk, 0.42f, sk_m);
-    push_cone(xf_world(xf[4], {sgn * 0.013f * sc, 0.089f * sc, 0.077f * sc}), xf_world(xf[4], {sgn * 0.043f * sc, 0.087f * sc, 0.064f * sc}), 0.0085f * sc, 0.0076f * sc, 0.014f * sc, sk, 0.42f, sk_m);
+    push_ellip(xf_world(xf[4], {sgn * 0.033f * sc, 0.050f * sc, 0.051f * sc}), xf[4].rot, {0.024f * sc, 0.024f * sc, 0.024f * sc}, 0.034f * sc, sk, 0.41f, sk_m);
+    push_cone(xf_world(xf[4], {sgn * 0.044f * sc, 0.030f * sc, 0.022f * sc}), xf_world(xf[4], {sgn * 0.013f * sc, -0.003f * sc, 0.056f * sc}), 0.021f * sc, 0.016f * sc, 0.030f * sc, sk, 0.42f, sk_m);
+    push_cone(xf_world(xf[4], {sgn * 0.013f * sc, 0.089f * sc, 0.077f * sc}), xf_world(xf[4], {sgn * 0.043f * sc, 0.087f * sc, 0.064f * sc}), 0.0085f * sc, 0.0076f * sc, 0.016f * sc, sk, 0.42f, sk_m);
   }
   push_cone(xf_world(xf[4], {0.0f, 0.078f * sc, 0.080f * sc}), xf_world(xf[4], {0.0f, 0.048f * sc, 0.098f * sc}), 0.0058f * sc, 0.0066f * sc, 0.010f * sc, sk, 0.39f, sk_m);
   push_ellip(xf_world(xf[4], {0.0f, 0.046f * sc, 0.097f * sc}), xf[4].rot, {0.0074f * sc, 0.0065f * sc, 0.0072f * sc}, 0.007f * sc, sk, 0.38f, sk_m);
@@ -374,8 +393,8 @@ inline void append_sculpted_body_primitives(
   // --- 3. Athletic Limbs, 1-Lipschitz Multi-Ray Hands & Arched Feet ---
   const float kh_l = (0.036f + 0.022f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[14])))) * sc;
   const float kh_r = (0.036f + 0.022f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[15])))) * sc;
-  const float ks_l = (0.028f + 0.015f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[8])))) * sc;
-  const float ks_r = (0.028f + 0.015f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[9])))) * sc;
+  const float ks_l = (0.034f + 0.016f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[8])))) * sc;
+  const float ks_r = (0.034f + 0.016f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[9])))) * sc;
   const float ka_l = (0.015f + 0.009f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[18])))) * sc;
   const float ka_r = (0.015f + 0.009f * std::sin(0.5f * std::min(kPiD, bend_angle_rad(pose.joint_euler_deg[19])))) * sc;
   for (int side = 0; side < 2; ++side) {
@@ -528,12 +547,17 @@ inline void append_separated_garment_primitives(
   };
 
   auto sample_strap_chain = [&](const V3* knots, int nk, float sgn, float x_off, float surf_clr, float rad) {
-    std::vector<V3> pts; pts.reserve(static_cast<size_t>((nk - 1) * 2 + 1));
+    // Catmull-Rom smooth subdivision (3 sub-steps/span) eliminates strap corner stepping along clavicle & shoulder!
+    constexpr int kSubs = 3;
+    std::vector<V3> pts; pts.reserve(static_cast<size_t>((nk - 1) * kSubs + 1));
     for (int i = 0; i + 1 < nk; ++i) {
-      const int subs = (i + 2 == nk) ? 2 : 2;
-      for (int s = 0; s < subs; ++s) {
-        const float t = static_cast<float>(s) / static_cast<float>(subs);
-        const V3 kn = v_lerp(knots[i], knots[i + 1], t);
+      const V3& k0 = knots[std::max(0, i - 1)], &k1 = knots[i], &k2 = knots[i + 1], &k3 = knots[std::min(nk - 1, i + 2)];
+      for (int s = 0; s < kSubs; ++s) {
+        const float t = static_cast<float>(s) / static_cast<float>(kSubs), t2 = t * t, t3 = t2 * t;
+        auto cr = [&](float a, float b, float c, float d) noexcept {
+          return 0.5f * ((2.0f * b) + (c - a) * t + (2.0f * a - 5.0f * b + 4.0f * c - d) * t2 + (3.0f * b - a - 3.0f * c + d) * t3);
+        };
+        const V3 kn{cr(k0.x, k1.x, k2.x, k3.x), cr(k0.y, k1.y, k2.y, k3.y), cr(k0.z, k1.z, k2.z, k3.z)};
         const V3 out_d = m3_vec(xf[2].rot, {sgn * 0.18f, (kn.y > 0.182f) ? 0.92f : 0.12f, (kn.z >= 0.0f) ? 0.85f : -0.85f});
         pts.push_back(snap_torso(xf_world(xf[2], {(kn.x + x_off) * sc, kn.y * sc, kn.z * sc}), out_d, surf_clr - rad));
       }
@@ -597,12 +621,12 @@ inline void append_separated_garment_primitives(
     push_chain(sample_strap_chain(knots, 7, sgn, 0.0f - sgn * 0.0072f, clr + 0.0010f * sc, 0.0020f * sc), 0.0020f * sc, c_pip, m_trim);
     push_chain(sample_strap_chain(knots, 7, sgn, sgn * 0.0072f, clr + 0.0010f * sc, 0.0020f * sc), 0.0020f * sc, c_pip, m_trim);
   }
-  // Flush U-scoop front neckline piping tracing exact bodice top edge (`y = 0.091 -> 0.136`)!
+  // Flush U-scoop front neckline piping tracing exact bodice top edge (`y = 0.091 -> 0.136`, crisp 0.9 mm edge)!
   {
-    std::vector<V3> scoop_pts; scoop_pts.reserve(15u);
-    const float r_sc = 0.0021f * sc;
-    for (int k = 0; k <= 14; ++k) {
-      const float u = (static_cast<float>(k) / 14.0f) * 2.0f - 1.0f;
+    std::vector<V3> scoop_pts; scoop_pts.reserve(21u);
+    const float r_sc = 0.00185f * sc;
+    for (int k = 0; k <= 20; ++k) {
+      const float u = (static_cast<float>(k) / 20.0f) * 2.0f - 1.0f;
       const float lx = u * 0.070f * sc, ly = (0.091f + 0.048f * u * u) * sc, lz = (0.104f - 0.032f * u * u) * sc;
       scoop_pts.push_back(snap_torso(xf_world(xf[2], {lx, ly, lz}), m3_vec(xf[2].rot, {u * 0.24f, 0.18f, 0.94f}), (clr + 0.0009f * sc) - r_sc));
     }
@@ -668,36 +692,37 @@ inline void append_sculpted_hannah_hair(
     return q;
   };
 
-  constexpr int kCrownStrands = 460, kCrownPts = 6;
+  constexpr int kCrownStrands = 540, kCrownPts = 7;
   for (int s = 0; s < kCrownStrands; ++s) {
     const float fi = (static_cast<float>(s) + 0.5f) / static_cast<float>(kCrownStrands), sgn = (s & 1) ? 1.0f : -1.0f;
-    const float az = sgn * (0.03f + 3.09f * std::pow(fi, 0.85f)), row = std::fmod(static_cast<float>(s) * 0.6180339f, 1.0f);
-    const float front_w = sstep(0.08f, 0.88f, std::cos(az)), elev = mixf(mixf(-0.34f, 0.62f, front_w), 0.97f, row);
+    const float az = sgn * (0.025f + 3.095f * std::pow(fi, 0.86f)), row = std::fmod(static_cast<float>(s) * 0.6180339f, 1.0f);
+    const float front_w = sstep(0.08f, 0.88f, std::cos(az)), elev = mixf(mixf(-0.34f, 0.61f, front_w), 0.98f, row);
     const float cl = std::sqrt(std::max(0.0f, 1.0f - elev * elev)), nx = std::sin(az) * cl, nz = std::cos(az) * cl;
-    if (nz > 0.34f && elev < 0.62f) continue;
-    const V3 root_l{nx * 0.076f * sc, (0.090f + elev * 0.095f) * sc, (0.002f + nz * 0.089f) * sc};
-    const V3 mid_l{mixf(root_l.x * 1.13f, sgn * 0.014f * sc, 0.48f), mixf(root_l.y + 0.011f * sc, tie_loc.y + 0.010f * sc, 0.48f), mixf(root_l.z, tie_loc.z - 0.004f * sc, 0.55f)};
+    if (nz > 0.34f && elev < 0.61f) continue;
+    const float hl_taper = sstep(0.58f, 0.82f, elev) * (1.0f - 0.45f * front_w) + 0.45f;
+    const V3 root_l{nx * 0.075f * sc, (0.090f + elev * 0.094f) * sc, (0.002f + nz * 0.088f) * sc};
+    const V3 mid_l{mixf(root_l.x * 1.12f, sgn * 0.013f * sc, 0.48f), mixf(root_l.y + 0.012f * sc, tie_loc.y + 0.010f * sc, 0.48f), mixf(root_l.z, tie_loc.z - 0.004f * sc, 0.55f)};
     const V3 end_l{sgn * (0.003f + 0.014f * row) * sc, tie_loc.y + (row - 0.5f) * 0.015f * sc, tie_loc.z};
     V3 pts[kCrownPts];
     for (int k = 0; k < kCrownPts; ++k) {
       const float u = static_cast<float>(k) / static_cast<float>(kCrownPts - 1), om = 1.0f - u;
       pts[k] = xf_world(xf[4], clamp_outside_skull(v_add(v_add(v_mul(root_l, om * om), v_mul(mid_l, 2.0f * om * u)), v_mul(end_l, u * u))));
     }
-    push_strand(pts, kCrownPts, mixf(0.0038f, 0.0030f, front_w) * sc, 0.0025f * sc, 0.48f, 0.90f, row);
+    push_strand(pts, kCrownPts, mixf(0.0034f, 0.0023f, front_w) * hl_taper * sc, 0.0022f * sc, 0.54f, 0.92f, row);
   }
-  // Lush cohesive parted frontal & temple curtain sweeps framing forehead smoothly
+  // Lush cohesive parted frontal & temple curtain sweeps framing forehead with smooth tapered roots
   for (float sgn : {-1.0f, 1.0f}) {
-    for (int b = 0; b < 56; ++b) {
-      const float u = static_cast<float>(b) / 55.0f;
-      const V3 r0{(-0.006f + sgn * (0.002f + 0.040f * u)) * sc, (0.174f - 0.024f * u) * sc, (0.058f + 0.018f * (1.0f - u)) * sc};
+    for (int b = 0; b < 68; ++b) {
+      const float u = static_cast<float>(b) / 67.0f;
+      const V3 r0{(-0.005f + sgn * (0.002f + 0.042f * u)) * sc, (0.175f - 0.025f * u) * sc, (0.056f + 0.017f * (1.0f - u)) * sc};
       const V3 r1{sgn * (0.072f + 0.006f * u) * sc, (0.140f - 0.052f * u) * sc, (0.048f - 0.034f * u) * sc};
       const V3 r2{sgn * 0.012f * sc, tie_loc.y + (u - 0.5f) * 0.012f * sc, tie_loc.z};
-      V3 pts[6];
-      for (int k = 0; k < 6; ++k) {
-        const float t = static_cast<float>(k) / 5.0f, om = 1.0f - t;
+      V3 pts[7];
+      for (int k = 0; k < 7; ++k) {
+        const float t = static_cast<float>(k) / 6.0f, om = 1.0f - t;
         pts[k] = xf_world(xf[4], clamp_outside_skull(v_add(v_add(v_mul(r0, om * om), v_mul(r1, 2.0f * om * t)), v_mul(r2, t * t))));
       }
-      push_strand(pts, 6, 0.0030f * sc, 0.0022f * sc, 0.56f, 0.92f, u);
+      push_strand(pts, 7, 0.0024f * sc, 0.0019f * sc, 0.60f, 0.93f, u);
     }
   }
   constexpr int kTailStrands = 176, kTailPts = 8;
@@ -802,13 +827,15 @@ inline void apply_hero_garment_fabric_polish(
   const float tension_n = noise3({p.x * 24.0f, p.y * 54.0f, p.z * 24.0f}) - 0.5f;
   const float stitch_band = is_trim ? (1.0f - sstep(0.905f, 0.960f, in.ao)) : 0.0f;
   const float stitch_dash = stitch_band * sstep(0.30f, 0.80f, std::sin((p.x + p.y + p.z) * 1400.0f));
-  const float graze = std::pow(1.0f - c01(v_dot(ns, wo)), 2.2f);
-  const float bump_fade = in.front_face ? sstep(0.32f, 0.82f, c01(v_dot(ns, ng))) : 0.0f;
-  const float bu = (wale_s * 0.036f + diag_k * 0.011f + tension_n * 0.022f + stitch_dash * 0.055f) * bump_fade;
-  const float bv = (course_s * 0.018f + tension_n * 0.028f + stitch_dash * 0.020f) * bump_fade;
+  const float ndv = c01(v_dot(ns, wo)), graze = std::pow(1.0f - ndv, 2.2f);
+  // Anti-alias high-frequency rib weave at grazing angles so white straps & neckline hems stay stepping-free!
+  const float bump_fade = in.front_face ? (sstep(0.32f, 0.82f, c01(v_dot(ns, ng))) * sstep(0.16f, 0.56f, ndv)) : 0.0f;
+  const float bu = (wale_s * 0.028f + diag_k * 0.009f + tension_n * 0.018f + stitch_dash * 0.042f) * bump_fade;
+  const float bv = (course_s * 0.014f + tension_n * 0.022f + stitch_dash * 0.016f) * bump_fade;
   V3 bn = in.front_face ? v_norm(v_add(ns, v_add(v_mul(t_w, bu), v_mul(b_w, bv))), ng) : ng;
-  if (v_dot(bn, ng) < 0.35f) bn = v_norm(v_lerp(bn, ng, 0.65f), ng);
-  const float shim = 1.0f + 0.016f * wale_c + 0.012f * tension_n + (is_light ? (0.014f * stitch_dash - 0.014f * stitch_band) : (-0.04f * stitch_dash));
+  if (v_dot(bn, ng) < 0.45f) bn = v_norm(v_lerp(bn, ng, 0.65f), ng);
+  const float hem_ao = is_trim ? (0.94f + 0.06f * sstep(0.86f, 0.97f, in.ao)) : 1.0f;
+  const float shim = (1.0f + 0.013f * wale_c * bump_fade + 0.010f * tension_n + (is_light ? (0.010f * stitch_dash - 0.012f * stitch_band) : (-0.04f * stitch_dash))) * hem_ao;
   V3 out_alb = v_mul(alb, shim);
   if (is_light) {
     out_alb = {std::clamp(out_alb.x * (is_trim ? 0.992f : 1.005f), 0.01f, 0.955f),

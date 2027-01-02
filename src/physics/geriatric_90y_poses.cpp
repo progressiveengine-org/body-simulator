@@ -141,15 +141,21 @@ bool is_geriatric_90y_pose_name(std::string_view preset_name) noexcept {
          preset_name == "senescent_standing" ||
          preset_name == "geriatric_90_standing_side" ||
          preset_name == "geriatric_standing_side" ||
+         preset_name == "geriatric_90_stooped" ||
          preset_name == "geriatric_90_standing_back" ||
          preset_name == "geriatric_standing_back" ||
          preset_name == "geriatric_90_leaning_forward" ||
          preset_name == "geriatric_leaning_forward" ||
          preset_name == "geriatric_90_lean_forward" ||
+         preset_name == "geriatric_90_forward_bend" ||
          preset_name == "geriatric_90_arms_raised" ||
          preset_name == "geriatric_arms_raised" ||
          preset_name == "geriatric_90_overhead" ||
+         preset_name == "geriatric_90_standing_arms_up" ||
          preset_name == "geriatric_90_seated" ||
+         preset_name == "geriatric_90_seated_front" ||
+         preset_name == "geriatric_90_seated_side" ||
+         preset_name == "geriatric_90_seated_profile_left" ||
          preset_name == "geriatric_seated" ||
          preset_name == "senescent_seated" ||
          preset_name == "geriatric_90_supine" ||
@@ -162,9 +168,9 @@ bool fill_geriatric_90y_body_pose(
     std::array<std::array<float, 3>, anatomy::kRigJointCount>& out_joint_euler_deg,
     std::array<float, 3>& out_root_rot_deg) noexcept {
   // 1. Standing Front (#04/#05/#12): pronounced thoracic kyphosis + lumbar flattening,
-  //    forward-protracted rounded shoulders, compensatory cervical lordosis for horizontal gaze,
-  //    mild elbow flexion, natural gentle arm abduction clearing flanks, 10.5-11 deg genu flexum,
-  //    flat feet turned out ~10 deg in a stable geriatric stance.
+  //    forward-protracted rounded shoulders exposing clavicular hollows, compensatory cervical
+  //    lordosis for horizontal gaze, guarded elbow flexion, natural arm abduction clearing flanks,
+  //    13.5-14.5 deg genu flexum, flat feet turned out ~10 deg in a stable geriatric stance.
   if (preset_name == "geriatric_90_standing_front" ||
       preset_name == "geriatric_90_standing" ||
       preset_name == "geriatric_90" ||
@@ -173,118 +179,122 @@ bool fill_geriatric_90y_body_pose(
     clear_pose(out_joint_euler_deg, out_root_rot_deg);
     out_root_rot_deg        = { -7.5f,   1.0f,   1.2f};
     out_joint_euler_deg[1]  = { 10.0f,  -0.6f,  -1.0f};  // Lumbar flattening
-    out_joint_euler_deg[2]  = { 34.5f,   1.2f,  -1.6f};  // Senile thoracic kyphosis (T6 world ~ +25 deg)
-    out_joint_euler_deg[3]  = {-11.5f,  -0.8f,   0.8f};  // Compensatory cervical lordosis
-    out_joint_euler_deg[4]  = {-21.5f,   1.2f,   0.8f};  // Horizontal forward eye gaze (~ +2.5 deg)
-    out_joint_euler_deg[6]  = {  4.0f, -11.0f,  -5.0f};  // Forward-protracted, gently drooped L shoulder
-    out_joint_euler_deg[7]  = {  4.5f,  11.5f,   5.5f};  // Forward-protracted, gently drooped R shoulder
-    out_joint_euler_deg[8]  = {-30.0f,   5.0f,  14.5f};  // Counter-pitched vertical L arm, mild flank clearance
-    out_joint_euler_deg[9]  = {-28.5f,  -5.5f, -15.5f};  // Counter-pitched vertical R arm, mild flank clearance
-    out_joint_euler_deg[10] = {-12.0f,   0.0f,   0.0f};  // Mild guarded L elbow flexion
-    out_joint_euler_deg[11] = {-14.0f,   0.0f,   0.0f};  // Mild guarded R elbow flexion
+    out_joint_euler_deg[2]  = { 35.5f,   1.2f,  -1.6f};  // Marked senile thoracic kyphosis (T6 world ~ +25.5 deg)
+    out_joint_euler_deg[3]  = {-12.0f,  -0.8f,   0.8f};  // Forward-thrust compensatory cervical lordosis
+    out_joint_euler_deg[4]  = {-22.0f,   1.2f,   0.8f};  // Horizontal forward eye gaze (~ +2.5 deg)
+    out_joint_euler_deg[6]  = {  5.0f, -15.5f,  -6.5f};  // Forward-protracted, drooped L shoulder (#04/#12)
+    out_joint_euler_deg[7]  = {  5.5f,  16.0f,   6.8f};  // Forward-protracted, drooped R shoulder (#04/#12)
+    out_joint_euler_deg[8]  = {-33.5f,   5.5f,  15.0f};  // Counter-pitched vertical L arm, clean flank clearance
+    out_joint_euler_deg[9]  = {-32.0f,  -6.0f, -16.0f};  // Counter-pitched vertical R arm, clean flank clearance
+    out_joint_euler_deg[10] = {-14.0f,   0.0f,   0.0f};  // Mild guarded L elbow flexion
+    out_joint_euler_deg[11] = {-16.0f,   0.0f,   0.0f};  // Mild guarded R elbow flexion
     out_joint_euler_deg[12] = { -4.0f,   0.0f,  -4.0f};
     out_joint_euler_deg[13] = { -5.0f,   0.0f,   4.0f};
-    out_joint_euler_deg[14] = { -4.5f,   9.5f,   5.5f};  // Mild hip semi-flexion + external rotation + stance width
-    out_joint_euler_deg[15] = { -4.0f, -10.5f,  -6.0f};
-    out_joint_euler_deg[16] = { 10.5f,   0.0f,   0.0f};  // Genu flexum (10.5 deg)
-    out_joint_euler_deg[17] = { 11.0f,   0.0f,   0.0f};  // Genu flexum (11.0 deg)
-    out_joint_euler_deg[18] = {  1.5f,   2.0f,   0.0f};  // Flat sole + natural toe-out
-    out_joint_euler_deg[19] = {  0.5f,  -2.0f,   0.0f};
+    out_joint_euler_deg[14] = { -6.5f,   9.5f,   6.2f};  // Mild hip semi-flexion + external rotation + stance width
+    out_joint_euler_deg[15] = { -6.0f, -10.5f,  -6.6f};
+    out_joint_euler_deg[16] = { 13.5f,   0.0f,   0.0f};  // Genu flexum (13.5 deg)
+    out_joint_euler_deg[17] = { 14.5f,   0.0f,   0.0f};  // Genu flexum (14.5 deg)
+    out_joint_euler_deg[18] = {  0.5f,   2.0f,   0.0f};  // Flat sole + natural toe-out
+    out_joint_euler_deg[19] = { -0.5f,  -2.0f,   0.0f};
     return true;
   }
 
-  // 2. Standing Side (#01): classic stooped senile kyphotic lateral silhouette (~41 deg effective
-  //    thoracolumbar arch, T6 chest pitch +38.3 deg, slight anterior pelvic tilt, head thrust forward
-  //    and gazing ~20 deg down, dead-vertical arms hanging anterior to pelvis/thighs, ~13 deg knee bend).
+  // 2. Standing Side (#01): iconic stooped 90y senile hyperkyphotic lateral silhouette (~53 deg effective
+  //    thoracolumbar arch, T6 chest pitch ~ +53 deg -> free vertical breast detachment with 3-5 cm air gap!,
+  //    marked forward head carriage with occiput level with dorsal hump, dead-vertical hanging arms anterior
+  //    to pelvis/thighs, and authentic 21-23 deg constant senile knee flexion).
   if (preset_name == "geriatric_90_standing_side" ||
-      preset_name == "geriatric_standing_side") {
+      preset_name == "geriatric_standing_side" ||
+      preset_name == "geriatric_90_stooped") {
     clear_pose(out_joint_euler_deg, out_root_rot_deg);
-    out_root_rot_deg        = {  4.0f,   0.0f,   0.8f};  // Slight anterior trunk tilt at pelvis
-    out_joint_euler_deg[1]  = { 12.0f,   0.0f,  -0.8f};  // Lumbar rounding
-    out_joint_euler_deg[2]  = { 35.0f,   0.8f,  -1.2f};  // Deep senile thoracic hyperkyphosis (T6 ~ +38.3 deg)
-    out_joint_euler_deg[3]  = {-10.5f,   0.0f,   0.5f};  // Forward-thrust neck with partial extension
-    out_joint_euler_deg[4]  = {-18.0f,   0.0f,   0.5f};  // Natural forward-down gaze (~ +20 deg)
-    out_joint_euler_deg[6]  = { -6.0f, -14.0f,  -6.0f};  // Heavily rounded forward L shoulder + scapular pitch share
-    out_joint_euler_deg[7]  = { -6.0f,  14.0f,   6.0f};  // Heavily rounded forward R shoulder + scapular pitch share
-    out_joint_euler_deg[8]  = {-36.0f,   6.0f,   9.5f};  // Dead-vertical hanging L humerus anterior to pelvis
-    out_joint_euler_deg[9]  = {-33.5f,  -6.0f,  -9.5f};  // Dead-vertical hanging R humerus anterior to pelvis
-    out_joint_euler_deg[10] = {-15.0f,   0.0f,   0.0f};  // Mild relaxed L elbow flexion
-    out_joint_euler_deg[11] = {-18.0f,   0.0f,   0.0f};  // Mild relaxed R elbow flexion
+    out_root_rot_deg        = {  9.5f,   0.0f,   0.8f};  // Compensatory anterior trunk tilt at pelvis (#01)
+    out_joint_euler_deg[1]  = { 14.5f,   0.0f,  -0.8f};  // Flattened/rounded lumbar spine
+    out_joint_euler_deg[2]  = { 46.5f,   0.8f,  -1.2f};  // Severe senile thoracic hyperkyphosis (~53 deg eff, T6 ~ +53 deg)
+    out_joint_euler_deg[3]  = {-14.5f,   0.0f,   0.5f};  // Strong forward-thrust neck
+    out_joint_euler_deg[4]  = {-17.5f,   0.0f,   0.5f};  // Natural forward-downward gaze (~ +26 deg)
+    out_joint_euler_deg[6]  = { -9.5f, -18.5f,  -7.0f};  // Heavily rounded forward L shoulder + scapular pitch share
+    out_joint_euler_deg[7]  = { -9.5f,  18.5f,   7.0f};  // Heavily rounded forward R shoulder + scapular pitch share
+    out_joint_euler_deg[8]  = {-47.0f,   6.5f,   9.5f};  // Dead-vertical hanging L humerus anterior to pelvis/thigh
+    out_joint_euler_deg[9]  = {-44.0f,  -6.5f,  -9.5f};  // Dead-vertical hanging R humerus anterior to pelvis/thigh
+    out_joint_euler_deg[10] = {-17.0f,   0.0f,   0.0f};  // Relaxed L elbow flexion (#01)
+    out_joint_euler_deg[11] = {-21.0f,   0.0f,   0.0f};  // Relaxed R elbow flexion (#01)
     out_joint_euler_deg[12] = { -6.0f,   0.0f,  -4.0f};
     out_joint_euler_deg[13] = { -6.0f,   0.0f,   4.0f};
-    out_joint_euler_deg[14] = {-13.0f,   7.0f,   3.8f};  // Compensatory hip flexion over slight pelvic tilt
-    out_joint_euler_deg[15] = {-15.0f,  -8.0f,  -3.8f};  // Subtle natural asymmetric stride
-    out_joint_euler_deg[16] = { 12.5f,   0.0f,   0.0f};  // Classic ~12.5 deg geriatric knee flexion
-    out_joint_euler_deg[17] = { 13.5f,   0.0f,   0.0f};  // Classic ~13.5 deg geriatric knee flexion
-    out_joint_euler_deg[18] = { -3.5f,   2.0f,   0.0f};  // Flat foot contact on floor
-    out_joint_euler_deg[19] = { -2.5f,  -2.0f,   0.0f};
+    out_joint_euler_deg[14] = {-21.0f,   7.0f,   4.0f};  // Authentic 21-23 deg hip semi-flexion (#01)
+    out_joint_euler_deg[15] = {-23.0f,  -8.0f,  -4.0f};  // Subtle natural asymmetric stride
+    out_joint_euler_deg[16] = { 21.5f,   0.0f,   0.0f};  // Authentic 21.5 deg senile genu flexum (#01)
+    out_joint_euler_deg[17] = { 23.0f,   0.0f,   0.0f};  // Authentic 23.0 deg senile genu flexum (#01)
+    out_joint_euler_deg[18] = {-10.0f,   2.0f,   0.0f};  // Dorsiflexed flat sole contact on floor
+    out_joint_euler_deg[19] = { -9.5f,  -2.0f,   0.0f};
     return true;
   }
 
-  // 3. Standing Back (#16): full posterior kyphotic view with rounded upper thoracic back, mild
-  //    authentic geriatric coronal scoliosis, protracted scapulae, arms hanging subtly forward and
-  //    gently abducted (right arm mildly wider as in #16), 12-13 deg knee flexion, turned-out heels.
+  // 3. Standing Back (#16): full posterior kyphotic view with pronounced rounded upper thoracic hump
+  //    (~46 deg effective arch), mild authentic geriatric coronal scoliosis, protracted scapulae,
+  //    arms hanging subtly forward and gently abducted, 15-17 deg knee flexion, turned-out feet.
   if (preset_name == "geriatric_90_standing_back" ||
       preset_name == "geriatric_standing_back") {
     clear_pose(out_joint_euler_deg, out_root_rot_deg);
-    out_root_rot_deg        = { -4.5f,   0.0f,   1.5f};
-    out_joint_euler_deg[1]  = { 10.5f,  -1.0f,  -1.5f};
-    out_joint_euler_deg[2]  = { 34.5f,   1.8f,  -2.4f};  // Rounded thoracic arch + subtle senile scoliosis
-    out_joint_euler_deg[3]  = { -8.5f,  -2.0f,   1.2f};
-    out_joint_euler_deg[4]  = {-16.0f,  -3.0f,   1.0f};  // Head slightly pitched down and turned right
-    out_joint_euler_deg[6]  = {  4.5f, -12.5f,  -5.5f};  // Protracted L scapula
-    out_joint_euler_deg[7]  = {  4.5f,  13.0f,   5.5f};  // Protracted R scapula
-    out_joint_euler_deg[8]  = {-34.0f,   4.0f,   9.5f};  // Hanging L arm subtly forward/abducted
-    out_joint_euler_deg[9]  = {-36.0f,  -5.0f, -11.5f};  // Hanging R arm slightly wider as in #16
-    out_joint_euler_deg[10] = {-14.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[11] = {-12.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[14] = { -7.5f,   9.0f,   4.5f};
-    out_joint_euler_deg[15] = { -8.5f, -10.5f,  -5.0f};
-    out_joint_euler_deg[16] = { 12.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[17] = { 13.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[18] = {  0.0f,   2.0f,   0.0f};
-    out_joint_euler_deg[19] = {  0.0f,  -2.5f,   0.0f};
+    out_root_rot_deg        = { -3.0f,   0.0f,   1.5f};
+    out_joint_euler_deg[1]  = { 12.0f,  -1.0f,  -1.5f};
+    out_joint_euler_deg[2]  = { 41.0f,   1.8f,  -2.6f};  // Pronounced thoracic kyphotic arch + subtle scoliosis (#16)
+    out_joint_euler_deg[3]  = {-10.5f,  -2.0f,   1.2f};
+    out_joint_euler_deg[4]  = {-18.0f,  -3.0f,   1.0f};  // Head pitched down and turned right
+    out_joint_euler_deg[6]  = {  5.0f, -15.5f,  -6.0f};  // Protracted L scapula
+    out_joint_euler_deg[7]  = {  5.0f,  16.0f,   6.0f};  // Protracted R scapula
+    out_joint_euler_deg[8]  = {-38.0f,   4.5f,  10.0f};  // Hanging L arm subtly forward/abducted
+    out_joint_euler_deg[9]  = {-40.0f,  -5.5f, -12.0f};  // Hanging R arm slightly wider as in #16
+    out_joint_euler_deg[10] = {-15.0f,   0.0f,   0.0f};
+    out_joint_euler_deg[11] = {-13.0f,   0.0f,   0.0f};
+    out_joint_euler_deg[14] = {-10.5f,  11.0f,   4.8f};
+    out_joint_euler_deg[15] = {-11.5f, -12.5f,  -5.2f};
+    out_joint_euler_deg[16] = { 15.5f,   0.0f,   0.0f};  // Authentic 15.5-16.5 deg senile knee flex (#16)
+    out_joint_euler_deg[17] = { 16.5f,   0.0f,   0.0f};
+    out_joint_euler_deg[18] = { -2.0f,   3.5f,   0.0f};
+    out_joint_euler_deg[19] = { -2.0f,  -4.0f,   0.0f};
     return true;
   }
 
-  // 4. Leaning Forward (#06): 44 deg forward trunk hinge at hips + kyphotic upper thorax (T6 chest
-  //    pitch +66.1 deg -> chest-local gravity ~91% anterior +Z so pendulous breasts hang vertically
-  //    perpendicular to the chest wall!), vertical straight-hanging arms, head lifted to look ahead/down.
+  // 4. Leaning Forward (#06): 51 deg forward trunk hinge at hips + hyperkyphotic upper thorax
+  //    (T6 chest pitch ~ +75 deg -> chest-local gravity ~96.5% anterior +Z so pendulous breasts
+  //    hang dead vertically perpendicular to the horizontal chest wall!), vertical straight arms.
   if (preset_name == "geriatric_90_leaning_forward" ||
       preset_name == "geriatric_leaning_forward" ||
-      preset_name == "geriatric_90_lean_forward") {
+      preset_name == "geriatric_90_lean_forward" ||
+      preset_name == "geriatric_90_forward_bend") {
     clear_pose(out_joint_euler_deg, out_root_rot_deg);
-    out_root_rot_deg        = { 34.0f,   0.0f,   0.6f};  // Forward pelvic hip hinge
-    out_joint_euler_deg[1]  = { 12.0f,   0.0f,  -0.5f};  // Lumbar flexion
-    out_joint_euler_deg[2]  = { 32.0f,   0.8f,  -0.8f};  // Kyphotic upper thorax (T6 world ~ +66.1 deg)
-    out_joint_euler_deg[3]  = {-24.0f,   0.0f,   0.5f};  // Cervical extension lifting head off chest
-    out_joint_euler_deg[4]  = {-22.0f,   0.0f,   0.5f};  // Forward-down gaze (~ +32 deg)
-    out_joint_euler_deg[6]  = {-14.5f, -11.0f,  -4.0f};  // Scapulohumeral anterior flexion share + gravity protraction (L)
-    out_joint_euler_deg[7]  = {-14.5f,  11.0f,   4.0f};  // Scapulohumeral anterior flexion share + gravity protraction (R)
-    out_joint_euler_deg[8]  = {-57.5f,   7.5f,   9.0f};  // Dead-vertical gravity-hanging L arm (zero glenohumeral Z-fold!)
-    out_joint_euler_deg[9]  = {-55.5f,  -7.5f,  -9.0f};  // Dead-vertical gravity-hanging R arm (zero glenohumeral Z-fold!)
-    out_joint_euler_deg[10] = { -8.0f,   0.0f,   0.0f};  // Nearly straight hanging L elbow
-    out_joint_euler_deg[11] = {-10.0f,   0.0f,   0.0f};  // Nearly straight hanging R elbow
-    out_joint_euler_deg[14] = {-44.0f,   8.0f,   5.5f};  // 44 deg hip flexion keeping legs grounded
-    out_joint_euler_deg[15] = {-44.0f,  -8.0f,  -5.5f};
-    out_joint_euler_deg[16] = { 14.0f,   0.0f,   0.0f};  // Stabilizing knee flexion
-    out_joint_euler_deg[17] = { 14.0f,   0.0f,   0.0f};
+    out_root_rot_deg        = { 35.0f,   0.0f,   0.6f};  // Deep forward pelvic hip hinge (#06)
+    out_joint_euler_deg[1]  = { 12.5f,   0.0f,  -0.5f};  // Lumbar flexion
+    out_joint_euler_deg[2]  = { 36.0f,   0.8f,  -0.8f};  // Hyperkyphotic upper thorax (T6 world ~ +69.8 deg)
+    out_joint_euler_deg[3]  = {-25.0f,   0.0f,   0.5f};  // Cervical extension lifting head off chest
+    out_joint_euler_deg[4]  = {-22.5f,   0.0f,   0.5f};  // Forward-down gaze (#06)
+    out_joint_euler_deg[6]  = {-15.0f, -12.0f,  -4.2f};  // Scapulohumeral anterior flexion share + protraction (L)
+    out_joint_euler_deg[7]  = {-15.0f,  12.0f,   4.2f};  // Scapulohumeral anterior flexion share + protraction (R)
+    out_joint_euler_deg[8]  = {-59.5f,   7.5f,   9.2f};  // Dead-vertical gravity-hanging L arm (zero glenohumeral fold!)
+    out_joint_euler_deg[9]  = {-57.5f,  -7.5f,  -9.2f};  // Dead-vertical gravity-hanging R arm (zero glenohumeral fold!)
+    out_joint_euler_deg[10] = { -7.5f,   0.0f,   0.0f};  // Nearly straight hanging L elbow (#06)
+    out_joint_euler_deg[11] = { -9.5f,   0.0f,   0.0f};  // Nearly straight hanging R elbow (#06)
+    out_joint_euler_deg[14] = {-44.5f,   8.2f,   5.5f};  // 44.5 deg hip flexion keeping legs grounded (#06)
+    out_joint_euler_deg[15] = {-44.5f,  -8.2f,  -5.5f};
+    out_joint_euler_deg[16] = { 14.5f,   0.0f,   0.0f};  // Stabilizing knee flexion
+    out_joint_euler_deg[17] = { 14.5f,   0.0f,   0.0f};
     out_joint_euler_deg[18] = { -4.0f,   2.0f,   0.0f};  // Flat sole contact
     out_joint_euler_deg[19] = { -4.0f,  -2.0f,   0.0f};
     return true;
   }
 
   // 5. Arms Raised Overhead (#13/#20): bilateral 149-153 deg coronal/scapular overhead elevation
-  //    using physiological 2:1 scapulohumeral rhythm (+26 deg clavicle/scapula upward rotation +
-  //    129 deg glenohumeral abduction + external rotation) in a wide cranium-clearing V (68 mm
+  //    using physiological 2:1 scapulohumeral rhythm (+27 deg clavicle/scapula upward rotation +
+  //    125 deg glenohumeral abduction + external rotation) in a wide cranium-clearing V (68 mm
   //    clearance) with lightly flexed elbows exposing axillae, triceps batwings, and lifted chest.
   if (preset_name == "geriatric_90_arms_raised" ||
       preset_name == "geriatric_arms_raised" ||
-      preset_name == "geriatric_90_overhead") {
+      preset_name == "geriatric_90_overhead" ||
+      preset_name == "geriatric_90_standing_arms_up") {
     clear_pose(out_joint_euler_deg, out_root_rot_deg);
     out_root_rot_deg        = { -5.0f,   0.0f,   0.8f};
     out_joint_euler_deg[1]  = {  6.0f,   0.0f,  -0.6f};
-    out_joint_euler_deg[2]  = { 24.0f,   0.8f,  -1.0f};  // Residual structural kyphosis (~26 deg effective)
+    out_joint_euler_deg[2]  = { 25.0f,   0.8f,  -1.0f};  // Residual structural kyphosis (~27 deg effective)
     out_joint_euler_deg[3]  = { -7.0f,   0.0f,   0.5f};
     out_joint_euler_deg[4]  = {-13.0f,   0.0f,   0.5f};  // Level forward gaze (~ +3.8 deg)
     out_joint_euler_deg[6]  = {  4.0f,   4.0f,  27.0f};  // Physiological 2:1 scapular upward rotation (~27 deg, clears 26-deg guard)
@@ -297,39 +307,43 @@ bool fill_geriatric_90y_body_pose(
     out_joint_euler_deg[13] = { -6.0f,   0.0f,  -6.0f};
     out_joint_euler_deg[14] = { -6.0f,   9.0f,   5.5f};
     out_joint_euler_deg[15] = { -6.0f,  -9.5f,  -5.5f};
-    out_joint_euler_deg[16] = { 11.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[17] = { 11.0f,   0.0f,   0.0f};
+    out_joint_euler_deg[16] = { 11.5f,   0.0f,   0.0f};
+    out_joint_euler_deg[17] = { 11.5f,   0.0f,   0.0f};
     out_joint_euler_deg[18] = {  0.0f,   2.0f,   0.0f};
     out_joint_euler_deg[19] = {  0.0f,  -2.0f,   0.0f};
     return true;
   }
 
-  // 6. Seated on Sofa Edge (#00/#02/#03/#15/#19): 91-92 deg hip flexion (horizontal/slightly raised thighs
-  //    on soft sofa cushion), 97-99 deg knee flexion, ~16 deg seated thigh spread, ~36 deg effective
-  //    kyphotic slumped upper back, horizontal gaze, hands resting gently outside outer thighs with zero clipping.
+  // 6. Seated on Sofa Edge (#00/#11/#15/#19): 92.5-93.5 deg hip flexion (soft-cushion slightly
+  //    elevated thighs bringing lap squarely under the pendulous breasts), 99-101 deg knee flexion,
+  //    wide seated thigh spread (#00), ~45.5 deg effective kyphotic slumped upper back compressing
+  //    the abdomen, forward-protracted shoulders, hands resting beside outer thighs with zero clipping.
   if (preset_name == "geriatric_90_seated" ||
+      preset_name == "geriatric_90_seated_front" ||
+      preset_name == "geriatric_90_seated_side" ||
+      preset_name == "geriatric_90_seated_profile_left" ||
       preset_name == "geriatric_seated" ||
       preset_name == "senescent_seated") {
     clear_pose(out_joint_euler_deg, out_root_rot_deg);
-    out_root_rot_deg        = { -8.0f,   0.0f,   1.0f};  // Posterior pelvic slump on sofa cushion
-    out_joint_euler_deg[1]  = { 12.0f,   0.0f,  -0.8f};  // Slouched lumbar rounding
-    out_joint_euler_deg[2]  = { 30.0f,   1.0f,  -1.2f};  // Kyphotic seated upper back (~36 deg effective)
-    out_joint_euler_deg[3]  = { -9.5f,   0.0f,   0.5f};
-    out_joint_euler_deg[4]  = {-18.5f,   0.0f,   0.5f};  // Horizontal seated gaze (~ +2.5 deg)
-    out_joint_euler_deg[6]  = {  3.5f,  -9.5f,  -4.5f};  // Gently rounded seated shoulders
-    out_joint_euler_deg[7]  = {  3.5f,  10.0f,   4.5f};
-    out_joint_euler_deg[8]  = { -6.0f,   9.0f,  20.0f};  // Upper arms clearing lateral torso/thighs cleanly
-    out_joint_euler_deg[9]  = { -4.0f,  -9.0f, -21.0f};
-    out_joint_euler_deg[10] = {-62.0f,   0.0f,   0.0f};  // Forearms reaching down onto sofa cushion edge
-    out_joint_euler_deg[11] = {-66.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[12] = {-12.0f,   0.0f,   6.0f};  // Palms resting gently beside outer thighs
+    out_root_rot_deg        = { -9.5f,   0.0f,   1.0f};  // Posterior pelvic slump on soft sofa cushion (#00/#11)
+    out_joint_euler_deg[1]  = { 12.5f,   0.0f,  -0.8f};  // Slouched lumbar rounding compressing abdomen
+    out_joint_euler_deg[2]  = { 33.5f,   1.0f,  -1.2f};  // Marked kyphotic seated upper back (~40.3 deg effective)
+    out_joint_euler_deg[3]  = {-10.0f,   0.0f,   0.5f};  // Forward-protracted seated neck
+    out_joint_euler_deg[4]  = {-18.0f,   0.0f,   0.5f};  // Horizontal seated gaze (~ +3 deg)
+    out_joint_euler_deg[6]  = {  4.0f, -12.0f,  -5.0f};  // Protracted, slumped seated L shoulder
+    out_joint_euler_deg[7]  = {  4.0f,  12.5f,   5.0f};  // Protracted, slumped seated R shoulder
+    out_joint_euler_deg[8]  = { -7.0f,   9.5f,  21.5f};  // Upper arms clearing lateral torso/thighs cleanly
+    out_joint_euler_deg[9]  = { -5.0f,  -9.5f, -22.5f};
+    out_joint_euler_deg[10] = {-56.0f,   0.0f,   0.0f};  // Forearms reaching down onto sofa cushion beside outer thighs
+    out_joint_euler_deg[11] = {-60.0f,   0.0f,   0.0f};
+    out_joint_euler_deg[12] = {-12.0f,   0.0f,   6.0f};  // Palms resting beside outer thighs
     out_joint_euler_deg[13] = {-10.0f,   0.0f,  -6.0f};
-    out_joint_euler_deg[14] = {-90.0f,  15.5f,   8.5f};  // 90 deg hip flexion (horizontal cushioned thighs) + spread
-    out_joint_euler_deg[15] = {-91.0f, -16.0f,  -9.0f};
-    out_joint_euler_deg[16] = { 96.0f,   0.0f,   0.0f};  // Vertical shins (96 deg knee flexion)
-    out_joint_euler_deg[17] = { 98.0f,   0.0f,   0.0f};
-    out_joint_euler_deg[18] = {  2.0f,   3.0f,   0.0f};  // Flat soles on floor
-    out_joint_euler_deg[19] = {  1.0f,  -3.0f,   0.0f};
+    out_joint_euler_deg[14] = {-91.0f,  16.5f,   9.5f};  // 91 deg hip flexion + wide natural lap spread (#00)
+    out_joint_euler_deg[15] = {-92.0f, -17.0f, -10.0f};
+    out_joint_euler_deg[16] = { 97.5f,   0.0f,   0.0f};  // Vertical shins (97.5 deg knee flexion)
+    out_joint_euler_deg[17] = { 99.5f,   0.0f,   0.0f};
+    out_joint_euler_deg[18] = {  2.5f,   3.0f,   0.0f};  // Flat soles on floor
+    out_joint_euler_deg[19] = {  1.5f,  -3.0f,   0.0f};
     return true;
   }
 

@@ -353,8 +353,12 @@ void HairDynamicAnimator::build_head_and_body_colliders(const anatomy::Procedura
   const V3 el_l = valid_rig ? p_fl : (sh_l + V3{0.020f * hs, -0.28f * hs, 0.0f});
   const V3 el_r = valid_rig ? p_fr : (sh_r + V3{-0.020f * hs, -0.28f * hs, 0.0f});
 
-  // Neck, shoulders/trapezius, anterior clavicle collars, upper arms/deltoids, chest & upper back (0.36..0.46 sliding friction).
-  bound_capsules_.push_back({to_a3(neck_bot), to_a3(neck_top), 0.054f * hs * soft_sc, 0.36f, 3u, 4u});
+  // Neck, bilateral trapezius-neck bridges, shoulders, anterior clavicle collars, upper arms/deltoids, chest & upper back.
+  bound_capsules_.push_back({to_a3(neck_bot), to_a3(neck_top), 0.055f * hs * soft_sc, 0.36f, 3u, 4u});
+  const V3 neck_mid = neck_bot * 0.58f + neck_top * 0.42f;
+  bound_capsules_.push_back({to_a3(neck_mid + V3{0.014f * hs, 0.0f, -0.004f * hs}), to_a3(cl_l + V3{0.0f, 0.006f * hs, -0.006f * hs}), 0.044f * hs * soft_sc, 0.42f, 3u, 6u});
+  bound_capsules_.push_back({to_a3(neck_mid + V3{-0.014f * hs, 0.0f, -0.004f * hs}), to_a3(cl_r + V3{0.0f, 0.006f * hs, -0.006f * hs}), 0.044f * hs * soft_sc, 0.42f, 3u, 7u});
+  bound_capsules_.push_back({to_a3(neck_bot + V3{-0.044f * hs, -0.016f * hs, -0.016f * hs}), to_a3(neck_bot + V3{0.044f * hs, -0.016f * hs, -0.016f * hs}), 0.050f * hs * soft_sc, 0.44f, 2u, 3u});
   bound_capsules_.push_back({to_a3(cl_l), to_a3(sh_l), 0.058f * hs * soft_sc, 0.44f, 6u, 8u});
   bound_capsules_.push_back({to_a3(cl_r), to_a3(sh_r), 0.058f * hs * soft_sc, 0.44f, 7u, 9u});
   bound_capsules_.push_back({to_a3(cl_l + V3{0.0f, -0.008f * hs, 0.020f * hs}), to_a3(sh_l + V3{0.0f, -0.010f * hs, 0.016f * hs}), 0.044f * hs * soft_sc, 0.40f, 6u, 8u});
@@ -388,7 +392,11 @@ void HairDynamicAnimator::refit_interior_capsules_for_mesh(const anatomy::Proced
     bound_capsules_.push_back({fc.a_rest, fc.b_rest, fc.radius_m, fc.friction_01, fc.joint_a, fc.joint_b});
   }
   if (valid_rig) {
-    // Slightly inset upper-arm interior core capsules so arm interiors always eject outward cleanly.
+    // Slightly inset upper-arm & neck-trapezius interior core capsules so limbs/shoulders always eject outward cleanly.
+    const V3 p_sl = jpt(anatomy::RigJointId::ShoulderL), p_sr = jpt(anatomy::RigJointId::ShoulderR);
+    const V3 neck_mid = neck_bot * 0.60f + neck_top * 0.40f;
+    bound_capsules_.push_back({to_a3(neck_mid), to_a3(p_sl), 0.030f * hs, 0.40f, 3u, 6u});
+    bound_capsules_.push_back({to_a3(neck_mid), to_a3(p_sr), 0.030f * hs, 0.40f, 3u, 7u});
     bound_capsules_.push_back({to_a3(p_al), to_a3(p_al * 0.45f + p_fl * 0.55f), 0.036f * hs, 0.38f, 8u, 8u});
     bound_capsules_.push_back({to_a3(p_ar), to_a3(p_ar * 0.45f + p_fr * 0.55f), 0.036f * hs, 0.38f, 9u, 9u});
   }
@@ -780,10 +788,10 @@ void HairDynamicAnimator::solve_guides_substep(
 
       float k_dp = 1.6f, k_dpar = 0.6f, c_wp = 0.6f, c_wpar = 0.16f, g_mult = 1.0f;
       if (gm.sclass == StrandClass::PonytailTail) {
-        // Dense ~110 g ponytail: high mass -> strong gravity dominance, low air-drag-to-mass & low wind lift.
-        k_dp = (1.35f + 0.60f * s) * (1.0f - 0.15f * wet);
-        k_dpar = 0.58f + 0.24f * s;
-        c_wp = (0.36f + 0.26f * s) * (1.0f - 0.25f * wet);
+        // Dense ~115 g ponytail: heavy gravitational dominance, calm viscous air damping & low wind lift.
+        k_dp = (1.42f + 0.62f * s) * (1.0f - 0.15f * wet);
+        k_dpar = 0.62f + 0.25f * s;
+        c_wp = (0.35f + 0.24f * s) * (1.0f - 0.25f * wet);
         c_wpar = 0.10f;
         g_mult = 0.85f + 0.22f * smoothstep01(0.08f, 0.36f, s);  // Pure ~1.07g heavy downward hang!
       } else if (gm.sclass == StrandClass::FaceWisp) {
@@ -806,12 +814,14 @@ void HairDynamicAnimator::solve_guides_substep(
       v = v + grav_w * ((calm_settle ? (0.45f * g_mult) : g_mult) * dt);
       p = p + v * dt;
 
-      // Soft root/crown/tie rest-shape memory: smooth C1 elastic-exit arch over first 3.5..5.5 cm, then pure heavy weight!
+      // Soft root/crown/tie rest-shape memory: smooth C2 elastic-exit arch over first 5..7 cm, then pure heavy weight!
       const V3 rest_tgt = to_v3(st.rest_pos[i]);
       if (gm.sclass == StrandClass::PonytailTail) {
         const float d_tie_m = s * gm.free_len_m;
-        const float omega_r = (14.0f * std::exp(-d_tie_m / 0.022f) + 2.5f * std::exp(-s / 0.12f) + 0.05f) * (0.72f + 0.40f * stiff_u);
-        p = p + (rest_tgt - p) * std::clamp(1.0f - std::exp(-omega_r * dt), 0.0f, 0.24f);
+        const float u_ex = clamp01(d_tie_m / 0.068f);
+        const float q_ex = 1.0f - u_ex * u_ex * u_ex * (u_ex * (u_ex * 6.0f - 15.0f) + 10.0f);
+        const float omega_r = (16.0f * q_ex + 2.4f * std::exp(-s / 0.13f) + 0.05f) * (0.72f + 0.40f * stiff_u);
+        p = p + (rest_tgt - p) * std::clamp(1.0f - std::exp(-omega_r * dt), 0.0f, 0.26f);
       } else if (gm.sclass == StrandClass::FaceWisp) {
         const float omega_w = (26.0f * std::exp(-s / 0.55f) + 9.0f) * (0.75f + 0.40f * stiff_u);
         p = p + (rest_tgt - p) * std::clamp(1.0f - std::exp(-omega_w * dt), 0.03f, 0.48f);
@@ -955,15 +965,18 @@ void HairDynamicAnimator::solve_guides_substep(
         const V3 p_before = p_cur, diff = p_cur - p_prev;
         const float L0 = st.seg_len[i - 1u], d = len3(diff);
         p_cur = (d > 1e-7f) ? (p_prev + diff * (L0 / d)) : (p_prev + rest_seg_w[g][i - 1u]);
-        // Smooth C1 elastic-exit curvature cone over first ~3.5..5.5 cm past ponytail tie (eliminates boxy hinge kink!).
-        if (gm.sclass == StrandClass::PonytailTail && i < p_end + 4u && gm.free_u[i] * gm.free_len_m <= 0.068f) {
+        // Smooth C2 quintic elastic-exit curvature cone over first ~7.5 cm past ponytail tie (zero post-tie hinge kink!).
+        const float d_tie_cur = gm.free_u[i] * gm.free_len_m;
+        if (gm.sclass == StrandClass::PonytailTail && d_tie_cur <= 0.075f) {
           const V3 d_cur = safe_norm3(p_cur - p_prev, rest_dir_w[g][i - 1u]);
           V3 d_ref = rest_dir_w[g][i - 1u];
           if (i > p_end && i >= 2u) {
             const V3 t_prev = safe_norm3(p_prev - to_v3(st.pos[i - 2u]), rest_dir_w[g][i - 2u]);
             d_ref = safe_norm3(rotate_minimal_from_to(rest_dir_w[g][i - 2u], t_prev, rest_dir_w[g][i - 1u]), d_ref);
           }
-          const float max_ang = (i == p_end) ? 0.21f : ((i == p_end + 1u) ? 0.28f : ((i == p_end + 2u) ? 0.36f : 0.44f));
+          const float u_c = clamp01(d_tie_cur / 0.075f);
+          const float q_c = u_c * u_c * u_c * (u_c * (u_c * 6.0f - 15.0f) + 10.0f);
+          const float max_ang = (i == p_end) ? 0.14f : (0.15f + 0.30f * q_c);
           p_cur = p_prev + clamp_cone_dir(d_cur, d_ref, max_ang) * L0;
         }
         const V3 p_pre_coll = p_cur;
@@ -971,6 +984,10 @@ void HairDynamicAnimator::solve_guides_substep(
         HairBodyMeshCollider::compute_role_clearances(
             static_cast<uint8_t>(gm.sclass), gm.free_u[i], params.strand_clearance_m, gm.max_seg_radius_m,
             iter_mesh && iter_mesh->has_head_mesh(), h_clr, b_clr, c_clr);
+        if (gm.sclass == StrandClass::PonytailTail) {
+          b_clr = std::max(b_clr, 0.0044f);
+          c_clr = std::max(c_clr, 0.0039f);
+        }
         float cdrag = 0.0f;
         bool cur_near = false;
         std::array<float, 3> pc_a = to_a3(p_cur), pv_a = to_a3(prev_pos[g][i]), vc_a = to_a3(v_cur);
@@ -1002,10 +1019,10 @@ void HairDynamicAnimator::solve_guides_substep(
     }
 
     // Inelastic collision depenetration (zero bounce-kick!), heavy internal damping & Rayleigh cuticle friction.
-    const float c_int = (gm.sclass == StrandClass::FaceWisp) ? 2.60f
-                        : ((gm.sclass == StrandClass::PonytailTail) ? 0.72f : 0.92f);
+    const float c_int = (gm.sclass == StrandClass::FaceWisp) ? 2.80f
+                        : ((gm.sclass == StrandClass::PonytailTail) ? 0.78f : 0.94f);
     const float retain = calm_settle ? 0.35f : std::exp(-c_int * dt);
-    const float v_cap = (gm.sclass == StrandClass::PonytailTail) ? 1.80f
+    const float v_cap = (gm.sclass == StrandClass::PonytailTail) ? 1.75f
                         : ((gm.sclass == StrandClass::FaceWisp) ? 1.40f : 2.25f);
     float max_str = 0.0f;
     for (size_t i = p_end; i < n; ++i) {
@@ -1029,7 +1046,7 @@ void HairDynamicAnimator::solve_guides_substep(
     }
     // DT-invariant symmetric Rayleigh strain-rate damping (dissipates snappy whip while keeping heavy pendulum swing!).
     if (!calm_settle) {
-      const float om_ray = (gm.sclass == StrandClass::PonytailTail) ? 22.0f : 16.0f;
+      const float om_ray = (gm.sclass == StrandClass::PonytailTail) ? 25.0f : 16.0f;
       const float k_ray = std::clamp(1.0f - std::exp(-om_ray * dt), 0.0f, 0.28f);
       for (int r_it = 0; r_it < 2; ++r_it) {
         for (size_t i = p_end; i < n; ++i) {
@@ -1196,11 +1213,20 @@ void HairDynamicAnimator::write_live_curves_to_skeleton(
       HairBodyMeshCollider::compute_role_clearances(
           static_cast<uint8_t>(sr.sclass), sr.free_u[j], clearance_m, sr.max_seg_radius_m,
           has_head_mesh, h_clr, b_clr, c_clr);
+      if (sr.sclass == StrandClass::PonytailTail) {
+        b_clr = std::max(b_clr, 0.0044f);
+        c_clr = std::max(c_clr, 0.0039f);
+      }
       std::array<float, 3> pj_a = to_a3(pts[j]);
       enforce_inextensible_hair_slide(
           to_a3(pts[j - 1u]), pj_a, sr.seg_len[j - 1u], live_rig, live_mesh, fk, clearance_m,
           h_clr, b_clr, c_clr, sr.side_sign, sr.rest_near_face,
           to_a3(xform_dir(m_head, to_v3(sr.rest_pts[j]) - to_v3(sr.rest_pts[j - 1u]))), &prev_near_c);
+      if (has_mesh && live_mesh->resolve_segment_chord(to_a3(pts[j - 1u]), pj_a, h_clr, b_clr, c_clr, nullptr, nullptr, true)) {
+        const V3 d_fix = to_v3(pj_a) - pts[j - 1u];
+        const float l_fix = len3(d_fix);
+        if (l_fix > 1e-6f) pj_a = to_a3(pts[j - 1u] + d_fix * (sr.seg_len[j - 1u] / l_fix));
+      }
       pts[j] = to_v3(pj_a);
     }
     for (size_t k = 0u; k < sr.seg_count; ++k) {
@@ -1378,18 +1404,28 @@ HairDynamicFrameStats HairDynamicAnimator::step_and_pose_custom(
       posed_at_curr = true;
     }
 
-    const bool use_mid_snap = has_mesh && has_prev_mesh_snap_ && pose_eq(pose_prev, last_pose_curr_) &&
-                              (n_sub >= 2) && (mesh_collider_.max_snapshot_delta_m(prev_mesh_snap_, curr_mesh_snap_) > 0.008f);
-    if (use_mid_snap) {
-      mesh_collider_.lerp_snapshots(prev_mesh_snap_, curr_mesh_snap_, 0.5f, mid_mesh_snap_);
-      mesh_collider_.rebuild_from_snapshot(mid_mesh_snap_);
-    } else if (has_mesh) {
+    const bool can_lerp_snap = has_mesh && has_prev_mesh_snap_ && pose_eq(pose_prev, last_pose_curr_) && (n_sub >= 2);
+    const float snap_delta_m =
+        can_lerp_snap ? mesh_collider_.max_snapshot_delta_m(prev_mesh_snap_, curr_mesh_snap_) : 0.0f;
+    const bool use_sub_snap = can_lerp_snap && (snap_delta_m > 0.0015f);
+    const bool synced_without_lerp = !has_mesh || pose_eq(pose_prev, pose_curr) || (can_lerp_snap && !use_sub_snap);
+    if (has_mesh && !use_sub_snap) {
       mesh_collider_.rebuild_from_snapshot(curr_mesh_snap_);
     }
 
     for (int sub = 0; sub < n_sub; ++sub) {
-      if (use_mid_snap && sub == (n_sub / 2)) mesh_collider_.rebuild_from_snapshot(curr_mesh_snap_);
-      const HairAnimPoseSample p_int = lerp_pose(pose_prev, pose_curr, static_cast<float>(sub + 1) / static_cast<float>(n_sub));
+      const float alpha = static_cast<float>(sub + 1) / static_cast<float>(n_sub);
+      const bool last_sub = (sub + 1 == n_sub);
+      if (use_sub_snap) {
+        if (last_sub) {
+          mesh_collider_.rebuild_from_snapshot(curr_mesh_snap_);
+        } else {
+          mesh_collider_.lerp_snapshots(prev_mesh_snap_, curr_mesh_snap_, alpha, mid_mesh_snap_);
+          mesh_collider_.rebuild_from_snapshot(mid_mesh_snap_);
+        }
+      }
+      const HairBodyMeshCollider* sub_mesh = (use_sub_snap || synced_without_lerp || last_sub) ? mesh_ptr : nullptr;
+      const HairAnimPoseSample p_int = lerp_pose(pose_prev, pose_curr, alpha);
       compute_full_rig_and_spine_matrices(
           rig_, p_int.joint_euler_deg, p_int.root_rot_deg, {0.0f, 0.0f, 0.0f}, joint_mats, spine_sol, &genome_);
       update_world_rig_for_mats(joint_mats, live_rig);
@@ -1398,7 +1434,7 @@ HairDynamicFrameStats HairDynamicAnimator::step_and_pose_custom(
                         user_params.wind_mps[1] + p_int.extra_wind_mps[1],
                         user_params.wind_mps[2] + p_int.extra_wind_mps[2]};
       size_t sp = 0u; float ss = 0.0f;
-      solve_guides_substep(mh, live_rig, mesh_ptr, p_sub, sub_dt, sim_time_s + static_cast<float>(sub) * sub_dt, false, sp, ss);
+      solve_guides_substep(mh, live_rig, sub_mesh, p_sub, sub_dt, sim_time_s + static_cast<float>(sub) * sub_dt, false, sp, ss);
       stats.collision_pushes += sp;
       stats.max_length_strain_pct = std::max(stats.max_length_strain_pct, ss);
     }

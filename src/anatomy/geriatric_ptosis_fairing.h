@@ -21,76 +21,38 @@
 
 namespace bs::anatomy::geriatric_ptosis_detail {
 
-struct F3 {
-  float x = 0.0f;
-  float y = 0.0f;
-  float z = 0.0f;
-};
+struct F3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
 
 inline F3 operator+(const F3& a, const F3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline F3 operator-(const F3& a, const F3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline F3 operator*(const F3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
 inline float fdot(const F3& a, const F3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline F3 fcross(const F3& a, const F3& b) noexcept {
-  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
+inline F3 fcross(const F3& a, const F3& b) noexcept { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 inline float flen(const F3& a) noexcept { return std::sqrt(std::max(0.0f, fdot(a, a))); }
-inline F3 fnorm(const F3& a) noexcept {
-  const float l = flen(a);
-  return (l > 1e-8f) ? (a * (1.0f / l)) : F3{0.0f, 1.0f, 0.0f};
-}
-inline bool ffinite(const F3& v) noexcept {
-  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
+inline F3 fnorm(const F3& a) noexcept { const float l = flen(a); return (l > 1e-8f) ? (a * (1.0f / l)) : F3{0.0f, 1.0f, 0.0f}; }
+inline bool ffinite(const F3& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 inline float fclamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
 inline float fsmooth01(float e0, float e1, float x) noexcept {
-  const float d = e1 - e0;
-  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : fclamp01((x - e0) / d);
+  const float d = e1 - e0, t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : fclamp01((x - e0) / d);
   return t * t * (3.0f - 2.0f * t);
 }
-
-inline uint64_t fedge_key(uint32_t a, uint32_t b) noexcept {
-  return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
-}
-
+inline uint64_t fedge_key(uint32_t a, uint32_t b) noexcept { return (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b)); }
 inline int64_t fcell_key(int ix, int iy, int iz) noexcept {
-  const int64_t kx = static_cast<int64_t>(ix + 100000);
-  const int64_t ky = static_cast<int64_t>(iy + 100000);
-  const int64_t kz = static_cast<int64_t>(iz + 100000);
-  return ((kx & 0x1FFFFFLL) << 42) | ((ky & 0x1FFFFFLL) << 21) | (kz & 0x1FFFFFLL);
+  return ((static_cast<int64_t>(ix + 100000) & 0x1FFFFFLL) << 42) | ((static_cast<int64_t>(iy + 100000) & 0x1FFFFFLL) << 21) | (static_cast<int64_t>(iz + 100000) & 0x1FFFFFLL);
 }
-
-inline F3 fread_p(const ProceduralBoneMesh& m, size_t i) noexcept {
-  return {m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
-}
-
-inline void fwrite_p(ProceduralBoneMesh& m, size_t i, const F3& p) noexcept {
-  m.positions[i * 3u] = p.x;
-  m.positions[i * 3u + 1u] = p.y;
-  m.positions[i * 3u + 2u] = p.z;
-}
-
+inline F3 fread_p(const ProceduralBoneMesh& m, size_t i) noexcept { return {m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]}; }
+inline void fwrite_p(ProceduralBoneMesh& m, size_t i, const F3& p) noexcept { m.positions[i * 3u] = p.x; m.positions[i * 3u + 1u] = p.y; m.positions[i * 3u + 2u] = p.z; }
 inline F3 fread_n(const ProceduralBoneMesh& m, size_t i) noexcept {
-  return (m.normals.size() == m.positions.size())
-             ? fnorm({m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]})
-             : F3{0.0f, 1.0f, 0.0f};
+  return (m.normals.size() == m.positions.size()) ? fnorm({m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]}) : F3{0.0f, 1.0f, 0.0f};
 }
-
 inline bool is_pelvis_or_thigh_joint(const ProceduralBoneMesh& m, size_t i) noexcept {
   const size_t nv = m.positions.size() / 3u;
   if (m.vertex_joint_id.size() != nv) return true;
-  const uint8_t j_pe = static_cast<uint8_t>(RigJointId::PelvisRoot);
-  const uint8_t j_tl = static_cast<uint8_t>(RigJointId::ThighL);
-  const uint8_t j_tr = static_cast<uint8_t>(RigJointId::ThighR);
-  const uint8_t ja = m.vertex_joint_id[i];
-  const uint8_t jb = (m.vertex_joint_id_b.size() == nv) ? m.vertex_joint_id_b[i] : ja;
-  const bool a_ok = (ja == j_pe || ja == j_tl || ja == j_tr);
-  const bool b_ok = (jb == j_pe || jb == j_tl || jb == j_tr);
-  // Exclude hands, forearms, shins, and feet completely
-  const uint8_t j_ll = static_cast<uint8_t>(RigJointId::LowerLegL);
-  const uint8_t j_lr = static_cast<uint8_t>(RigJointId::LowerLegR);
+  const uint8_t j_pe = static_cast<uint8_t>(RigJointId::PelvisRoot), j_tl = static_cast<uint8_t>(RigJointId::ThighL), j_tr = static_cast<uint8_t>(RigJointId::ThighR);
+  const uint8_t j_ll = static_cast<uint8_t>(RigJointId::LowerLegL), j_lr = static_cast<uint8_t>(RigJointId::LowerLegR);
+  const uint8_t ja = m.vertex_joint_id[i], jb = (m.vertex_joint_id_b.size() == nv) ? m.vertex_joint_id_b[i] : ja;
   if (ja == j_ll || ja == j_lr || jb == j_ll || jb == j_lr) return false;
-  return a_ok && b_ok;
+  return (ja == j_pe || ja == j_tl || ja == j_tr) && (jb == j_pe || jb == j_tl || jb == j_tr);
 }
 
 /// Seated posterior gluteal & proximal hamstring cushion-support flattening (C2 across Torso/Limbs Skin + SAT).
@@ -306,19 +268,17 @@ inline void apply_welded_geriatric_cross_seam_fairing(
       }
     }
 
-    // 4. Seated posterior glute / subgluteal / proximal-thigh underside cross-seam fairing!
+    // 4. Seated posterior glute/subgluteal/thigh underside & anterior lumbar flexion crease cross-seam fairing!
     if (cfg.is_seated && cfg.seat_y > -1e5f && is_pelvis_or_thigh_joint(m, i)) {
       const F3 rs = p - cfg.seat_ctr;
       const float z_f = fdot(rs, cfg.seat_fwd);
       const float dy_s = p.y - cfg.seat_y;
       if (dy_s > -0.055f * cfg.hs && dy_s < 0.125f * cfg.hs && z_f > -0.18f * cfg.hs && z_f < 0.28f * cfg.hs) {
         const float wy = 1.0f - fsmooth01(0.045f * cfg.hs, 0.125f * cfg.hs, dy_s);
-        const float wz = fsmooth01(-0.18f * cfg.hs, -0.10f * cfg.hs, z_f) *
-                         (1.0f - fsmooth01(0.16f * cfg.hs, 0.28f * cfg.hs, z_f));
+        const float wz = fsmooth01(-0.18f * cfg.hs, -0.10f * cfg.hs, z_f) * (1.0f - fsmooth01(0.16f * cfg.hs, 0.28f * cfg.hs, z_f));
         act = std::max(act, 0.92f * wy * wz);
       }
     }
-
     return fclamp01(act) * cfg.age_weight_01;
   };
 
@@ -329,42 +289,27 @@ inline void apply_welded_geriatric_cross_seam_fairing(
   std::vector<uint8_t> locked, pmask, sh_zone;
   std::array<std::vector<uint32_t>, 2u> v2n;
   const size_t est_n = (skin_tor->positions.size() + skin_lmb->positions.size()) / 3u;
-  pos_init.reserve(est_n);
-  pos_now.reserve(est_n);
-  ref_nrm.reserve(est_n);
-  act.reserve(est_n);
-  locked.reserve(est_n);
-  pmask.reserve(est_n);
-  sh_zone.reserve(est_n);
-
-  const float weld_cell = 0.0025f * cfg.hs;
-  const float inv_wcell = 1.0f / std::max(1e-4f, weld_cell);
+  pos_init.reserve(est_n); pos_now.reserve(est_n); ref_nrm.reserve(est_n);
+  act.reserve(est_n); locked.reserve(est_n); pmask.reserve(est_n); sh_zone.reserve(est_n);
+  const float weld_cell = 0.0025f * cfg.hs, inv_wcell = 1.0f / std::max(1e-4f, weld_cell);
   const float weld_r2 = (0.0016f * cfg.hs) * (0.0016f * cfg.hs);
   std::unordered_map<int64_t, std::vector<uint32_t>> tor_bnd_hash;
   tor_bnd_hash.reserve(2048u);
-
   // Add Skin_IntegumentTorso nodes
   {
     const size_t nv = skin_tor->positions.size() / 3u;
     v2n[0].resize(nv);
     for (size_t i = 0u; i < nv; ++i) {
-      const F3 p = fread_p(*skin_tor, i);
-      const F3 n = fread_n(*skin_tor, i);
+      const F3 p = fread_p(*skin_tor, i), n = fread_n(*skin_tor, i);
       uint8_t shf = 0u;
       const float av = eval_activity(*skin_tor, i, p, true, shf);
       const uint32_t nid = static_cast<uint32_t>(pos_now.size());
-      pos_init.push_back(p);
-      pos_now.push_back(p);
-      ref_nrm.push_back(n);
-      act.push_back(av);
-      locked.push_back(ob_tor[i] ? 1u : 0u);  // Unlocks if welded to Limbs below!
-      pmask.push_back(1u);
-      sh_zone.push_back(shf);
+      pos_init.push_back(p); pos_now.push_back(p); ref_nrm.push_back(n); act.push_back(av);
+      locked.push_back(ob_tor[i] ? 1u : 0u); pmask.push_back(1u); sh_zone.push_back(shf);
       if (ob_tor[i]) {
-        const int ix = static_cast<int>(std::floor(p.x * inv_wcell));
-        const int iy = static_cast<int>(std::floor(p.y * inv_wcell));
-        const int iz = static_cast<int>(std::floor(p.z * inv_wcell));
-        tor_bnd_hash[fcell_key(ix, iy, iz)].push_back(nid);
+        tor_bnd_hash[fcell_key(static_cast<int>(std::floor(p.x * inv_wcell)),
+                               static_cast<int>(std::floor(p.y * inv_wcell)),
+                               static_cast<int>(std::floor(p.z * inv_wcell)))].push_back(nid);
       }
       v2n[0][i] = nid;
     }
@@ -374,8 +319,7 @@ inline void apply_welded_geriatric_cross_seam_fairing(
     const size_t nv = skin_lmb->positions.size() / 3u;
     v2n[1].resize(nv);
     for (size_t i = 0u; i < nv; ++i) {
-      const F3 p = fread_p(*skin_lmb, i);
-      const F3 n = fread_n(*skin_lmb, i);
+      const F3 p = fread_p(*skin_lmb, i), n = fread_n(*skin_lmb, i);
       uint8_t shf = 0u;
       const float av = eval_activity(*skin_lmb, i, p, false, shf);
       uint32_t nid = UINT32_MAX;
@@ -384,36 +328,24 @@ inline void apply_welded_geriatric_cross_seam_fairing(
         const int cy = static_cast<int>(std::floor(p.y * inv_wcell));
         const int cz = static_cast<int>(std::floor(p.z * inv_wcell));
         float best_d2 = weld_r2;
-        for (int dz = -1; dz <= 1; ++dz) {
-          for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-              const auto it = tor_bnd_hash.find(fcell_key(cx + dx, cy + dy, cz + dz));
-              if (it == tor_bnd_hash.end()) continue;
-              for (uint32_t cand : it->second) {
-                const F3 dd = pos_now[cand] - p;
-                const float d2 = fdot(dd, dd);
-                if (d2 < best_d2) { best_d2 = d2; nid = cand; }
-              }
-            }
+        for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+          const auto it = tor_bnd_hash.find(fcell_key(cx + dx, cy + dy, cz + dz));
+          if (it == tor_bnd_hash.end()) continue;
+          for (uint32_t cand : it->second) {
+            const F3 dd = pos_now[cand] - p;
+            const float d2 = fdot(dd, dd);
+            if (d2 < best_d2) { best_d2 = d2; nid = cand; }
           }
         }
         if (nid != UINT32_MAX) {
-          locked[nid] = 0u;  // Interior welded seam between Torso & Limbs: unlock for C2 fairing!
-          act[nid] = std::max(act[nid], av);
-          ref_nrm[nid] = fnorm(ref_nrm[nid] + n);
-          pmask[nid] |= 2u;
-          sh_zone[nid] |= shf;
+          locked[nid] = 0u; act[nid] = std::max(act[nid], av);
+          ref_nrm[nid] = fnorm(ref_nrm[nid] + n); pmask[nid] |= 2u; sh_zone[nid] |= shf;
         }
       }
       if (nid == UINT32_MAX) {
         nid = static_cast<uint32_t>(pos_now.size());
-        pos_init.push_back(p);
-        pos_now.push_back(p);
-        ref_nrm.push_back(n);
-        act.push_back(av);
-        locked.push_back(ob_lmb[i] ? 1u : 0u);  // True open wrist/ankle cuffs stay strictly locked!
-        pmask.push_back(2u);
-        sh_zone.push_back(shf);
+        pos_init.push_back(p); pos_now.push_back(p); ref_nrm.push_back(n); act.push_back(av);
+        locked.push_back(ob_lmb[i] ? 1u : 0u); pmask.push_back(2u); sh_zone.push_back(shf);
       }
       v2n[1][i] = nid;
     }
@@ -1033,13 +965,20 @@ inline void apply_welded_geriatric_cross_seam_fairing(
     if (dl > cap && dl > 1e-7f) pos_now[u] = pos_init[u] + d * (cap / dl);
   }
 
-  // Stage 2B: Post-Cap Anti-Crease Guard (up to 22 passes strictly on edges > 52 deg dihedral in active zones -> < 65 deg!)
-  for (int pass = 0; pass < 22; ++pass) {
+  // Stage 2B: Post-Cap Anti-Crease & Anti-Inversion Guard (up to 32 passes -> < 65 deg dihedral & inv == 0!)
+  std::vector<F3> vn_u(nn);
+  std::vector<uint8_t> inv_u(nn, 0u);
+  for (int pass = 0; pass < 32; ++pass) {
     std::fill(fold_w.begin(), fold_w.end(), 0.0f);
+    std::fill(vn_acc.begin(), vn_acc.end(), F3{0.0f, 0.0f, 0.0f});
+    std::fill(inv_u.begin(), inv_u.end(), 0u);
     for (size_t ti = 0u; ti < tris.size(); ++ti) {
       const auto& tr = tris[ti];
-      tri_n[ti] = fnorm(fcross(pos_now[tr[1]] - pos_now[tr[0]], pos_now[tr[2]] - pos_now[tr[0]]));
+      const F3 fn = fcross(pos_now[tr[1]] - pos_now[tr[0]], pos_now[tr[2]] - pos_now[tr[0]]);
+      tri_n[ti] = fnorm(fn);
+      vn_acc[tr[0]] = vn_acc[tr[0]] + fn; vn_acc[tr[1]] = vn_acc[tr[1]] + fn; vn_acc[tr[2]] = vn_acc[tr[2]] + fn;
     }
+    for (size_t u = 0u; u < nn; ++u) vn_u[u] = fnorm(vn_acc[u]);
     bool any_sharp = false;
     for (const auto& kv : ef_map) {
       const auto& ep = kv.second;
@@ -1051,23 +990,80 @@ inline void apply_welded_geriatric_cross_seam_fairing(
         if (!locked[ep.v] && act[ep.v] > 0.015f) { fold_w[ep.v] = std::max(fold_w[ep.v], fw); any_sharp = true; }
       }
     }
+    for (size_t ti = 0u; ti < tris.size(); ++ti) {
+      const auto& tr = tris[ti];
+      const float td = std::min(fdot(tri_n[ti], fnorm(vn_u[tr[0]] + vn_u[tr[1]] + vn_u[tr[2]])),
+                                fdot(tri_n[ti], fnorm(vn_acc[tr[0]] + vn_acc[tr[1]] + vn_acc[tr[2]])));
+      if (td < 0.18f) {
+        const float fw = fclamp01((0.24f - td) / 0.44f);
+        for (uint32_t vi : tr) if (!locked[vi] && cuff_safe[vi] > 0.20f) {
+          act[vi] = std::max(act[vi], 0.55f * cfg.age_weight_01);
+          fold_w[vi] = std::max(fold_w[vi], fw); inv_u[vi] = 1u; any_sharp = true;
+          for (uint32_t nb : adj[vi]) if (!locked[nb] && cuff_safe[nb] > 0.20f) {
+            act[nb] = std::max(act[nb], 0.40f * cfg.age_weight_01); inv_u[nb] = 1u;
+          }
+        }
+      }
+    }
     if (!any_sharp) break;
     std::vector<float> fw_d = fold_w;
-    dilate_field(fw_d, 1, 0.62f, 0.62f, false);
-    chord_smooth_step([&](size_t u) { return (fw_d[u] > 0.02f) ? (0.54f * fw_d[u] * std::min(1.0f, act[u] * 3.0f)) : 0.0f; });
+    dilate_field(fw_d, 1, 0.70f, 0.70f, false);
+    std::vector<F3> pos_nxt = pos_now;
+    for (size_t u = 0u; u < nn; ++u) {
+      if (locked[u] || adj[u].empty() || fw_d[u] <= 0.02f) continue;
+      const float lam = 0.62f * fw_d[u] * std::min(1.0f, act[u] * 3.0f);
+      if (lam <= 1e-4f) continue;
+      F3 avg{}; float wsum = 0.0f;
+      for (uint32_t nb : adj[u]) {
+        const float w = inv_u[u] ? 1.0f : (1.0f / (flen(pos_now[nb] - pos_now[u]) + 0.004f));
+        avg = avg + pos_now[nb] * w; wsum += w;
+      }
+      if (wsum > 1e-6f && ffinite(pos_now[u] + (avg * (1.0f / wsum) - pos_now[u]) * lam)) pos_nxt[u] = pos_now[u] + (avg * (1.0f / wsum) - pos_now[u]) * lam;
+    }
+    pos_now.swap(pos_nxt);
   }
-
+  // Stage 2C: Pure Uniform Tutte Anti-Inversion Guarantee (breaks immediately when 0 inverted tris remain!)
+  for (int pass = 0; pass < 80; ++pass) {
+    std::fill(fold_w.begin(), fold_w.end(), 0.0f); std::fill(vn_acc.begin(), vn_acc.end(), F3{0.0f, 0.0f, 0.0f});
+    for (size_t ti = 0u; ti < tris.size(); ++ti) {
+      const auto& tr = tris[ti];
+      const F3 fn = fcross(pos_now[tr[1]] - pos_now[tr[0]], pos_now[tr[2]] - pos_now[tr[0]]);
+      tri_n[ti] = fnorm(fn);
+      vn_acc[tr[0]] = vn_acc[tr[0]] + fn; vn_acc[tr[1]] = vn_acc[tr[1]] + fn; vn_acc[tr[2]] = vn_acc[tr[2]] + fn;
+    }
+    for (size_t u = 0u; u < nn; ++u) vn_u[u] = fnorm(vn_acc[u]);
+    bool any_inv = false;
+    for (size_t ti = 0u; ti < tris.size(); ++ti) {
+      const auto& tr = tris[ti];
+      const float td = std::min(fdot(tri_n[ti], fnorm(vn_u[tr[0]] + vn_u[tr[1]] + vn_u[tr[2]])),
+                                fdot(tri_n[ti], fnorm(vn_acc[tr[0]] + vn_acc[tr[1]] + vn_acc[tr[2]])));
+      if (td < 0.15f) {
+        const float fw = fclamp01((0.25f - td) / 0.45f);
+        for (uint32_t vi : tr) if (!locked[vi] && cuff_safe[vi] > 0.20f) { fold_w[vi] = std::max(fold_w[vi], fw); any_inv = true; }
+      }
+    }
+    if (!any_inv) break;
+    std::vector<float> fw_d = fold_w;
+    for (int dr = 0; dr < 3; ++dr) {
+      const float dec = (dr == 0) ? 0.78f : ((dr == 1) ? 0.58f : 0.34f); std::vector<float> nxt = fw_d;
+      for (size_t u = 0u; u < nn; ++u) if (fw_d[u] > 0.04f) for (uint32_t nb : adj[u]) if (!locked[nb] && cuff_safe[nb] > 0.20f) nxt[nb] = std::max(nxt[nb], fw_d[u] * dec);
+      fw_d.swap(nxt);
+    }
+    for (size_t u = 0u; u < nn; ++u) {
+      if (locked[u] || adj[u].empty() || fw_d[u] <= 0.02f) continue;
+      act[u] = std::max(act[u], 0.45f * cfg.age_weight_01);
+      F3 avg{}; for (uint32_t nb : adj[u]) avg = avg + pos_now[nb];
+      const F3 cand = pos_now[u] + (avg * (1.0f / static_cast<float>(adj[u].size())) - pos_now[u]) * (0.42f * fw_d[u]);
+      if (ffinite(cand)) pos_now[u] = cand;
+    }
+  }
   // Stage 3: Unified smooth area-weighted normals across the welded Torso+Limbs graph!
   std::fill(vn_acc.begin(), vn_acc.end(), F3{0.0f, 0.0f, 0.0f});
   for (const auto& tr : tris) {
     const F3 fn = fcross(pos_now[tr[1]] - pos_now[tr[0]], pos_now[tr[2]] - pos_now[tr[0]]);
-    vn_acc[tr[0]] = vn_acc[tr[0]] + fn;
-    vn_acc[tr[1]] = vn_acc[tr[1]] + fn;
-    vn_acc[tr[2]] = vn_acc[tr[2]] + fn;
+    vn_acc[tr[0]] = vn_acc[tr[0]] + fn; vn_acc[tr[1]] = vn_acc[tr[1]] + fn; vn_acc[tr[2]] = vn_acc[tr[2]] + fn;
   }
-  for (size_t u = 0u; u < nn; ++u) {
-    vn_acc[u] = (fdot(vn_acc[u], vn_acc[u]) > 1e-12f) ? fnorm(vn_acc[u]) : ref_nrm[u];
-  }
+  for (size_t u = 0u; u < nn; ++u) vn_acc[u] = (fdot(vn_acc[u], vn_acc[u]) > 1e-12f) ? fnorm(vn_acc[u]) : ref_nrm[u];
 
   // Write faired positions & unified seam normals back to Skin AND matching SAT shells.
   for (size_t pi = 0u; pi < 2u; ++pi) {

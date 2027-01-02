@@ -440,19 +440,19 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            {0.26f, yC - 0.015f, -0.78f}, {-0.66f, yC - 0.015f, -0.78f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
 
   // 2. Warm cream clinic back wall (`z = zB`), right wall (`x = xR`), and behind-camera bounce wall (`z = zF`)
-  // Physically realistic dark corridor behind camera (`ao = 0.24`) & warm right bounce fill (`ao = 0.50`) preserve
-  // sculptural directional upper-left modeling with soft warm right-cheek fill matching 2K photographic lighting!
+  // Physically realistic dark corridor behind camera (`ao = 0.22`) & warm right bounce fill (`ao = 0.44`) preserve
+  // sculptural 2.8:1 cool-key / warm-fill modeling across clavicles, facial planes & 90y skin relief!
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.98f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.96f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.50f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.44f);
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.24f);
-  // Controlled clinic exam desk bounce card ahead-below (`ao = 0.80` lifts submental shadow gently without flattening
-  // cheekbone, clavicle, or tear-trough vertical relief!)
+           kClinicWallPlaster, 4.0f, 3.0f, 0.22f);
+  // Controlled clinic exam desk bounce card ahead-below (`ao = 0.64` gently opens submental shadow while preserving
+  // crisp cheekbone, clavicle, platysmal & 90y skin relief!)
   add_quad(out, {-0.75f, floor_y + 0.78f, 0.65f}, {0.65f, floor_y + 0.78f, 0.65f},
            {0.65f, floor_y + 0.78f, 1.65f}, {-0.75f, floor_y + 0.78f, 1.65f},
-           kClinicWhiteCabinet, 1.0f, 1.0f, 0.80f);
+           kClinicWhiteCabinet, 1.0f, 1.0f, 0.64f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
   // 3. LEFT WALL (`x = xL = -0.96 m`): Twin Tall Multi-Pane Putty-Framed Hospital Daylight Windows + Backlit Shadow Piers!
@@ -1027,11 +1027,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Subtle vertical precast concrete slab panel joints + gentle rainwater weathering streaks
       const float v_seam = 1.0f - smoothstep01(0.012f, 0.036f, std::fabs(std::sin(hit.pos.x * 1.35f + hit.pos.z * 1.15f))) * 0.34f;
       const float rain_strk = clamp01((env_vnoise3({hit.pos.x * 6.5f, hit.pos.y * 0.45f, hit.pos.z * 6.5f}) - 0.42f) * 1.5f);
-      // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.10`) stays cool deep shadow concrete (`~0.14`),
-      // while sunlit left precast concrete facade (`u_uv ~ 0.88`) reaches bright pale limestone (`~0.98`)!
-      const V3 base = lerp3({0.11f, 0.115f, 0.12f}, {1.06f, 1.00f, 0.85f}, clamp01(hit.u_uv * 0.86f + n1 * 0.18f));
-      sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.88f + 0.20f * (n2 - 0.5f)) *
-                  (1.0f - 0.12f * rain_strk) * hit.ao;
+      // Wide dynamic shade range (energy-conserved <= 0.94): shaded rear courtyard wing (`u_uv ~ 0.10`) stays cool
+      // deep shadow concrete (`~0.14`), while sunlit left precast facade (`u_uv ~ 0.88`) reaches bright pale limestone!
+      const V3 base = lerp3({0.11f, 0.115f, 0.12f}, {0.96f, 0.92f, 0.80f}, clamp01(hit.u_uv * 0.86f + n1 * 0.18f));
+      sp.albedo = clamp_v3(base * (0.78f + 0.22f * panel) * v_seam * (0.88f + 0.20f * (n2 - 0.5f)) *
+                           (1.0f - 0.12f * rain_strk) * hit.ao, 0.02f, 0.94f);
       sp.roughness = 0.86f;
       sp.spec_weight = 0.12f;
       break;
@@ -1114,19 +1114,21 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster: {
-      // Phase H14 Warm European Antique Cream-Ochre Clinic Plaster (`B/R ~ 0.77`, exact match to Ref 2/3 `(157,147,122)`!)
+      // Phase H14 Warm European Antique Cream-Ochre Clinic Plaster (`B/R ~ 0.76` supplies rich warm bounce fill
+      // opposite the cool 6100K north hospital daylight windows for natural warm/cool portrait modeling!)
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.85f, 0.78f, 0.64f}, {0.90f, 0.83f, 0.69f}, n1) * hit.ao;
-      wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.90f, 0.83f}, dado_w);
+      const float corner_fall = 0.91f + 0.09f * smoothstep01(0.10f, 1.40f, hit.pos.y);
+      V3 wall = lerp3({0.85f, 0.77f, 0.62f}, {0.90f, 0.82f, 0.67f}, n1) * (hit.ao * corner_fall);
+      wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.89f, 0.82f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
         const float cz = std::fabs(std::sin(hit.pos.z * 5.2f));
         const float grid = 1.0f - smoothstep01(0.02f, 0.06f, std::min(cx, cz));
         wall = wall * (1.0f - 0.18f * grid);
       }
-      sp.albedo = wall;
-      sp.roughness = 0.84f;
-      sp.spec_weight = 0.12f;
+      sp.albedo = clamp_v3(wall, 0.02f, 0.94f);
+      sp.roughness = 0.82f;
+      sp.spec_weight = 0.14f;
       // Phase H4 Brushed matte European clinic lime-plaster micro-relief (removes synthetic flat polygon wall!)
       const float pw_u = env_vnoise3(hit.pos * 42.0f) - 0.5f;
       const float pw_v = env_vnoise3(hit.pos * 42.0f + V3{3.1f, 7.4f, 1.9f}) - 0.5f;
@@ -1165,28 +1167,29 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWindowLight: {
-      // Phase H4 + Photographic Directional Upper-Left Softbox Gradient inside clinic window
-      // (shapes upper-front pane into a softbox key while calming flat low-sill wrap, energy-conserved!)
+      // Photographic cool 6100K northern overcast clinic window with directional upper-front softbox key gradient:
+      // sculpts clavicles, facial planes, hair sheen & 90y relief against warm cream-plaster room fill!
       const float sky_grad = smoothstep01(-0.10f, 1.55f, hit.pos.y);
       const float cloud_n = env_fbm3({0.0f, hit.pos.y * 1.45f + 2.1f, hit.pos.z * 1.25f - 0.8f});
       const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.8f, hit.pos.z * 2.4f});
       const float out_leaf = smoothstep01(0.30f, 0.68f, tree_n) * (1.0f - smoothstep01(0.55f, 1.35f, hit.pos.y));
       const float ext_bldg = (1.0f - smoothstep01(-0.15f, 0.65f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      // Directional upper-front sky focus (~34 deg azimuth, ~30 deg elevation) vs softer lower sill
-      const float upper_key = smoothstep01(0.55f, 1.38f, hit.pos.y) * smoothstep01(-0.15f, 1.20f, hit.pos.z);
-      const float dir_mod = 0.84f + 0.38f * upper_key;
-      V3 win_tint = lerp3({0.82f, 0.78f, 0.70f}, {1.00f, 0.96f, 0.88f}, clamp01(sky_grad * 0.78f + cloud_n * 0.40f));
-      win_tint = lerp3(win_tint, {0.54f, 0.58f, 0.44f}, out_leaf * 0.42f);
-      win_tint = lerp3(win_tint, {0.62f, 0.56f, 0.46f}, ext_bldg * 0.50f);
-      const float ext_dim = (1.0f - 0.30f * out_leaf - 0.32f * ext_bldg) * dir_mod;
-      sp.albedo = win_tint;
-      sp.emissive = {0.86f * win_tint.x * ext_dim, 0.82f * win_tint.y * ext_dim, 0.74f * win_tint.z * ext_dim};
+      // Directional upper-front sky focus (~34 deg azimuth, ~30 deg elevation) vs calmer lower sill
+      const float upper_key = smoothstep01(0.52f, 1.40f, hit.pos.y) * smoothstep01(-0.15f, 1.22f, hit.pos.z);
+      const float dir_mod = 0.78f + 0.48f * upper_key;
+      V3 win_tint = lerp3({0.88f, 0.86f, 0.82f}, {0.92f, 0.97f, 1.05f}, clamp01(sky_grad * 0.80f + cloud_n * 0.32f));
+      win_tint = lerp3(win_tint, {0.54f, 0.60f, 0.48f}, out_leaf * 0.40f);
+      win_tint = lerp3(win_tint, {0.64f, 0.60f, 0.52f}, ext_bldg * 0.46f);
+      const float ext_dim = (1.0f - 0.28f * out_leaf - 0.30f * ext_bldg) * dir_mod;
+      sp.albedo = clamp_v3(win_tint, 0.04f, 1.0f);
+      sp.emissive = {0.82f * win_tint.x * ext_dim, 0.85f * win_tint.y * ext_dim, 0.89f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
     case kClinicCeilingLight:
-      sp.albedo = {0.96f, 0.97f, 0.95f};
-      sp.emissive = {0.205f, 0.200f, 0.190f};
+      // Warm-neutral 4400K recessed ceiling panel contrasting cool 6100K north clinic window daylight
+      sp.albedo = {0.96f, 0.95f, 0.92f};
+      sp.emissive = {0.218f, 0.198f, 0.172f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless: {

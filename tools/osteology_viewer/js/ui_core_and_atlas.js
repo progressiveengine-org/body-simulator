@@ -1,32 +1,564 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 3D Ray-Surface Part Picker, Context Menu, Pose/Cam/Atlas/Histology Specimen UI & Bone Search
+// 3D Ray-Surface Part Picker, Mode Separation Presets, Camera Focus Director, Context Menu & Atlas UI
 "use strict";
 
+const UX_LAYER_BUTTON_MAP = [
+  ["showLigaments", "btn-ligaments"],
+  ["showMuscles", "btn-muscles"],
+  ["showFascia", "btn-fascia"],
+  ["showAdipose", "btn-adipose"],
+  ["showSkin", "btn-skin"],
+  ["showHair", "btn-hair"],
+  ["showClothing", "btn-clothing"],
+  ["showNerves", "btn-nerves"],
+  ["showOrgans", "btn-organs"],
+  ["showLungs", "btn-lungs"],
+  ["showHepatobiliary", "btn-liver"],
+  ["showGI", "btn-gi"],
+  ["showRenal", "btn-renal"],
+  ["showCns", "btn-cns"],
+  ["showEndocrine", "btn-endocrine"],
+  ["showLymph", "btn-lymph"],
+  ["showVessels", "btn-vessels"],
+];
+
+const UX_MODE_PRESETS = {
+  dissection: {
+    id: "dissection",
+    label: "Anatomy Dissection",
+    short: "Dissection",
+    sub: "Skin/Fat Off",
+    badge: "Dissection Atlas (Skin/Fat Off)",
+    workspace: "atlas",
+    living: false,
+    layers: {
+      showSkin: false,
+      showAdipose: false,
+      showFascia: false,
+      showHair: false,
+      showClothing: false,
+      showBones: true,
+      showLigaments: true,
+      showMuscles: true,
+      showOrgans: true,
+      showLungs: true,
+      showHepatobiliary: true,
+      showGI: true,
+      showRenal: true,
+      showCns: true,
+      showEndocrine: true,
+      showLymph: true,
+      showVessels: true,
+      showNerves: true,
+    },
+  },
+  viscera: {
+    id: "viscera",
+    label: "Skeleton & Organs",
+    short: "Organs",
+    sub: "Skin/Fat/Muscles Off",
+    badge: "Skeleton & Viscera Atlas",
+    workspace: "atlas",
+    living: false,
+    layers: {
+      showSkin: false,
+      showAdipose: false,
+      showFascia: false,
+      showHair: false,
+      showClothing: false,
+      showBones: true,
+      showLigaments: true,
+      showMuscles: false,
+      showOrgans: true,
+      showLungs: true,
+      showHepatobiliary: true,
+      showGI: true,
+      showRenal: true,
+      showCns: true,
+      showEndocrine: true,
+      showLymph: true,
+      showVessels: true,
+      showNerves: true,
+    },
+  },
+  living_hannah: {
+    id: "living_hannah",
+    label: "Living Hannah",
+    short: "Living Hannah",
+    sub: "Skin/Hair/Clothes + WASD/10-Finger",
+    badge: "Living Hannah Interactive",
+    workspace: "studio",
+    living: true,
+    layers: {
+      showSkin: true,
+      showAdipose: false,
+      showFascia: false,
+      showHair: true,
+      showClothing: true,
+      showMuscles: false,
+      showLigaments: false,
+      showOrgans: false,
+      showLungs: false,
+      showHepatobiliary: false,
+      showGI: false,
+      showRenal: false,
+      showCns: false,
+      showEndocrine: false,
+      showLymph: false,
+      showVessels: false,
+      showNerves: false,
+    },
+  },
+  living_apartment: {
+    id: "living_apartment",
+    label: "Living Apartment",
+    short: "Apartment",
+    sub: "Hannah + 3D Home + WASD",
+    badge: "Living Hannah Apartment",
+    workspace: "apartment",
+    living: true,
+    layers: {
+      showSkin: true,
+      showAdipose: false,
+      showFascia: false,
+      showHair: true,
+      showClothing: true,
+      showMuscles: false,
+      showLigaments: false,
+      showOrgans: false,
+      showLungs: false,
+      showHepatobiliary: false,
+      showGI: false,
+      showRenal: false,
+      showCns: false,
+      showEndocrine: false,
+      showLymph: false,
+      showVessels: false,
+      showNerves: false,
+    },
+  },
+};
+
+const UX_CAMERA_REGIONS = {
+  full: {
+    id: "full",
+    label: "Full Body",
+    short: "Full",
+    joints: [],
+    fallback: [0.0, 0.0, 0.0],
+    yaw: 0.24,
+    pitch: 0.08,
+    dist: 2.85,
+  },
+  head: {
+    id: "head",
+    label: "Head & Face",
+    short: "Head/Face",
+    joints: [4],
+    fallback: [0.0, 0.68, 0.03],
+    yaw: 0.14,
+    pitch: 0.05,
+    dist: 0.58,
+  },
+  torso: {
+    id: "torso",
+    label: "Torso & Thorax",
+    short: "Torso",
+    joints: [2],
+    fallback: [0.0, 0.30, 0.0],
+    yaw: 0.22,
+    pitch: 0.06,
+    dist: 1.12,
+  },
+  pelvis: {
+    id: "pelvis",
+    label: "Pelvis & Hips",
+    short: "Pelvis",
+    joints: [0],
+    fallback: [0.0, 0.02, 0.0],
+    yaw: 0.18,
+    pitch: 0.08,
+    dist: 0.92,
+  },
+  hands: {
+    id: "hands",
+    label: "Hands & 10-Finger",
+    short: "Hands",
+    joints: [12, 13],
+    fallback: [0.0, -0.04, 0.06],
+    yaw: 0.20,
+    pitch: 0.12,
+    dist: 0.90,
+  },
+  feet: {
+    id: "feet",
+    label: "Feet & Ankles",
+    short: "Feet",
+    joints: [18, 19],
+    fallback: [0.0, -0.78, 0.04],
+    yaw: 0.24,
+    pitch: 0.26,
+    dist: 0.86,
+  },
+};
+
+function wrapAngleNear(currentRad, targetRad) {
+  if (!Number.isFinite(currentRad) || !Number.isFinite(targetRad)) return targetRad || 0;
+  let d = (targetRad - currentRad) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return currentRad + d;
+}
+
+function snapshotCameraOrientation() {
+  return {
+    camMode: state.camMode,
+    yaw: state.yaw,
+    pitch: state.pitch,
+    dist: state.dist,
+    targetYaw: state.targetYaw,
+    targetPitch: state.targetPitch,
+    targetDist: state.targetDist,
+    panX: state.panX,
+    panY: state.panY,
+    panZ: state.panZ,
+    targetPanX: state.targetPanX,
+    targetPanY: state.targetPanY,
+    targetPanZ: state.targetPanZ,
+    flyPos: Array.isArray(state.flyPos) ? state.flyPos.slice() : [0.35, 0.25, 2.35],
+    flyYaw: state.flyYaw,
+    flyPitch: state.flyPitch,
+  };
+}
+
+function restoreCameraOrientation(snap) {
+  if (!snap) return;
+  state.camMode = snap.camMode;
+  state.yaw = snap.yaw;
+  state.pitch = snap.pitch;
+  state.dist = snap.dist;
+  state.targetYaw = snap.targetYaw;
+  state.targetPitch = snap.targetPitch;
+  state.targetDist = snap.targetDist;
+  state.panX = snap.panX;
+  state.panY = snap.panY;
+  state.panZ = snap.panZ;
+  state.targetPanX = snap.targetPanX;
+  state.targetPanY = snap.targetPanY;
+  state.targetPanZ = snap.targetPanZ;
+  if (Array.isArray(snap.flyPos)) state.flyPos = snap.flyPos.slice();
+  state.flyYaw = snap.flyYaw;
+  state.flyPitch = snap.flyPitch;
+  if (typeof document !== "undefined") {
+    document.querySelectorAll("#cam-mode-toggle button").forEach(b => {
+      if (b && b.classList) b.classList.toggle("active", b.dataset.cmode === state.camMode);
+    });
+  }
+}
+
+function syncAllLayerButtons() {
+  if (typeof document !== "undefined") {
+    for (let i = 0; i < UX_LAYER_BUTTON_MAP.length; ++i) {
+      const [flag, id] = UX_LAYER_BUTTON_MAP[i];
+      const el = document.getElementById(id);
+      if (el && el.classList) el.classList.toggle("active", Boolean(state[flag]));
+    }
+    const gv = document.getElementById("rt-garm-vis");
+    if (gv) gv.textContent = state.showClothing ? "Suit: On" : "Suit: Off";
+  }
+  if (typeof window !== "undefined" && window.bsRealtimeActionController && window.bsRealtimeActionController.garment) {
+    window.bsRealtimeActionController.garment.enabled = Boolean(state.showClothing);
+  }
+  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
+  else if (typeof window !== "undefined" && typeof window.bsSyncQuickLayerPill === "function") window.bsSyncQuickLayerPill();
+  if (typeof updateContainmentPill === "function") updateContainmentPill();
+  if (typeof window !== "undefined" && window.bsBodyAnatomyOverlay && typeof window.bsBodyAnatomyOverlay.sync === "function") {
+    if (!state._syncingAnatomyOverlay) {
+      state._syncingAnatomyOverlay = true;
+      try { window.bsBodyAnatomyOverlay.sync(); } finally { state._syncingAnatomyOverlay = false; }
+    }
+  }
+  syncUxPresetChips();
+}
+
+function detectUxModePreset() {
+  const ws = (typeof window !== "undefined" && typeof window.bsGetWorkspaceMode === "function")
+    ? window.bsGetWorkspaceMode()
+    : (state._uxWorkspaceHint || "atlas");
+  const aptOn = Boolean(
+    typeof window !== "undefined" && window.bsApartmentWorld &&
+    typeof window.bsApartmentWorld.isEnabled === "function" && window.bsApartmentWorld.isEnabled()
+  );
+  const livingOuter = Boolean(state.showSkin && !state.showAdipose && !state.showMuscles && !state.showOrgans && !state.showVessels);
+  if (aptOn || ws === "apartment") {
+    return livingOuter ? "living_apartment" : (state.showSkin ? "living_apartment" : "dissection");
+  }
+  if (ws === "studio") {
+    return state.showSkin ? "living_hannah" : (state.showMuscles ? "dissection" : "viscera");
+  }
+  if (livingOuter && state.showHair && state.showClothing) return "living_hannah";
+  if (!state.showSkin && !state.showAdipose && state.showOrgans && state.showVessels) {
+    return state.showMuscles ? "dissection" : "viscera";
+  }
+  return "custom";
+}
+
+function syncUxPresetChips() {
+  const activeId = detectUxModePreset();
+  state.uxModePreset = activeId;
+  if (typeof document === "undefined") return;
+  document.querySelectorAll("[data-ux-preset]").forEach(btn => {
+    if (btn && btn.classList) btn.classList.toggle("active", btn.getAttribute("data-ux-preset") === activeId);
+  });
+  const regId = state.activeFocusRegion || "";
+  document.querySelectorAll("[data-ux-focus]").forEach(btn => {
+    if (btn && btn.classList) btn.classList.toggle("active", Boolean(regId) && btn.getAttribute("data-ux-focus") === regId);
+  });
+}
+
+function applyUxModePreset(presetId, opts = {}) {
+  const preset = UX_MODE_PRESETS[presetId];
+  if (!preset) return false;
+  const preserveCamera = (opts.preserveCamera !== false);
+  const syncWorkspace = (opts.syncWorkspace !== false);
+  const camSnap = preserveCamera ? snapshotCameraOrientation() : null;
+  const prevAge = Number.isFinite(state.ageYears) ? state.ageYears : 23.0;
+  const keepCustomAge = Boolean(opts.preserveAge) || (Math.abs(prevAge - 23.0) > 0.5 && Math.abs(prevAge - 22.0) > 0.5);
+
+  if (syncWorkspace && typeof window !== "undefined" && typeof window.bsSetWorkspaceMode === "function") {
+    window.bsSetWorkspaceMode(preset.workspace);
+  }
+  state._uxWorkspaceHint = preset.workspace;
+
+  for (const [k, v] of Object.entries(preset.layers)) {
+    state[k] = Boolean(v);
+  }
+  state.showBones = preset.living ? (state.renderMode === 1) : true;
+  if (preset.living) {
+    state.sexMode = "female";
+    state.sexMorph = 0.0;
+    state._lastCmpSig = "";
+    if (keepCustomAge) state.ageYears = prevAge;
+    else if (!Number.isFinite(state.ageYears) || Math.abs(prevAge - 23.0) <= 0.5) state.ageYears = 22.0;
+  } else if (keepCustomAge) {
+    state.ageYears = prevAge;
+  }
+
+  if (typeof document !== "undefined") {
+    const sexSl = document.getElementById("sex-slider");
+    const sexVal = document.getElementById("sex-val");
+    const ageSl = document.getElementById("age-slider");
+    const ageVal = document.getElementById("age-val");
+    if (sexSl) sexSl.value = state.sexMorph.toFixed(2);
+    if (sexVal) {
+      const pct = Math.round(state.sexMorph * 100);
+      sexVal.textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
+    }
+    if (ageSl) ageSl.value = String(Math.round(state.ageYears));
+    if (ageVal) ageVal.textContent = `${Math.round(state.ageYears)} y`;
+    document.querySelectorAll("#sex-toggle button").forEach(b => {
+      if (b && b.classList) b.classList.toggle("active", b.dataset.sex === state.sexMode);
+    });
+  }
+
+  if (preserveCamera && camSnap) {
+    restoreCameraOrientation(camSnap);
+  } else if (!preserveCamera && presetId === "dissection") {
+    focusAnatomicalRegion("full");
+  }
+
+  state.uxModePreset = preset.id;
+  syncAllLayerButtons();
+  updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+  if (state.activeTab === "stats" && typeof renderStatsTab === "function") renderStatsTab();
+  if (state.activeTab === "genotype" && typeof renderGenotypeTab === "function") renderGenotypeTab();
+  if (state.activeTab === "patho" && typeof renderPathologyTab === "function") renderPathologyTab();
+  if (state.activeTab === "loads" && typeof renderLoadsTab === "function") renderLoadsTab();
+  if (state.activeTab === "cam" && typeof renderCamTab === "function") renderCamTab();
+  if (state.activeTab === "pose" && typeof renderPoseTab === "function") renderPoseTab();
+  return true;
+}
+
+function focusAnatomicalRegion(regionId, opts = {}) {
+  const reg = UX_CAMERA_REGIONS[regionId];
+  if (!reg) return false;
+  if (state.camMode === "fly" && typeof setCamMode === "function") setCamMode("orbit");
+  else if (state.camMode === "fly") state.camMode = "orbit";
+  if (state.camMode === "track" && typeof setCamMode === "function") setCamMode("orbit");
+
+  let px = reg.fallback[0];
+  let py = reg.fallback[1];
+  let pz = reg.fallback[2];
+  let yawTgt = reg.yaw;
+
+  const m = state.activeMesh;
+  const scaleS = Number.isFinite(state.lastScaleS) ? state.lastScaleS : (m && Number.isFinite(m.normScale) ? m.normScale : 1.0);
+  const pivots = state.lastRigData && Array.isArray(state.lastRigData.worldPivots) ? state.lastRigData.worldPivots : null;
+  if (m && m.key === "FullSkeleton206" && reg.joints.length > 0 && pivots) {
+    let sx = 0, sy = 0, sz = 0, cnt = 0;
+    for (let i = 0; i < reg.joints.length; ++i) {
+      const jp = pivots[reg.joints[i]];
+      if (jp && jp.length >= 3) {
+        sx += jp[0]; sy += jp[1]; sz += jp[2]; cnt++;
+      }
+    }
+    if (cnt > 0) {
+      const lx = (sx / cnt) - m.center[0];
+      const ly = (sy / cnt) - m.center[1];
+      const lz = (sz / cnt) - m.center[2];
+      px = lx * scaleS;
+      py = ly * scaleS;
+      pz = lz * scaleS;
+    }
+  }
+
+  const rtXf = state.lastRtXform;
+  const aptActive = Boolean(
+    typeof window !== "undefined" && window.bsApartmentWorld &&
+    typeof window.bsApartmentWorld.isEnabled === "function" && window.bsApartmentWorld.isEnabled()
+  );
+  if (rtXf && m && m.key === "FullSkeleton206" && state.sexMode !== "quartet" && state.sexMode !== "compare") {
+    const posScale = aptActive ? 1.0 : scaleS;
+    const yr = (rtXf.yawDeg || 0) * DEG2RAD;
+    const cy = Math.cos(yr), sy = Math.sin(yr);
+    const rx = cy * px + sy * pz;
+    const rz = -sy * px + cy * pz;
+    px = rx + (rtXf.x || 0) * posScale;
+    pz = rz + (rtXf.z || 0) * posScale;
+    yawTgt = yr + reg.yaw;
+  }
+
+  state.targetPanX = px;
+  state.targetPanY = py;
+  state.targetPanZ = pz;
+  if (!opts.keepYaw) {
+    state.targetYaw = wrapAngleNear(state.yaw, yawTgt);
+  }
+  state.targetPitch = reg.pitch;
+  state.targetDist = reg.dist;
+  state.activeFocusRegion = reg.id;
+  syncUxPresetChips();
+  return true;
+}
+
+function mountUxPresetStrip() {
+  if (typeof document === "undefined") return null;
+  if (!document.getElementById("bs-ux-preset-css")) {
+    const st = document.createElement("style");
+    st.id = "bs-ux-preset-css";
+    st.textContent = [
+      "#bs-ux-preset-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-bottom:5px;border-bottom:1px solid rgba(38,49,70,0.72)}",
+      ".ux-chip-grp{display:flex;align-items:center;gap:4px;flex-wrap:wrap}",
+      ".ux-chip-lbl{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#7e93b3;margin-right:2px}",
+      ".ux-chip{background:#121928;color:#c2d4ec;border:1px solid #2b3c58;border-radius:99px;padding:2.5px 8px;font-size:10px;font-weight:600;cursor:pointer;white-space:nowrap;transition:border-color 0.12s,background 0.12s,color 0.12s}",
+      ".ux-chip:hover{border-color:#52b7ff;color:#ffffff}",
+      ".ux-chip.active{background:#193a5c;border-color:#52b7ff;color:#d6f0ff}",
+      ".ux-chip.living.active{background:#144033;border-color:#45d483;color:#c8fae0}",
+      ".ux-chip.apt.active{background:#123f42;border-color:#38d9c0;color:#ccf9f0}",
+    ].join("\n");
+    if (document.head) document.head.appendChild(st);
+  }
+  const hudBottom = document.querySelector(".hud-bottom");
+  if (!hudBottom) return null;
+  let row = document.getElementById("bs-ux-preset-row");
+  if (!row) {
+    row = document.createElement("div");
+    row.id = "bs-ux-preset-row";
+    row.className = "hud-row";
+    row.innerHTML = `
+      <div class="ux-chip-grp" role="group" aria-label="Experience Mode Presets">
+        <span class="ux-chip-lbl">Mode</span>
+        <button class="ux-chip" data-ux-preset="dissection" title="Anatomy Dissection Atlas: Skin &amp; Adipose Off (Skeleton, Muscles, Organs, Vessels, Nerves On)">Dissection (Skin/Fat Off)</button>
+        <button class="ux-chip" data-ux-preset="viscera" title="Deep Organ &amp; Vascular Dissection: Skin, Fat &amp; Muscles Off">Organs</button>
+        <button class="ux-chip living" data-ux-preset="living_hannah" title="Living Hannah Interactive: Skin, Hair &amp; Clothes + WASD &amp; 10-Finger Studio (Preserves Camera)">Living Hannah</button>
+        <button class="ux-chip apt" data-ux-preset="living_apartment" title="Living Hannah Apartment: 3D Home + Living Routines (Preserves Camera)">Apartment</button>
+      </div>
+      <div class="ux-chip-grp" role="group" aria-label="Anatomical Camera Focus">
+        <span class="ux-chip-lbl">Focus</span>
+        <button class="ux-chip" data-ux-focus="full" title="Smooth focus on Full Body">Full</button>
+        <button class="ux-chip" data-ux-focus="head" title="Smooth focus on Head &amp; Face">Head/Face</button>
+        <button class="ux-chip" data-ux-focus="torso" title="Smooth focus on Torso &amp; Thorax">Torso</button>
+        <button class="ux-chip" data-ux-focus="pelvis" title="Smooth focus on Pelvis &amp; Hips">Pelvis</button>
+        <button class="ux-chip" data-ux-focus="hands" title="Smooth focus on Hands &amp; 10-Finger">Hands</button>
+        <button class="ux-chip" data-ux-focus="feet" title="Smooth focus on Feet &amp; Ankles">Feet</button>
+      </div>
+    `;
+    hudBottom.insertBefore(row, hudBottom.firstChild);
+    row.querySelectorAll("[data-ux-preset]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        applyUxModePreset(btn.getAttribute("data-ux-preset"), { preserveCamera: true });
+      });
+    });
+    row.querySelectorAll("[data-ux-focus]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        focusAnatomicalRegion(btn.getAttribute("data-ux-focus"));
+      });
+    });
+  }
+  syncUxPresetChips();
+  return row;
+}
+
+if (typeof window !== "undefined") {
+  window.bsViewerUx = {
+    presets: UX_MODE_PRESETS,
+    regions: UX_CAMERA_REGIONS,
+    applyModePreset: applyUxModePreset,
+    detectModePreset: detectUxModePreset,
+    focusRegion: focusAnatomicalRegion,
+    syncAllLayers: syncAllLayerButtons,
+    syncChips: syncUxPresetChips,
+    mountStrip: mountUxPresetStrip,
+  };
+}
+
 function findBone(boneId) {
+  if (!state.atlas || !Array.isArray(state.atlas.bones) || state.atlas.bones.length === 0) {
+    return {
+      bone_id: boneId || "unknown",
+      name: "Complete 206-Bone Rigged CT Skeleton",
+      latin_name: "Systema skeletale",
+      fma_id: "FMA23881",
+      canonical_count: 206,
+      landmarks: [],
+      curated_papers: [],
+      wikipedia_url: "https://en.wikipedia.org/wiki/Human_skeleton",
+      bodyparts3d_reference_url: "https://lifesciencedb.jp/bp3d/",
+    };
+  }
   return state.atlas.bones.find(b => b.bone_id === boneId) || state.atlas.bones[0];
 }
 
 function updateHudBanner(boneObj) {
+  const hud = (typeof document !== "undefined") ? document.getElementById("hud-info") : null;
   const m = state.activeMesh;
-  if (!m) return;
+  if (!hud || !m) return;
   const t = Math.max(0, Math.min(1, state.sexMorph));
   const w = m.sizeMmF[0]*(1-t) + m.sizeMmM[0]*t;
   const h = m.sizeMmF[1]*(1-t) + m.sizeMmM[1]*t;
   const d = m.sizeMmF[2]*(1-t) + m.sizeMmM[2]*t;
+  const presetId = detectUxModePreset();
+  const modeTag = UX_MODE_PRESETS[presetId] ? UX_MODE_PRESETS[presetId].badge : "Custom Layer Mix";
+  const sexTag = state.sexMode === "quartet" ? "4x F/M" : (state.sexMode === "compare" ? "F vs M" : (state.sexMorph >= 0.5 ? "M" : "F"));
+  const ageTag = `${Math.round(state.ageYears || 23)}y ${sexTag}`;
   const poseLabel = m.rigged ? ` &middot; Pose: ${POSE_PRESETS[state.poseName]?.name || state.poseName}` : "";
   const camLabel = state.camMode === "fly" ? " &middot; Free-Fly (WASD)" : (state.camMode === "track" ? " &middot; Track Joint" : "");
-  document.getElementById("hud-info").innerHTML =
+  hud.innerHTML =
     `<strong>${boneObj ? boneObj.name : m.key}</strong> &middot; ` +
+    `<span style="color:var(--accent)">${modeTag}</span> &middot; ` +
+    `${ageTag} &middot; ` +
     `${(m.numIndices / 3).toLocaleString()} tris &middot; ` +
     `${w.toFixed(0)}&times;${h.toFixed(0)}&times;${d.toFixed(0)} mm${poseLabel}${camLabel}`;
 }
 
 function updateHiddenPill() {
-  const pill = document.getElementById("hidden-pill");
+  const pill = (typeof document !== "undefined") ? document.getElementById("hidden-pill") : null;
+  const txt = (typeof document !== "undefined") ? document.getElementById("hidden-pill-txt") : null;
+  if (!pill) return;
   const n = state.hiddenParts.size;
   if (n > 0) {
     pill.classList.add("show");
-    document.getElementById("hidden-pill-txt").textContent = `${n} hidden part${n > 1 ? "s" : ""}`;
+    if (txt) txt.textContent = `${n} hidden part${n > 1 ? "s" : ""}`;
   } else {
     pill.classList.remove("show");
   }
@@ -180,9 +712,10 @@ function describePickedPart(partName) {
 // Exact 3D Ray-Surface Part & Point Picker (skips hidden parts so users can dissect layer by layer!)
 function pickMeshPoint3D(clientX, clientY) {
   const m = state.activeMesh;
-  if (!m || !state.lastMvp || !state.lastModel || !state.lastJointMats) return null;
+  if (!m || !state.lastMvp || !state.lastModel || !state.lastJointMats || typeof canvas === "undefined" || !canvas) return null;
   const rect = canvas.getBoundingClientRect();
   const w = rect.width, h = rect.height;
+  if (w <= 0 || h <= 0) return null;
   const px = clientX - rect.left, py = clientY - rect.top;
   const mvpModel = mat4Mul(state.lastMvp, state.lastModel);
   const tSex = state.sexMorph, tAge = (state.ageYears - 28.0) / (82.0 - 28.0);
@@ -191,10 +724,15 @@ function pickMeshPoint3D(clientX, clientY) {
   const sb = state.lastSpineBounds;
   const sz = state.lastSpineZ;
   const useSpline = (m.key === "FullSkeleton206" && sm && sb);
+  const isPlayMode = (typeof window !== "undefined" && typeof window.bsGetWorkspaceMode === "function" && window.bsGetWorkspaceMode() !== "atlas");
+  const isXrayDraw = (state.renderMode === 1);
+  const hasBonesHide = (state.showBones === false) && !isXrayDraw;
+  const isPlayOpaqueSkin = isPlayMode && state.showSkin && !isXrayDraw && (state.sliceNorm >= 1.02);
 
   let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
   for (let pi = 0; pi < m.parts.length; ++pi) {
     const pt = m.parts[pi];
+    const isOuterSkinPart = (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_") || pt.name.startsWith("Clothing_"));
     const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_"));
     const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
     const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
@@ -204,8 +742,10 @@ function pickMeshPoint3D(clientX, clientY) {
     const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
     const isVascPart = pt.name.startsWith("Vascular_");
     const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
+    const isNonBonePart = isOuterSkinPart || pt.name.startsWith("Ligaments_") || pt.name.startsWith("Muscles_") || pt.name.startsWith("Fascia_") || pt.name.startsWith("Adipose_") || pt.name.startsWith("Nerves_") || pt.name.startsWith("Organ_") || isRespPart || isHepPart || isGiPart || isRenalPart || isCnsPart || isEndoPart || isLymphPart || isVascPart;
+    const isBonePart = !isNonBonePart;
     const clothDetached = Boolean(window.bsRealtimeActionActive && window.bsRealtimeActionActive() && window.bsRealtimeActionController && window.bsRealtimeActionController.garment && window.bsRealtimeActionController.garment.state !== "worn");
-    if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showSkin && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_"))) || (!state.showHair && pt.name.startsWith("Hair_")) || ((!state.showClothing || clothDetached) && pt.name.startsWith("Clothing_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
+    if (state.hiddenParts.has(pt.name) || (hasBonesHide && isBonePart) || (isPlayOpaqueSkin && !isOuterSkinPart) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showSkin && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_"))) || (!state.showHair && pt.name.startsWith("Hair_")) || ((!state.showClothing || clothDetached) && pt.name.startsWith("Clothing_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
     const vEnd = pt.vStart + pt.vCount;
     // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
     const stride = pt.vCount > 4500 ? 2 : 1;
@@ -288,7 +828,13 @@ function openContextMenu(clientX, clientY, hit) {
       <span id="ctx-age-v">${Math.round(state.ageYears)} y</span>
     </div>
     <div class="ctx-sep"></div>
-    <div style="display:flex;gap:4px;padding:2px 4px">
+    <div class="ctx-sec">Experience Mode (Keeps Camera)</div>
+    <div style="display:flex;gap:3px;padding:2px 4px">
+      <button class="mini-btn ${detectUxModePreset()==="dissection"?"active":""}" data-cux="dissection" style="flex:1;font-size:9.5px">Dissection</button>
+      <button class="mini-btn ${detectUxModePreset()==="living_hannah"?"active":""}" data-cux="living_hannah" style="flex:1;font-size:9.5px">Living Hannah</button>
+      <button class="mini-btn ${detectUxModePreset()==="living_apartment"?"active":""}" data-cux="living_apartment" style="flex:1;font-size:9.5px">Apartment</button>
+    </div>
+    <div style="display:flex;gap:4px;padding:2px 4px;margin-top:3px">
       <button class="mini-btn ${state.renderMode===0?"active":""}" data-cmode="0" style="flex:1">Bone</button>
       <button class="mini-btn ${state.renderMode===1?"active":""}" data-cmode="1" style="flex:1">X-Ray</button>
       <button class="mini-btn ${state.renderMode===2?"active":""}" data-cmode="2" style="flex:1">Slice</button>
@@ -357,13 +903,19 @@ function openContextMenu(clientX, clientY, hit) {
     if (state.activeTab === "stats") renderStatsTab();
     closeContextMenu();
   });
+  cm.querySelectorAll("[data-cux]").forEach(b => b.addEventListener("click", () => {
+    applyUxModePreset(b.getAttribute("data-cux"), { preserveCamera: true });
+    closeContextMenu();
+  }));
   cm.querySelectorAll("[data-cmode]").forEach(b => b.addEventListener("click", () => {
     state.renderMode = parseInt(b.dataset.cmode, 10);
     document.querySelectorAll("#mode-toggle button").forEach(x => x.classList.toggle("active", parseInt(x.dataset.mode, 10) === state.renderMode));
+    const sl = document.getElementById("slice-slider");
+    const sv = document.getElementById("slice-val");
     if (state.renderMode === 2 && state.sliceNorm >= 1.0) {
-      state.sliceNorm = 0.04; document.getElementById("slice-slider").value = "0.04"; document.getElementById("slice-val").textContent = "52%";
+      state.sliceNorm = 0.04; if (sl) sl.value = "0.04"; if (sv) sv.textContent = "52%";
     } else if (state.renderMode !== 2) {
-      state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
+      state.sliceNorm = 1.05; if (sl) sl.value = "1.05"; if (sv) sv.textContent = "Off";
     }
     closeContextMenu();
   }));
@@ -376,27 +928,38 @@ function openContextMenu(clientX, clientY, hit) {
   if (jSl) jSl.addEventListener("input", e => {
     const v = parseFloat(e.target.value);
     state.jointEuler[5][0] = v;
-    cm.querySelector("#ctx-jaw-v").innerHTML = `${Math.round(v)}&deg;`;
+    const jv = cm.querySelector("#ctx-jaw-v");
+    if (jv) jv.innerHTML = `${Math.round(v)}&deg;`;
   });
   const sSl = cm.querySelector("#ctx-sex");
   if (sSl) sSl.addEventListener("input", e => {
     state.sexMorph = parseFloat(e.target.value);
-    document.getElementById("sex-slider").value = String(state.sexMorph);
+    const sexSl = document.getElementById("sex-slider");
+    const sexVal = document.getElementById("sex-val");
+    if (sexSl) sexSl.value = String(state.sexMorph);
     const pct = Math.round(state.sexMorph * 100);
-    document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
-    cm.querySelector("#ctx-sex-v").textContent = `${pct}%`;
+    if (sexVal) sexVal.textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
+    const csv = cm.querySelector("#ctx-sex-v");
+    if (csv) csv.textContent = `${pct}%`;
+    if (typeof notifySubjectParamsChanged === "function") notifySubjectParamsChanged();
   });
   const aSl = cm.querySelector("#ctx-age");
   if (aSl) aSl.addEventListener("input", e => {
     state.ageYears = parseFloat(e.target.value);
-    document.getElementById("age-slider").value = String(state.ageYears);
-    document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
-    cm.querySelector("#ctx-age-v").textContent = `${Math.round(state.ageYears)} y`;
+    const ageSl = document.getElementById("age-slider");
+    const ageVal = document.getElementById("age-val");
+    if (ageSl) ageSl.value = String(state.ageYears);
+    if (ageVal) ageVal.textContent = `${Math.round(state.ageYears)} y`;
+    const cav = cm.querySelector("#ctx-age-v");
+    if (cav) cav.textContent = `${Math.round(state.ageYears)} y`;
+    if (typeof notifySubjectParamsChanged === "function") notifySubjectParamsChanged();
   });
 }
 
 function renderPoseTab() {
   const el = document.getElementById("tab-pose");
+  if (!el) return;
+  const activeUx = detectUxModePreset();
   const sliders = [
     { lbl: "Spine Flex", j: 1, ax: 0, min: -25, max: 50, sym: -1 },
     { lbl: "Spine Twist", j: 2, ax: 1, min: -35, max: 35, sym: -1 },
@@ -509,6 +1072,16 @@ function renderPoseTab() {
     </div>` : "";
   el.innerHTML = `
     <div class="card">
+      <h3>Mode &amp; Layer Presets <span style="font-size:9.5px;text-transform:none;color:var(--accent)">Camera Preserved</span></h3>
+      <div class="pose-grid">
+        ${Object.values(UX_MODE_PRESETS).map(p => `
+          <button class="pose-btn ${activeUx === p.id ? "active" : ""}" data-ux-preset="${p.id}">
+            ${p.label}<small>${p.sub}</small>
+          </button>
+        `).join("")}
+      </div>
+    </div>
+    <div class="card">
       <h3>Clinical, Everyday &amp; DriveSim Poses <button class="mini-btn" id="btn-reset-pose">Reset</button></h3>
       <div class="pose-grid">
         ${Object.entries(POSE_PRESETS).map(([k, p]) => `
@@ -554,7 +1127,10 @@ function renderPoseTab() {
       <p class="note" style="margin-top:5px">Live morphing: drag <b>Dimorphism (F&harr;M)</b> or <b>Age</b> while Walking or in Lithotomy!</p>
     </div>
   `;
-  el.querySelectorAll(".pose-btn").forEach(b => b.addEventListener("click", () => applyPosePreset(b.dataset.pose)));
+  el.querySelectorAll("[data-ux-preset]").forEach(b => b.addEventListener("click", () => {
+    applyUxModePreset(b.getAttribute("data-ux-preset"), { preserveCamera: true });
+  }));
+  el.querySelectorAll(".pose-btn[data-pose]").forEach(b => b.addEventListener("click", () => applyPosePreset(b.dataset.pose)));
   el.querySelectorAll("[data-dscam]").forEach(b => b.addEventListener("click", () => focusDriveSimCamera(b.dataset.dscam)));
   const dsAuto = el.querySelector("#ds-auto");
   if (dsAuto) dsAuto.addEventListener("change", e => { state.driveAutoAnim = e.target.checked; renderPoseTab(); });
@@ -610,23 +1186,26 @@ function renderPoseTab() {
     state.driveManual.throttle01 = parseFloat(e.target.value);
     const sp = el.querySelector("#ds-m-throt-v"); if (sp) sp.textContent = `${Math.round(state.driveManual.throttle01*100)}%`;
   });
-  el.querySelector("#btn-reset-pose").addEventListener("click", () => applyPosePreset("standing"));
-  el.querySelector("#btn-play").addEventListener("click", () => { state.playing = !state.playing; renderPoseTab(); });
-  el.querySelector("#chk-breath").addEventListener("change", e => { state.breathing = e.target.checked; });
-  el.querySelector("#chk-sym").addEventListener("change", e => { state.symmetricJoints = e.target.checked; });
-  el.querySelector("#chk-colguard").addEventListener("change", e => { state.selfCollisionGuard = e.target.checked; renderPoseTab(); });
-  el.querySelector("#anim-speed").addEventListener("input", e => {
+  const onP = (sel, ev, fn) => { const n = el.querySelector(sel); if (n) n.addEventListener(ev, fn); };
+  onP("#btn-reset-pose", "click", () => applyPosePreset("standing"));
+  onP("#btn-play", "click", () => { state.playing = !state.playing; renderPoseTab(); });
+  onP("#chk-breath", "change", e => { state.breathing = e.target.checked; });
+  onP("#chk-sym", "change", e => { state.symmetricJoints = e.target.checked; });
+  onP("#chk-colguard", "change", e => { state.selfCollisionGuard = e.target.checked; renderPoseTab(); });
+  onP("#anim-speed", "input", e => {
     state.animSpeed = parseFloat(e.target.value);
-    el.querySelector("#anim-speed-v").innerHTML = `${state.animSpeed.toFixed(1)}&times;`;
+    const sp = el.querySelector("#anim-speed-v");
+    if (sp) sp.innerHTML = `${state.animSpeed.toFixed(1)}&times;`;
   });
-  el.querySelector("#btn-save-pose").addEventListener("click", () => {
+  onP("#btn-save-pose", "click", () => {
     localStorage.setItem("bs_saved_pose_v1", JSON.stringify({
       poseName: state.poseName, rootRot: state.rootRot, rootY: state.rootY,
       jointEuler: state.jointEuler, sexMorph: state.sexMorph, ageYears: state.ageYears,
     }));
-    document.getElementById("hud-fps").textContent = "Pose Saved to Browser";
+    const fps = document.getElementById("hud-fps");
+    if (fps) fps.textContent = "Pose Saved to Browser";
   });
-  el.querySelector("#btn-load-pose").addEventListener("click", () => {
+  onP("#btn-load-pose", "click", () => {
     const raw = localStorage.getItem("bs_saved_pose_v1");
     if (!raw) return;
     const d = JSON.parse(raw);
@@ -634,8 +1213,14 @@ function renderPoseTab() {
     state.rootRot = d.rootRot || [0,0,0];
     state.rootY = d.rootY || 0;
     if (d.jointEuler) state.jointEuler = d.jointEuler;
-    if (typeof d.sexMorph === "number") { state.sexMorph = d.sexMorph; document.getElementById("sex-slider").value = String(d.sexMorph); }
-    if (typeof d.ageYears === "number") { state.ageYears = d.ageYears; document.getElementById("age-slider").value = String(d.ageYears); }
+    if (typeof d.sexMorph === "number") {
+      state.sexMorph = d.sexMorph;
+      const sx = document.getElementById("sex-slider"); if (sx) sx.value = String(d.sexMorph);
+    }
+    if (typeof d.ageYears === "number") {
+      state.ageYears = d.ageYears;
+      const ag = document.getElementById("age-slider"); if (ag) ag.value = String(d.ageYears);
+    }
     updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
     renderPoseTab();
   });
@@ -657,11 +1242,29 @@ function renderPoseTab() {
 
 function renderCamTab() {
   const el = document.getElementById("tab-cam");
+  if (!el) return;
+  const activeUx = detectUxModePreset();
+  const activeReg = state.activeFocusRegion || "";
   const trackOpts = [
     [0, "Pelvis / Birth Canal"], [2, "Thorax / Ribcage"], [4, "Cranium"], [5, "TMJ Jaw & 32 Teeth"],
     [14, "Left Hip"], [16, "Left Knee"], [13, "Right Hand (27 Bones)"], [19, "Right Foot (28 Bones)"],
   ];
   el.innerHTML = `
+    <div class="card">
+      <h3>Anatomical Camera Focus <button class="mini-btn" id="btn-cam-reset-top">Full (R)</button></h3>
+      <div class="pose-grid" style="margin-bottom:6px">
+        ${Object.values(UX_CAMERA_REGIONS).map(r => `
+          <button class="pose-btn ${activeReg === r.id ? "active" : ""}" data-ux-focus="${r.id}">
+            ${r.label}<small>Smooth Orbit Transition</small>
+          </button>
+        `).join("")}
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap">
+        ${Object.values(UX_MODE_PRESETS).map(p => `
+          <button class="mini-btn ${activeUx === p.id ? "active" : ""}" data-ux-preset="${p.id}" style="flex:1;font-size:9.5px">${p.short}</button>
+        `).join("")}
+      </div>
+    </div>
     <div class="card">
       <h3>Studio Lighting &amp; Photorealism</h3>
       <div class="pose-grid" style="margin-bottom:6px">
@@ -740,6 +1343,14 @@ function renderCamTab() {
       </p>
     </div>
   `;
+  el.querySelectorAll("[data-ux-focus]").forEach(b => b.addEventListener("click", () => {
+    focusAnatomicalRegion(b.getAttribute("data-ux-focus"));
+  }));
+  el.querySelectorAll("[data-ux-preset]").forEach(b => b.addEventListener("click", () => {
+    applyUxModePreset(b.getAttribute("data-ux-preset"), { preserveCamera: true });
+  }));
+  const topReset = el.querySelector("#btn-cam-reset-top");
+  if (topReset) topReset.addEventListener("click", () => focusAnatomicalRegion("full"));
   el.querySelectorAll("[data-lpre-lit]").forEach(b => b.addEventListener("click", () => {
     state.lightPreset = parseInt(b.dataset.lpreLit, 10);
     renderCamTab();
@@ -748,39 +1359,41 @@ function renderCamTab() {
     state.gfxQuality = b.dataset.q;
     renderCamTab();
   }));
-  el.querySelector("#lit-yaw-sl").addEventListener("input", e => {
+  const onC = (sel, ev, fn) => { const n = el.querySelector(sel); if (n) n.addEventListener(ev, fn); };
+  onC("#lit-yaw-sl", "input", e => {
     state.lightYawDeg = parseFloat(e.target.value);
-    el.querySelector("#lit-yaw-v").innerHTML = `${Math.round(state.lightYawDeg)}&deg;`;
+    const sp = el.querySelector("#lit-yaw-v"); if (sp) sp.innerHTML = `${Math.round(state.lightYawDeg)}&deg;`;
   });
-  el.querySelector("#lit-exp-sl").addEventListener("input", e => {
+  onC("#lit-exp-sl", "input", e => {
     state.exposure = parseFloat(e.target.value);
-    el.querySelector("#lit-exp-v").textContent = state.exposure.toFixed(2);
+    const sp = el.querySelector("#lit-exp-v"); if (sp) sp.textContent = state.exposure.toFixed(2);
   });
-  el.querySelector("#lit-ao-sl").addEventListener("input", e => {
+  onC("#lit-ao-sl", "input", e => {
     state.ssaoStrength = parseFloat(e.target.value);
-    el.querySelector("#lit-ao-v").textContent = state.ssaoStrength.toFixed(2);
+    const sp = el.querySelector("#lit-ao-v"); if (sp) sp.textContent = state.ssaoStrength.toFixed(2);
   });
-  el.querySelector("#fov-sl").addEventListener("input", e => {
+  onC("#fov-sl", "input", e => {
     state.fovDeg = parseFloat(e.target.value);
-    el.querySelector("#fov-v").innerHTML = `${state.fovDeg}&deg;`;
+    const sp = el.querySelector("#fov-v"); if (sp) sp.innerHTML = `${state.fovDeg}&deg;`;
   });
-  el.querySelector("#fly-sl").addEventListener("input", e => {
+  onC("#fly-sl", "input", e => {
     state.flySpeed = parseFloat(e.target.value);
-    el.querySelector("#fly-v").textContent = state.flySpeed.toFixed(1);
+    const sp = el.querySelector("#fly-v"); if (sp) sp.textContent = state.flySpeed.toFixed(1);
   });
-  el.querySelector("#track-sel").addEventListener("change", e => {
+  onC("#track-sel", "change", e => {
     state.trackJointId = parseInt(e.target.value, 10);
     setCamMode("track");
   });
-  el.querySelector("#chk-floor").addEventListener("change", e => { state.showStudioFloor = e.target.checked; });
-  el.querySelector("#chk-grid").addEventListener("change", e => { state.showFloorGrid = e.target.checked; });
-  el.querySelector("#btn-cam-reset").addEventListener("click", resetCamera);
-  el.querySelector("#btn-ruler2").addEventListener("click", toggleRuler);
-  el.querySelector("#btn-ruler-clr").addEventListener("click", () => { state.rulerPts = []; });
+  onC("#chk-floor", "change", e => { state.showStudioFloor = e.target.checked; });
+  onC("#chk-grid", "change", e => { state.showFloorGrid = e.target.checked; });
+  onC("#btn-cam-reset", "click", resetCamera);
+  onC("#btn-ruler2", "click", toggleRuler);
+  onC("#btn-ruler-clr", "click", () => { state.rulerPts = []; });
 }
 
 function renderAtlasTab(bone) {
-  const el = document.getElementById("tab-atlas");
+  const el = (typeof document !== "undefined") ? document.getElementById("tab-atlas") : null;
+  if (!el || !bone) return;
   const m = state.activeMesh;
   const dimsF = m ? `${m.sizeMmF[0].toFixed(1)} &times; ${m.sizeMmF[1].toFixed(1)} &times; ${m.sizeMmF[2].toFixed(1)} mm` : "-";
   const dimsM = m ? `${m.sizeMmM[0].toFixed(1)} &times; ${m.sizeMmM[1].toFixed(1)} &times; ${m.sizeMmM[2].toFixed(1)} mm` : "-";
@@ -987,8 +1600,9 @@ function renderAtlasTab(bone) {
 }
 
 function renderBoneList() {
-  const list = document.getElementById("bone-list");
-  const q = state.searchText.trim().toLowerCase();
+  const list = (typeof document !== "undefined") ? document.getElementById("bone-list") : null;
+  if (!list || !state.atlas || !Array.isArray(state.atlas.bones)) return;
+  const q = (state.searchText || "").trim().toLowerCase();
   const filtered = state.atlas.bones.filter(b => {
     if (state.regionFilter !== "All" && b.region !== state.regionFilter) return false;
     if (!q) return true;

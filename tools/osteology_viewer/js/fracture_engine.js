@@ -7,7 +7,8 @@
 // =========================================================================
 const FRACTURE_CATALOG = [
   { id: 0, name: "Intact Skeleton (No Fracture)", ao: "Healthy", region: "FullSkeleton206", ais: 0, loss: [0, 0], fix: "None", desc: "Intact adult skeleton baseline." },
-  { id: 5, name: "Pelvis Closed Shatter (Tile C3 / 'Watermelon')", ao: "AO/OTA 61-C3 · Tile C / VS+LC3", region: "PelvisSacrum", ais: 5, loss: [1950, 1550], fix: "Anterior symphyseal & iliopectineal recon plates + bilateral percutaneous SI screws", desc: "High-energy fall from height: 15 interlocking shards across both pelvic rings, bilateral pubic rami, ruptured symphysis & Denis Zone II sacral shear inside closed soft-tissue envelope." },
+  { id: 11, name: "Femoral Neck Fragility (Garden III-IV)", ao: "AO/OTA 31-B2 | Garden III-IV", region: "FemurRight", ais: 3, loss: [650, 380], fix: "Total Hip Arthroplasty (THA) or Cannulated Hip Screws", desc: "Subcapital/transcervical 45-deg femoral neck cleavage separating femoral head across osteoporotic Ward's triangle under lateral hip fall." },
+  { id: 5, name: "Pelvis Closed Shatter (Tile C3 / 'Watermelon')", ao: "AO/OTA 61-C3 | Tile C / VS+LC3", region: "PelvisSacrum", ais: 5, loss: [1950, 1550], fix: "Anterior symphyseal & iliopectineal recon plates + bilateral percutaneous SI screws", desc: "High-energy fall from height: 15 interlocking shards across both pelvic rings, bilateral pubic rami, ruptured symphysis & Denis Zone II sacral shear inside closed soft-tissue envelope." },
   { id: 4, name: "Femur Comminuted 8-Shard Shatter", ao: "AO/OTA 32-C3", region: "FemurRight", ais: 4, loss: [1350, 700], fix: "Static Locked Antegrade Intramedullary (IM) Nail", desc: "High-energy 3D Voronoi diaphyseal shatter producing 8 interlocking jagged cortical-marrow fragments." },
   { id: 3, name: "Femur Butterfly Wedge Fracture", ao: "AO/OTA 32-B2", region: "FemurRight", ais: 3, loss: [1050, 550], fix: "Antegrade IM Nail or Broad 4.5 mm LCP Bridging Plate", desc: "3-point bending impact isolating a triangular medial compression butterfly wedge with exposed marrow." },
   { id: 2, name: "Femur Spiral Torsional Fracture", ao: "AO/OTA 32-A1", region: "FemurRight", ais: 3, loss: [900, 500], fix: "Closed reduction + Antegrade IM Nail (optional cerclage)", desc: "3D helicoidal torsional cleavage wrapping steeply around the femoral shaft with sharp spiral beaks." },
@@ -18,6 +19,127 @@ const FRACTURE_CATALOG = [
   { id: 9, name: "Lumbar Vertebral Burst (L1 / L4)", ao: "AO Spine A4", region: "LumbarVertebraL4", ais: 4, loss: [480, 340], fix: "Posterior Pedicle Screws + Dual Ti Rods + Anterior Cage", desc: "Axial compression burst shattering vertebral body into 5 fragments with posterior canal retropulsion." },
   { id: 10, name: "Parietal Skull Depressed Crater", ao: "ICD-11 NA02.0", region: "CraniumMandible", ais: 4, loss: [260, 240], fix: "Craniotomy Elevation + Titanium Mesh Cranioplasty", desc: "Localized parietal impact crater with exposed 6 mm diploe rim and 4 depressed inward pie-wedge fragments." },
 ];
+
+// Age-coupled cortical & trabecular BMD fracture threshold model (SI kN & MPa).
+// Grounded in Courtney et al. 1995 (femoral neck), Burstein 1976 & Currey 2002 (cortical yield/toughness),
+// and Kopperdahl-Keaveny / Crawford 2003 (lumbar vertebral body axial compression failure).
+const FRACTURE_BIOMECH_SITES = {
+  0:  { label: "Femoral Neck (Ref)",   baseKnF: 7.6, baseKnM: 9.2, baseMpaF: 142.0, baseMpaM: 152.0, bmdExp: 1.85, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.1 },
+  1:  { label: "Femoral Diaphysis",    baseKnF: 7.1, baseKnM: 8.6, baseMpaF: 144.0, baseMpaM: 154.0, bmdExp: 1.38, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.1 },
+  2:  { label: "Femoral Shaft Torsion",baseKnF: 6.4, baseKnM: 7.8, baseMpaF: 132.0, baseMpaM: 142.0, bmdExp: 1.35, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.1 },
+  3:  { label: "Femoral 3-Pt Bending", baseKnF: 6.9, baseKnM: 8.4, baseMpaF: 140.0, baseMpaM: 150.0, bmdExp: 1.40, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.1 },
+  4:  { label: "Femoral High-Energy",  baseKnF: 8.4, baseKnM: 10.1,baseMpaF: 152.0, baseMpaM: 162.0, bmdExp: 1.42, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.1 },
+  5:  { label: "Pelvic Ring Lateral",  baseKnF: 8.8, baseKnM: 10.8,baseMpaF: 134.0, baseMpaM: 146.0, bmdExp: 1.72, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.4 },
+  6:  { label: "Tibia/Fibula Shaft",   baseKnF: 6.2, baseKnM: 7.6, baseMpaF: 140.0, baseMpaM: 150.0, bmdExp: 1.36, areaMm2F: 0,    areaMm2M: 0,    strKey: "tibStr", fallRefKn: 2.8 },
+  7:  { label: "Humeral Distal Shaft", baseKnF: 4.5, baseKnM: 5.7, baseMpaF: 130.0, baseMpaM: 142.0, bmdExp: 1.45, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 2.2 },
+  8:  { label: "Clavicle Midshaft",    baseKnF: 2.2, baseKnM: 2.9, baseMpaF: 124.0, baseMpaM: 136.0, bmdExp: 1.48, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 1.6 },
+  9:  { label: "Lumbar Vertebra L1/L4",baseKnF: 6.4, baseKnM: 7.9, baseMpaF: 6.5,   baseMpaM: 7.1,   bmdExp: 2.05, areaMm2F: 980,  areaMm2M: 1120, strKey: "l5Str",  fallRefKn: 2.6 },
+  10: { label: "Parietal Cranium",     baseKnF: 5.5, baseKnM: 6.6, baseMpaF: 88.0,  baseMpaM: 98.0,  bmdExp: 1.12, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.0 },
+  11: { label: "Femoral Neck (Garden)",baseKnF: 7.6, baseKnM: 9.2, baseMpaF: 142.0, baseMpaM: 152.0, bmdExp: 1.85, areaMm2F: 0,    areaMm2M: 0,    strKey: "femStr", fallRefKn: 3.1 },
+};
+
+function getValidFractureGl() {
+  if (typeof gl === "undefined" || !gl) return null;
+  if (typeof gl.isContextLost === "function" && gl.isContextLost()) return null;
+  return gl;
+}
+
+function evalCorticalBmdProfile(ageYears, isFemale, useLivePathology) {
+  const age = Math.max(18.0, Math.min(95.0, Number.isFinite(ageYears) ? ageYears : 23.0));
+  if (useLivePathology && typeof getPathologyImpact === "function" && typeof state !== "undefined" && state) {
+    const liveImp = getPathologyImpact();
+    if (liveImp && Number.isFinite(liveImp.bmdT) && Number.isFinite(liveImp.bmdGcm2)) {
+      return {
+        age,
+        isFemale,
+        bmdT: liveImp.bmdT,
+        bmdGcm2: liveImp.bmdGcm2,
+        bmdClass: liveImp.bmdClass || (liveImp.bmdT <= -2.5 ? "Osteoporosis" : (liveImp.bmdT <= -1.0 ? "Osteopenia" : "Normal")),
+        corticalThicknessMm: Number.isFinite(liveImp.corticalThicknessMm) ? liveImp.corticalThicknessMm : 4.8,
+        femStr: Number.isFinite(liveImp.femStr) ? liveImp.femStr : 1.0,
+        tibStr: Number.isFinite(liveImp.tibStr) ? liveImp.tibStr : 1.0,
+        l5Str: Number.isFinite(liveImp.l5Str) ? liveImp.l5Str : 1.0,
+        fractureRisk10yPct: Number.isFinite(liveImp.fractureRisk10yPct) ? liveImp.fractureRisk10yPct : 1.5,
+      };
+    }
+  }
+  const preMenoDrop = Math.max(0.0, Math.min(1.0, (age - 30.0) / 60.0)) * (isFemale ? 1.55 : 1.75);
+  const postMenoDrop = isFemale ? Math.max(0.0, Math.min(1.0, (age - 48.0) / 42.0)) * 1.55 : 0.0;
+  const bmdT = Math.max(-5.2, Math.min(2.0, (isFemale ? 0.35 : 0.45) - preMenoDrop - postMenoDrop));
+  const bmdGcm2 = Math.max(0.38, Math.min(1.35, (isFemale ? 0.99 : 1.05) + bmdT * 0.12));
+  const bmdClass = bmdT <= -2.5 ? "Osteoporosis" : (bmdT <= -1.0 ? "Osteopenia" : "Normal");
+  const corticalThicknessMm = Math.max(1.35, (isFemale ? 5.0 : 5.6) + bmdT * 0.72);
+  const ageRiskExp = Math.exp(0.042 * Math.max(0.0, age - 38.0));
+  const bmdRiskMult = Math.exp(Math.max(0.0, -bmdT) * 0.42);
+  const fractureRisk10yPct = Math.max(0.8, Math.min(88.0, (isFemale ? 1.25 : 0.88) * ageRiskExp * bmdRiskMult));
+  return {
+    age, isFemale, bmdT, bmdGcm2, bmdClass, corticalThicknessMm,
+    femStr: 1.0, tibStr: 1.0, l5Str: 1.0, fractureRisk10yPct,
+  };
+}
+
+function computeAgeCoupledFractureThresholds(patternId, overrideAgeYears) {
+  const hasState = (typeof state !== "undefined" && state);
+  const isFemale = hasState ? (state.sexMorph < 0.5) : true;
+  const useLive = (overrideAgeYears === undefined || overrideAgeYears === null);
+  const ageYears = useLive ? (hasState && Number.isFinite(state.ageYears) ? state.ageYears : 23.0) : overrideAgeYears;
+  const prof = evalCorticalBmdProfile(ageYears, isFemale, useLive);
+  const refPeakBmd = isFemale ? 1.032 : 1.104;
+  const bmdRatio = Math.max(0.32, Math.min(1.25, prof.bmdGcm2 / refPeakBmd));
+  // Cortical microcrack / AGE-crosslink toughness decline with age (Zioupos & Currey 1998)
+  const ageNorm = Math.max(0.0, Math.min(1.0, (prof.age - 28.0) / 62.0));
+  const toughnessAge = Math.max(0.62, Math.min(1.04, 1.02 - 0.34 * ageNorm));
+  const evalSite = (spec) => {
+    const baseKn = isFemale ? spec.baseKnF : spec.baseKnM;
+    const baseMpa = isFemale ? spec.baseMpaF : spec.baseMpaM;
+    const strFac = prof[spec.strKey] || 1.0;
+    const failKn = Math.max(0.45, baseKn * Math.pow(bmdRatio, spec.bmdExp) * toughnessAge * strFac);
+    const failMpa = (spec.areaMm2F > 0)
+      ? Math.max(0.8, (failKn * 1000.0) / (isFemale ? spec.areaMm2F : spec.areaMm2M))
+      : Math.max(24.0, baseMpa * Math.pow(bmdRatio, 1.12) * toughnessAge * Math.sqrt(Math.max(0.25, strFac)));
+    return { failKn, failMpa };
+  };
+  const patKey = (patternId in FRACTURE_BIOMECH_SITES) ? patternId : 0;
+  const spec = FRACTURE_BIOMECH_SITES[patKey];
+  const active = evalSite(spec);
+  const femNeck = evalSite(FRACTURE_BIOMECH_SITES[11]);
+  const vertL1 = evalSite(FRACTURE_BIOMECH_SITES[9]);
+  const safetyFactor = active.failKn / Math.max(0.5, spec.fallRefKn);
+  let regime = "High-Energy Trauma";
+  let regimeCol = "#45d483";
+  let lineCol = "#38e8ff";
+  if (prof.bmdT <= -2.5 || safetyFactor < 1.15) {
+    regime = "Osteoporotic Fragility";
+    regimeCol = "#ff5c77";
+    lineCol = "#ff5c77";
+  } else if (prof.bmdT <= -1.0 || safetyFactor < 1.75) {
+    regime = "Osteopenic Moderate-Impact";
+    regimeCol = "#f5b942";
+    lineCol = "#ffb84d";
+  }
+  return {
+    ageYears: prof.age,
+    isFemale,
+    bmdT: prof.bmdT,
+    bmdGcm2: prof.bmdGcm2,
+    bmdClass: prof.bmdClass,
+    corticalThicknessMm: prof.corticalThicknessMm,
+    fractureRisk10yPct: prof.fractureRisk10yPct,
+    toughnessPct: Math.round(toughnessAge * 100),
+    siteLabel: spec.label,
+    siteFailKn: active.failKn,
+    siteFailMpa: active.failMpa,
+    femoralNeckKn: femNeck.failKn,
+    femoralNeckMpa: femNeck.failMpa,
+    vertebralKn: vertL1.failKn,
+    vertebralMpa: vertL1.failMpa,
+    fallRefKn: spec.fallRefKn,
+    safetyFactor,
+    regime,
+    regimeCol,
+    lineCol,
+  };
+}
 
 function fracHashU32(x) {
   x = (x ^ (x >>> 16)) >>> 0;
@@ -105,12 +227,12 @@ function extractPartSolid(m, pt) {
     idx.push(getV(m.idxs[t]), getV(m.idxs[t+1]), getV(m.idxs[t+2]));
     tag.push(0);
   }
-  return { posF, posM, posA, ao, jid, idx, tag };
+  return { posF, posM, posA, ao, jid, idx, tag, cutLoops: [] };
 }
 
 function clipSolidJs(inp, field, approxN, keepNeg, coreMat, bridgeThinShell = false) {
   const nv = inp.posF.length / 3;
-  if (nv === 0 || inp.idx.length === 0) return { posF:[], posM:[], posA:[], ao:[], jid:[], idx:[], tag:[] };
+  if (nv === 0 || inp.idx.length === 0) return { posF:[], posM:[], posA:[], ao:[], jid:[], idx:[], tag:[], cutLoops:[] };
   const sgn = keepNeg ? 1.0 : -1.0;
   const fv = new Float32Array(nv);
   let anyIn = false, anyOut = false;
@@ -120,10 +242,10 @@ function clipSolidJs(inp, field, approxN, keepNeg, coreMat, bridgeThinShell = fa
     fv[i] = v;
     if (v < 0) anyIn = true; else anyOut = true;
   }
-  if (!anyIn) return { posF:[], posM:[], posA:[], ao:[], jid:[], idx:[], tag:[] };
+  if (!anyIn) return { posF:[], posM:[], posA:[], ao:[], jid:[], idx:[], tag:[], cutLoops:[] };
   if (!anyOut) return inp;
 
-  const out = { posF:[], posM:[], posA:[], ao:[], jid:[], idx:[], tag:[] };
+  const out = { posF:[], posM:[], posA:[], ao:[], jid:[], idx:[], tag:[], cutLoops:[] };
   const vmap = new Int32Array(nv).fill(-1);
   const copyV = (vi) => {
     if (vmap[vi] >= 0) return vmap[vi];
@@ -142,7 +264,9 @@ function clipSolidJs(inp, field, approxN, keepNeg, coreMat, bridgeThinShell = fa
     const key = lo * 1048576 + hi;
     let id = eMap.get(key);
     if (id !== undefined) return id;
-    const t = Math.max(0.001, Math.min(0.999, fv[a] / (fv[a] - fv[b])));
+    const denom = fv[a] - fv[b];
+    const rawT = Math.abs(denom) > 1e-12 ? (fv[a] / denom) : 0.5;
+    const t = Math.max(0.001, Math.min(0.999, rawT));
     id = out.posF.length / 3;
     const lerp3 = (arr) => [
       arr[a*3] + t*(arr[b*3]-arr[a*3]),
@@ -153,7 +277,8 @@ function clipSolidJs(inp, field, approxN, keepNeg, coreMat, bridgeThinShell = fa
     out.posF.push(pf[0], pf[1], pf[2]);
     out.posM.push(pm[0], pm[1], pm[2]);
     out.posA.push(pa[0], pa[1], pa[2]);
-    out.ao.push(Math.max(0.52, inp.ao[a] - 0.12));
+    // Crisp cortical cleavage-rim AO shadow so hairline fracture lines read sharply at 0% displacement
+    out.ao.push(Math.max(0.26, inp.ao[a] - 0.54));
     out.jid.push(inp.jid[a]);
     eMap.set(key, id);
     return id;
@@ -238,6 +363,17 @@ function clipSolidJs(inp, field, approxN, keepNeg, coreMat, bridgeThinShell = fa
       }
       if (Math.abs(a2) < 1e-9) continue;
       loops.push({ cl, p2, ctr: [cx, cy, cz], a2 });
+      out.cutLoops.push(cl.slice());
+    }
+    // Preserve surviving prior cleavage-rim loops across multi-plane / Voronoi clips
+    if (inp.cutLoops && inp.cutLoops.length > 0) {
+      for (const prevLp of inp.cutLoops) {
+        const mapped = [];
+        for (const oldVi of prevLp) {
+          if (oldVi >= 0 && oldVi < nv && vmap[oldVi] >= 0) mapped.push(vmap[oldVi]);
+        }
+        if (mapped.length >= 3) out.cutLoops.push(mapped);
+      }
     }
     const dupV = (src) => {
       const nid = out.posF.length / 3;
@@ -314,14 +450,35 @@ function computeSolidCentroidJs(s, arr) {
 }
 
 function disposeFractureCache() {
+  if (typeof state === "undefined" || !state) return;
   const fc = state.fractureCache;
   if (!fc) return;
-  try {
-    if (fc.vao) gl.deleteVertexArray(fc.vao);
-    for (const b of (fc.vbos || [])) gl.deleteBuffer(b);
-    if (fc.ibo) gl.deleteBuffer(fc.ibo);
-  } catch (_) {}
+  const glCtx = getValidFractureGl();
+  if (glCtx) {
+    try {
+      if (fc.vao) glCtx.deleteVertexArray(fc.vao);
+      for (const b of (fc.vbos || [])) {
+        if (b) glCtx.deleteBuffer(b);
+      }
+      if (fc.ibo) glCtx.deleteBuffer(fc.ibo);
+    } catch (_) {}
+  }
   state.fractureCache = null;
+}
+
+function resetFractureEngine() {
+  if (typeof state === "undefined" || !state) return;
+  state.fracPattern = 0;
+  state.fracDisp = 0.72;
+  state.fracComm = 0.70;
+  state.fracLevel = 0.50;
+  state.fracSeed = 42;
+  state.fracClosed = true;
+  state.fracShowOverlay = true;
+  disposeFractureCache();
+  if (typeof document !== "undefined" && document.getElementById("tab-fracture")) {
+    renderFractureTab();
+  }
 }
 
 function updateFractureDisplacement(fc, disp, closed) {
@@ -360,16 +517,20 @@ function updateFractureDisplacement(fc, disp, closed) {
   applyBuf(fc.restPosA, fc.livePosA, "pivA");
   applyNorm(fc.restNormF, fc.liveNormF);
   applyNorm(fc.restNormM, fc.liveNormM);
-  gl.bindBuffer(gl.ARRAY_BUFFER, fc.vbos[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fc.livePosF);
-  gl.bindBuffer(gl.ARRAY_BUFFER, fc.vbos[1]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fc.liveNormF);
-  gl.bindBuffer(gl.ARRAY_BUFFER, fc.vbos[2]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fc.livePosM);
-  gl.bindBuffer(gl.ARRAY_BUFFER, fc.vbos[3]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fc.liveNormM);
-  gl.bindBuffer(gl.ARRAY_BUFFER, fc.vbos[4]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fc.livePosA);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  const glCtx = getValidFractureGl();
+  if (glCtx && fc.vbos && fc.vbos.length >= 5) {
+    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, fc.vbos[0]); glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, fc.livePosF);
+    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, fc.vbos[1]); glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, fc.liveNormF);
+    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, fc.vbos[2]); glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, fc.livePosM);
+    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, fc.vbos[3]); glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, fc.liveNormM);
+    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, fc.vbos[4]); glCtx.bufferSubData(glCtx.ARRAY_BUFFER, 0, fc.livePosA);
+    glCtx.bindBuffer(glCtx.ARRAY_BUFFER, null);
+  }
   fc.lastDisp = disp; fc.lastClosed = closed;
 }
 
 function getActiveFractureCache(m) {
+  ensureFractureViewerHooks();
   const pat = state.fracPattern;
   if (!m || pat === 0) {
     if (state.fractureCache) disposeFractureCache();
@@ -561,6 +722,26 @@ function getActiveFractureCache(m) {
         const d = 0.0065 + 0.0022*(k%2 ? 1.0 : 0.4), a = k*1.570796 + 0.45;
         pushFrag(w, pt.name, `Depressed Parietal Wedge #${k+1}`, [inw[0]*d, inw[1]*d, inw[2]*d], [Math.sin(a)*0.16, 0, Math.cos(a)*0.16]);
       });
+    } else if (pat === 11 && pt.name === "Femur_R") {
+      replacedParts.add(pt.name);
+      const base = extractPartSolid(m, pt), bb = partBBox(base);
+      // Local proximal head-neck bounds (uy > 0.84, immune to femoral valgus Q-angle)
+      let pxMin = 1e9, pxMax = -1e9, pzSum = 0, pzCnt = 0;
+      for (let i = 0; i < base.posF.length; i += 3) {
+        const uy = (base.posF[i+1] - bb.mn[1]) / bb.sp[1];
+        if (uy > 0.84) {
+          if (base.posF[i] < pxMin) pxMin = base.posF[i];
+          if (base.posF[i] > pxMax) pxMax = base.posF[i];
+          pzSum += base.posF[i+2]; pzCnt++;
+        }
+      }
+      const spx = Math.max(1e-4, pxMax - pxMin);
+      const neckCtr = [pxMin + 0.62 * spx, bb.mn[1] + 0.915 * bb.sp[1], pzCnt > 0 ? (pzSum / pzCnt) : bb.ctr[2]];
+      const nNeck = v3Norm([-sgn * 0.72, 0.68, 0.12]);
+      const ph = fracHashU32(seed ^ 0x31B2), amp = 0.0010 + 0.0012 * comm;
+      const fld = (x, y, z) => ((x - neckCtr[0])*nNeck[0] + (y - neckCtr[1])*nNeck[1] + (z - neckCtr[2])*nNeck[2]) + fracCleavage(x, y, z, ph, amp);
+      pushFrag(clipSolidJs(base, fld, nNeck, false, 17), pt.name, "Femoral Head & Subcapital Neck", [0, -0.0028, 0.0012], [0.05, 0, -sgn * 0.18]);
+      pushFrag(clipSolidJs(base, fld, nNeck, true,  17), pt.name, "Trochanteric Shaft (External Rot.)", [sgn * 0.0042, 0.0095, -0.0038], [-0.04, -sgn * 0.22, sgn * 0.06]);
     }
   }
 
@@ -613,9 +794,11 @@ function getActiveFractureCache(m) {
     compNorms(restPosF, idxs, vOff, nv, iOff, ni, restNormF);
     compNorms(restPosM, idxs, vOff, nv, iOff, ni, restNormM);
     totalCapMm2 += capMm2;
+    const mappedLoops = (s.cutLoops || []).map(lp => lp.map(vi => vOff + vi));
     fragMeta.push({
       bone: f.bone, role: f.role, trans: f.trans, rot: f.rot,
       vStart: vOff, vCount: nv, capMm2,
+      cutLoops: mappedLoops,
       pivF: computeSolidCentroidJs(s, s.posF),
       pivM: computeSolidCentroidJs(s, s.posM),
       pivA: computeSolidCentroidJs(s, s.posA),
@@ -646,27 +829,31 @@ function getActiveFractureCache(m) {
 
   const livePosF = new Float32Array(restPosF), livePosM = new Float32Array(restPosM), livePosA = new Float32Array(restPosA);
   const liveNormF = new Float32Array(restNormF), liveNormM = new Float32Array(restNormM);
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
+  const glCtx = getValidFractureGl();
+  let vao = null, ibo = null;
   const vbos = [];
-  const mkBuf = (locIdx, arr, sz, dyn) => {
-    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
-    gl.bufferData(gl.ARRAY_BUFFER, arr, dyn ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(locIdx); gl.vertexAttribPointer(locIdx, sz, gl.FLOAT, false, 0, 0);
-    vbos.push(b);
-  };
-  mkBuf(0, livePosF, 3, true); mkBuf(1, liveNormF, 3, true);
-  mkBuf(2, livePosM, 3, true); mkBuf(3, liveNormM, 3, true);
-  mkBuf(4, livePosA, 3, true); mkBuf(5, matArr, 1, false);
-  mkBuf(6, aoArr, 1, false);   mkBuf(7, jidArr, 1, false);
-  const ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxs, gl.STATIC_DRAW);
-  gl.bindVertexArray(null);
+  if (glCtx) {
+    vao = glCtx.createVertexArray();
+    glCtx.bindVertexArray(vao);
+    const mkBuf = (locIdx, arr, sz, dyn) => {
+      const b = glCtx.createBuffer(); glCtx.bindBuffer(glCtx.ARRAY_BUFFER, b);
+      glCtx.bufferData(glCtx.ARRAY_BUFFER, arr, dyn ? glCtx.DYNAMIC_DRAW : glCtx.STATIC_DRAW);
+      glCtx.enableVertexAttribArray(locIdx); glCtx.vertexAttribPointer(locIdx, sz, glCtx.FLOAT, false, 0, 0);
+      vbos.push(b);
+    };
+    mkBuf(0, livePosF, 3, true); mkBuf(1, liveNormF, 3, true);
+    mkBuf(2, livePosM, 3, true); mkBuf(3, liveNormM, 3, true);
+    mkBuf(4, livePosA, 3, true); mkBuf(5, matArr, 1, false);
+    mkBuf(6, aoArr, 1, false);   mkBuf(7, jidArr, 1, false);
+    ibo = glCtx.createBuffer(); glCtx.bindBuffer(glCtx.ELEMENT_ARRAY_BUFFER, ibo);
+    glCtx.bufferData(glCtx.ELEMENT_ARRAY_BUFFER, idxs, glCtx.STATIC_DRAW);
+    glCtx.bindVertexArray(null);
+  }
 
   const fc = {
     key: cacheKey, vao, vbos, ibo, numIndices: totI, replacedParts, frags: fragMeta, totalCapMm2,
     restPosF, restPosM, restPosA, restNormF, restNormM,
-    livePosF, livePosM, livePosA, liveNormF, liveNormM,
+    livePosF, livePosM, livePosA, liveNormF, liveNormM, jidArr,
     lastDisp: -1, lastClosed: state.fracClosed,
   };
   updateFractureDisplacement(fc, state.fracDisp, state.fracClosed);
@@ -674,10 +861,126 @@ function getActiveFractureCache(m) {
   return fc;
 }
 
+// Crisp 2D cleavage-line polyline overlay + SI cortical BMD threshold callout badge on the viewer overlay canvas
+function drawFractureOverlay2D(mvp, m) {
+  if (typeof state === "undefined" || !state || state.fracPattern === 0 || state.fracShowOverlay === false) return;
+  if (typeof overlay === "undefined" || !overlay || typeof ctx2d === "undefined" || !ctx2d) return;
+  if (!mvp || !state.lastModel || !m || typeof projectPt !== "function" || typeof mat4Mul !== "function") return;
+  const fc = state.fractureCache;
+  if (!fc || !fc.frags || fc.frags.length === 0 || !fc.livePosF) return;
+
+  const w = overlay.width, h = overlay.height;
+  const mvpModel = mat4Mul(mvp, state.lastModel);
+  const sxm = Number.isFinite(state.sexMorph) ? state.sexMorph : 0.0;
+  const ageM = ((Number.isFinite(state.ageYears) ? state.ageYears : 23.0) - 28.0) / 54.0;
+  const rigData = (m.rigged && state.lastRigData && state.lastRigData.mats) ? state.lastRigData : null;
+  const thr = computeAgeCoupledFractureThresholds(state.fracPattern);
+  const cat = FRACTURE_CATALOG.find(c => c.id === state.fracPattern) || FRACTURE_CATALOG[0];
+
+  const evalVertWorld = (vi) => {
+    const i3 = vi * 3;
+    let x = fc.livePosF[i3] * (1.0 - sxm) + fc.livePosM[i3] * sxm + (fc.livePosA[i3] - fc.livePosF[i3]) * ageM;
+    let y = fc.livePosF[i3 + 1] * (1.0 - sxm) + fc.livePosM[i3 + 1] * sxm + (fc.livePosA[i3 + 1] - fc.livePosF[i3 + 1]) * ageM;
+    let z = fc.livePosF[i3 + 2] * (1.0 - sxm) + fc.livePosM[i3 + 2] * sxm + (fc.livePosA[i3 + 2] - fc.livePosF[i3 + 2]) * ageM;
+    if (rigData && typeof transformPt === "function" && fc.jidArr) {
+      const jid = Math.max(0, Math.min(19, Math.round(fc.jidArr[vi] || 0)));
+      const jm = rigData.mats[jid];
+      if (jm) return transformPt(jm, [x, y, z]);
+    }
+    return [x, y, z];
+  };
+
+  let sumX = 0, sumY = 0, ptCnt = 0;
+  ctx2d.save();
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  for (const fr of fc.frags) {
+    if (!fr.cutLoops || fr.cutLoops.length === 0) continue;
+    for (const lp of fr.cutLoops) {
+      if (lp.length < 3) continue;
+      const pts2 = [];
+      const stride = lp.length > 96 ? Math.ceil(lp.length / 96) : 1;
+      for (let k = 0; k < lp.length; k += stride) {
+        const sp = projectPt(mvpModel, evalVertWorld(lp[k]), w, h);
+        if (sp && Number.isFinite(sp[0]) && Number.isFinite(sp[1])) pts2.push(sp);
+      }
+      if (pts2.length < 3) continue;
+      // Dark high-contrast halo + crisp BMD-coded cleavage line
+      ctx2d.beginPath();
+      ctx2d.moveTo(pts2[0][0], pts2[0][1]);
+      for (let k = 1; k < pts2.length; ++k) ctx2d.lineTo(pts2[k][0], pts2[k][1]);
+      ctx2d.closePath();
+      ctx2d.strokeStyle = "rgba(8, 12, 20, 0.85)";
+      ctx2d.lineWidth = 3.2;
+      ctx2d.stroke();
+      ctx2d.strokeStyle = thr.lineCol;
+      ctx2d.lineWidth = 1.65;
+      ctx2d.stroke();
+      for (let k = 0; k < pts2.length; ++k) {
+        sumX += pts2[k][0]; sumY += pts2[k][1]; ++ptCnt;
+      }
+    }
+  }
+  if (ptCnt > 0) {
+    const cx = sumX / ptCnt, cy = sumY / ptCnt;
+    const tStr = `${thr.bmdT >= 0 ? "+" : ""}${thr.bmdT.toFixed(1)}`;
+    const lbl = `${cat.ao.split("|")[0].trim()} | Yield ${thr.siteFailKn.toFixed(1)} kN (${thr.siteFailMpa.toFixed(0)} MPa) | T=${tStr}`;
+    ctx2d.font = "bold 11px system-ui, sans-serif";
+    const tw = ctx2d.measureText(lbl).width + 14;
+    const bx = Math.max(8, Math.min(w - tw - 8, cx + 16));
+    const by = Math.max(8, Math.min(h - 26, cy - 22));
+    ctx2d.strokeStyle = thr.lineCol;
+    ctx2d.lineWidth = 1.5;
+    ctx2d.beginPath(); ctx2d.moveTo(cx, cy); ctx2d.lineTo(bx, by + 10); ctx2d.stroke();
+    ctx2d.fillStyle = "rgba(10, 15, 25, 0.92)";
+    ctx2d.fillRect(bx, by, tw, 20);
+    ctx2d.strokeRect(bx, by, tw, 20);
+    ctx2d.fillStyle = "#eef6ff";
+    ctx2d.textAlign = "left";
+    ctx2d.fillText(lbl, bx + 7, by + 14);
+  }
+  ctx2d.restore();
+}
+
+let _bsFracHooksInstalled = false;
+function ensureFractureViewerHooks() {
+  if (_bsFracHooksInstalled || typeof globalThis === "undefined") return;
+  let hookedAny = false;
+  if (typeof globalThis.drawOverlay2D === "function" && !globalThis.drawOverlay2D._bsFracWrapped) {
+    const origDraw = globalThis.drawOverlay2D;
+    const wrappedDraw = function (mvp, m, scaleS) {
+      origDraw(mvp, m, scaleS);
+      try { drawFractureOverlay2D(mvp, m); } catch (_) {}
+    };
+    wrappedDraw._bsFracWrapped = true;
+    globalThis.drawOverlay2D = wrappedDraw;
+    hookedAny = true;
+  }
+  if (typeof globalThis.notifySubjectParamsChanged === "function" && !globalThis.notifySubjectParamsChanged._bsFracWrapped) {
+    const origNotify = globalThis.notifySubjectParamsChanged;
+    const wrappedNotify = function () {
+      origNotify();
+      try {
+        if (typeof state !== "undefined" && state && state.activeTab === "fracture") renderFractureTab();
+      } catch (_) {}
+    };
+    wrappedNotify._bsFracWrapped = true;
+    globalThis.notifySubjectParamsChanged = wrappedNotify;
+    hookedAny = true;
+  }
+  if (hookedAny) _bsFracHooksInstalled = true;
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("load", ensureFractureViewerHooks);
+}
+
 function renderFractureTab() {
-  const el = document.getElementById("tab-fracture");
+  ensureFractureViewerHooks();
+  const el = (typeof document !== "undefined") ? document.getElementById("tab-fracture") : null;
   if (!el) return;
-  const m = state.activeMesh || state.meshCache.get(state.currentMeshKey);
+  if (typeof state.fracShowOverlay !== "boolean") state.fracShowOverlay = true;
+  const m = state.activeMesh || (state.meshCache ? state.meshCache.get(state.currentMeshKey) : null);
   const fc = getActiveFractureCache(m);
   const cat = FRACTURE_CATALOG.find(c => c.id === state.fracPattern) || FRACTURE_CATALOG[0];
   const opts = FRACTURE_CATALOG.map(c =>
@@ -686,6 +989,13 @@ function renderFractureTab() {
   const estLoss = Math.round(cat.loss[0] + cat.loss[1] * state.fracDisp);
   const aisCol = cat.ais >= 5 ? "#ff4d6d" : (cat.ais >= 4 ? "#ff8c42" : (cat.ais >= 3 ? "#f5b942" : "#45d483"));
   const needsSwitch = state.fracPattern !== 0 && (!fc || fc.frags.length === 0);
+
+  const thr = computeAgeCoupledFractureThresholds(state.fracPattern);
+  const ref22 = computeAgeCoupledFractureThresholds(state.fracPattern, 22.0);
+  const ref90 = computeAgeCoupledFractureThresholds(state.fracPattern, 90.0);
+  const tStr = `${thr.bmdT >= 0 ? "+" : ""}${thr.bmdT.toFixed(1)}`;
+  const neckRetentionPct = Math.round((thr.femoralNeckKn / Math.max(0.1, ref22.femoralNeckKn)) * 100);
+  const vertRetentionPct = Math.round((thr.vertebralKn / Math.max(0.1, ref22.vertebralKn)) * 100);
 
   let fragListHtml = "";
   if (fc && fc.frags.length > 0) {
@@ -696,17 +1006,20 @@ function renderFractureTab() {
           <span style="font-size:9.5px;color:var(--muted)">${fr.bone}</span>
         </div>
         <div style="font-size:10px;color:var(--muted);margin-top:2px">
-          Exposed fracture cap: <b style="color:#ffb84d">${Math.round(fr.capMm2)} mm&sup2;</b> · Entheses riding on shard: <b style="color:#7dd3fc">${fr.entheses.length}</b>
+          Exposed fracture cap: <b style="color:#ffb84d">${Math.round(fr.capMm2)} mm&sup2;</b> &middot; Entheses riding on shard: <b style="color:#7dd3fc">${fr.entheses.length}</b>
         </div>
-        ${fr.entheses.length > 0 ? `<div style="font-size:9.5px;color:#9bb3cc;margin-top:2px;line-height:1.3">${fr.entheses.slice(0, 4).join(" · ")}${fr.entheses.length > 4 ? ` (+${fr.entheses.length - 4} more)` : ""}</div>` : ""}
+        ${fr.entheses.length > 0 ? `<div style="font-size:9.5px;color:#9bb3cc;margin-top:2px;line-height:1.3">${fr.entheses.slice(0, 4).join(" &middot; ")}${fr.entheses.length > 4 ? ` (+${fr.entheses.length - 4} more)` : ""}</div>` : ""}
       </div>`).join("");
   }
 
   el.innerHTML = `
     <div class="sec">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px">
         <h3 style="margin:0">Bone Fracture Engine</h3>
-        <button id="btn-frac-xray" style="padding:3px 8px;font-size:10.5px;border-radius:5px;border:1px solid var(--border);background:${state.renderMode===1?"rgba(82,183,255,0.22)":"var(--card)"};color:var(--text);cursor:pointer">${state.renderMode===1?"Studio PBR":"68 kVp X-Ray"}</button>
+        <div style="display:flex;gap:4px">
+          <button id="btn-frac-reset" style="padding:3px 7px;font-size:10.5px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer">Reset</button>
+          <button id="btn-frac-xray" style="padding:3px 8px;font-size:10.5px;border-radius:5px;border:1px solid var(--border);background:${state.renderMode===1?"rgba(82,183,255,0.22)":"var(--card)"};color:var(--text);cursor:pointer">${state.renderMode===1?"Studio PBR":"68 kVp X-Ray"}</button>
+        </div>
       </div>
       <select id="sel-frac-pat" style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:11.5px;margin-bottom:8px">${opts}</select>
       <div style="display:flex;gap:6px;margin-bottom:8px">
@@ -718,9 +1031,34 @@ function renderFractureTab() {
       <input id="rng-frac-disp" type="range" min="0" max="1" step="0.01" value="${state.fracDisp}" style="width:100%;margin-bottom:6px"/>
       <label style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px"><span>Cleavage Roughness / Comminution</span><b>${Math.round(state.fracComm*100)}%</b></label>
       <input id="rng-frac-comm" type="range" min="0" max="1" step="0.05" value="${state.fracComm}" style="width:100%;margin-bottom:6px"/>
-      <label style="font-size:11px;display:flex;align-items:center;gap:6px;cursor:pointer">
+      <label style="font-size:11px;display:flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:4px">
         <input type="checkbox" id="chk-frac-closed" ${state.fracClosed ? "checked" : ""}/> Closed Soft-Tissue Envelope (bounded burst)
       </label>
+      <label style="font-size:11px;display:flex;align-items:center;gap:6px;cursor:pointer">
+        <input type="checkbox" id="chk-frac-overlay" ${state.fracShowOverlay ? "checked" : ""}/> Crisp Fracture-Line Overlay &amp; SI Threshold HUD
+      </label>
+    </div>
+    <div class="sec" style="border-color:${thr.regimeCol}55;background:rgba(14,20,32,0.85)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+        <span style="font-size:10.5px;font-weight:700;color:${thr.regimeCol}">Age-Coupled Cortical BMD (${Math.round(thr.ageYears)}y)</span>
+        <span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:${thr.regimeCol}26;color:${thr.regimeCol}">${thr.regime}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:10.5px;color:var(--muted);margin-bottom:6px">
+        <div>WHO BMD: <b style="color:${thr.regimeCol}">${thr.bmdGcm2.toFixed(2)} g/cm&sup2; (T=${tStr})</b></div>
+        <div>Cortex: <b style="color:#e2f0ff">${thr.corticalThicknessMm.toFixed(1)} mm</b></div>
+        <div>Femoral Neck: <b style="color:#7dd3fc">${thr.femoralNeckKn.toFixed(2)} kN &middot; ${thr.femoralNeckMpa.toFixed(0)} MPa</b></div>
+        <div>Vertebral L1/L4: <b style="color:#ffb84d">${thr.vertebralKn.toFixed(2)} kN &middot; ${thr.vertebralMpa.toFixed(1)} MPa</b></div>
+        <div>Active Yield: <b style="color:#fff">${thr.siteFailKn.toFixed(2)} kN (${thr.siteFailMpa.toFixed(0)} MPa)</b></div>
+        <div>Retained vs 22y: <b style="color:${thr.regimeCol}">Neck ${neckRetentionPct}% &middot; L1 ${vertRetentionPct}%</b></div>
+      </div>
+      <div style="font-size:9.5px;color:#9bb3cc;line-height:1.35;margin-bottom:6px">
+        22y Athletic Ref: Neck <b>${ref22.femoralNeckKn.toFixed(1)} kN</b> (${ref22.femoralNeckMpa.toFixed(0)} MPa), L1 <b>${ref22.vertebralKn.toFixed(1)} kN</b> (${ref22.vertebralMpa.toFixed(1)} MPa)
+        <br/>90y Osteoporotic: Neck <b>${ref90.femoralNeckKn.toFixed(1)} kN</b> (${ref90.femoralNeckMpa.toFixed(0)} MPa), L1 <b>${ref90.vertebralKn.toFixed(1)} kN</b> (${ref90.vertebralMpa.toFixed(1)} MPa)
+      </div>
+      <div style="display:flex;gap:6px">
+        <button id="btn-frac-age22" style="flex:1;padding:4px;font-size:10px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:#b8f5cf;cursor:pointer">Set 22y Athletic</button>
+        <button id="btn-frac-age90" style="flex:1;padding:4px;font-size:10px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:#ffb3c0;cursor:pointer">Set 90y Osteoporotic</button>
+      </div>
     </div>
     ${state.fracPattern !== 0 ? `
     <div class="sec" style="border-color:${aisCol}66;background:rgba(16,22,34,0.85)">
@@ -745,31 +1083,44 @@ function renderFractureTab() {
       ${fragListHtml || `<div style="font-size:11px;color:var(--muted)">Select matching bone view to inspect fragments.</div>`}
     </div>` : ""}`;
 
-  el.querySelector("#sel-frac-pat").addEventListener("change", e => {
-    state.fracPattern = parseInt(e.target.value, 10);
+  const selPat = el.querySelector("#sel-frac-pat");
+  if (selPat) selPat.addEventListener("change", e => {
+    state.fracPattern = parseInt(e.target.value, 10) || 0;
     const selC = FRACTURE_CATALOG.find(c => c.id === state.fracPattern);
     if (selC && state.fracPattern !== 0) {
-      selectMeshKey(selC.region, { name: selC.name });
+      if (typeof selectMeshKey === "function") selectMeshKey(selC.region, { name: selC.name });
       if (selC.id === 5) { state.targetYaw = -0.35; state.targetPitch = 0.28; state.targetDist = 2.55; }
       else if (selC.id === 10) { state.targetYaw = -1.05; state.targetPitch = 0.42; state.targetDist = 2.45; }
       else { state.targetYaw = 0.40; state.targetPitch = 0.16; state.targetDist = 2.20; }
+    } else {
+      disposeFractureCache();
     }
     renderFractureTab();
   });
+  const resetBtn = el.querySelector("#btn-frac-reset");
+  if (resetBtn) resetBtn.addEventListener("click", () => resetFractureEngine());
   const xBtn = el.querySelector("#btn-frac-xray");
   if (xBtn) xBtn.addEventListener("click", () => {
     state.renderMode = (state.renderMode === 1) ? 0 : 1;
-    document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", parseInt(b.dataset.mode, 10) === state.renderMode));
+    if (typeof document !== "undefined") {
+      document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", parseInt(b.dataset.mode, 10) === state.renderMode));
+    }
     renderFractureTab();
   });
   const isoBtn = el.querySelector("#btn-frac-iso");
-  if (isoBtn && cat.id !== 0) isoBtn.addEventListener("click", () => { selectMeshKey(cat.region, { name: cat.name }); renderFractureTab(); });
+  if (isoBtn && cat.id !== 0) isoBtn.addEventListener("click", () => {
+    if (typeof selectMeshKey === "function") selectMeshKey(cat.region, { name: cat.name });
+    renderFractureTab();
+  });
   const fullBtn = el.querySelector("#btn-frac-full");
-  if (fullBtn) fullBtn.addEventListener("click", () => { selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" }); renderFractureTab(); });
+  if (fullBtn) fullBtn.addEventListener("click", () => {
+    if (typeof selectMeshKey === "function") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+    renderFractureTab();
+  });
   const dRng = el.querySelector("#rng-frac-disp");
   if (dRng) dRng.addEventListener("input", e => {
     state.fracDisp = parseFloat(e.target.value);
-    const fc2 = getActiveFractureCache(state.activeMesh || state.meshCache.get(state.currentMeshKey));
+    const fc2 = getActiveFractureCache(state.activeMesh || (state.meshCache ? state.meshCache.get(state.currentMeshKey) : null));
     if (fc2) updateFractureDisplacement(fc2, state.fracDisp, state.fracClosed);
     const bLbl = dRng.previousElementSibling && dRng.previousElementSibling.querySelector("b");
     if (bLbl) bLbl.textContent = `${Math.round(state.fracDisp * 100)}%`;
@@ -778,15 +1129,32 @@ function renderFractureTab() {
   if (cRng) cRng.addEventListener("change", e => { state.fracComm = parseFloat(e.target.value); renderFractureTab(); });
   const clChk = el.querySelector("#chk-frac-closed");
   if (clChk) clChk.addEventListener("change", e => { state.fracClosed = e.target.checked; renderFractureTab(); });
+  const ovChk = el.querySelector("#chk-frac-overlay");
+  if (ovChk) ovChk.addEventListener("change", e => { state.fracShowOverlay = e.target.checked; });
+  const setViewerAge = (yrs) => {
+    state.ageYears = yrs;
+    if (typeof document !== "undefined") {
+      const agSl = document.getElementById("age-slider");
+      const agVal = document.getElementById("age-val");
+      if (agSl) agSl.value = String(yrs);
+      if (agVal) agVal.textContent = `${Math.round(yrs)} y`;
+    }
+    if (typeof notifySubjectParamsChanged === "function") notifySubjectParamsChanged();
+    renderFractureTab();
+  };
+  const age22Btn = el.querySelector("#btn-frac-age22");
+  if (age22Btn) age22Btn.addEventListener("click", () => setViewerAge(22.0));
+  const age90Btn = el.querySelector("#btn-frac-age90");
+  if (age90Btn) age90Btn.addEventListener("click", () => setViewerAge(90.0));
   const orifBtn = el.querySelector("#btn-frac-orif");
   if (orifBtn) orifBtn.addEventListener("click", () => {
-    const f2s = { 1: 5, 2: 5, 3: 6, 4: 5, 5: 1, 6: 7, 7: 6, 8: 8, 9: 2, 10: 4 };
+    const f2s = { 1: 5, 2: 5, 3: 6, 4: 5, 5: 1, 6: 7, 7: 6, 8: 8, 9: 2, 10: 4, 11: 9 };
     const targetS = f2s[state.fracPattern] || 1;
     state.surgProc = targetS;
     state.surgHardware = true;
     state.surgPairFrac = true;
-    applySurgerySelection(targetS);
-    switchTab("surgery");
+    if (typeof applySurgerySelection === "function") applySurgerySelection(targetS);
+    if (typeof switchTab === "function") switchTab("surgery");
   });
 }
 

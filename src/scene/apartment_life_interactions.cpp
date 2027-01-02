@@ -75,6 +75,69 @@ inline float compute_adh_target_from_water_load(double water_load_ml, bool sleep
   return clampf(static_cast<float>(adh), 0.02f, 1.0f);
 }
 
+inline bs::physics::UrinaryPostureControl build_toilet_posture_control(
+    const bs::BodyGenome& genome,
+    const LivingCharacterState& ch,
+    const ApartmentFixtureLayout& fixtures,
+    const ToiletInteractionSession& toilet) noexcept {
+  bs::physics::UrinaryPostureControl pc{};
+  const bool is_male = (genome.sex == bs::BiologicalSex::Male);
+  if (toilet.toilet_seat_down) {
+    pc.kind = toilet.footstool_squat_assist
+        ? bs::physics::UrinaryPostureKind::DeepFloorSquat
+        : bs::physics::UrinaryPostureKind::SeatedToiletContact;
+  } else if (toilet.footstool_squat_assist) {
+    pc.kind = bs::physics::UrinaryPostureKind::ToiletRimPerchSquat;
+  } else {
+    pc.kind = is_male
+        ? bs::physics::UrinaryPostureKind::StandingForwardAimed
+        : bs::physics::UrinaryPostureKind::SeatedToiletHover;
+  }
+  pc.sex = genome.sex;
+  pc.age_years = ch.age_years;
+  pc.stature_m = ch.height_m;
+  const float smmi = clampf(static_cast<float>(genome.metabolic.skeletal_muscle_mass_index), 4.5f, 14.5f);
+  const float fat_f = clampf(static_cast<float>(genome.metabolic.body_fat_fraction), 0.08f, 0.50f);
+  pc.body_fat_01 = fat_f;
+  pc.body_mass_kg = clampf((smmi * ch.height_m * ch.height_m * 1.95f) / std::max(0.42f, 1.0f - fat_f), 42.0f, 155.0f);
+  pc.toilet.bowl_center_xz_m = {toilet.bowl_center_world_m[0], toilet.bowl_center_world_m[2]};
+  pc.toilet.floor_y_m = fixtures.floor_y_m;
+  pc.toilet.seat_height_m = clampf(fixtures.toilet.surface_height_m, fixtures.floor_y_m + 0.28f, fixtures.floor_y_m + 0.60f);
+  pc.toilet.rim_height_m = std::max(fixtures.floor_y_m + 0.25f, pc.toilet.seat_height_m - 0.015f);
+  pc.toilet.bowl_water_y_m = clampf(fixtures.toilet_water_surface_y_m, fixtures.floor_y_m + 0.05f, pc.toilet.rim_height_m - 0.04f);
+  return pc;
+}
+
+inline FixturePose sanitize_fixture_pose(const FixturePose& raw) noexcept {
+  FixturePose p = raw;
+  for (float& c : p.position_m) c = std::isfinite(c) ? clampf(c, -25.0f, 25.0f) : 0.0f;
+  float len = std::sqrt(p.forward_dir[0] * p.forward_dir[0] + p.forward_dir[1] * p.forward_dir[1] +
+                        p.forward_dir[2] * p.forward_dir[2]);
+  if (!std::isfinite(len) || len < 1.0e-5f) {
+    p.forward_dir = {0.0f, 0.0f, 1.0f};
+  } else {
+    p.forward_dir = {p.forward_dir[0] / len, p.forward_dir[1] / len, p.forward_dir[2] / len};
+  }
+  p.surface_height_m = clampf(p.surface_height_m, 0.0f, 3.0f);
+  p.basin_radius_m = clampf(p.basin_radius_m, 0.04f, 1.50f);
+  return p;
+}
+
+inline ApartmentFixtureLayout sanitize_fixture_layout(const ApartmentFixtureLayout& raw) noexcept {
+  ApartmentFixtureLayout l = raw;
+  l.kitchen_sink = sanitize_fixture_pose(l.kitchen_sink);
+  l.dining_table = sanitize_fixture_pose(l.dining_table);
+  l.toilet = sanitize_fixture_pose(l.toilet);
+  l.bathroom_sink = sanitize_fixture_pose(l.bathroom_sink);
+  l.shower_nozzle = sanitize_fixture_pose(l.shower_nozzle);
+  l.bath_towel_hook = sanitize_fixture_pose(l.bath_towel_hook);
+  l.bed = sanitize_fixture_pose(l.bed);
+  l.yoga_mat = sanitize_fixture_pose(l.yoga_mat);
+  l.floor_y_m = clampf(l.floor_y_m, -2.0f, 2.0f);
+  l.toilet_water_surface_y_m = clampf(l.toilet_water_surface_y_m, l.floor_y_m + 0.05f, l.floor_y_m + 0.45f);
+  return l;
+}
+
 inline float compute_urine_osmolarity_from_adh(float adh_01, float age_01) noexcept {
   const float max_conc = 1190.0f - 210.0f * clamp01(age_01);
   return clampf(65.0f + (max_conc - 65.0f) * std::pow(clamp01(adh_01), 1.06f), 55.0f, 1200.0f);
@@ -127,7 +190,7 @@ void ApartmentLifeController::reset(const ApartmentLifeConfig& config) {
   const float h_m = clampf(static_cast<float>(genome_.height_m), 1.35f, 2.25f);
   genome_.height_m = static_cast<double>(h_m);
 
-  fixtures_ = config.fixtures;
+  fixtures_ = sanitize_fixture_layout(config.fixtures);
   ambient_temp_c_ = clampf(config.ambient_temp_c, 5.0f, 45.0f);
   enable_pbf_splashes_ = config.enable_pbf_splashes;
   solver_threads_ = config.solver_threads;
@@ -244,12 +307,12 @@ void ApartmentLifeController::reset(const ApartmentLifeConfig& config) {
 }
 
 void ApartmentLifeController::set_fixture_layout(const ApartmentFixtureLayout& layout) noexcept {
-  fixtures_ = layout;
+  fixtures_ = sanitize_fixture_layout(layout);
   toilet_.bowl_center_world_m = {
       fixtures_.toilet.position_m[0], fixtures_.toilet_water_surface_y_m, fixtures_.toilet.position_m[2]};
   if (toilet_.seated_on_toilet) {
-    toilet_.pelvis_world_pos_m = {
-        fixtures_.toilet.position_m[0], fixtures_.toilet.surface_height_m, fixtures_.toilet.position_m[2]};
+    const float seat_y = fixtures_.toilet.surface_height_m - (toilet_.footstool_squat_assist ? 0.018f : 0.0f);
+    toilet_.pelvis_world_pos_m = {fixtures_.toilet.position_m[0], seat_y, fixtures_.toilet.position_m[2]};
     toilet_.pelvic_alignment_error_m = 0.0f;
   }
 }
@@ -296,10 +359,19 @@ void ApartmentLifeController::step_drinking(float dt_s, float tilt_angle_deg, bo
   character_.activity = ActivityMode::Drinking;
   character_.gravity_dir = {0.0f, -1.0f, 0.0f};
 
-  // Natural adult swallow pulse target (~18..25 mL/swallow; mildly smaller for viscous drinks).
+  // Natural adult swallow pulse target (~18..25 mL/swallow; smaller careful sips for viscous or hot liquids).
   const float visc_decade = clamp01(std::log10(std::max(1.0f, glass_.liquid_viscosity_pa_s / kWaterRefViscosityPaS)) / 3.0f);
-  const float target_bolus_ml = clampf(21.5f - 2.5f * visc_decade, 18.0f, 25.0f);
+  const float hot_sip_atten = clamp01((glass_.liquid_temp_c - 48.0f) / 24.0f);
+  const float target_bolus_ml = clampf(21.5f - 2.5f * visc_decade - 4.5f * hot_sip_atten, 15.0f, 25.0f);
+  const float swallow_pause_s = 0.42f + 0.16f * visc_decade + 0.24f * hot_sip_atten;
   oral_saliva_.swallow_bolus_target_ml = target_bolus_ml;
+
+  // Gustatory & thermal oral-salivary stimulation during active drinking.
+  const float gustatory_drive = 0.28f + 0.42f * clamp01(glass_.liquid_caloric_kcal_ml) + 0.18f * visc_decade;
+  const float target_saliva_flow = clampf(
+      (0.45f + 1.10f * gustatory_drive) * (0.50f + 0.50f * character_.hydration_01), 0.25f, 2.40f);
+  oral_saliva_.saliva_flow_ml_min +=
+      (target_saliva_flow - oral_saliva_.saliva_flow_ml_min) * (1.0f - std::exp(-total_dt / 4.0f));
 
   const uint32_t substeps = std::max(1u, static_cast<uint32_t>(std::ceil(total_dt / 0.025f)));
   const float sub_dt = total_dt / static_cast<float>(substeps);
@@ -310,6 +382,8 @@ void ApartmentLifeController::step_drinking(float dt_s, float tilt_angle_deg, bo
     const float pour_rate = compute_glass_pour_rate_ml_s(glass_, tilt);
     glass_.current_pour_rate_ml_s = pour_rate;
     oral_saliva_.swallow_cooldown_s = std::max(0.0f, oral_saliva_.swallow_cooldown_s - sub_dt);
+    oral_saliva_.saliva_volume_ml = clampf(
+        oral_saliva_.saliva_volume_ml + (oral_saliva_.saliva_flow_ml_min / 60.0f) * sub_dt, 0.35f, 2.40f);
 
     const double dv_ml = std::min(glass_vol_ml_d_, static_cast<double>(pour_rate) * static_cast<double>(sub_dt));
     if (dv_ml > 0.0) {
@@ -317,13 +391,20 @@ void ApartmentLifeController::step_drinking(float dt_s, float tilt_angle_deg, bo
       glass_.total_poured_ml += dv_ml;
       if (lips_sealed_on_rim) {
         oral_bolus_ml_d_ += dv_ml;
-        oral_saliva_.oral_hydration_01 = clamp01(oral_saliva_.oral_hydration_01 + 0.004f * static_cast<float>(dv_ml));
+        oral_saliva_.oral_hydration_01 = clamp01(oral_saliva_.oral_hydration_01 + 0.005f * static_cast<float>(dv_ml));
       } else {
         glass_.total_spilled_ml += dv_ml;
         if (enable_pbf_splashes_ && dv_ml >= 0.05) {
+          const uint64_t seq = ++splash_rng_seq_;
+          const float ang = static_cast<float>(seq) * 2.3999632297f;
+          const float spread = 0.012f * deterministic_hash01(seq + 5u);
           const std::array<float, 3> spill_pos{
-              character_.world_position_m[0] + 0.18f, fixtures_.floor_y_m + 0.95f, character_.world_position_m[2] + 0.22f};
-          fluid_solver_.add_particle(spill_pos, {0.08f, -0.45f, 0.12f}, static_cast<float>(dv_ml * kMlToM3), kWaterSpeciesId);
+              character_.world_position_m[0] + 0.18f + std::cos(ang) * spread,
+              fixtures_.floor_y_m + 0.95f,
+              character_.world_position_m[2] + 0.22f + std::sin(ang) * spread};
+          fluid_solver_.add_particle(
+              spill_pos, {0.08f + 0.06f * std::cos(ang), -0.45f, 0.12f + 0.06f * std::sin(ang)},
+              static_cast<float>(dv_ml * kMlToM3), kWaterSpeciesId);
         }
       }
     }
@@ -336,7 +417,12 @@ void ApartmentLifeController::step_drinking(float dt_s, float tilt_angle_deg, bo
       character_.stomach_fluid_ml += static_cast<float>(swallow_ml);
       glass_.last_swallow_bolus_ml = static_cast<float>(swallow_ml);
       ++oral_saliva_.swallow_count;
-      oral_saliva_.swallow_cooldown_s = 0.42f;
+      oral_saliva_.swallow_cooldown_s = swallow_pause_s;
+      oral_saliva_.saliva_volume_ml = clampf(oral_saliva_.saliva_volume_ml * 0.76f, 0.45f, 2.20f);
+      // Mild thermal & vagal deglutition reflex from swallowing cool or warm beverages.
+      const float temp_delta = clampf((glass_.liquid_temp_c - 34.0f) / 30.0f, -0.8f, 1.0f);
+      skin_.skin_temp_c = clampf(skin_.skin_temp_c + 0.014f * temp_delta * static_cast<float>(swallow_ml / 20.0), 28.0f, 38.5f);
+      character_.vagal_tone_01 = clamp01(character_.vagal_tone_01 + 0.004f);
     } else if (ready && pour_rate <= 1.0e-4f && oral_bolus_ml_d_ > 1.0e-6) {
       const double swallow_ml = oral_bolus_ml_d_;
       oral_bolus_ml_d_ = 0.0;
@@ -345,6 +431,7 @@ void ApartmentLifeController::step_drinking(float dt_s, float tilt_angle_deg, bo
       glass_.last_swallow_bolus_ml = static_cast<float>(swallow_ml);
       ++oral_saliva_.swallow_count;
       oral_saliva_.swallow_cooldown_s = 0.30f;
+      oral_saliva_.saliva_volume_ml = clampf(oral_saliva_.saliva_volume_ml * 0.82f, 0.45f, 2.20f);
     }
 
     character_.sim_time_s += static_cast<double>(sub_dt);
@@ -356,6 +443,7 @@ void ApartmentLifeController::step_drinking(float dt_s, float tilt_angle_deg, bo
   oral_saliva_.oral_bolus_ml = static_cast<float>(oral_bolus_ml_d_);
   const double accounted = glass_vol_ml_d_ + oral_bolus_ml_d_ + glass_.total_swallowed_ml + glass_.total_spilled_ml;
   glass_.conservation_error_ml = std::fabs(accounted - glass_.initial_volume_ml);
+  sync_skin_to_character();
   refresh_gi_physiology();
   refresh_urges_and_optics();
 }
@@ -505,7 +593,8 @@ void ApartmentLifeController::advance_metabolic_time_minutes(float minutes) {
         0.0, static_cast<double>(character_.stomach_fluid_ml - character_.gastric_resting_fluid_ml));
     const double solid_delay = 1.0 + 0.0022 * static_cast<double>(character_.stomach_food_g) +
         0.60 * static_cast<double>(character_.meal_fat_fraction_01 * clamp01(character_.stomach_food_g / 150.0f));
-    const double t50_water = 15.0 * solid_delay * (1.0 + 0.55 * static_cast<double>(glass_.liquid_caloric_kcal_ml));
+    const double temp_delay = (glass_.liquid_temp_c < 8.0f || glass_.liquid_temp_c > 52.0f) ? 1.12 : 1.0;
+    const double t50_water = 15.0 * solid_delay * temp_delay * (1.0 + 0.55 * static_cast<double>(glass_.liquid_caloric_kcal_ml));
     const double dv_emp = excess_fluid * (1.0 - std::exp((-kLn2 * sub_min) / t50_water));
     character_.stomach_fluid_ml = static_cast<float>(std::max(
         static_cast<double>(character_.gastric_resting_fluid_ml), static_cast<double>(character_.stomach_fluid_ml) - dv_emp));
@@ -568,9 +657,14 @@ void ApartmentLifeController::advance_metabolic_time_minutes(float minutes) {
     character_.sim_time_s += sub_min * 60.0;
   }
 
-  oral_saliva_.oral_hydration_01 = clamp01(lerpf(oral_saliva_.oral_hydration_01, character_.hydration_01 + 0.12f, 0.35f));
-  oral_saliva_.saliva_flow_ml_min =
-      clampf((0.36f + 1.60f * character_.prandial_state_01) * (0.45f + 0.55f * character_.hydration_01), 0.10f, 3.20f);
+  const float saliva_sleep_scale = sleeping ? 0.42f : 1.0f;
+  const float oral_target = clamp01(character_.hydration_01 + (sleeping ? -0.06f : 0.12f));
+  oral_saliva_.oral_hydration_01 = clamp01(lerpf(oral_saliva_.oral_hydration_01, oral_target, 0.35f));
+  oral_saliva_.saliva_flow_ml_min = clampf(
+      (0.36f + 1.60f * character_.prandial_state_01) * saliva_sleep_scale * (0.45f + 0.55f * character_.hydration_01),
+      0.10f, 3.20f);
+  oral_saliva_.saliva_volume_ml = clampf(
+      lerpf(oral_saliva_.saliva_volume_ml, 0.65f + 0.55f * oral_saliva_.oral_hydration_01, 0.25f), 0.35f, 2.50f);
 
   if (!toilet_.urinary_voiding_active) {
     urinary_bout_initialized_ = false;
@@ -593,8 +687,10 @@ void ApartmentLifeController::sit_on_toilet(
 
   toilet_.bowl_center_world_m = {
       fixtures_.toilet.position_m[0], fixtures_.toilet_water_surface_y_m, fixtures_.toilet.position_m[2]};
-  toilet_.pelvis_world_pos_m = {
-      fixtures_.toilet.position_m[0], fixtures_.toilet.surface_height_m, fixtures_.toilet.position_m[2]};
+  const float pelvis_y = seat_down
+      ? (fixtures_.toilet.surface_height_m - (footstool_squat ? 0.018f : 0.0f))
+      : (fixtures_.toilet.surface_height_m + (footstool_squat ? 0.025f : 0.055f));
+  toilet_.pelvis_world_pos_m = {fixtures_.toilet.position_m[0], pelvis_y, fixtures_.toilet.position_m[2]};
   const float dx = toilet_.pelvis_world_pos_m[0] - toilet_.bowl_center_world_m[0];
   const float dz = toilet_.pelvis_world_pos_m[2] - toilet_.bowl_center_world_m[2];
   toilet_.pelvic_alignment_error_m = std::sqrt(dx * dx + dz * dz);
@@ -603,7 +699,7 @@ void ApartmentLifeController::sit_on_toilet(
   toilet_.p_abd_cmh2o = 0.0f;
   toilet_.relax_urinary_sphincter = false;
   toilet_.relax_anal_sphincter = false;
-  toilet_.puborectalis_relaxation_01 = footstool_squat ? 0.30f : 0.18f;
+  toilet_.puborectalis_relaxation_01 = footstool_squat ? 0.36f : (seat_down ? 0.18f : 0.24f);
   toilet_.anorectal_angle_deg = 92.0f + 44.0f * toilet_.puborectalis_relaxation_01;
 
   urinary_bout_initialized_ = false;
@@ -655,17 +751,28 @@ void ApartmentLifeController::stand_up_from_toilet() noexcept {
 void ApartmentLifeController::init_urinary_voiding_bout() {
   const bool is_male = (genome_.sex == bs::BiologicalSex::Male);
   const float start_ml = clampf(static_cast<float>(bladder_vol_ml_d_), 50.0f, 600.0f);
+  const bs::physics::UrinaryPostureControl posture_ctrl =
+      build_toilet_posture_control(genome_, character_, fixtures_, toilet_);
+  const bs::physics::VoidingPosture vp = bs::physics::urinary_posture_to_voiding_posture(posture_ctrl.kind);
   bs::physics::UrodynamicConfig ucfg = is_male
-      ? bs::physics::make_healthy_male_urodynamic_config(character_.age_years, start_ml, bs::physics::VoidingPosture::Seated)
-      : bs::physics::make_healthy_female_urodynamic_config(character_.age_years, start_ml, bs::physics::VoidingPosture::Seated);
+      ? bs::physics::make_healthy_male_urodynamic_config(character_.age_years, start_ml, vp)
+      : bs::physics::make_healthy_female_urodynamic_config(character_.age_years, start_ml, vp);
 
   ucfg.bladder_capacity_ml = std::max(character_.bladder_capacity_ml, start_ml);
   ucfg.urine_osmolarity_mosm_kg = clampf(character_.urine_osmolarity_mosm, 80.0f, 1200.0f);
   ucfg.abdominal_valsalva_cmh2o = clampf(toilet_.p_abd_cmh2o, 0.0f, 60.0f);
   ucfg.floor_y_m = fixtures_.toilet_water_surface_y_m;
-  ucfg.meatus_position_m = {
-      toilet_.bowl_center_world_m[0], fixtures_.toilet.surface_height_m + 0.01f, toilet_.bowl_center_world_m[2] - 0.02f};
-  ucfg.meatus_direction = {0.0f, -0.97f, 0.24f};
+  ucfg.use_posture_biomechanics = true;
+  ucfg.preserve_custom_meatus_pose = true;
+  ucfg.posture_control = posture_ctrl;
+  const float meatus_y = toilet_.pelvis_world_pos_m[1] + (toilet_.toilet_seat_down ? 0.01f : 0.03f);
+  ucfg.meatus_position_m = {toilet_.bowl_center_world_m[0], meatus_y, toilet_.bowl_center_world_m[2] - 0.02f};
+  ucfg.meatus_direction = toilet_.footstool_squat_assist
+      ? std::array<float, 3>{0.0f, -0.99f, 0.14f}
+      : std::array<float, 3>{0.0f, -0.97f, 0.24f};
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+  ucfg.coanda_geometry_coupling_01 = is_male ? 0.28f : (toilet_.footstool_squat_assist ? 0.42f : 0.55f);
+#endif
   ucfg.enable_coanda_attachment = false;
   ucfg.enable_splash_crown = enable_pbf_splashes_;
   ucfg.thread_count = solver_threads_;
@@ -841,8 +948,8 @@ void ApartmentLifeController::step_toilet_straining(
   toilet_.relax_urinary_sphincter = relax_urinary_sphincter;
   toilet_.relax_anal_sphincter = relax_anal_sphincter;
 
-  const bool can_evacuate = toilet_.seated_on_toilet && toilet_.garment_lowered &&
-                            toilet_.toilet_lid_open && toilet_.toilet_seat_down;
+  const bool can_urinate = toilet_.seated_on_toilet && toilet_.garment_lowered && toilet_.toilet_lid_open;
+  const bool can_defecate = can_urinate && (toilet_.toilet_seat_down || toilet_.footstool_squat_assist);
   const uint32_t substeps = std::max(1u, static_cast<uint32_t>(std::ceil(total_dt / 0.025f)));
   const float sub_dt = total_dt / static_cast<float>(substeps);
 
@@ -853,18 +960,18 @@ void ApartmentLifeController::step_toilet_straining(
     float pubo_target = 0.0f;
     if (toilet_.seated_on_toilet) {
       pubo_target = relax_anal_sphincter
-          ? clamp01(0.78f + 0.22f * clamp01(effort * 1.35f + (toilet_.footstool_squat_assist ? 0.35f : 0.0f)))
-          : (toilet_.footstool_squat_assist ? 0.30f : 0.18f);
+          ? clamp01(0.78f + 0.22f * clamp01(effort * 1.35f + (toilet_.footstool_squat_assist ? 0.45f : 0.0f)))
+          : (toilet_.footstool_squat_assist ? 0.36f : (toilet_.toilet_seat_down ? 0.18f : 0.24f));
     }
     toilet_.puborectalis_relaxation_01 +=
         (pubo_target - toilet_.puborectalis_relaxation_01) * (1.0f - std::exp(-sub_dt / 0.22f));
     toilet_.anorectal_angle_deg = 92.0f + 44.0f * toilet_.puborectalis_relaxation_01;
 
-    if (can_evacuate && relax_urinary_sphincter && !urinary_bout_initialized_ && bladder_vol_ml_d_ >= 50.0) {
+    if (can_urinate && relax_urinary_sphincter && !urinary_bout_initialized_ && bladder_vol_ml_d_ >= 50.0) {
       init_urinary_voiding_bout();
     }
-    step_urinary_voiding_substep(sub_dt, can_evacuate && relax_urinary_sphincter);
-    step_bowel_evacuation_substep(sub_dt, can_evacuate && relax_anal_sphincter);
+    step_urinary_voiding_substep(sub_dt, can_urinate && relax_urinary_sphincter);
+    step_bowel_evacuation_substep(sub_dt, can_defecate && relax_anal_sphincter);
 
     toilet_.bowl.surface_ripple_energy_01 *= std::exp(-sub_dt / 1.4f);
     if (toilet_.bowl.flush_active) step_flush(sub_dt);
@@ -872,7 +979,15 @@ void ApartmentLifeController::step_toilet_straining(
     if (enable_pbf_splashes_ && !fluid_solver_.particles().empty()) fluid_solver_.step(sub_dt);
   }
 
-  character_.heart_rate_bpm = 66.0f + 14.0f * effort * (toilet_.seated_on_toilet ? 1.0f : 0.0f);
+  // Valsalva phase II cardiovascular pressor response + parasympathetic emptying relief.
+  const float pressor_bpm = (toilet_.seated_on_toilet ? 1.0f : 0.0f) * (16.0f * clamp01(toilet_.p_abd_cmh2o / 85.0f));
+  const float relief_dip = (toilet_.urinary_voiding_active || toilet_.bowel_evacuation_active) ? 3.5f : 0.0f;
+  character_.heart_rate_bpm = clampf(66.0f + pressor_bpm - relief_dip, 54.0f, 110.0f);
+  character_.vagal_tone_01 = clamp01(0.74f - 0.24f * effort + (relief_dip > 0.0f ? 0.08f : 0.0f));
+  if (toilet_.seated_on_toilet && effort > 0.55f) {
+    skin_.surface_sweat_residue_01 = clamp01(skin_.surface_sweat_residue_01 + 0.002f * (effort - 0.55f) * total_dt);
+    sync_skin_to_character();
+  }
   refresh_urges_and_optics();
   update_bowl_water_optics();
 }
@@ -1007,6 +1122,24 @@ HygieneStepTelemetry ApartmentLifeController::step_shower_and_hygiene(
       skin_.surface_blood_residue_01 *= std::exp(-sub_dt / (controls.soap_applied ? 3.5f : 9.5f));
       skin_.surface_dandruff_residue_01 *=
           std::exp(-sub_dt / ((controls.shampoo_applied || controls.soap_applied) ? 5.5f : 18.0f));
+
+      // Hydrotherapy autonomic & steam-humidity feedback (warm vasodilation vs cool invigorating splash).
+      const float warm_u = clamp01((water_temp - 33.0f) / 8.0f);
+      const float cold_u = clamp01((26.0f - water_temp) / 14.0f);
+      const float hr_tgt = 66.0f + 7.5f * warm_u + 12.0f * cold_u;
+      const float vagal_tgt = clamp01(0.72f + 0.14f * warm_u - 0.18f * cold_u);
+      character_.heart_rate_bpm += (hr_tgt - character_.heart_rate_bpm) * (1.0f - std::exp(-sub_dt / 12.0f));
+      character_.vagal_tone_01 += (vagal_tgt - character_.vagal_tone_01) * (1.0f - std::exp(-sub_dt / 12.0f));
+      if (warm_u > 0.2f) {
+        character_.fatigue_01 = clamp01(character_.fatigue_01 - 0.00045f * warm_u * sub_dt);
+        oral_saliva_.oral_hydration_01 = clamp01(oral_saliva_.oral_hydration_01 + 0.0025f * warm_u * sub_dt);
+      }
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      // FULL-edition warm intimate/perineal mucosal clearance acceleration under running shower water.
+      if (water_temp >= 34.0f) {
+        skin_.surface_sweat_residue_01 *= std::exp(-sub_dt / 16.0f);
+      }
+#endif
     } else if (controls.sink_wash_on) {
       hygiene_towel_tracking_active_ = false;
       character_.activity = ActivityMode::SinkWashing;
@@ -1016,14 +1149,28 @@ HygieneStepTelemetry ApartmentLifeController::step_shower_and_hygiene(
       if (skin_water_ml_d_ < local_target) {
         skin_water_ml_d_ += (local_target - skin_water_ml_d_) * (1.0 - std::exp(-static_cast<double>(sub_dt) / 2.5));
       }
+      const float sink_temp = clampf(controls.sink_water_temp_c, 8.0f, 44.0f);
+      const float sink_emul = clampf((sink_temp - 14.0f) / 22.0f, 0.45f, 1.15f);
+      const float sink_skin_tgt = clampf(lerpf(skin_.skin_temp_c, sink_temp, 0.30f), 24.0f, 38.5f);
+      skin_.skin_temp_c += (sink_skin_tgt - skin_.skin_temp_c) * (1.0f - std::exp(-sub_dt / 10.0f));
       const float sink_floor = skin_.baseline_sebum_ug_cm2 * (controls.soap_applied ? 0.62f : 0.90f);
       if (skin_.skin_sebum_ug_cm2 > sink_floor) {
-        skin_.skin_sebum_ug_cm2 = sink_floor + (skin_.skin_sebum_ug_cm2 - sink_floor) * std::exp(-sub_dt / 12.0f);
+        skin_.skin_sebum_ug_cm2 = sink_floor + (skin_.skin_sebum_ug_cm2 - sink_floor) * std::exp(-sub_dt / (12.0f / sink_emul));
       }
       skin_.surface_sweat_residue_01 *= std::exp(-sub_dt / (controls.soap_applied ? 6.0f : 14.0f));
       skin_.surface_blood_residue_01 *= std::exp(-sub_dt / (controls.soap_applied ? 5.0f : 12.0f));
+      // Sink oral rinse / brushing teeth salivary moisture + trigeminal cold-water vagal diving reflex.
+      oral_saliva_.oral_hydration_01 = clamp01(oral_saliva_.oral_hydration_01 + 0.006f * sub_dt);
+      oral_saliva_.saliva_flow_ml_min = clampf(oral_saliva_.saliva_flow_ml_min + 0.02f * sub_dt, 0.25f, 2.20f);
+      if (sink_temp < 22.0f) {
+        const float dive_u = clamp01((22.0f - sink_temp) / 12.0f);
+        character_.heart_rate_bpm = clampf(character_.heart_rate_bpm - 0.35f * dive_u * sub_dt, 52.0f, 140.0f);
+        character_.vagal_tone_01 = clamp01(character_.vagal_tone_01 + 0.012f * dive_u * sub_dt);
+      }
     } else if (controls.towel_drying_active) {
       character_.activity = ActivityMode::TowelDrying;
+      character_.world_position_m = {
+          fixtures_.bath_towel_hook.position_m[0], fixtures_.floor_y_m, fixtures_.bath_towel_hook.position_m[2]};
       character_.gravity_dir = {0.0f, -1.0f, 0.0f};
       if (!hygiene_towel_tracking_active_) {
         hygiene_towel_tracking_active_ = true;
@@ -1091,6 +1238,15 @@ void ApartmentLifeController::step_rest_sleep_or_yoga(float dt_min, ActivityMode
     character_.heart_rate_bpm = sleeping ? 54.0f : 61.0f;
     character_.vagal_tone_01 = sleeping ? 0.90f : 0.82f;
     character_.sweat_rate_ml_min = sleeping ? 0.22f : 0.30f;
+    // Bedroom duvet micro-climate stabilizes skin thermoneutrally and passively dries residual moisture.
+    const float duvet_temp = sleeping ? 34.0f : 33.6f;
+    skin_.skin_temp_c += (duvet_temp - skin_.skin_temp_c) * (1.0f - std::exp(-dur_min / 25.0f));
+    skin_water_ml_d_ *= std::exp(-static_cast<double>(dur_min) / 14.0);
+    hair_water_ml_d_ *= std::exp(-static_cast<double>(dur_min) / 38.0);
+    skin_.skin_water_ml = static_cast<float>(skin_water_ml_d_);
+    skin_.hair_water_ml = static_cast<float>(hair_water_ml_d_);
+    skin_.skin_wetness_01 = clamp01(skin_.skin_water_ml / std::max(1.0f, skin_.skin_max_water_ml));
+    skin_.hair_wetness_01 = clamp01(skin_.hair_water_ml / std::max(1.0f, skin_.hair_max_water_ml));
   } else if (mode == ActivityMode::YogaExercise) {
     character_.activity = ActivityMode::YogaExercise;
     character_.world_position_m = {
@@ -1110,12 +1266,27 @@ void ApartmentLifeController::step_rest_sleep_or_yoga(float dt_min, ActivityMode
     }
     skin_.surface_sweat_residue_01 = clamp01(skin_.surface_sweat_residue_01 + 0.015f * intensity * dur_min);
     skin_.skin_temp_c = clampf(skin_.skin_temp_c + 0.04f * intensity * std::min(dur_min, 30.0f), 32.0f, 36.8f);
+    // Exercise hyperpnea gently dries oral mucosa, priming post-workout thirst.
+    oral_saliva_.oral_hydration_01 = clamp01(oral_saliva_.oral_hydration_01 - 0.0045f * intensity * dur_min);
   } else {
     character_.activity = ActivityMode::IdleStanding;
     character_.gravity_dir = {0.0f, -1.0f, 0.0f};
     character_.heart_rate_bpm = 66.0f;
     character_.vagal_tone_01 = 0.72f;
     character_.sweat_rate_ml_min = 0.35f;
+    // Ambient room/entry micro-climate: cooler draft near North stairwell threshold (z < 0.35 m in Unit 3A/3B world).
+    const bool near_stairwell_entry =
+        (character_.world_position_m[0] >= 5.2f && character_.world_position_m[0] <= 11.6f &&
+         character_.world_position_m[2] < 0.35f);
+    const float local_ambient_c = ambient_temp_c_ - (near_stairwell_entry ? 2.4f : 0.0f);
+    const float eq_skin_c = clampf(33.2f + 0.14f * (local_ambient_c - 22.0f), 28.0f, 36.2f);
+    skin_.skin_temp_c += (eq_skin_c - skin_.skin_temp_c) * (1.0f - std::exp(-dur_min / 35.0f));
+    skin_water_ml_d_ *= std::exp(-static_cast<double>(dur_min) / 18.0);
+    hair_water_ml_d_ *= std::exp(-static_cast<double>(dur_min) / 45.0);
+    skin_.skin_water_ml = static_cast<float>(skin_water_ml_d_);
+    skin_.hair_water_ml = static_cast<float>(hair_water_ml_d_);
+    skin_.skin_wetness_01 = clamp01(skin_.skin_water_ml / std::max(1.0f, skin_.skin_max_water_ml));
+    skin_.hair_wetness_01 = clamp01(skin_.hair_water_ml / std::max(1.0f, skin_.hair_max_water_ml));
   }
   advance_metabolic_time_minutes(dur_min);
 }

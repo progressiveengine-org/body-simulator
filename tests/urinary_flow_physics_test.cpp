@@ -838,7 +838,7 @@ void test_foot_grounding_com_balance_hip_crease_and_finger_aiming() {
   bool loaded_ssm = false;
   for (const char* cand : {"vault_staging/openskeleton/bs_osteology_ssm.bin",
                            "../vault_staging/openskeleton/bs_osteology_ssm.bin",
-                           "/home/user/.gemini/antigravity/scratch/body-simulator/vault_staging/openskeleton/bs_osteology_ssm.bin"}) {
+                           "../../vault_staging/openskeleton/bs_osteology_ssm.bin"}) {
     std::error_code ec;
     if (std::filesystem::exists(cand, ec) && ssm.load(cand)) {
       base_skel = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, genome, dim, true, 0.0f);
@@ -994,6 +994,327 @@ void test_foot_grounding_com_balance_hip_crease_and_finger_aiming() {
                 s_far.ballistic.hit_bowl_rate_01 * 100.0f, s_touch.finger_traction.labial_opening_aperture_mm,
                 s_touch.finger_traction.meatus_elevation_delta_deg);
     require(ik_rep.solved && ik_rep.tip_error_mm <= 6.0f, "2-bone arm fingertip IK must reach anterior labia within <= 6 mm");
+  }
+
+  // 8d. Independent Geometric Whole-Body CoM & 2D Support-Polygon Balance Audit across ALL 6 postures!
+  {
+    struct Pt2 {
+      float x = 0.0f;
+      float z = 0.0f;
+    };
+    struct IndependentBalanceAudit {
+      std::array<float, 3> com_m{0.0f, 0.0f, 0.0f};
+      float com_model_delta_mm = 0.0f;
+      float com_model_delta_xz_mm = 0.0f;
+      float poly_margin_mm = -999.0f;
+      float max_foot_y_err_mm = 0.0f;
+      float max_foot_pitch_deg = 0.0f;
+      float max_foot_roll_deg = 0.0f;
+      float lr_sole_delta_mm = 0.0f;
+      float trunk_tilt_deg = 0.0f;
+      float pelvis_pitch_deg = 0.0f;
+      float pelvis_roll_deg = 0.0f;
+      float spine_flex_deg = 0.0f;
+      size_t hull_verts = 0u;
+    };
+
+    auto xform_pt = [](const std::array<float, 16>& m, const std::array<float, 3>& p) -> std::array<float, 3> {
+      return {m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+              m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+              m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]};
+    };
+    auto xform_dir = [](const std::array<float, 16>& m, const std::array<float, 3>& d) -> std::array<float, 3> {
+      return {m[0] * d[0] + m[4] * d[1] + m[8] * d[2],
+              m[1] * d[0] + m[5] * d[1] + m[9] * d[2],
+              m[2] * d[0] + m[6] * d[1] + m[10] * d[2]};
+    };
+    auto lerp_p3 = [](const std::array<float, 3>& a, const std::array<float, 3>& b, float t) -> std::array<float, 3> {
+      return {a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t};
+    };
+    auto build_convex_hull_xz = [](std::vector<Pt2> pts) -> std::vector<Pt2> {
+      std::sort(pts.begin(), pts.end(), [](const Pt2& a, const Pt2& b) {
+        return (a.x < b.x - 1e-6f) || (std::fabs(a.x - b.x) <= 1e-6f && a.z < b.z);
+      });
+      auto cross2 = [](const Pt2& o, const Pt2& a, const Pt2& b) -> float {
+        return (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+      };
+      std::vector<Pt2> h;
+      h.reserve(pts.size() * 2u);
+      for (const Pt2& p : pts) {
+        while (h.size() >= 2u && cross2(h[h.size() - 2u], h.back(), p) <= 1e-7f) h.pop_back();
+        h.push_back(p);
+      }
+      const size_t lower_sz = h.size() + 1u;
+      for (size_t i = pts.size(); i-- > 0u;) {
+        const Pt2& p = pts[i];
+        while (h.size() >= lower_sz && cross2(h[h.size() - 2u], h.back(), p) <= 1e-7f) h.pop_back();
+        h.push_back(p);
+      }
+      if (!h.empty()) h.pop_back();
+      return h;
+    };
+    auto signed_convex_hull_margin_mm = [](const std::vector<Pt2>& hull, float px, float pz) -> float {
+      if (hull.size() < 3u) return -999.0f;
+      float min_signed_m = 1e9f;
+      for (size_t i = 0u; i < hull.size(); ++i) {
+        const Pt2& a = hull[i];
+        const Pt2& b = hull[(i + 1u) % hull.size()];
+        const float ex = b.x - a.x;
+        const float ez = b.z - a.z;
+        const float elen = std::hypot(ex, ez);
+        if (elen < 1e-6f) continue;
+        // CCW hull: interior lies strictly to the left of each directed edge a -> b.
+        const float signed_dist = (ex * (pz - a.z) - ez * (px - a.x)) / elen;
+        min_signed_m = std::min(min_signed_m, signed_dist);
+      }
+      return min_signed_m * 1000.0f;
+    };
+
+    const FootPlantarLandmarks lm_l = extract_foot_plantar_landmarks(&base_skel, rig, true);
+    const FootPlantarLandmarks lm_r = extract_foot_plantar_landmarks(&base_skel, rig, false);
+    require(lm_l.valid && lm_r.valid, "bilateral plantar landmarks must extract cleanly for balance audit");
+
+    auto audit_independent_posture_balance = [&](
+        const UrinaryPostureControl& pc,
+        const UrinaryPostureSolution& sol,
+        const std::array<std::array<float, 3>, kRigJointCount>& je,
+        const std::array<float, 3>& rr,
+        const FootGroundingReport& fg_ref) -> IndependentBalanceAudit {
+      IndependentBalanceAudit aud{};
+      // 1. Strict IEEE-754 finiteness audit across rig pose, biomechanics & ballistics.
+      for (size_t j = 0u; j < kRigJointCount; ++j) {
+        for (int a = 0; a < 3; ++a) {
+          require(std::isfinite(je[j][static_cast<size_t>(a)]), "joint Euler angle must be finite");
+        }
+      }
+      require(std::isfinite(rr[0]) && std::isfinite(rr[1]) && std::isfinite(rr[2]), "root rotation must be finite");
+      require(std::isfinite(sol.rig_pose.pelvis_y_offset_m) && std::isfinite(sol.rig_pose.foot_support_y_m),
+              "pelvis and foot support elevations must be finite");
+      require(std::isfinite(sol.metrics.hip_flexion_deg) && std::isfinite(sol.metrics.knee_flexion_deg) &&
+                  std::isfinite(sol.metrics.trunk_forward_lean_deg) && std::isfinite(sol.metrics.pelvic_tilt_deg),
+              "posture biomechanics metrics must be finite");
+      require(std::isfinite(sol.ballistic.exit_speed_m_s) && std::isfinite(sol.ballistic.time_of_flight_s) &&
+                  std::isfinite(sol.ballistic.bowl_rim_norm_radius) && std::isfinite(sol.ballistic.hit_bowl_rate_01),
+              "ballistic telemetry scalars must be finite");
+      for (int a = 0; a < 3; ++a) {
+        const size_t ua = static_cast<size_t>(a);
+        require(std::isfinite(sol.ballistic.meatus_position_m[ua]) &&
+                    std::isfinite(sol.ballistic.meatus_direction[ua]) &&
+                    std::isfinite(sol.ballistic.hit_pos_m[ua]),
+                "ballistic 3D vectors must be finite");
+      }
+
+      // 2. Independent FK & 24-vertebra spine evaluation anchored at the grounded world shift.
+      std::array<std::array<float, 16>, kRigJointCount> mats{};
+      Spine24Solution sp{};
+      const std::array<float, 3> world_shift{
+          fg_ref.recommended_xz_shift_m[0], fg_ref.recommended_y_shift_m, fg_ref.recommended_xz_shift_m[1]};
+      compute_full_rig_and_spine_matrices(rig, je, rr, world_shift, mats, sp, &genome);
+      for (size_t j = 0u; j < kRigJointCount; ++j) {
+        for (float v : mats[j]) require(std::isfinite(v), "FK joint matrix must be finite");
+      }
+      for (const auto& seg : sp.segments) {
+        for (float v : seg.world_mat) require(std::isfinite(v), "FK spine segment matrix must be finite");
+      }
+
+      // 3. Independent Winter (2009) 14-segment anthropometric whole-body CoM from transformed joint pivots.
+      auto jp = [&](size_t j) -> std::array<float, 3> { return xform_pt(mats[j], rig.joints[j].pivot); };
+      const auto p_pel = jp(0u);
+      const auto p_l5 = xform_pt(sp.segments[0u].world_mat, sp.segments[0u].rest_pivot_m);
+      const auto p_t12 = xform_pt(sp.segments[5u].world_mat, sp.segments[5u].rest_pivot_m);
+      const auto p_t1 = xform_pt(sp.segments[16u].world_mat, sp.segments[16u].rest_pivot_m);
+      const auto p_c1 = xform_pt(sp.segments[23u].world_mat, sp.segments[23u].rest_pivot_m);
+      const auto p_hd_top = xform_pt(mats[4u], {rig.joints[4u].pivot[0], rig.joints[4u].pivot[1] + 0.16f, rig.joints[4u].pivot[2] + 0.01f});
+      const auto sh_l = jp(8u), el_l = jp(10u), wr_l = jp(12u);
+      const auto sh_r = jp(9u), el_r = jp(11u), wr_r = jp(13u);
+      const auto hp_l = jp(14u), kn_l = jp(16u), an_l = jp(18u);
+      const auto hp_r = jp(15u), kn_r = jp(17u), an_r = jp(19u);
+      const auto ft_l_mid = xform_pt(mats[18u], lerp_p3(lm_l.calcaneus, lm_l.toe_tip, 0.45f));
+      const auto ft_r_mid = xform_pt(mats[19u], lerp_p3(lm_r.calcaneus, lm_r.toe_tip, 0.45f));
+      const auto hd_l = xform_pt(mats[12u], {rig.joints[12u].pivot[0], rig.joints[12u].pivot[1] - 0.07f, rig.joints[12u].pivot[2]});
+      const auto hd_r = xform_pt(mats[13u], {rig.joints[13u].pivot[0], rig.joints[13u].pivot[1] - 0.07f, rig.joints[13u].pivot[2]});
+
+      struct SegMass {
+        std::array<float, 3> c;
+        float w;
+      };
+      const std::array<SegMass, 15> segs{{
+          {lerp_p3(p_c1, p_hd_top, 0.50f), 0.081f},
+          {lerp_p3(p_t12, p_t1, 0.52f), 0.216f},
+          {lerp_p3(p_l5, p_t12, 0.50f), 0.139f},
+          {p_pel, 0.142f},
+          {lerp_p3(sh_l, el_l, 0.44f), 0.028f},
+          {lerp_p3(sh_r, el_r, 0.44f), 0.028f},
+          {lerp_p3(el_l, wr_l, 0.43f), 0.016f},
+          {lerp_p3(el_r, wr_r, 0.43f), 0.016f},
+          {hd_l, 0.006f},
+          {hd_r, 0.006f},
+          {lerp_p3(hp_l, kn_l, 0.43f), 0.100f},
+          {lerp_p3(hp_r, kn_r, 0.43f), 0.100f},
+          {lerp_p3(kn_l, an_l, 0.43f), 0.0465f},
+          {lerp_p3(kn_r, an_r, 0.43f), 0.0465f},
+          {lerp_p3(ft_l_mid, ft_r_mid, 0.50f), 0.029f},
+      }};
+      double cx = 0.0, cy = 0.0, cz = 0.0, sw = 0.0;
+      for (const auto& s : segs) {
+        cx += static_cast<double>(s.c[0]) * s.w;
+        cy += static_cast<double>(s.c[1]) * s.w;
+        cz += static_cast<double>(s.c[2]) * s.w;
+        sw += s.w;
+      }
+      aud.com_m = {static_cast<float>(cx / sw), static_cast<float>(cy / sw), static_cast<float>(cz / sw)};
+      require(std::isfinite(aud.com_m[0]) && std::isfinite(aud.com_m[1]) && std::isfinite(aud.com_m[2]),
+              "independent whole-body CoM must be finite");
+      const auto dl_com = evaluate_de_leva_com_point(rig, mats, sp, pc.sex);
+      aud.com_model_delta_mm = std::sqrt(
+          (aud.com_m[0] - dl_com[0]) * (aud.com_m[0] - dl_com[0]) +
+          (aud.com_m[1] - dl_com[1]) * (aud.com_m[1] - dl_com[1]) +
+          (aud.com_m[2] - dl_com[2]) * (aud.com_m[2] - dl_com[2])) * 1000.0f;
+      aud.com_model_delta_xz_mm = std::hypot(aud.com_m[0] - dl_com[0], aud.com_m[2] - dl_com[2]) * 1000.0f;
+
+      // 4. Independent bilateral plantar ground contact + 2D convex support-polygon hull.
+      auto eval_foot_pts = [&](const FootPlantarLandmarks& lm, size_t j_foot,
+                               float& out_min_y, float& out_pitch_deg, float& out_roll_deg,
+                               std::vector<Pt2>& hull_pts) {
+        const auto calc = xform_pt(mats[j_foot], lm.calcaneus);
+        const auto m1 = xform_pt(mats[j_foot], lm.mth1);
+        const auto m5 = xform_pt(mats[j_foot], lm.mth5);
+        const auto hb = xform_pt(mats[j_foot], lm.heel_back);
+        const auto tt = xform_pt(mats[j_foot], lm.toe_tip);
+        const auto ball = lerp_p3(m1, m5, 0.5f);
+        out_min_y = std::min({calc[1], m1[1], m5[1]});
+        const float dl = std::max(1e-4f, std::hypot(ball[0] - calc[0], ball[2] - calc[2]));
+        const float dw = std::max(1e-4f, std::hypot(m5[0] - m1[0], m5[2] - m1[2]));
+        out_pitch_deg = std::fabs(std::atan2(ball[1] - calc[1], dl) * 57.2957795f);
+        out_roll_deg = std::fabs(std::atan2(m5[1] - m1[1], dw) * 57.2957795f);
+        for (const auto& q : {calc, m1, m5, hb, tt}) hull_pts.push_back({q[0], q[2]});
+      };
+
+      float ly_min = 0.0f, ry_min = 0.0f, lp = 0.0f, rp = 0.0f, lr = 0.0f, rr_f = 0.0f;
+      std::vector<Pt2> sup_pts;
+      sup_pts.reserve(16u);
+      eval_foot_pts(lm_l, 18u, ly_min, lp, lr, sup_pts);
+      eval_foot_pts(lm_r, 19u, ry_min, rp, rr_f, sup_pts);
+      aud.max_foot_y_err_mm = std::max(std::fabs(ly_min - sol.rig_pose.foot_support_y_m),
+                                       std::fabs(ry_min - sol.rig_pose.foot_support_y_m)) * 1000.0f;
+      aud.lr_sole_delta_mm = std::fabs(ly_min - ry_min) * 1000.0f;
+      aud.max_foot_pitch_deg = std::max(lp, rp);
+      aud.max_foot_roll_deg = std::max(lr, rr_f);
+
+      if (pc.kind == UrinaryPostureKind::SeatedToiletContact) {
+        // Seated contact combines bilateral grounded feet AND ischial seat-rim bearing points.
+        const auto isch_l = xform_pt(mats[0u], {rig.joints[0u].pivot[0] + 0.070f, rig.joints[0u].pivot[1] - 0.070f, rig.joints[0u].pivot[2] - 0.040f});
+        const auto isch_r = xform_pt(mats[0u], {rig.joints[0u].pivot[0] - 0.070f, rig.joints[0u].pivot[1] - 0.070f, rig.joints[0u].pivot[2] - 0.040f});
+        sup_pts.push_back({isch_l[0], isch_l[2]});
+        sup_pts.push_back({isch_r[0], isch_r[2]});
+      }
+      const std::vector<Pt2> hull = build_convex_hull_xz(sup_pts);
+      aud.hull_verts = hull.size();
+      aud.poly_margin_mm = signed_convex_hull_margin_mm(hull, aud.com_m[0], aud.com_m[2]);
+
+      // 5. Coherent world-space trunk & pelvis orientation angles.
+      const std::array<float, 3> sp_vec{p_t1[0] - p_l5[0], p_t1[1] - p_l5[1], p_t1[2] - p_l5[2]};
+      aud.trunk_tilt_deg = std::atan2(sp_vec[2], std::max(1e-4f, sp_vec[1])) * 57.2957795f;
+      const auto pel_up = xform_dir(mats[0u], {0.0f, 1.0f, 0.0f});
+      aud.pelvis_pitch_deg = std::atan2(pel_up[2], std::max(1e-4f, pel_up[1])) * 57.2957795f;
+      aud.pelvis_roll_deg = std::atan2(pel_up[0], std::max(1e-4f, pel_up[1])) * 57.2957795f;
+      aud.spine_flex_deg = je[1u][0] + je[2u][0];
+      require(p_pel[1] > sol.rig_pose.foot_support_y_m + 0.12f,
+              "pelvis pivot must remain strictly above foot support surface");
+      return aud;
+    };
+
+    const std::array<UrinaryPostureKind, 6> all_postures{{
+        UrinaryPostureKind::DiagnosticWideSquat,
+        UrinaryPostureKind::SeatedToiletContact,
+        UrinaryPostureKind::SeatedToiletHover,
+        UrinaryPostureKind::DeepFloorSquat,
+        UrinaryPostureKind::ToiletRimPerchSquat,
+        UrinaryPostureKind::StandingForwardAimed,
+    }};
+
+    for (UrinaryPostureKind kind : all_postures) {
+      UrinaryPostureControl pc{};
+      pc.kind = kind;
+      pc.sex = bs::BiologicalSex::Female;
+      pc.body_mass_kg = 58.0f;
+      pc.stature_m = 1.68f;
+      if (kind == UrinaryPostureKind::StandingForwardAimed) {
+        pc.labial_tension_alignment_01 = 0.94f;
+        pc.pelvic_anterior_tilt_deg = 15.0f;
+        pc.manual_skill_01 = 0.94f;
+        pc.standing_distance_m = 0.24f;
+        pc.finger_tip_to_labia_mm = 4.5f;
+      }
+      const UrinaryPostureSolution sol = evaluate_urinary_posture_biomechanics(pc);
+      auto je = sol.rig_pose.joint_euler_deg;
+      auto rr = sol.rig_pose.root_rot_deg;
+
+      FootSupportConstraint lc{}, rc{};
+      lc.y_target_m = rc.y_target_m = sol.rig_pose.foot_support_y_m;
+      if (kind == UrinaryPostureKind::ToiletRimPerchSquat) {
+        lc.footprint_kind = rc.footprint_kind = SupportFootprintKind::EllipticalRingArc;
+        lc.align_yaw_to_shin = rc.align_yaw_to_shin = false;
+        lc.fixed_yaw_deg = -7.0f;
+        rc.fixed_yaw_deg = 7.0f;
+      }
+      if (kind != UrinaryPostureKind::SeatedToiletContact) {
+        (void)solve_com_balanced_posture(&base_skel, rig, je, rr, lc, rc, 0.48f, 54.0f, &genome);
+      }
+      const FootGroundingReport fg_ref = solve_automatic_foot_grounding(&base_skel, rig, je, rr, lc, rc, &genome);
+      const IndependentBalanceAudit aud = audit_independent_posture_balance(pc, sol, je, rr, fg_ref);
+
+      std::printf("  [IndepCoM] %-20s | hull=%zu margin=%+5.1fmm dModel=%.1fmm | footY=%.2fmm pitch=%.2fdeg | trunk=%+4.1fdeg pel=%+4.1fdeg | bowl=%d r=%.2f\n",
+                  urinary_posture_slug(kind), aud.hull_verts, aud.poly_margin_mm, aud.com_model_delta_mm,
+                  aud.max_foot_y_err_mm, aud.max_foot_pitch_deg, aud.trunk_tilt_deg, aud.pelvis_pitch_deg,
+                  sol.ballistic.hit_inside_bowl ? 1 : 0, sol.ballistic.bowl_rim_norm_radius);
+
+      // Independent ground contact & support polygon balance gates
+      require(aud.hull_verts >= 4u, "2D support polygon convex hull must have at least 4 vertices");
+      require(aud.max_foot_y_err_mm <= 1.5f && aud.lr_sole_delta_mm <= 1.5f,
+              "independent plantar audit must confirm flush bilateral ground contact <= 1.5 mm");
+      require(aud.max_foot_pitch_deg <= 1.0f && aud.max_foot_roll_deg <= 1.0f,
+              "independent plantar audit must confirm flat foot pitch & roll <= 1.0 deg");
+      require(aud.com_model_delta_xz_mm <= 30.0f && aud.com_model_delta_mm <= 55.0f,
+              "independent Winter CoM must remain coherent with female De Leva CoM (XZ <= 30 mm, 3D <= 55 mm)");
+      const float min_margin_mm = (kind == UrinaryPostureKind::SeatedToiletContact) ? 15.0f : 8.0f;
+      require(aud.poly_margin_mm >= min_margin_mm,
+              "independent whole-body CoM must project strictly inside 2D support polygon convex hull");
+
+      // Coherent pelvic/trunk angles & bilateral leg symmetry
+      require(aud.trunk_tilt_deg >= -12.0f && aud.trunk_tilt_deg <= 68.0f,
+              "world-space trunk sagittal tilt must stay in physiologically feasible [-12..+68] deg range");
+      require(aud.pelvis_pitch_deg >= -35.0f && aud.pelvis_pitch_deg <= 55.0f &&
+                  std::fabs(aud.pelvis_roll_deg) <= 8.0f,
+              "world-space pelvis pitch/roll must remain anatomically coherent");
+      require(aud.spine_flex_deg >= -25.0f && aud.spine_flex_deg <= 60.0f,
+              "distributed thoracolumbar flexion must remain non-collapsed");
+      require(std::fabs(je[14u][0] - je[15u][0]) <= 5.0f && std::fabs(je[16u][0] - je[17u][0]) <= 5.0f,
+              "bilateral hip and knee flexion angles must remain symmetric in urination postures");
+
+      // Ballistic stream enters target zone (toilet bowl or floor drain target)
+      const float dir_len = std::sqrt(
+          sol.ballistic.meatus_direction[0] * sol.ballistic.meatus_direction[0] +
+          sol.ballistic.meatus_direction[1] * sol.ballistic.meatus_direction[1] +
+          sol.ballistic.meatus_direction[2] * sol.ballistic.meatus_direction[2]);
+      require(std::fabs(dir_len - 1.0f) < 1e-3f && sol.ballistic.exit_speed_m_s > 0.5f &&
+                  sol.ballistic.time_of_flight_s > 0.02f,
+              "stream exit vector and flight parameters must be physically valid");
+      if (sol.ballistic.uses_toilet_target) {
+        require(sol.ballistic.meatus_position_m[1] > pc.toilet.bowl_water_y_m + 0.05f,
+                "meatus must lie strictly above toilet bowl water elevation");
+        require(sol.ballistic.hit_inside_bowl && sol.ballistic.hit_bowl_rate_01 >= 0.99f &&
+                    sol.ballistic.bowl_rim_norm_radius <= 1.0f,
+                "toilet-targeted urination posture stream must enter bowl target zone");
+        require(std::fabs(sol.ballistic.hit_pos_m[1] - pc.toilet.bowl_water_y_m) <= 0.015f,
+                "toilet stream impact elevation must match bowl water surface");
+      } else {
+        require(sol.ballistic.meatus_position_m[1] > pc.toilet.floor_y_m + 0.15f &&
+                    sol.ballistic.meatus_direction[1] < -0.25f &&
+                    std::fabs(sol.ballistic.hit_pos_m[1] - pc.toilet.floor_y_m) <= 0.015f,
+                "floor-squat urination stream must descend cleanly onto floor target plane");
+      }
+    }
   }
 }
 

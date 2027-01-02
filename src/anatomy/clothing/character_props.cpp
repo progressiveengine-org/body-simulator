@@ -6,6 +6,30 @@
 
 namespace bs::anatomy::clothing_detail {
 
+// Refined Hannah scrunchie, sneaker micro-details & wrist accessories defined in `hero_props_lukas_hannah.cpp`.
+void emit_hannah_ponytail_scrunchie(
+    ProceduralBoneMesh& props,
+    const ProceduralSkeleton& skel,
+    float h_scale,
+    ClothingBuildResult& res,
+    uint8_t fabric_mat,
+    float base_ao,
+    float fullness_01);
+void emit_hannah_sneaker_micro_details(
+    ProceduralBoneMesh& props,
+    const ProceduralSkeleton& skel,
+    float h_scale,
+    uint8_t upper_mat,
+    uint8_t lace_mat,
+    bool is_trail_height,
+    ClothingBuildResult& res);
+void emit_hannah_wrist_and_casual_accessories(
+    ProceduralBoneMesh& props,
+    const SkinSubstrate& sub,
+    float h_scale,
+    bool is_sonnenfest,
+    ClothingBuildResult& res);
+
 void emit_character_signature_props(
     ProceduralBoneMesh& props,
     CharacterOutfitPreset outfit,
@@ -290,6 +314,8 @@ void emit_character_signature_props(
 
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
         emit_hannah_hero_props(props, sub, na, base_mesh, out_mesh, live_chest_ref, h_scale, res);
+        emit_hannah_ponytail_scrunchie(
+            props, skel, h_scale, res, static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0.64f, 0.92f);
         break;
       }
 
@@ -1366,13 +1392,25 @@ void emit_character_signature_props(
 
       case CharacterOutfitPreset::HannahAthleticLeggings:
       case CharacterOutfitPreset::HannahTrailRunner:
-      case CharacterOutfitPreset::HannahPleatedSkirt: {
-        // Sleek sports GPS smartwatch hugging left wrist (`#17/#18` Hannah!)
-        const V3 wc{0.238f * h_scale, 0.902f * h_scale, 0.012f * h_scale};
-        emit_box(props, wc, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                 {0.018f * h_scale, 0.014f * h_scale, 0.020f * h_scale},
-                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 10u, 0.88f);
-        res.prop_primitives += 2u;
+      case CharacterOutfitPreset::HannahPleatedSkirt:
+      case CharacterOutfitPreset::HannahSonnenfestDenim: {
+        const bool is_sonnenfest = (outfit == CharacterOutfitPreset::HannahSonnenfestDenim);
+        const uint8_t sn_upper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
+        const uint8_t sn_lace = is_sonnenfest
+                                    ? static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt)
+                                    : static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+        emit_hannah_ponytail_scrunchie(
+            props, skel, h_scale, res, static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0.64f,
+            is_sonnenfest ? 1.00f : 0.92f);
+        emit_hannah_sneaker_micro_details(props, skel, h_scale, sn_upper, sn_lace, true, res);
+        emit_hannah_wrist_and_casual_accessories(props, sub, h_scale, is_sonnenfest, res);
+        break;
+      }
+
+      case CharacterOutfitPreset::HannahWhiteSwimsuit:
+      case CharacterOutfitPreset::HannahNavySwimsuit: {
+        emit_hannah_ponytail_scrunchie(
+            props, skel, h_scale, res, static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0.62f, 0.62f);
         break;
       }
 

@@ -48,8 +48,13 @@ inline void emit_watertight_leaf_grid(ApartmentMeshBuilder& mb, int w, int h,
       // Subtle stem-to-tip AO lift so the basal sinus stays grounded and sunlit lamina glows.
       const int ao_v = std::clamp(static_cast<int>(ao_base) - static_cast<int>((1.0f - v) * 14.0f), 175, 252);
       for (int iu = 0; iu < w; ++iu) {
+        const float w_abs = std::fabs(-1.0f + 2.0f * (static_cast<float>(iu) / static_cast<float>(std::max(1, w - 1))));
+        // Thin-margin & drip-tip translucency modulation fed into `eval_botanical_leaf` chlorophyll glow.
+        const float u_vtx = (u_tag < 1.5f)
+                                ? std::clamp(u_tag * (0.90f + 0.14f * w_abs + 0.10f * v), 0.08f, 0.98f)
+                                : u_tag;
         const size_t idx = static_cast<size_t>(iv * w + iu);
-        g[idx] = mb.push_vertex(p[idx], {0.0f, 1.0f, 0.0f}, mat_id, {u_tag, v},
+        g[idx] = mb.push_vertex(p[idx], {0.0f, 1.0f, 0.0f}, mat_id, {u_vtx, v},
                                 static_cast<uint8_t>(ao_v));
       }
     }
@@ -117,38 +122,42 @@ inline void add_cupped_organic_leaf(ApartmentMeshBuilder& mb,
   const F3 side = norm3(add3(mul3(side0, cr), mul3(up0, sr)), side0);
   const F3 up = norm3(cross3(fwd, side), up0);
 
-  constexpr int kNs = 8;
-  constexpr int kNw = 6;
+  const bool broad_hero = (kind == LeafBladeKind::CordateMonstera || kind == LeafBladeKind::OvateFicus);
+  const int ns = broad_hero ? 10 : 8;
+  const int nw = broad_hero ? 8 : 6;
   const float thickness = std::clamp(0.014f * std::min(length, width), 0.0028f, 0.0052f);
 
-  std::vector<F3> p_top(static_cast<size_t>((kNs + 1) * (kNw + 1)));
-  std::vector<F3> p_bot(static_cast<size_t>((kNs + 1) * (kNw + 1)));
+  std::vector<F3> p_top(static_cast<size_t>((ns + 1) * (nw + 1)));
+  std::vector<F3> p_bot(static_cast<size_t>((ns + 1) * (nw + 1)));
 
-  for (int is = 0; is <= kNs; ++is) {
-    const float s = static_cast<float>(is) / static_cast<float>(kNs);
+  for (int is = 0; is <= ns; ++is) {
+    const float s = static_cast<float>(is) / static_cast<float>(ns);
     float w_prof = 0.5f;
     float s_arch = 0.20f * length * std::sin(kPi * s) - arch_drop * s * s;
     float cup_k = 0.10f;
     float margin_wave = 0.0f;
     float basal_pull = 0.0f;
+    float rib_amp = 0.0f;
 
     if (kind == LeafBladeKind::CordateMonstera) {
-      // Broad heart-shaped basal lobes flaring quickly, scalloped lobe wave, pointed drip tip.
-      const float env = std::pow(std::max(0.015f, std::sin(kPi * (0.04f + 0.90f * std::pow(s, 0.78f)))), 0.62f);
-      const float scallop = 1.0f - 0.16f * std::pow(std::max(0.0f, std::sin(s * 3.0f * kPi - 0.35f)), 2.0f) *
+      // Broad heart-shaped basal lobes flaring quickly, scalloped Monstera lobe wave & pointed drip tip.
+      const float env = std::pow(std::max(0.015f, std::sin(kPi * (0.04f + 0.90f * std::pow(s, 0.78f)))), 0.60f);
+      const float scallop = 1.0f - 0.20f * std::pow(std::max(0.0f, std::sin(s * 3.5f * kPi - 0.35f)), 2.0f) *
                                    std::sin(kPi * s);
       w_prof = 0.10f + 0.90f * env * scallop;
-      s_arch = 0.18f * length * std::sin(kPi * std::pow(s, 0.85f)) - arch_drop * std::pow(s, 1.85f);
-      cup_k = 0.115f;
-      margin_wave = 0.018f * width * std::sin(s * 4.0f * kPi);
-      basal_pull = -0.10f * length * (1.0f - std::min(1.0f, s / 0.28f));
+      s_arch = 0.19f * length * std::sin(kPi * std::pow(s, 0.85f)) - arch_drop * std::pow(s, 1.85f);
+      cup_k = 0.120f;
+      margin_wave = 0.022f * width * std::sin(s * 4.5f * kPi);
+      basal_pull = -0.12f * length * (1.0f - std::min(1.0f, s / 0.28f));
+      rib_amp = 0.016f * width;
     } else if (kind == LeafBladeKind::OvateFicus) {
-      // Sleek elliptical-ovate rubber-plant blade with taut upright arch & sharp tip.
-      const float env = std::pow(std::max(0.015f, std::sin(kPi * (0.05f + 0.90f * s))), 0.68f);
+      // Sleek elliptical-ovate rubber-plant blade with taut upright arch, fine parallel ribbing & sharp tip.
+      const float env = std::pow(std::max(0.015f, std::sin(kPi * (0.05f + 0.90f * s))), 0.66f);
       w_prof = 0.10f + 0.90f * env;
       s_arch = 0.22f * length * std::sin(kPi * s) - arch_drop * s * s * 0.90f;
-      cup_k = 0.135f;
-      margin_wave = 0.010f * width * std::sin(s * 3.0f * kPi);
+      cup_k = 0.140f;
+      margin_wave = 0.011f * width * std::sin(s * 3.0f * kPi);
+      rib_amp = 0.010f * width;
     } else if (kind == LeafBladeKind::HerbBasil) {
       // Deeply spoon-cupped aromatic basil leaf with domed center & recurved outer margin.
       const float env = std::pow(std::max(0.02f, std::sin(kPi * (0.06f + 0.88f * s))), 0.58f);
@@ -172,30 +181,32 @@ inline void add_cupped_organic_leaf(ApartmentMeshBuilder& mb,
     }
 
     const float hw = std::max(0.0024f, 0.5f * width * w_prof);
-    for (int iw = 0; iw <= kNw; ++iw) {
-      const float w = -1.0f + 2.0f * (static_cast<float>(iw) / static_cast<float>(kNw));
+    for (int iw = 0; iw <= nw; ++iw) {
+      const float w = -1.0f + 2.0f * (static_cast<float>(iw) / static_cast<float>(nw));
       const float aw = std::fabs(w);
-      // Distinct central V-midrib channel + transverse lamina cup + subtle organic edge ruffle.
-      const float v_midrib = 0.042f * width * aw * std::sin(kPi * (0.12f + 0.78f * s));
+      // Distinct central V-midrib channel + transverse lamina cup + ribbed 42-deg lateral vein corrugations!
+      const float v_midrib = 0.046f * width * aw * std::sin(kPi * (0.12f + 0.78f * s));
       const float cup = cup_k * width * (w * w) * (0.35f + 0.65f * std::sin(kPi * s));
+      const float lat_rib = rib_amp * std::sin((s * 5.5f - aw * 1.8f) * kTwoPi) *
+                            std::sin(kPi * s) * (aw * (1.0f - 0.35f * aw));
       const float edge_ruffle = margin_wave * (w * w) * w;
       const float cordate_s = s * length + basal_pull * (aw * (1.0f - 0.35f * aw));
       // Raised underside midrib keel gives tactile profile & prevents zero-thickness degeneracy.
-      const float rib_bump = 0.55f * thickness * std::exp(-w * w * 18.0f) * (1.0f - 0.65f * s);
-      const float ht_top = 0.5f * thickness * (0.68f + 0.32f * (1.0f - w * w));
+      const float rib_bump = 0.62f * thickness * std::exp(-w * w * 18.0f) * (1.0f - 0.65f * s);
+      const float ht_top = 0.5f * thickness * (0.66f + 0.34f * (1.0f - w * w));
       const float ht_bot = ht_top + rib_bump;
 
       const F3 base = add3(stem_tip, add3(mul3(fwd, cordate_s),
                                           add3(mul3(side, w * hw),
-                                               mul3(up, s_arch + v_midrib + cup + edge_ruffle))));
-      const size_t idx = static_cast<size_t>(is * (kNw + 1) + iw);
+                                               mul3(up, s_arch + v_midrib + cup + lat_rib + edge_ruffle))));
+      const size_t idx = static_cast<size_t>(is * (nw + 1) + iw);
       p_top[idx] = add3(base, mul3(up, ht_top));
       p_bot[idx] = sub3(base, mul3(up, ht_bot));
     }
   }
 
   const uint8_t ao_bot = static_cast<uint8_t>(ao > 24u ? ao - 24u : ao);
-  emit_watertight_leaf_grid(mb, kNw + 1, kNs + 1, p_top, p_bot, mat_id, u_tag, ao, ao_bot);
+  emit_watertight_leaf_grid(mb, nw + 1, ns + 1, p_top, p_bot, mat_id, u_tag, ao, ao_bot);
 }
 
 /// Smooth 5-point cubic Bezier arched living petiole stem from soil crown to leaf base.
@@ -272,13 +283,17 @@ inline float append_planter_vessel_with_soil(ApartmentMeshBuilder& mb,
   const float r_in = std::max(0.016f, r_top - wall_t);
   const float soil_y = y0 + pot_h - std::clamp(pot_h * 0.13f, 0.016f, 0.042f);
 
-  // Tapered sculptural vessel body + thick rolled collar rim + recessed hollow interior cavity.
+  // Tapered wheel-thrown terracotta/ceramic vessel with tactile horizontal ribs, rolled rim & hollow cavity.
+  const float r_mid1 = r_bot + (r_top - r_bot) * 0.48f;
+  const float r_mid2 = r_bot + (r_top - r_bot) * 0.74f;
   mb.add_elliptical_lathe_closed(
       cx, cz,
       {{y0, 0.0f, 0.0f},
        {y0, r_bot, r_bot},
-       {y0 + pot_h * 0.34f, r_bot + (r_top - r_bot) * 0.56f, r_bot + (r_top - r_bot) * 0.56f},
-       {y0 + pot_h * 0.72f, r_bot + (r_top - r_bot) * 0.90f, r_bot + (r_top - r_bot) * 0.90f},
+       {y0 + pot_h * 0.30f, r_mid1 * 0.985f, r_mid1 * 0.985f},
+       {y0 + pot_h * 0.34f, r_mid1 * 1.012f, r_mid1 * 1.012f},
+       {y0 + pot_h * 0.56f, r_mid2 * 0.988f, r_mid2 * 0.988f},
+       {y0 + pot_h * 0.62f, r_mid2 * 1.010f, r_mid2 * 1.010f},
        {y0 + pot_h - rim_h, r_top * 0.975f, r_top * 0.975f},
        {y0 + pot_h - rim_h * 0.85f, r_rim, r_rim},
        {y0 + pot_h - rim_h * 0.15f, r_rim * 1.005f, r_rim * 1.005f},
@@ -286,9 +301,9 @@ inline float append_planter_vessel_with_soil(ApartmentMeshBuilder& mb,
        {y0 + pot_h, r_in, r_in},
        {soil_y - 0.010f, r_in * 0.95f, r_in * 0.95f},
        {soil_y - 0.010f, 0.0f, 0.0f}},
-      26, pot_mat_id, pot_u, 236u);
+      28, pot_mat_id, pot_u, 236u);
 
-  // Domed rich dark organic potting soil mound + subtle mulch/bark contour pebbles.
+  // Domed rich dark organic potting soil mound + pine-bark mulch chips & pale perlite mineral flecks.
   const float dome_h = std::clamp(pot_h * 0.075f, 0.008f, 0.024f);
   mb.add_elliptical_lathe_closed(
       cx, cz,
@@ -298,13 +313,20 @@ inline float append_planter_vessel_with_soil(ApartmentMeshBuilder& mb,
        {soil_y + dome_h * 0.65f, r_in * 0.58f, r_in * 0.58f},
        {soil_y + dome_h, r_in * 0.22f, r_in * 0.22f},
        {soil_y + dome_h, 0.0f, 0.0f}},
-      18, kTurnedOakWood, 0.08f, 178u);
-  for (int m = 0; m < 5; ++m) {
-    const float a = static_cast<float>(m) * 1.2566f + 0.35f;
-    const float mr = r_in * (0.28f + 0.36f * static_cast<float>(m % 2));
-    const float pr = std::clamp(r_in * 0.14f, 0.008f, 0.022f);
-    mb.add_ellipsoid({cx + mr * std::cos(a), soil_y + dome_h * 0.35f, cz + mr * std::sin(a)},
-                     pr, pr * 0.52f, pr * 0.85f, 5, 8, kTurnedOakWood, 0.12f, 174u);
+      20, kTurnedOakWood, 0.08f, 178u);
+  for (int m = 0; m < 7; ++m) {
+    const float a = static_cast<float>(m) * 0.8976f + 0.35f;
+    const float mr = r_in * (0.24f + 0.44f * static_cast<float>(m % 3) * 0.5f);
+    const float pr = std::clamp(r_in * 0.13f, 0.007f, 0.021f);
+    mb.add_ellipsoid({cx + mr * std::cos(a), soil_y + dome_h * 0.34f, cz + mr * std::sin(a)},
+                     pr, pr * 0.46f, pr * 0.82f, 5, 8, kTurnedOakWood, 0.09f, 172u);
+  }
+  for (int p = 0; p < 5; ++p) {
+    const float a = static_cast<float>(p) * 1.2566f + 0.92f;
+    const float mr = r_in * (0.30f + 0.38f * static_cast<float>(p % 2));
+    const float gr = std::clamp(r_in * 0.045f, 0.0032f, 0.0068f);
+    mb.add_ellipsoid({cx + mr * std::cos(a), soil_y + dome_h * 0.42f, cz + mr * std::sin(a)},
+                     gr, gr * 0.65f, gr * 0.85f, 4, 6, kWallPlasterFine, 0.90f, 226u);
   }
   return soil_y + dome_h * 0.55f;
 }
@@ -341,9 +363,32 @@ inline void append_lush_monstera_ficus_plant(ApartmentMeshBuilder& mb,
       mb, cx, pot_y0, cz, 0.122f * s, 0.178f * s, pot_h, pot_mat_id,
       (pot_mat_id == kTerracottaPot) ? 0.54f : 0.86f, !on_oak_stand);
 
-  // Subtle central woody/green rhizome clump anchoring the petioles naturally in the soil.
-  mb.add_vertical_frustum(cx, cz, soil_y - 0.010f * s, soil_y + 0.065f * s,
-                          0.036f * s, 0.024f * s, 10, kBotanicalLeaf, 0.14f, 198u);
+  // Subtle central woody/green rhizome clump + slender aerial roots curving organically into the soil.
+  mb.add_vertical_frustum(cx, cz, soil_y - 0.010f * s, soil_y + 0.068f * s,
+                          0.036f * s, 0.024f * s, 12, kBotanicalLeaf, 0.14f, 198u);
+  if (s >= 0.45f) {
+    for (int ar = 0; ar < 3; ++ar) {
+      const float az = static_cast<float>(ar) * 2.0944f + 0.72f;
+      const float ca = std::cos(az), sa = std::sin(az);
+      mb.add_tapered_tube_path(
+          {{cx + 0.022f * s * ca, soil_y + 0.052f * s, cz + 0.022f * s * sa},
+           {cx + 0.064f * s * ca, soil_y + 0.032f * s, cz + 0.064f * s * sa},
+           {cx + 0.092f * s * ca, soil_y - 0.006f * s, cz + 0.092f * s * sa}},
+          {0.0042f * s, 0.0034f * s, 0.0026f * s}, 6, kTurnedOakWood, 0.24f, 206u);
+    }
+    // Two slender unfurling juvenile chartreuse Monstera/Ficus spear shoots rising from the crown.
+    for (int sp = 0; sp < 2; ++sp) {
+      const float az = 1.15f + static_cast<float>(sp) * 3.10f;
+      const float ca = std::cos(az), sa = std::sin(az);
+      const float sh_h = (0.28f + 0.08f * static_cast<float>(sp)) * s;
+      const F3 base_s{cx + 0.016f * s * ca, soil_y + 0.030f * s, cz + 0.016f * s * sa};
+      const F3 mid_s{cx + 0.036f * s * ca, soil_y + sh_h * 0.65f, cz + 0.036f * s * sa};
+      const F3 tip_s{cx + 0.048f * s * ca, soil_y + sh_h, cz + 0.048f * s * sa};
+      mb.add_tapered_tube_path({base_s, mid_s, tip_s},
+                               {0.0062f * s, 0.0085f * s, 0.0026f * s}, 8,
+                               kBotanicalLeaf, 0.80f + 0.06f * static_cast<float>(sp), 246u);
+    }
+  }
 
   const bool compact = (s < 0.55f);
   const float golden = 2.3999632f;

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -216,52 +217,48 @@ SkeletonRig extract_ct_skeleton_rig(const ProceduralSkeleton& skel) noexcept {
     return (it != m.end()) ? it->second : nullptr;
   };
 
-  // Extract exact 3D anatomical joint pivots from the live CT bones!
-  const auto b_pl = mesh_bbox(get("Pelvis_L"));
-  const auto b_pr = mesh_bbox(get("Pelvis_R"));
-  if (b_pl.valid && b_pr.valid) {
-    rig.joints[0].pivot = {0.5f * (b_pl.cx + b_pr.cx), 0.5f * (b_pl.cy + b_pr.cy), 0.5f * (b_pl.cz + b_pr.cz)};
-  }
-  if (const auto* l5 = get("L5")) rig.joints[1].pivot = end_centroid(l5, false, 0.25f);
-  if (const auto* t12 = get("T12")) rig.joints[2].pivot = end_centroid(t12, false, 0.25f);
-  if (const auto* c7 = get("C7")) rig.joints[3].pivot = end_centroid(c7, false, 0.25f);
-  if (const auto* c1 = get("C1")) {
-    const auto bc1 = mesh_bbox(c1);
-    rig.joints[4].pivot = {bc1.cx, bc1.maxy, bc1.cz};
-  }
-  if (const auto* jaw = get("Jaw")) {
-    // Bilateral TMJ condyle hinge axis sits at the posterosuperior apex of Mandible!
-    const auto bj = mesh_bbox(jaw);
-    rig.joints[5].pivot = {bj.cx, bj.maxy - 0.008f, bj.minz + 0.012f};
-  }
-
-  if (const auto* st = get("Sternum")) {
-    const auto bs = mesh_bbox(st);
-    rig.joints[6].pivot = {bs.cx + 0.018f, bs.maxy - 0.008f, bs.cz};
-    rig.joints[7].pivot = {bs.cx - 0.018f, bs.maxy - 0.008f, bs.cz};
-  }
-  if (const auto* hl = get("Humerus_L")) {
-    rig.joints[8].pivot = end_centroid(hl, true, 0.14f);
-    rig.joints[10].pivot = end_centroid(hl, false, 0.10f);
-  }
-  if (const auto* hr = get("Humerus_R")) {
-    rig.joints[9].pivot = end_centroid(hr, true, 0.14f);
-    rig.joints[11].pivot = end_centroid(hr, false, 0.10f);
-  }
-  if (const auto* rl = get("Radius_L")) rig.joints[12].pivot = end_centroid(rl, false, 0.10f);
-  if (const auto* rr = get("Radius_R")) rig.joints[13].pivot = end_centroid(rr, false, 0.10f);
-
-  // Hip joint centers = exact medial femoral head sphere centers (L: medial is -X -> +1 bias; R: medial is +X -> -1 bias)
-  if (const auto* fl = get("Femur_L")) {
-    rig.joints[14].pivot = end_centroid(fl, true, 0.14f, 1.0f);
-    rig.joints[16].pivot = end_centroid(fl, false, 0.09f);
-  }
-  if (const auto* fr = get("Femur_R")) {
-    rig.joints[15].pivot = end_centroid(fr, true, 0.14f, -1.0f);
-    rig.joints[17].pivot = end_centroid(fr, false, 0.09f);
-  }
-  if (const auto* tl = get("Tibia_L")) rig.joints[18].pivot = end_centroid(tl, false, 0.08f);
-  if (const auto* tr = get("Tibia_R")) rig.joints[19].pivot = end_centroid(tr, false, 0.08f);
+  // Extract exact 3D anatomical joint pivots from the live CT bones in parallel (bit-exact disjoint slots).
+  bs::parallel_for(0u, 15u, [&](size_t job) {
+    switch (job) {
+      case 0u: {
+        const auto b_pl = mesh_bbox(get("Pelvis_L")), b_pr = mesh_bbox(get("Pelvis_R"));
+        if (b_pl.valid && b_pr.valid)
+          rig.joints[0].pivot = {0.5f * (b_pl.cx + b_pr.cx), 0.5f * (b_pl.cy + b_pr.cy), 0.5f * (b_pl.cz + b_pr.cz)};
+        break;
+      }
+      case 1u: if (const auto* l5 = get("L5")) rig.joints[1].pivot = end_centroid(l5, false, 0.25f); break;
+      case 2u: if (const auto* t12 = get("T12")) rig.joints[2].pivot = end_centroid(t12, false, 0.25f); break;
+      case 3u: if (const auto* c7 = get("C7")) rig.joints[3].pivot = end_centroid(c7, false, 0.25f); break;
+      case 4u: if (const auto* c1 = get("C1")) { const auto bc1 = mesh_bbox(c1); rig.joints[4].pivot = {bc1.cx, bc1.maxy, bc1.cz}; } break;
+      case 5u: if (const auto* jaw = get("Jaw")) {
+        // Bilateral TMJ condyle hinge axis sits at the posterosuperior apex of Mandible!
+        const auto bj = mesh_bbox(jaw); rig.joints[5].pivot = {bj.cx, bj.maxy - 0.008f, bj.minz + 0.012f};
+      } break;
+      case 6u: if (const auto* st = get("Sternum")) {
+        const auto bs = mesh_bbox(st);
+        rig.joints[6].pivot = {bs.cx + 0.018f, bs.maxy - 0.008f, bs.cz};
+        rig.joints[7].pivot = {bs.cx - 0.018f, bs.maxy - 0.008f, bs.cz};
+      } break;
+      case 7u: if (const auto* hl = get("Humerus_L")) {
+        rig.joints[8].pivot = end_centroid(hl, true, 0.14f); rig.joints[10].pivot = end_centroid(hl, false, 0.10f);
+      } break;
+      case 8u: if (const auto* hr = get("Humerus_R")) {
+        rig.joints[9].pivot = end_centroid(hr, true, 0.14f); rig.joints[11].pivot = end_centroid(hr, false, 0.10f);
+      } break;
+      case 9u: if (const auto* rl = get("Radius_L")) rig.joints[12].pivot = end_centroid(rl, false, 0.10f); break;
+      case 10u: if (const auto* rr = get("Radius_R")) rig.joints[13].pivot = end_centroid(rr, false, 0.10f); break;
+      case 11u: if (const auto* fl = get("Femur_L")) {
+        // Hip joint centers = exact medial femoral head sphere centers (L: medial is -X -> +1 bias; R: medial is +X -> -1 bias)
+        rig.joints[14].pivot = end_centroid(fl, true, 0.14f, 1.0f); rig.joints[16].pivot = end_centroid(fl, false, 0.09f);
+      } break;
+      case 12u: if (const auto* fr = get("Femur_R")) {
+        rig.joints[15].pivot = end_centroid(fr, true, 0.14f, -1.0f); rig.joints[17].pivot = end_centroid(fr, false, 0.09f);
+      } break;
+      case 13u: if (const auto* tl = get("Tibia_L")) rig.joints[18].pivot = end_centroid(tl, false, 0.08f); break;
+      case 14u: if (const auto* tr = get("Tibia_R")) rig.joints[19].pivot = end_centroid(tr, false, 0.08f); break;
+      default: break;
+    }
+  }, 1u);
 
   return rig;
 }
@@ -642,6 +639,28 @@ inline uint64_t rig_edge_key(uint32_t a, uint32_t b) noexcept {
   return (static_cast<uint64_t>(lo) << 32u) | static_cast<uint64_t>(hi);
 }
 
+void parallel_sort_u64(std::vector<uint64_t>& v) {
+  const size_t n = v.size(), nt = bs::default_num_threads();
+  if (n < 16384u || nt <= 1u) { std::sort(v.begin(), v.end()); return; }
+  const size_t nb = std::min<size_t>(8u, nt);
+  std::array<size_t, 9u> cut{};
+  for (size_t i = 0u; i <= nb; ++i) cut[i] = (n * i) / nb;
+  bs::parallel_for(0u, nb, [&](size_t i) {
+    std::sort(v.begin() + static_cast<std::ptrdiff_t>(cut[i]), v.begin() + static_cast<std::ptrdiff_t>(cut[i + 1u]));
+  }, 1u);
+  std::vector<uint64_t> tmp(n);
+  for (size_t step = 1u; step < nb; step *= 2u) {
+    const size_t pairs = (nb + step * 2u - 1u) / (step * 2u);
+    bs::parallel_for(0u, pairs, [&](size_t p) {
+      const size_t i0 = cut[p * step * 2u], i1 = cut[std::min(nb, (p * 2u + 1u) * step)], i2 = cut[std::min(nb, (p * 2u + 2u) * step)];
+      const auto b0 = v.begin() + static_cast<std::ptrdiff_t>(i0), b1 = v.begin() + static_cast<std::ptrdiff_t>(i1), b2 = v.begin() + static_cast<std::ptrdiff_t>(i2);
+      if (i1 < i2) std::merge(b0, b1, b1, b2, tmp.begin() + static_cast<std::ptrdiff_t>(i0));
+      else std::copy(b0, b1, tmp.begin() + static_cast<std::ptrdiff_t>(i0));
+    }, 1u);
+    v.swap(tmp);
+  }
+}
+
 inline float rig_joint_l1_diff(
     uint8_t ja0, uint8_t jb0, float wa0,
     uint8_t ja1, uint8_t jb1, float wa1) noexcept {
@@ -684,7 +703,7 @@ std::vector<uint8_t> find_open_boundary_verts(const ProceduralBoneMesh& m) {
     edges.push_back(rig_edge_key(b, c));
     edges.push_back(rig_edge_key(c, a));
   }
-  std::sort(edges.begin(), edges.end());
+  parallel_sort_u64(edges);
   for (size_t e = 0u; e < edges.size();) {
     size_t e2 = e + 1u;
     while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
@@ -714,19 +733,24 @@ bool mesh_needs_weight_smoothing(
     const ProceduralBoneMesh* feet) {
   auto scan_cliffs = [](const ProceduralBoneMesh* m, float thresh) -> bool {
     if (!mesh_has_lbs(m)) return false;
-    const size_t nv = m->positions.size() / 3u;
-    for (size_t t = 0u; t + 2u < m->indices.size(); t += 3u) {
-      const uint32_t tri[3] = {m->indices[t], m->indices[t + 1u], m->indices[t + 2u]};
-      if (tri[0] >= nv || tri[1] >= nv || tri[2] >= nv) continue;
-      for (int e = 0; e < 3; ++e) {
-        const uint32_t u = tri[e], v = tri[(e + 1) % 3];
-        if (rig_joint_l1_diff(m->vertex_joint_id[u], m->vertex_joint_id_b[u], m->vertex_joint_w_a[u],
-                              m->vertex_joint_id[v], m->vertex_joint_id_b[v], m->vertex_joint_w_a[v]) > thresh) {
-          return true;
+    const size_t nv = m->positions.size() / 3u, nt = m->indices.size() / 3u;
+    std::atomic<bool> found{false};
+    bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+      for (size_t ti = tb; ti < te && !found.load(std::memory_order_relaxed); ++ti) {
+        const size_t t = ti * 3u;
+        const uint32_t tri[3] = {m->indices[t], m->indices[t + 1u], m->indices[t + 2u]};
+        if (tri[0] >= nv || tri[1] >= nv || tri[2] >= nv) continue;
+        for (int e = 0; e < 3; ++e) {
+          const uint32_t u = tri[e], v = tri[(e + 1) % 3];
+          if (rig_joint_l1_diff(m->vertex_joint_id[u], m->vertex_joint_id_b[u], m->vertex_joint_w_a[u],
+                                m->vertex_joint_id[v], m->vertex_joint_id_b[v], m->vertex_joint_w_a[v]) > thresh) {
+            found.store(true, std::memory_order_relaxed);
+            return;
+          }
         }
       }
-    }
-    return false;
+    }, 512u);
+    return found.load(std::memory_order_relaxed);
   };
   return scan_cliffs(tor, 0.42f) || scan_cliffs(lmb, 0.42f) || scan_cliffs(feet, 0.48f);
 }
@@ -784,8 +808,11 @@ void smooth_envelope_group(
   n_reg.reserve(nv_tor + nv_lmb + nv_hnd + nv_ft);
   n_flags.reserve(nv_tor + nv_lmb + nv_hnd + nv_ft);
 
-  auto open_tor = find_open_boundary_verts(*tor);
-  auto open_lmb = find_open_boundary_verts(*lmb);
+  std::vector<uint8_t> open_tor, open_lmb;
+  bs::parallel_for(0u, 2u, [&](size_t j) {
+    if (j == 0u) open_tor = find_open_boundary_verts(*tor);
+    else open_lmb = find_open_boundary_verts(*lmb);
+  }, 1u);
 
   // 1. Insert all Torso vertices and index Torso open-boundary vertices for watertight seam welding.
   v_to_node[0].resize(nv_tor);
@@ -825,30 +852,35 @@ void smooth_envelope_group(
   lmb_wrist_hash.reserve(256u);
   lmb_ankle_hash.reserve(256u);
 
-  for (size_t i = 0u; i < nv_lmb; ++i) {
-    const V3 p{lmb->positions[i * 3u], lmb->positions[i * 3u + 1u], lmb->positions[i * 3u + 2u]};
-    const uint8_t reg = classify_limb_reg(lmb->vertex_joint_id[i], lmb->vertex_joint_id_b[i], p);
-    uint32_t merged = UINT32_MAX;
-    if (open_lmb[i]) {
+  std::vector<uint8_t> lmb_reg(nv_lmb, 0u);
+  std::vector<uint32_t> lmb_merged(nv_lmb, UINT32_MAX);
+  bs::parallel_for_range(0u, nv_lmb, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      const V3 p{lmb->positions[i * 3u], lmb->positions[i * 3u + 1u], lmb->positions[i * 3u + 2u]};
+      lmb_reg[i] = classify_limb_reg(lmb->vertex_joint_id[i], lmb->vertex_joint_id_b[i], p);
+      if (!open_lmb[i]) continue;
       const int cx = static_cast<int>(std::floor(p.x * inv_seam)), cy = static_cast<int>(std::floor(p.y * inv_seam)), cz = static_cast<int>(std::floor(p.z * inv_seam));
-      float best_d2 = weld_tl_r2;
+      float best_d2 = weld_tl_r2; uint32_t merged = UINT32_MAX;
       for (int dz = -1; dz <= 1; ++dz)
         for (int dy = -1; dy <= 1; ++dy)
           for (int dx = -1; dx <= 1; ++dx) {
             const auto it = tor_open_hash.find(rig_cell_key(cx + dx, cy + dy, cz + dz));
             if (it == tor_open_hash.end()) continue;
             for (uint32_t tn : it->second) {
-              const V3 d = n_pos[tn] - p;
-              const float d2 = dot3f(d, d);
+              const V3 d = n_pos[tn] - p; const float d2 = dot3f(d, d);
               if (d2 < best_d2) { best_d2 = d2; merged = tn; }
             }
           }
+      lmb_merged[i] = merged;
     }
-    uint32_t nid = merged;
+  }, 256u);
+  for (size_t i = 0u; i < nv_lmb; ++i) {
+    const V3 p{lmb->positions[i * 3u], lmb->positions[i * 3u + 1u], lmb->positions[i * 3u + 2u]};
+    const uint8_t reg = lmb_reg[i]; uint32_t nid = lmb_merged[i];
     if (nid == UINT32_MAX) { nid = static_cast<uint32_t>(n_pos.size()); n_pos.push_back(p); n_reg.push_back(reg); n_flags.push_back(2u); }
     else { n_flags[nid] |= 2u; }
     v_to_node[1][i] = nid;
-    if (open_lmb[i] && merged == UINT32_MAX) {
+    if (open_lmb[i] && lmb_merged[i] == UINT32_MAX) {
       const int64_t ck = rig_cell_key_v(p, inv_cuff);
       if ((reg == 1u || reg == 2u) && p.y < y_el - 0.06f * hs) lmb_wrist_hash[ck].push_back(nid);
       else if ((reg == 3u || reg == 4u) && p.y < y_kn - 0.14f * hs) lmb_ankle_hash[ck].push_back(nid);
@@ -863,25 +895,31 @@ void smooth_envelope_group(
     v_to_node[pidx].resize(nv);
     const float weld_r2 = (0.0026f * hs) * (0.0026f * hs);
     const uint8_t fbit = is_hand ? 4u : 8u;
+    std::vector<uint32_t> ext_merged(nv, UINT32_MAX);
+    bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+      for (size_t i = vb; i < ve; ++i) {
+        const V3 p{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
+        const uint8_t reg = is_hand ? ((p.x >= 0.0f) ? 1u : 2u) : ((p.x >= 0.0f) ? 3u : 4u);
+        const int cx = static_cast<int>(std::floor(p.x * inv_cuff)), cy = static_cast<int>(std::floor(p.y * inv_cuff)), cz = static_cast<int>(std::floor(p.z * inv_cuff));
+        float best_d2 = weld_r2; uint32_t merged = UINT32_MAX;
+        for (int dz = -1; dz <= 1; ++dz)
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+              const auto it = cuff_hash.find(rig_cell_key(cx + dx, cy + dy, cz + dz));
+              if (it == cuff_hash.end()) continue;
+              for (uint32_t ln : it->second) {
+                if (n_reg[ln] != reg) continue;
+                const V3 d = n_pos[ln] - p; const float d2 = dot3f(d, d);
+                if (d2 < best_d2) { best_d2 = d2; merged = ln; }
+              }
+            }
+        ext_merged[i] = merged;
+      }
+    }, 256u);
     for (size_t i = 0u; i < nv; ++i) {
       const V3 p{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
       const uint8_t reg = is_hand ? ((p.x >= 0.0f) ? 1u : 2u) : ((p.x >= 0.0f) ? 3u : 4u);
-      uint32_t merged = UINT32_MAX;
-      const int cx = static_cast<int>(std::floor(p.x * inv_cuff)), cy = static_cast<int>(std::floor(p.y * inv_cuff)), cz = static_cast<int>(std::floor(p.z * inv_cuff));
-      float best_d2 = weld_r2;
-      for (int dz = -1; dz <= 1; ++dz)
-        for (int dy = -1; dy <= 1; ++dy)
-          for (int dx = -1; dx <= 1; ++dx) {
-            const auto it = cuff_hash.find(rig_cell_key(cx + dx, cy + dy, cz + dz));
-            if (it == cuff_hash.end()) continue;
-            for (uint32_t ln : it->second) {
-              if (n_reg[ln] != reg) continue;
-              const V3 d = n_pos[ln] - p;
-              const float d2 = dot3f(d, d);
-              if (d2 < best_d2) { best_d2 = d2; merged = ln; }
-            }
-          }
-      uint32_t nid = merged;
+      uint32_t nid = ext_merged[i];
       if (nid == UINT32_MAX) { nid = static_cast<uint32_t>(n_pos.size()); n_pos.push_back(p); n_reg.push_back(reg); n_flags.push_back(fbit); }
       else { n_flags[nid] |= fbit; }
       v_to_node[pidx][i] = nid;
@@ -917,7 +955,7 @@ void smooth_envelope_group(
       add_edge_safe(c, a);
     }
   }
-  std::sort(raw_edges.begin(), raw_edges.end());
+  parallel_sort_u64(raw_edges);
   raw_edges.erase(std::unique(raw_edges.begin(), raw_edges.end()), raw_edges.end());
 
   std::vector<uint32_t> deg(nn, 0u);
@@ -932,18 +970,22 @@ void smooth_envelope_group(
   std::vector<float> inv_wsum(nn, 0.0f);
   std::vector<uint32_t> cur = row_off;
   const float eps_l = 0.005f * hs;
-  for (uint64_t ek : raw_edges) {
-    const uint32_t u = static_cast<uint32_t>(ek >> 32u);
-    const uint32_t v = static_cast<uint32_t>(ek & 0xFFFFFFFFu);
-    const float w = 1.0f / (len3f(n_pos[u] - n_pos[v]) + eps_l);
-    const uint32_t pu = cur[u]++;
-    col_idx[pu] = v; col_w[pu] = w; inv_wsum[u] += w;
-    const uint32_t pv = cur[v]++;
-    col_idx[pv] = u; col_w[pv] = w; inv_wsum[v] += w;
+  std::vector<float> edge_w(raw_edges.size());
+  bs::parallel_for_range(0u, raw_edges.size(), [&](size_t eb, size_t ee) {
+    for (size_t k = eb; k < ee; ++k) {
+      const uint32_t u = static_cast<uint32_t>(raw_edges[k] >> 32u), v = static_cast<uint32_t>(raw_edges[k] & 0xFFFFFFFFu);
+      edge_w[k] = 1.0f / (len3f(n_pos[u] - n_pos[v]) + eps_l);
+    }
+  }, 1024u);
+  for (size_t k = 0u; k < raw_edges.size(); ++k) {
+    const uint32_t u = static_cast<uint32_t>(raw_edges[k] >> 32u), v = static_cast<uint32_t>(raw_edges[k] & 0xFFFFFFFFu);
+    const float w = edge_w[k];
+    const uint32_t pu = cur[u]++; col_idx[pu] = v; col_w[pu] = w; inv_wsum[u] += w;
+    const uint32_t pv = cur[v]++; col_idx[pv] = u; col_w[pv] = w; inv_wsum[v] += w;
   }
-  for (size_t i = 0u; i < nn; ++i) {
-    inv_wsum[i] = (inv_wsum[i] > 1e-10f) ? (1.0f / inv_wsum[i]) : 0.0f;
-  }
+  bs::parallel_for_range(0u, nn, [&](size_t ib, size_t ie) {
+    for (size_t i = ib; i < ie; ++i) inv_wsum[i] = (inv_wsum[i] > 1e-10f) ? (1.0f / inv_wsum[i]) : 0.0f;
+  }, 2048u);
 
   // Fast in-place Gauss-Seidel harmonic solver (strictly bounded [0, 1] by maximum principle!).
   auto solve_harmonic = [&](const std::vector<uint8_t>& pin_state, int iters) -> std::vector<float> {
@@ -967,18 +1009,15 @@ void smooth_envelope_group(
     return f;
   };
 
-  // 5. Solve strictly non-overlapping harmonic fields for Shoulders, Neck, Hips, Wrists & Ankles!
+  // 5. Solve strictly non-overlapping harmonic fields for Shoulders, Neck, Hips, Wrists & Ankles in parallel!
   const float x_sh_abs = 0.5f * (std::fabs(rig.joints[8].pivot[0]) + std::fabs(rig.joints[9].pivot[0]));
   const float z_sh = 0.5f * (rig.joints[8].pivot[2] + rig.joints[9].pivot[2]);
+  const float z_hip = 0.5f * (rig.joints[14].pivot[2] + rig.joints[15].pivot[2]);
   auto build_arm_field = [&](float sgn, uint8_t arm_reg) {
     std::vector<uint8_t> pin(nn, 0u);  // 0=free, 1=pin0, 2=pin1
     for (size_t i = 0u; i < nn; ++i) {
-      const V3& p = n_pos[i];
-      const uint8_t r = n_reg[i];
-      const bool is_seam = ((n_flags[i] & 3u) == 3u);
+      const V3& p = n_pos[i]; const uint8_t r = n_reg[i]; const bool is_seam = ((n_flags[i] & 3u) == 3u);
       if (!is_seam && r == arm_reg) {
-        // Anatomical axilla vs deltoid cap: keep inner biceps free of clavicle drag below axilla (6.8 cm),
-        // while keeping the lateral deltoid cap smoothly blended down to its insertion (10.0 cm)!
         const float lat01 = smooth01_rig(x_sh_abs - 0.015f * hs, x_sh_abs + 0.025f * hs, std::fabs(p.x));
         if (p.y < y_sh - (0.068f + 0.032f * lat01) * hs) pin[i] = 2u;
       } else if (r != arm_reg && r != 0u) {
@@ -986,23 +1025,15 @@ void smooth_envelope_group(
       } else if (r == 0u && !is_seam) {
         if (p.x * sgn < 0.088f * hs || p.y < y_sh - 0.165f * hs ||
             (p.z > z_sh + 0.030f * hs && p.y < y_sh - 0.045f * hs) ||
-            (p.y > y_C7 + 0.005f * hs && std::fabs(p.x) < 0.118f * hs)) {
-          pin[i] = 1u;
-        }
+            (p.y > y_C7 + 0.005f * hs && std::fabs(p.x) < 0.118f * hs)) pin[i] = 1u;
       }
     }
     return solve_harmonic(pin, 80);
   };
-  const std::vector<float> u_armL = build_arm_field( 1.0f, 1u);
-  const std::vector<float> u_armR = build_arm_field(-1.0f, 2u);
-
-  const float z_hip = 0.5f * (rig.joints[14].pivot[2] + rig.joints[15].pivot[2]);
   auto build_hip_field = [&](float sgn, uint8_t leg_reg) {
     std::vector<uint8_t> pin(nn, 0u);
     for (size_t i = 0u; i < nn; ++i) {
-      const V3& p = n_pos[i];
-      const uint8_t r = n_reg[i];
-      const bool is_seam = ((n_flags[i] & 3u) == 3u);
+      const V3& p = n_pos[i]; const uint8_t r = n_reg[i]; const bool is_seam = ((n_flags[i] & 3u) == 3u);
       if (r != leg_reg && r != 0u) { pin[i] = 1u; continue; }
       const float xs = p.x * sgn;
       const float post01 = smooth01_rig(z_hip + 0.025f * hs, z_hip - 0.055f * hs, p.z);
@@ -1010,143 +1041,124 @@ void smooth_envelope_group(
       const float y_pel = y_L5 - (0.008f + 0.024f * (1.0f - post01)) * hs;
       const float y_th = y_hip - ((0.145f - 0.090f * lat01) + 0.025f * post01 * (0.4f + 0.6f * lat01)) * hs;
       if (!is_seam && ((r == 0u && (xs < 0.015f * hs || p.y > y_pel)) ||
-                       (r == leg_reg && xs < 0.008f * hs && p.y > y_hip - 0.118f * hs))) {
-        pin[i] = 1u;
-      } else if (!is_seam && ((r == leg_reg && p.y < y_th) || (r == 0u && xs > 0.055f * hs && p.y < y_th - 0.010f * hs))) {
-        pin[i] = 2u;
-      }
+                       (r == leg_reg && xs < 0.008f * hs && p.y > y_hip - 0.118f * hs))) pin[i] = 1u;
+      else if (!is_seam && ((r == leg_reg && p.y < y_th) || (r == 0u && xs > 0.055f * hs && p.y < y_th - 0.010f * hs))) pin[i] = 2u;
     }
     return solve_harmonic(pin, 85);
   };
-  const std::vector<float> u_hipL = build_hip_field( 1.0f, 3u);
-  const std::vector<float> u_hipR = build_hip_field(-1.0f, 4u);
-
-  std::vector<uint8_t> pin_neck(nn, 0u);
-  for (size_t i = 0u; i < nn; ++i) {
-    const V3& p = n_pos[i];
-    if (n_reg[i] != 0u || p.y < y_C7 - 0.055f * hs || u_armL[i] > 0.005f || u_armR[i] > 0.005f) {
-      pin_neck[i] = 1u;
-    } else if (p.y > y_C7 + 0.045f * hs && std::fabs(p.x) < 0.072f * hs) {
-      pin_neck[i] = 2u;
-    }
-  }
-  const std::vector<float> u_neck = solve_harmonic(pin_neck, 70);
-
   auto build_ankle_field = [&](uint8_t leg_reg, const V3& p_ank) {
     std::vector<uint8_t> pin(nn, 0u);
     for (size_t i = 0u; i < nn; ++i) {
       const V3& p = n_pos[i];
       if (n_reg[i] != leg_reg) { pin[i] = 1u; continue; }
-      const bool has_lmb = ((n_flags[i] & 2u) != 0u);
-      const bool has_ft  = ((n_flags[i] & 8u) != 0u);
-      if (has_lmb && !has_ft && p.y > y_ank + 0.072f * hs) {
-        pin[i] = 1u;
-      } else if (has_ft && !has_lmb && p.y < y_ank + 0.014f * hs &&
-                 (p.y < y_ank - 0.024f * hs || p.z > p_ank.z + 0.048f * hs || len3f(p - p_ank) > 0.072f * hs)) {
-        pin[i] = 2u;
-      }
+      const bool has_lmb = ((n_flags[i] & 2u) != 0u), has_ft = ((n_flags[i] & 8u) != 0u);
+      if (has_lmb && !has_ft && p.y > y_ank + 0.072f * hs) pin[i] = 1u;
+      else if (has_ft && !has_lmb && p.y < y_ank + 0.014f * hs &&
+               (p.y < y_ank - 0.024f * hs || p.z > p_ank.z + 0.048f * hs || len3f(p - p_ank) > 0.072f * hs)) pin[i] = 2u;
     }
     return solve_harmonic(pin, 65);
   };
-  const std::vector<float> u_footL = parts[3] ? build_ankle_field(3u, p_ank_l) : std::vector<float>{};
-  const std::vector<float> u_footR = parts[3] ? build_ankle_field(4u, p_ank_r) : std::vector<float>{};
-
   auto build_wrist_field = [&](uint8_t arm_reg, const V3& p_wr) {
     std::vector<uint8_t> pin(nn, 0u);
     for (size_t i = 0u; i < nn; ++i) {
       const V3& p = n_pos[i];
       if (n_reg[i] != arm_reg) { pin[i] = 1u; continue; }
-      const bool has_lmb = ((n_flags[i] & 2u) != 0u);
-      const bool has_hnd = ((n_flags[i] & 4u) != 0u);
-      if (has_lmb && !has_hnd && p.y > y_wr + 0.058f * hs) {
-        pin[i] = 1u;
-      } else if (has_hnd && !has_lmb && p.y < y_wr + 0.008f * hs &&
-                 (p.y < y_wr - 0.030f * hs || len3f(p - p_wr) > 0.052f * hs)) {
-        pin[i] = 2u;
-      }
+      const bool has_lmb = ((n_flags[i] & 2u) != 0u), has_hnd = ((n_flags[i] & 4u) != 0u);
+      if (has_lmb && !has_hnd && p.y > y_wr + 0.058f * hs) pin[i] = 1u;
+      else if (has_hnd && !has_lmb && p.y < y_wr + 0.008f * hs &&
+               (p.y < y_wr - 0.030f * hs || len3f(p - p_wr) > 0.052f * hs)) pin[i] = 2u;
     }
     return solve_harmonic(pin, 65);
   };
-  const std::vector<float> u_handL = parts[2] ? build_wrist_field(1u, p_wr_l) : std::vector<float>{};
-  const std::vector<float> u_handR = parts[2] ? build_wrist_field(2u, p_wr_r) : std::vector<float>{};
+  std::vector<float> u_armL, u_armR, u_hipL, u_hipR, u_footL, u_footR, u_handL, u_handR;
+  bs::parallel_for(0u, 8u, [&](size_t job) {
+    if (job == 0u) u_armL = build_arm_field( 1.0f, 1u);
+    else if (job == 1u) u_armR = build_arm_field(-1.0f, 2u);
+    else if (job == 2u) u_hipL = build_hip_field( 1.0f, 3u);
+    else if (job == 3u) u_hipR = build_hip_field(-1.0f, 4u);
+    else if (job == 4u && parts[3]) u_footL = build_ankle_field(3u, p_ank_l);
+    else if (job == 5u && parts[3]) u_footR = build_ankle_field(4u, p_ank_r);
+    else if (job == 6u && parts[2]) u_handL = build_wrist_field(1u, p_wr_l);
+    else if (job == 7u && parts[2]) u_handR = build_wrist_field(2u, p_wr_r);
+  }, 1u);
+
+  std::vector<uint8_t> pin_neck(nn, 0u);
+  bs::parallel_for_range(0u, nn, [&](size_t ib, size_t ie) {
+    for (size_t i = ib; i < ie; ++i) {
+      const V3& p = n_pos[i];
+      if (n_reg[i] != 0u || p.y < y_C7 - 0.055f * hs || u_armL[i] > 0.005f || u_armR[i] > 0.005f) pin_neck[i] = 1u;
+      else if (p.y > y_C7 + 0.045f * hs && std::fabs(p.x) < 0.072f * hs) pin_neck[i] = 2u;
+    }
+  }, 1024u);
+  const std::vector<float> u_neck = solve_harmonic(pin_neck, 70);
 
   // 6. Map smooth harmonic fields onto strictly continuous 2-bone serial chains (zero triple points!).
   std::vector<uint8_t> out_ja(nn, 0u), out_jb(nn, 0u);
   std::vector<float> out_wa(nn, 1.0f);
-  for (size_t i = 0u; i < nn; ++i) {
-    const V3& p = n_pos[i];
-    const uint8_t r = n_reg[i];
-    if (u_armL[i] > 1e-4f && (r == 0u || (r == 1u && p.y > y_el + 0.075f * hs))) {
-      const float u = u_armL[i];
-      if (u <= 0.28f) {
-        out_ja[i] = 2u; out_jb[i] = 6u; out_wa[i] = 1.0f - smooth01_rig(0.0f, 0.28f, u);
+  bs::parallel_for_range(0u, nn, [&](size_t ib, size_t ie) {
+    for (size_t i = ib; i < ie; ++i) {
+      const V3& p = n_pos[i];
+      const uint8_t r = n_reg[i];
+      if (u_armL[i] > 1e-4f && (r == 0u || (r == 1u && p.y > y_el + 0.075f * hs))) {
+        const float u = u_armL[i];
+        if (u <= 0.28f) { out_ja[i] = 2u; out_jb[i] = 6u; out_wa[i] = 1.0f - smooth01_rig(0.0f, 0.28f, u); }
+        else { out_ja[i] = 6u; out_jb[i] = 8u; out_wa[i] = 1.0f - smooth01_rig(0.28f, 1.0f, u); }
+      } else if (u_armR[i] > 1e-4f && (r == 0u || (r == 2u && p.y > y_el + 0.075f * hs))) {
+        const float u = u_armR[i];
+        if (u <= 0.28f) { out_ja[i] = 2u; out_jb[i] = 7u; out_wa[i] = 1.0f - smooth01_rig(0.0f, 0.28f, u); }
+        else { out_ja[i] = 7u; out_jb[i] = 9u; out_wa[i] = 1.0f - smooth01_rig(0.28f, 1.0f, u); }
+      } else if (r == 0u && u_neck[i] > 1e-4f) {
+        out_ja[i] = 2u; out_jb[i] = 3u; out_wa[i] = 1.0f - u_neck[i];
+      } else if ((r == 0u && u_hipL[i] > 1e-4f) || (r == 3u && p.y > y_kn + 0.085f * hs)) {
+        out_ja[i] = 0u; out_jb[i] = 14u; out_wa[i] = 1.0f - u_hipL[i];
+      } else if ((r == 0u && u_hipR[i] > 1e-4f) || (r == 4u && p.y > y_kn + 0.085f * hs)) {
+        out_ja[i] = 0u; out_jb[i] = 15u; out_wa[i] = 1.0f - u_hipR[i];
+      } else if (r == 0u) {
+        if (p.y < y_L5 + 0.095f * hs) {
+          const float t = clamp01_rig((p.y - (y_L5 - 0.015f * hs)) / std::max(0.02f, 0.110f * hs));
+          out_ja[i] = 0u; out_jb[i] = 1u; out_wa[i] = 1.0f - t;
+        } else if (p.y < y_T12 + 0.055f * hs) {
+          const float t = clamp01_rig((p.y - (y_T12 - 0.045f * hs)) / std::max(0.02f, 0.100f * hs));
+          out_ja[i] = 1u; out_jb[i] = 2u; out_wa[i] = 1.0f - t;
+        } else { out_ja[i] = 2u; out_jb[i] = 2u; out_wa[i] = 1.0f; }
+      } else if (r == 1u || r == 2u) {
+        const uint8_t j_ua = (r == 1u) ? 8u : 9u, j_fa = (r == 1u) ? 10u : 11u, j_hd = (r == 1u) ? 12u : 13u;
+        if (p.y > y_el - 0.075f * hs) {
+          const float t = 1.0f - smooth01_rig(y_el - 0.075f * hs, y_el + 0.075f * hs, p.y);
+          out_ja[i] = j_ua; out_jb[i] = j_fa; out_wa[i] = 1.0f - t;
+        } else if (parts[2] != nullptr) {
+          const float uh = (r == 1u) ? u_handL[i] : u_handR[i];
+          out_ja[i] = j_fa; out_jb[i] = j_hd; out_wa[i] = 1.0f - uh;
+        } else {
+          const float t = 1.0f - smooth01_rig(y_wr - 0.030f * hs, y_wr + 0.055f * hs, p.y);
+          out_ja[i] = j_fa; out_jb[i] = j_hd; out_wa[i] = 1.0f - t;
+        }
       } else {
-        out_ja[i] = 6u; out_jb[i] = 8u; out_wa[i] = 1.0f - smooth01_rig(0.28f, 1.0f, u);
-      }
-    } else if (u_armR[i] > 1e-4f && (r == 0u || (r == 2u && p.y > y_el + 0.075f * hs))) {
-      const float u = u_armR[i];
-      if (u <= 0.28f) {
-        out_ja[i] = 2u; out_jb[i] = 7u; out_wa[i] = 1.0f - smooth01_rig(0.0f, 0.28f, u);
-      } else {
-        out_ja[i] = 7u; out_jb[i] = 9u; out_wa[i] = 1.0f - smooth01_rig(0.28f, 1.0f, u);
-      }
-    } else if (r == 0u && u_neck[i] > 1e-4f) {
-      out_ja[i] = 2u; out_jb[i] = 3u; out_wa[i] = 1.0f - u_neck[i];
-    } else if ((r == 0u && u_hipL[i] > 1e-4f) || (r == 3u && p.y > y_kn + 0.085f * hs)) {
-      out_ja[i] = 0u; out_jb[i] = 14u; out_wa[i] = 1.0f - u_hipL[i];
-    } else if ((r == 0u && u_hipR[i] > 1e-4f) || (r == 4u && p.y > y_kn + 0.085f * hs)) {
-      out_ja[i] = 0u; out_jb[i] = 15u; out_wa[i] = 1.0f - u_hipR[i];
-    } else if (r == 0u) {
-      if (p.y < y_L5 + 0.095f * hs) {
-        const float t = clamp01_rig((p.y - (y_L5 - 0.015f * hs)) / std::max(0.02f, 0.110f * hs));
-        out_ja[i] = 0u; out_jb[i] = 1u; out_wa[i] = 1.0f - t;
-      } else if (p.y < y_T12 + 0.055f * hs) {
-        const float t = clamp01_rig((p.y - (y_T12 - 0.045f * hs)) / std::max(0.02f, 0.100f * hs));
-        out_ja[i] = 1u; out_jb[i] = 2u; out_wa[i] = 1.0f - t;
-      } else {
-        out_ja[i] = 2u; out_jb[i] = 2u; out_wa[i] = 1.0f;
-      }
-    } else if (r == 1u || r == 2u) {
-      const uint8_t j_ua = (r == 1u) ? 8u : 9u;
-      const uint8_t j_fa = (r == 1u) ? 10u : 11u;
-      const uint8_t j_hd = (r == 1u) ? 12u : 13u;
-      if (p.y > y_el - 0.075f * hs) {
-        const float t = 1.0f - smooth01_rig(y_el - 0.075f * hs, y_el + 0.075f * hs, p.y);
-        out_ja[i] = j_ua; out_jb[i] = j_fa; out_wa[i] = 1.0f - t;
-      } else if (parts[2] != nullptr) {
-        const float uh = (r == 1u) ? u_handL[i] : u_handR[i];
-        out_ja[i] = j_fa; out_jb[i] = j_hd; out_wa[i] = 1.0f - uh;
-      } else {
-        const float t = 1.0f - smooth01_rig(y_wr - 0.030f * hs, y_wr + 0.055f * hs, p.y);
-        out_ja[i] = j_fa; out_jb[i] = j_hd; out_wa[i] = 1.0f - t;
-      }
-    } else {
-      const uint8_t j_th = (r == 3u) ? 14u : 15u;
-      const uint8_t j_ll = (r == 3u) ? 16u : 17u;
-      const uint8_t j_ft = (r == 3u) ? 18u : 19u;
-      if (p.y > y_kn - 0.085f * hs) {
-        const float t = 1.0f - smooth01_rig(y_kn - 0.085f * hs, y_kn + 0.085f * hs, p.y);
-        out_ja[i] = j_th; out_jb[i] = j_ll; out_wa[i] = 1.0f - t;
-      } else if (parts[3] != nullptr) {
-        const float uf = (r == 3u) ? u_footL[i] : u_footR[i];
-        out_ja[i] = j_ll; out_jb[i] = j_ft; out_wa[i] = 1.0f - uf;
-      } else {
-        const float t = 1.0f - smooth01_rig(y_ank - 0.035f * hs, y_ank + 0.075f * hs, p.y);
-        out_ja[i] = j_ll; out_jb[i] = j_ft; out_wa[i] = 1.0f - t;
+        const uint8_t j_th = (r == 3u) ? 14u : 15u, j_ll = (r == 3u) ? 16u : 17u, j_ft = (r == 3u) ? 18u : 19u;
+        if (p.y > y_kn - 0.085f * hs) {
+          const float t = 1.0f - smooth01_rig(y_kn - 0.085f * hs, y_kn + 0.085f * hs, p.y);
+          out_ja[i] = j_th; out_jb[i] = j_ll; out_wa[i] = 1.0f - t;
+        } else if (parts[3] != nullptr) {
+          const float uf = (r == 3u) ? u_footL[i] : u_footR[i];
+          out_ja[i] = j_ll; out_jb[i] = j_ft; out_wa[i] = 1.0f - uf;
+        } else {
+          const float t = 1.0f - smooth01_rig(y_ank - 0.035f * hs, y_ank + 0.075f * hs, p.y);
+          out_ja[i] = j_ll; out_jb[i] = j_ft; out_wa[i] = 1.0f - t;
+        }
       }
     }
-  }
+  }, 1024u);
 
   for (size_t pi = 0u; pi < 4u; ++pi) {
     if (!parts[pi]) continue;
     auto& m = *parts[pi];
     const auto& map = v_to_node[pi];
-    for (size_t i = 0u; i < map.size(); ++i) {
-      const uint32_t nid = map[i];
-      m.vertex_joint_id[i] = out_ja[nid];
-      m.vertex_joint_id_b[i] = out_jb[nid];
-      m.vertex_joint_w_a[i] = out_wa[nid];
-    }
+    bs::parallel_for_range(0u, map.size(), [&](size_t vb, size_t ve) {
+      for (size_t i = vb; i < ve; ++i) {
+        const uint32_t nid = map[i];
+        m.vertex_joint_id[i] = out_ja[nid]; m.vertex_joint_id_b[i] = out_jb[nid]; m.vertex_joint_w_a[i] = out_wa[nid];
+      }
+    }, 2048u);
   }
 
   (void)head;
@@ -1222,17 +1234,19 @@ void smooth_head_neck_weights(ProceduralBoneMesh* head, ProceduralBoneMesh* hair
     if (needs_fix) {
       std::vector<uint8_t> pin(hnv, 0u);
       std::vector<float> uh(hnv, 1.0f);
-      for (size_t i = 0u; i < hnv; ++i) {
-        if (neck_col[i]) { pin[i] = 1u; uh[i] = 0.0f; continue; }
-        const float py = head->positions[i * 3u + 1u], pz = head->positions[i * 3u + 2u];
-        const float y_pin_top = y_cmax + (0.015f + 0.018f * smooth01_rig(z_cmid, z_cmin, pz)) * hs;
-        if (pz > z_cmax + 0.003f * hs || py > y_pin_top ||
-            (pz > z_cmid + 0.012f * hs && py > y_cant + 0.014f * hs)) {
-          pin[i] = 2u;  // 1.0 -> 100% Cranium(4) across entire chin, mandible, submental floor & face!
-        } else {
-          uh[i] = smooth01_rig(h_ymin, y_pin_top, py);
+      bs::parallel_for_range(0u, hnv, [&](size_t ib, size_t ie) {
+        for (size_t i = ib; i < ie; ++i) {
+          if (neck_col[i]) { pin[i] = 1u; uh[i] = 0.0f; continue; }
+          const float py = head->positions[i * 3u + 1u], pz = head->positions[i * 3u + 2u];
+          const float y_pin_top = y_cmax + (0.015f + 0.018f * smooth01_rig(z_cmid, z_cmin, pz)) * hs;
+          if (pz > z_cmax + 0.003f * hs || py > y_pin_top ||
+              (pz > z_cmid + 0.012f * hs && py > y_cant + 0.014f * hs)) {
+            pin[i] = 2u;  // 1.0 -> 100% Cranium(4) across entire chin, mandible, submental floor & face!
+          } else {
+            uh[i] = smooth01_rig(h_ymin, y_pin_top, py);
+          }
         }
-      }
+      }, 1024u);
 
       std::vector<uint64_t> edges;
       edges.reserve(head->indices.size());
@@ -1242,7 +1256,7 @@ void smooth_head_neck_weights(ProceduralBoneMesh* head, ProceduralBoneMesh* hair
         if (pin[a] != 0u && pin[b] != 0u && pin[c] != 0u) continue;
         edges.push_back(rig_edge_key(a, b)); edges.push_back(rig_edge_key(b, c)); edges.push_back(rig_edge_key(c, a));
       }
-      std::sort(edges.begin(), edges.end());
+      parallel_sort_u64(edges);
       edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
 
       std::vector<uint32_t> deg(hnv, 0u);
@@ -1273,16 +1287,18 @@ void smooth_head_neck_weights(ProceduralBoneMesh* head, ProceduralBoneMesh* hair
           uh[u] = acc * inv_ws[u];
         }
       }
-      for (size_t i = 0u; i < hnv; ++i) {
-        const float w4 = clamp01_rig(uh[i]);
-        if (w4 >= 0.999f) {
-          if (head->vertex_joint_id[i] != 5u && head->vertex_joint_id_b[i] != 5u) {
-            head->vertex_joint_id[i] = 4u; head->vertex_joint_id_b[i] = 4u; head->vertex_joint_w_a[i] = 1.0f;
+      bs::parallel_for_range(0u, hnv, [&](size_t ib, size_t ie) {
+        for (size_t i = ib; i < ie; ++i) {
+          const float w4 = clamp01_rig(uh[i]);
+          if (w4 >= 0.999f) {
+            if (head->vertex_joint_id[i] != 5u && head->vertex_joint_id_b[i] != 5u) {
+              head->vertex_joint_id[i] = 4u; head->vertex_joint_id_b[i] = 4u; head->vertex_joint_w_a[i] = 1.0f;
+            }
+          } else {
+            head->vertex_joint_id[i] = 3u; head->vertex_joint_id_b[i] = 4u; head->vertex_joint_w_a[i] = 1.0f - w4;
           }
-        } else {
-          head->vertex_joint_id[i] = 3u; head->vertex_joint_id_b[i] = 4u; head->vertex_joint_w_a[i] = 1.0f - w4;
         }
-      }
+      }, 1024u);
     }
   }
 
@@ -1313,28 +1329,29 @@ void smooth_head_neck_weights(ProceduralBoneMesh* head, ProceduralBoneMesh* hair
   std::vector<uint8_t> is_cap(hair_nv, 0u);
   for (size_t t = 0u; t < cap_tris * 3u; ++t) if (hair->indices[t] < hair_nv) is_cap[hair->indices[t]] = 1u;
   const float max_r2 = (0.012f * hs) * (0.012f * hs);
-  for (size_t i = 0u; i < hair_nv; ++i) {
-    if (!is_cap[i]) continue;
-    const V3 p{hair->positions[i * 3u], hair->positions[i * 3u + 1u], hair->positions[i * 3u + 2u]};
-    if (p.y > y_cap_hi) continue;
-    const int cx = static_cast<int>(std::floor(p.x * inv_h)), cy = static_cast<int>(std::floor(p.y * inv_h)), cz = static_cast<int>(std::floor(p.z * inv_h));
-    float best_d2 = max_r2;
-    uint32_t best = UINT32_MAX;
-    for (int dz = -1; dz <= 1; ++dz)
-      for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx) {
-          const auto it = hgrid.find(rig_cell_key(cx + dx, cy + dy, cz + dz));
-          if (it == hgrid.end()) continue;
-          for (uint32_t hi : it->second) {
-            const V3 d{head->positions[hi * 3u] - p.x, head->positions[hi * 3u + 1u] - p.y, head->positions[hi * 3u + 2u] - p.z};
-            const float d2 = dot3f(d, d);
-            if (d2 < best_d2) { best_d2 = d2; best = hi; }
+  bs::parallel_for_range(0u, hair_nv, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      if (!is_cap[i]) continue;
+      const V3 p{hair->positions[i * 3u], hair->positions[i * 3u + 1u], hair->positions[i * 3u + 2u]};
+      if (p.y > y_cap_hi) continue;
+      const int cx = static_cast<int>(std::floor(p.x * inv_h)), cy = static_cast<int>(std::floor(p.y * inv_h)), cz = static_cast<int>(std::floor(p.z * inv_h));
+      float best_d2 = max_r2; uint32_t best = UINT32_MAX;
+      for (int dz = -1; dz <= 1; ++dz)
+        for (int dy = -1; dy <= 1; ++dy)
+          for (int dx = -1; dx <= 1; ++dx) {
+            const auto it = hgrid.find(rig_cell_key(cx + dx, cy + dy, cz + dz));
+            if (it == hgrid.end()) continue;
+            for (uint32_t hi : it->second) {
+              const V3 d{head->positions[hi * 3u] - p.x, head->positions[hi * 3u + 1u] - p.y, head->positions[hi * 3u + 2u] - p.z};
+              const float d2 = dot3f(d, d);
+              if (d2 < best_d2) { best_d2 = d2; best = hi; }
+            }
           }
-        }
-    if (best != UINT32_MAX) {
-      hair->vertex_joint_id[i] = head->vertex_joint_id[best]; hair->vertex_joint_id_b[i] = head->vertex_joint_id_b[best]; hair->vertex_joint_w_a[i] = head->vertex_joint_w_a[best];
+      if (best != UINT32_MAX) {
+        hair->vertex_joint_id[i] = head->vertex_joint_id[best]; hair->vertex_joint_id_b[i] = head->vertex_joint_id_b[best]; hair->vertex_joint_w_a[i] = head->vertex_joint_w_a[best];
+      }
     }
-  }
+  }, 256u);
 }
 
 void sync_tight_base_clothing_weights(
@@ -1368,41 +1385,40 @@ void sync_tight_base_clothing_weights(
   const float y_hip = 0.5f * (rig.joints[14].pivot[1] + rig.joints[15].pivot[1]);
   const float max_r2 = (0.014f * hs) * (0.014f * hs);
   const size_t cnv = cloth->positions.size() / 3u;
-  for (size_t i = 0u; i < cnv; ++i) {
-    const V3 p{cloth->positions[i * 3u], cloth->positions[i * 3u + 1u], cloth->positions[i * 3u + 2u]};
-    const uint8_t orig_ja = cloth->vertex_joint_id[i], orig_jb = cloth->vertex_joint_id_b[i];
-    const bool cloth_is_arm = (orig_ja >= 8u && orig_ja <= 13u) || (orig_jb >= 8u && orig_jb <= 13u);
-    if (!cloth_is_arm && p.y < y_hip - 0.035f * hs && std::fabs(p.x) < 0.014f * hs) {
-      cloth->vertex_joint_id[i] = 0u; cloth->vertex_joint_id_b[i] = 0u; cloth->vertex_joint_w_a[i] = 1.0f;
-      continue;
-    }
-    const int cx = static_cast<int>(std::floor(p.x * inv_h)), cy = static_cast<int>(std::floor(p.y * inv_h)), cz = static_cast<int>(std::floor(p.z * inv_h));
-    float best_d2 = max_r2;
-    const SkinSample* best = nullptr;
-    for (int dz = -1; dz <= 1; ++dz)
-      for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx) {
-          const auto it = grid.find(rig_cell_key(cx + dx, cy + dy, cz + dz));
-          if (it == grid.end()) continue;
-          for (uint32_t si : it->second) {
-            const SkinSample& s = samples[si];
-            if (!cloth_is_arm && s.is_arm) continue;
-            const V3 d = s.p - p;
-            const float d2 = dot3f(d, d);
-            if (d2 < best_d2) { best_d2 = d2; best = &s; }
-          }
-        }
-    if (best != nullptr) {
-      uint8_t nja = best->ja, njb = best->jb;
-      float nwa = best->wa;
-      if (!cloth_is_arm) {
-        if (nja == 8u) nja = 6u; else if (nja == 9u) nja = 7u;
-        if (njb == 8u) njb = 6u; else if (njb == 9u) njb = 7u;
-        if (nja == njb) nwa = 1.0f;
+  bs::parallel_for_range(0u, cnv, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      const V3 p{cloth->positions[i * 3u], cloth->positions[i * 3u + 1u], cloth->positions[i * 3u + 2u]};
+      const uint8_t orig_ja = cloth->vertex_joint_id[i], orig_jb = cloth->vertex_joint_id_b[i];
+      const bool cloth_is_arm = (orig_ja >= 8u && orig_ja <= 13u) || (orig_jb >= 8u && orig_jb <= 13u);
+      if (!cloth_is_arm && p.y < y_hip - 0.035f * hs && std::fabs(p.x) < 0.014f * hs) {
+        cloth->vertex_joint_id[i] = 0u; cloth->vertex_joint_id_b[i] = 0u; cloth->vertex_joint_w_a[i] = 1.0f;
+        continue;
       }
-      cloth->vertex_joint_id[i] = nja; cloth->vertex_joint_id_b[i] = njb; cloth->vertex_joint_w_a[i] = nwa;
+      const int cx = static_cast<int>(std::floor(p.x * inv_h)), cy = static_cast<int>(std::floor(p.y * inv_h)), cz = static_cast<int>(std::floor(p.z * inv_h));
+      float best_d2 = max_r2; const SkinSample* best = nullptr;
+      for (int dz = -1; dz <= 1; ++dz)
+        for (int dy = -1; dy <= 1; ++dy)
+          for (int dx = -1; dx <= 1; ++dx) {
+            const auto it = grid.find(rig_cell_key(cx + dx, cy + dy, cz + dz));
+            if (it == grid.end()) continue;
+            for (uint32_t si : it->second) {
+              const SkinSample& s = samples[si];
+              if (!cloth_is_arm && s.is_arm) continue;
+              const V3 d = s.p - p; const float d2 = dot3f(d, d);
+              if (d2 < best_d2) { best_d2 = d2; best = &s; }
+            }
+          }
+      if (best != nullptr) {
+        uint8_t nja = best->ja, njb = best->jb; float nwa = best->wa;
+        if (!cloth_is_arm) {
+          if (nja == 8u) nja = 6u; else if (nja == 9u) nja = 7u;
+          if (njb == 8u) njb = 6u; else if (njb == 9u) njb = 7u;
+          if (nja == njb) nwa = 1.0f;
+        }
+        cloth->vertex_joint_id[i] = nja; cloth->vertex_joint_id_b[i] = njb; cloth->vertex_joint_w_a[i] = nwa;
+      }
     }
-  }
+  }, 128u);
 }
 
 }  // namespace

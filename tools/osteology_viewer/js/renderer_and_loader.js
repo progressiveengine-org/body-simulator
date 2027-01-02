@@ -2,6 +2,25 @@
 // Camera Rig, 2D Clinical Overlays, 60 FPS WebGL2 Render Loop & Progressive BSZ Stream Loader
 "use strict";
 
+function notifySubjectParamsChanged() {
+  if (state.activeMesh && state.activeMesh.key === "FullSkeleton206" && state.lastRigData && typeof computeLoadMetrics === "function") {
+    const rep = computeLoadMetrics(state.activeMesh, state.lastRigData, state.simTime || 0);
+    if (rep) {
+      state.lastLoadReport = rep;
+      if (state.jointStressArr && rep.stressArr) state.jointStressArr.set(rep.stressArr);
+    }
+  }
+  if (typeof updateContainmentPill === "function") updateContainmentPill();
+  if (typeof updateHudBanner === "function") {
+    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+  }
+  if (state.activeTab === "stats" && typeof renderStatsTab === "function") renderStatsTab();
+  if (state.activeTab === "conditions" && typeof renderConditionsTab === "function") renderConditionsTab();
+  if (state.activeTab === "genotype" && typeof renderGenotypeTab === "function") renderGenotypeTab();
+  if (state.activeTab === "patho" && typeof renderPathologyTab === "function") renderPathologyTab();
+  if (state.activeTab === "loads" && typeof renderLoadsTab === "function") renderLoadsTab();
+}
+
 function setCamMode(mode) {
   if (mode === "fly" && state.camMode !== "fly") {
     // Seamlessly initialize Free-Fly camera from current Orbit position!
@@ -15,20 +34,26 @@ function setCamMode(mode) {
     state.flyPitch = -state.pitch;
   }
   state.camMode = mode;
-  document.querySelectorAll("#cam-mode-toggle button").forEach(b => b.classList.toggle("active", b.dataset.cmode === mode));
+  if (typeof document !== "undefined") {
+    document.querySelectorAll("#cam-mode-toggle button").forEach(b => b.classList.toggle("active", b.dataset.cmode === mode));
+  }
   updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
 }
 
 function resetCamera() {
-  state.targetYaw = 0.24; state.targetPitch = 0.08; state.targetDist = 2.85;
+  state.targetYaw = (typeof wrapAngleNear === "function") ? wrapAngleNear(state.yaw, 0.24) : 0.24;
+  state.targetPitch = 0.08; state.targetDist = 2.85;
   state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
   state.flyPos = [0.35, 0.20, 2.55]; state.flyYaw = 0.14; state.flyPitch = -0.05;
+  state.activeFocusRegion = "full";
+  if (typeof syncUxPresetChips === "function") syncUxPresetChips();
 }
 
 function toggleRuler() {
   state.rulerMode = !state.rulerMode;
-  canvas.classList.toggle("ruler-cur", state.rulerMode);
-  document.getElementById("btn-ruler").classList.toggle("active", state.rulerMode);
+  if (typeof canvas !== "undefined" && canvas && canvas.classList) canvas.classList.toggle("ruler-cur", state.rulerMode);
+  const br = (typeof document !== "undefined") ? document.getElementById("btn-ruler") : null;
+  if (br && br.classList) br.classList.toggle("active", state.rulerMode);
   if (!state.rulerMode) state.rulerPts = [];
   if (state.activeTab === "cam") renderCamTab();
 }
@@ -36,17 +61,21 @@ function toggleRuler() {
 if (typeof state !== "undefined" && typeof state.showBones !== "boolean") state.showBones = true;
 
 function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-  const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+  if (typeof canvas === "undefined" || !canvas || typeof overlay === "undefined" || !overlay) return;
+  const dpr = Math.min((typeof window !== "undefined" && window.devicePixelRatio) || 1, 2);
+  const w = Math.max(1, Math.floor((canvas.clientWidth || 1) * dpr));
+  const h = Math.max(1, Math.floor((canvas.clientHeight || 1) * dpr));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w; canvas.height = h;
-    overlay.width = canvas.clientWidth; overlay.height = canvas.clientHeight;
+    overlay.width = canvas.clientWidth || w; overlay.height = canvas.clientHeight || h;
   }
 }
-window.addEventListener("resize", () => { if (typeof resize === "function") resize(); });
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("resize", () => { if (typeof resize === "function") resize(); });
+}
 
 function drawOverlay2D(mvp, m, scaleS) {
+  if (typeof overlay === "undefined" || !overlay || typeof ctx2d === "undefined" || !ctx2d) return;
   const w = overlay.width, h = overlay.height;
   ctx2d.clearRect(0, 0, w, h);
 
@@ -122,9 +151,10 @@ function drawOverlay2D(mvp, m, scaleS) {
         drawBadge(v3Add(pl.p, fDir), pl.lbl, "#ff6b6b", "#ffb8b8");
       }
     }
-    // 3. L5/S1 Lumbar Disc Compression & Pressure Badge
+    // 3. L5/S1 Lumbar Disc Compression & Pressure Badge (SI kPa)
     const lCol = rep.niosh > 1.0 ? "#ff6b6b" : (rep.niosh > 0.65 ? "#f5b942" : "#45d483");
-    drawBadge(rep.pW[1], `L5/S1: ${rep.l5Kgf.toFixed(0)} kgf · ${rep.l5Mpa.toFixed(2)} MPa`, lCol, "#eef6ff");
+    const l5KpaVal = Number.isFinite(rep.l5Kpa) ? rep.l5Kpa : (rep.l5Mpa * 1000.0);
+    drawBadge(rep.pW[1], `L5/S1: ${rep.l5Kgf.toFixed(0)} kgf | ${l5KpaVal.toFixed(0)} kPa`, lCol, "#eef6ff");
   }
 
   // Draw Live 3D Clinical Pathology & Congenital Anomaly Callout Badges (multi-layer!)
@@ -133,9 +163,9 @@ function drawOverlay2D(mvp, m, scaleS) {
     const imp = getPathologyImpact();
     const callouts = [...state.activeCallouts];
     if (m.key === "FemurRightOsteosarcoma") {
-      callouts.push({ anchor: [0.02, -0.10, 0.02], lbl: `Osteosarcoma · Sunburst + Codman · Mirels ${imp.mirels}/12`, danger: true });
+      callouts.push({ anchor: [0.02, -0.10, 0.02], lbl: `Osteosarcoma | Sunburst + Codman | Mirels ${imp.mirels}/12`, danger: true });
     } else if (state.activePathos.has(5) && state.lastLoadReport) {
-      callouts.push({ anchor: state.lastLoadReport.pW[2], lbl: `Scoliosis · Cobb ${Math.round(state.activePathos.get(5).cobb || state.pathoCobbDeg)}°`, danger: false });
+      callouts.push({ anchor: state.lastLoadReport.pW[2], lbl: `Scoliosis | Cobb ${Math.round(state.activePathos.get(5).cobb || state.pathoCobbDeg)} deg`, danger: false });
     }
     for (const co of callouts) {
       const sp = projectPt(mvpModel, co.anchor, w, h);
@@ -217,18 +247,22 @@ function drawOverlay2D(mvp, m, scaleS) {
   }
 
   // Calibrated Millimeter Scale Bar in Orthographic Clinical Mode
-  const sb = document.getElementById("scale-bar");
-  if (state.projMode === "ortho" && m) {
-    sb.classList.add("show");
-    const halfHWorld = state.dist * 0.38;
-    const pxPerMeterWorld = (h * 0.5) / halfHWorld;
-    const pxPerMeterBone = pxPerMeterWorld * scaleS;
-    const targetMm = (m.key === "FullSkeleton206") ? 200 : 50;
-    const barPx = Math.max(24, Math.min(180, (targetMm * 0.001) * pxPerMeterBone));
-    document.getElementById("scale-bar-lbl").textContent = `${targetMm} mm (Ortho)`;
-    document.getElementById("scale-bar-line").style.width = `${barPx.toFixed(0)}px`;
-  } else {
-    sb.classList.remove("show");
+  const sb = (typeof document !== "undefined") ? document.getElementById("scale-bar") : null;
+  if (sb) {
+    if (state.projMode === "ortho" && m) {
+      sb.classList.add("show");
+      const halfHWorld = state.dist * 0.38;
+      const pxPerMeterWorld = (h * 0.5) / halfHWorld;
+      const pxPerMeterBone = pxPerMeterWorld * scaleS;
+      const targetMm = (m.key === "FullSkeleton206") ? 200 : 50;
+      const barPx = Math.max(24, Math.min(180, (targetMm * 0.001) * pxPerMeterBone));
+      const sbLbl = document.getElementById("scale-bar-lbl");
+      const sbLine = document.getElementById("scale-bar-line");
+      if (sbLbl) sbLbl.textContent = `${targetMm} mm (Ortho)`;
+      if (sbLine) sbLine.style.width = `${barPx.toFixed(0)}px`;
+    } else {
+      sb.classList.remove("show");
+    }
   }
   if (typeof window.bsRealtimeDrawOverlay2D === "function" && m && mvp) {
     const flLocal = (m.key === "FullSkeleton206") ? 0.0 : Math.min(m.bminF[1], m.bminM[1]);
@@ -263,14 +297,31 @@ function frame(nowMs) {
     }
   }
 
-  // Smoothly damp Orbit camera
+  // Smoothly damp Orbit camera along shortest angular yaw arc (zero 360-deg spin!)
   const damp = 1.0 - Math.exp(-dt * 14.0);
-  state.yaw += (state.targetYaw - state.yaw) * damp;
+  let dYaw = (state.targetYaw - state.yaw) % (Math.PI * 2);
+  if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  state.yaw += dYaw * damp;
   state.pitch += (state.targetPitch - state.pitch) * damp;
   state.dist += (state.targetDist - state.dist) * damp;
   state.panX += (state.targetPanX - state.panX) * damp;
   state.panY += (state.targetPanY - state.panY) * damp;
   state.panZ += (state.targetPanZ - state.panZ) * damp;
+
+  // Keep UX mode chips & live living-routine physiology synced with zero per-frame DOM thrash
+  const uxSig = `${typeof detectUxModePreset === "function" ? detectUxModePreset() : ""}|${state.showSkin?1:0}${state.showAdipose?1:0}${state.showMuscles?1:0}${state.showOrgans?1:0}${state.showVessels?1:0}${state.showHair?1:0}${state.showClothing?1:0}|${aptActive?1:0}${rtActive?1:0}`;
+  if (state._lastUxChipSig !== uxSig) {
+    state._lastUxChipSig = uxSig;
+    if (typeof syncUxPresetChips === "function") syncUxPresetChips();
+    if (typeof updateHudBanner === "function" && state.activeMesh) {
+      updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+    }
+  }
+  if ((aptActive || rtActive) && state.activeTab === "stats" && Math.floor(nowMs / 220) !== state._lastPhysUiTick) {
+    state._lastPhysUiTick = Math.floor(nowMs / 220);
+    if (typeof updateLiveAgePhysiologyDom === "function") updateLiveAgePhysiologyDom();
+  }
 
   // Free-Fly 6-DoF WASD + Q/E navigation (yields cleanly when Real-Time WASD Play Mode is active)
   if (!rtActive && state.keysDown.size > 0) {
@@ -320,6 +371,7 @@ function frame(nowMs) {
       ? (state.heightM / (1.624 * (1 - state.sexMorph) + 1.753 * state.sexMorph))
       : 1.0;
     const scaleS = m.normScale * (isQuartet ? 0.78 : (isCompare ? 0.68 : 1.0)) * hScale;
+    state.lastScaleS = scaleS;
     if (m.key === "FullSkeleton206" && !isMulti) {
       const rep = computeLoadMetrics(m, rigF, state.simTime);
       state.lastLoadReport = rep;
@@ -329,14 +381,17 @@ function frame(nowMs) {
         const kv = document.getElementById("loads-kv");
         if (kv && rep) {
           const nc = rep.niosh > 1.0 ? "var(--red)" : (rep.niosh > 0.65 ? "var(--amber)" : "var(--green)");
+          const bc = rep.bmdT <= -2.5 ? "var(--red)" : (rep.bmdT <= -1.0 ? "var(--amber)" : "var(--green)");
+          const l5KpaVal = Number.isFinite(rep.l5Kpa) ? rep.l5Kpa : (rep.l5Mpa * 1000.0);
+          const shKpaVal = Number.isFinite(rep.l5ShearKpa) ? rep.l5ShearKpa : 0;
           kv.innerHTML = `
             <div class="kv"><span>L5/S1 Comp.</span><strong style="color:${nc}">${rep.l5Kgf.toFixed(0)} kgf</strong></div>
-            <div class="kv"><span>Disc Pressure</span><strong style="color:${nc}">${rep.l5Mpa.toFixed(2)} MPa</strong></div>
-            <div class="kv"><span>L5/S1 Shear</span><strong>${rep.l5ShearKgf.toFixed(1)} kgf</strong></div>
-            <div class="kv"><span>Fracture Limit</span><strong>${rep.vertLimKgf.toFixed(0)} kgf</strong></div>
+            <div class="kv"><span>Disc Pressure</span><strong style="color:${nc}">${l5KpaVal.toFixed(0)} kPa</strong></div>
+            <div class="kv"><span>L5/S1 Shear</span><strong>${shKpaVal.toFixed(0)} kPa (${rep.l5ShearKgf.toFixed(1)} kgf)</strong></div>
+            <div class="kv"><span>Fracture Limit</span><strong>${rep.vertLimKgf.toFixed(0)} kgf (SF ${(rep.safetyFactor || 1).toFixed(1)}x)</strong></div>
+            <div class="kv"><span>WHO BMD / Risk</span><strong style="color:${bc}">${(rep.bmdT>=0?"+":"")+(rep.bmdT || 0).toFixed(1)} &middot; ${(rep.fractureRisk10yPct || 0).toFixed(1)}%</strong></div>
+            <div class="kv"><span>CoM / Flexion</span><strong>${rep.comErrMm.toFixed(0)} mm &middot; ${(rep.lumbarFlexDeg || 0).toFixed(0)}&deg;</strong></div>
             <div class="kv"><span>Foot Split L/R</span><strong>${Math.round(rep.leftPct)}% / ${Math.round(rep.rightPct)}%</strong></div>
-            <div class="kv"><span>CoM Offset</span><strong>${rep.comErrMm.toFixed(0)} mm</strong></div>
-            <div class="kv"><span>R-Shoulder</span><strong>${rep.joints[9].kgf.toFixed(1)} kgf</strong></div>
             <div class="kv"><span>Disc Life (1k/d)</span><strong>${rep.wearYrs >= 79 ? ">80 yrs" : rep.wearYrs.toFixed(1)+" yrs"}</strong></div>
           `;
         }
@@ -429,6 +484,7 @@ function frame(nowMs) {
       const ap = aptWorld.getPhysiologyState();
       rtXform = { active: true, x: ap.charX, y: 0, z: ap.charZ, yawDeg: ap.charYawDeg };
     }
+    state.lastRtXform = rtXform;
     const posScale = aptActive ? 1.0 : scaleS;
     const baseShHalf = isQuartet ? 2.45 : (isCompare ? 1.62 : (aptActive ? 2.10 : (rtActive ? 1.55 : 1.16)));
     let shadowHalf = baseShHalf;
@@ -977,271 +1033,241 @@ function frame(nowMs) {
   requestAnimationFrame(frame);
 }
 
-// Mouse, Right-Click Dissection Menu & Keyboard Event Wiring
-canvas.addEventListener("contextmenu", e => e.preventDefault());
-document.getElementById("btn-show-all-pill").addEventListener("click", () => {
+// Mouse, Right-Click Dissection Menu & Keyboard Event Wiring (null-safe for headless & partial DOMs)
+function onElId(id, ev, fn) {
+  const el = (typeof document !== "undefined") ? document.getElementById(id) : null;
+  if (el && typeof el.addEventListener === "function") el.addEventListener(ev, fn);
+  return el;
+}
+
+if (typeof canvas !== "undefined" && canvas && typeof canvas.addEventListener === "function") {
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  canvas.addEventListener("mousedown", e => {
+    if (e.button === 0) { state.lDownX = e.clientX; state.lDownY = e.clientY; }
+    if (e.button === 2) {
+      state.rDownX = e.clientX; state.rDownY = e.clientY;
+      const inPlay = (typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive()) ||
+        (typeof window.bsApartmentWorld !== "undefined" && window.bsApartmentWorld && window.bsApartmentWorld.isEnabled && window.bsApartmentWorld.isEnabled());
+      if (e.altKey && inPlay) return;
+    }
+    if (state.rulerMode && e.button === 0) {
+      const hit = pickMeshPoint3D(e.clientX, e.clientY);
+      if (hit) {
+        if (state.rulerPts.length >= 2) state.rulerPts = [];
+        state.rulerPts.push(hit);
+      }
+      return;
+    }
+    state.dragging = true;
+    state.panning = (e.button === 2 || e.shiftKey);
+    state.lastX = e.clientX; state.lastY = e.clientY;
+  });
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    if (state.camMode === "fly") {
+      state.flySpeed = Math.max(0.15, Math.min(6.0, state.flySpeed * (1.0 - e.deltaY * 0.001)));
+    } else {
+      const maxDist = (typeof window.bsApartmentWorld !== "undefined" && window.bsApartmentWorld && window.bsApartmentWorld.isEnabled && window.bsApartmentWorld.isEnabled()) ? 13.5 : 9.0;
+      state.targetDist = Math.max(0.26, Math.min(maxDist, state.targetDist * (1.0 + e.deltaY * 0.001)));
+    }
+  }, { passive: false });
+}
+
+onElId("btn-show-all-pill", "click", () => {
   state.hiddenParts.clear(); updateHiddenPill();
 });
-window.addEventListener("mousedown", e => {
-  const cm = document.getElementById("ctx-menu");
-  if (cm && cm.classList.contains("show") && !cm.contains(e.target)) closeContextMenu();
-});
-canvas.addEventListener("mousedown", e => {
-  if (e.button === 0) { state.lDownX = e.clientX; state.lDownY = e.clientY; }
-  if (e.button === 2) {
-    state.rDownX = e.clientX; state.rDownY = e.clientY;
-    const inPlay = (typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive()) ||
-      (typeof window.bsApartmentWorld !== "undefined" && window.bsApartmentWorld && window.bsApartmentWorld.isEnabled && window.bsApartmentWorld.isEnabled());
-    if (e.altKey && inPlay) return;
-  }
-  if (state.rulerMode && e.button === 0) {
-    const hit = pickMeshPoint3D(e.clientX, e.clientY);
-    if (hit) {
-      if (state.rulerPts.length >= 2) state.rulerPts = [];
-      state.rulerPts.push(hit);
-    }
-    return;
-  }
-  state.dragging = true;
-  state.panning = (e.button === 2 || e.shiftKey);
-  state.lastX = e.clientX; state.lastY = e.clientY;
-});
-window.addEventListener("mouseup", e => {
-  const wasPan = state.panning;
-  state.dragging = false;
-  state.panning = false;
-  if (e.button === 0 && !wasPan && e.target === canvas && !state.rulerMode && state.showEnthesisPins && state.lastEnthesisScreenPts.length > 0) {
-    const moved = Math.hypot(e.clientX - state.lDownX, e.clientY - state.lDownY);
-    if (moved < 5.0) {
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-      let best = null, bestD = 14.0;
-      for (const pt of state.lastEnthesisScreenPts) {
-        const d = Math.hypot(pt.x - mx, pt.y - my) + (pt.front ? 0.0 : 5.0);
-        if (d < bestD) { bestD = d; best = pt; }
-      }
-      if (best) {
-        state.selectedEnthesisId = best.id;
-        if (state.activeTab !== "enthesis") switchTab("enthesis");
-        else renderEnthesisTab();
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("mousedown", e => {
+    const cm = document.getElementById("ctx-menu");
+    if (cm && cm.classList.contains("show") && !cm.contains(e.target)) closeContextMenu();
+  });
+  window.addEventListener("mouseup", e => {
+    const wasPan = state.panning;
+    state.dragging = false;
+    state.panning = false;
+    if (e.button === 0 && !wasPan && typeof canvas !== "undefined" && e.target === canvas && !state.rulerMode && state.showEnthesisPins && state.lastEnthesisScreenPts.length > 0) {
+      const moved = Math.hypot(e.clientX - state.lDownX, e.clientY - state.lDownY);
+      if (moved < 5.0) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+        let best = null, bestD = 14.0;
+        for (const pt of state.lastEnthesisScreenPts) {
+          const d = Math.hypot(pt.x - mx, pt.y - my) + (pt.front ? 0.0 : 5.0);
+          if (d < bestD) { bestD = d; best = pt; }
+        }
+        if (best) {
+          state.selectedEnthesisId = best.id;
+          if (state.activeTab !== "enthesis") switchTab("enthesis");
+          else renderEnthesisTab();
+        }
       }
     }
-  }
-  if (e.button === 2 && wasPan && e.target === canvas) {
-    const radialOpen = Boolean(window.bsRadialActionWheel && typeof window.bsRadialActionWheel.isOpen === "function" && window.bsRadialActionWheel.isOpen());
-    if (e.altKey || radialOpen) return;
-    const moved = Math.hypot(e.clientX - state.rDownX, e.clientY - state.rDownY);
-    if (moved < 5.0) {
-      const hit = pickMeshPoint3D(e.clientX, e.clientY);
-      openContextMenu(e.clientX, e.clientY, hit);
+    if (e.button === 2 && wasPan && typeof canvas !== "undefined" && e.target === canvas) {
+      const radialOpen = Boolean(window.bsRadialActionWheel && typeof window.bsRadialActionWheel.isOpen === "function" && window.bsRadialActionWheel.isOpen());
+      if (e.altKey || radialOpen) return;
+      const moved = Math.hypot(e.clientX - state.rDownX, e.clientY - state.rDownY);
+      if (moved < 5.0) {
+        const hit = pickMeshPoint3D(e.clientX, e.clientY);
+        openContextMenu(e.clientX, e.clientY, hit);
+      }
     }
-  }
-});
-window.addEventListener("mousemove", e => {
-  if (!state.dragging) return;
-  const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
-  state.lastX = e.clientX; state.lastY = e.clientY;
-  if (state.camMode === "fly") {
-    state.flyYaw -= dx * 0.005;
-    state.flyPitch = Math.max(-1.48, Math.min(1.48, state.flyPitch - dy * 0.005));
-  } else if (state.panning) {
-    state.targetPanX -= dx * 0.0022 * state.targetDist;
-    state.targetPanY += dy * 0.0022 * state.targetDist;
-  } else {
-    state.targetYaw -= dx * 0.008;
-    state.targetPitch = Math.max(-1.45, Math.min(1.45, state.targetPitch + dy * 0.008));
-  }
-});
-canvas.addEventListener("wheel", e => {
-  e.preventDefault();
-  if (state.camMode === "fly") {
-    state.flySpeed = Math.max(0.15, Math.min(6.0, state.flySpeed * (1.0 - e.deltaY * 0.001)));
-  } else {
-    const maxDist = (typeof window.bsApartmentWorld !== "undefined" && window.bsApartmentWorld && window.bsApartmentWorld.isEnabled && window.bsApartmentWorld.isEnabled()) ? 13.5 : 9.0;
-    state.targetDist = Math.max(0.26, Math.min(maxDist, state.targetDist * (1.0 + e.deltaY * 0.001)));
-  }
-}, { passive: false });
-
-window.addEventListener("keydown", e => {
-  const ae = document.activeElement;
-  if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) return;
-  if (typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive()) return;
-  if (["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight","AltLeft","AltRight"].includes(e.code)) {
-    state.keysDown.add(e.code);
-  } else if (e.code === "Space") {
-    e.preventDefault(); state.playing = !state.playing; if (state.activeTab === "pose") renderPoseTab();
-  } else if (e.code === "KeyR") {
-    resetCamera();
-  } else if (e.code === "KeyO") {
-    state.projMode = (state.projMode === "ortho") ? "persp" : "ortho";
-    document.querySelectorAll("#proj-toggle button").forEach(b => b.classList.toggle("active", b.dataset.proj === state.projMode));
-  } else if (e.key >= "1" && e.key <= "8") {
-    const keys = Object.keys(POSE_PRESETS);
-    const pk = keys[parseInt(e.key, 10) - 1];
-    if (pk) applyPosePreset(pk);
-  }
-});
-window.addEventListener("keyup", e => { state.keysDown.delete(e.code); });
+  });
+  window.addEventListener("mousemove", e => {
+    if (!state.dragging) return;
+    const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+    state.lastX = e.clientX; state.lastY = e.clientY;
+    if (state.camMode === "fly") {
+      state.flyYaw -= dx * 0.005;
+      state.flyPitch = Math.max(-1.48, Math.min(1.48, state.flyPitch - dy * 0.005));
+    } else if (state.panning) {
+      state.targetPanX -= dx * 0.0022 * state.targetDist;
+      state.targetPanY += dy * 0.0022 * state.targetDist;
+    } else {
+      state.targetYaw -= dx * 0.008;
+      state.targetPitch = Math.max(-1.45, Math.min(1.45, state.targetPitch + dy * 0.008));
+    }
+  });
+  window.addEventListener("keydown", e => {
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) return;
+    if (typeof window.bsRealtimeActionActive === "function" && window.bsRealtimeActionActive()) return;
+    if (["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight","AltLeft","AltRight"].includes(e.code)) {
+      state.keysDown.add(e.code);
+    } else if (e.code === "Space") {
+      e.preventDefault(); state.playing = !state.playing; if (state.activeTab === "pose") renderPoseTab();
+    } else if (e.code === "KeyR") {
+      resetCamera();
+    } else if (e.code === "KeyO") {
+      state.projMode = (state.projMode === "ortho") ? "persp" : "ortho";
+      document.querySelectorAll("#proj-toggle button").forEach(b => b.classList.toggle("active", b.dataset.proj === state.projMode));
+    } else if (e.key >= "1" && e.key <= "8") {
+      const keys = Object.keys(POSE_PRESETS);
+      const pk = keys[parseInt(e.key, 10) - 1];
+      if (pk) applyPosePreset(pk);
+    }
+  });
+  window.addEventListener("keyup", e => { state.keysDown.delete(e.code); });
+}
 
 // UI Toolbar & Slider Wiring
-document.getElementById("right-tabs").addEventListener("click", e => {
+onElId("right-tabs", "click", e => {
   const b = e.target.closest("button"); if (b) switchTab(b.dataset.tab);
 });
-document.getElementById("sex-toggle").addEventListener("click", e => {
+onElId("sex-toggle", "click", e => {
   const btn = e.target.closest("button"); if (!btn) return;
   state.sexMode = btn.dataset.sex;
   document.querySelectorAll("#sex-toggle button").forEach(b => b.classList.toggle("active", b === btn));
   state._lastCmpSig = "";
-  if (state.sexMode === "female") { state.sexMorph = 0.0; document.getElementById("sex-slider").value = "0.0"; document.getElementById("sex-val").textContent = "0% F"; }
-  else if (state.sexMode === "male") { state.sexMorph = 1.0; document.getElementById("sex-slider").value = "1.0"; document.getElementById("sex-val").textContent = "100% M"; }
-  if (state.activeTab === "stats") renderStatsTab();
-  if (state.activeTab === "conditions") renderConditionsTab();
-  if (state.activeTab === "genotype") renderGenotypeTab();
-  if (typeof updateContainmentPill === "function") updateContainmentPill();
-  updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+  const sxSl = document.getElementById("sex-slider");
+  const sxVal = document.getElementById("sex-val");
+  if (state.sexMode === "female") { state.sexMorph = 0.0; if (sxSl) sxSl.value = "0.0"; if (sxVal) sxVal.textContent = "0% F"; }
+  else if (state.sexMode === "male") { state.sexMorph = 1.0; if (sxSl) sxSl.value = "1.0"; if (sxVal) sxVal.textContent = "100% M"; }
+  notifySubjectParamsChanged();
 });
-document.getElementById("sex-slider").addEventListener("input", e => {
+onElId("sex-slider", "input", e => {
   state.sexMorph = parseFloat(e.target.value);
   if (state.sexMode === "compare" || state.sexMode === "quartet") { state.sexMode = state.sexMorph >= 0.5 ? "male" : "female"; state._lastCmpSig = ""; }
   document.querySelectorAll("#sex-toggle button").forEach(b =>
     b.classList.toggle("active", (b.dataset.sex === "female" && state.sexMorph < 0.5) || (b.dataset.sex === "male" && state.sexMorph >= 0.5))
   );
   const pct = Math.round(state.sexMorph * 100);
-  document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
-  if (typeof updateContainmentPill === "function") updateContainmentPill();
-  if (state.activeTab === "stats") renderStatsTab();
-  if (state.activeTab === "conditions") renderConditionsTab();
-  if (state.activeTab === "genotype") renderGenotypeTab();
+  const sxVal = document.getElementById("sex-val");
+  if (sxVal) sxVal.textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
+  notifySubjectParamsChanged();
 });
-document.getElementById("age-slider").addEventListener("input", e => {
+onElId("age-slider", "input", e => {
   state.ageYears = parseFloat(e.target.value);
-  document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
-  if (typeof updateContainmentPill === "function") updateContainmentPill();
-  if (state.activeTab === "stats") renderStatsTab();
-  if (state.activeTab === "conditions") renderConditionsTab();
-  if (state.activeTab === "genotype") renderGenotypeTab();
+  const agVal = document.getElementById("age-val");
+  if (agVal) agVal.textContent = `${Math.round(state.ageYears)} y`;
+  notifySubjectParamsChanged();
 });
-document.getElementById("mode-toggle").addEventListener("click", e => {
+onElId("mode-toggle", "click", e => {
   const btn = e.target.closest("button"); if (!btn) return;
   state.renderMode = parseInt(btn.dataset.mode, 10);
   document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", b === btn));
   const inPlay = (typeof window.bsGetWorkspaceMode === "function" && window.bsGetWorkspaceMode() !== "atlas");
   if (state.renderMode === 1) state.showBones = true;
   else if (inPlay && state.showSkin) state.showBones = false;
+  const sl = document.getElementById("slice-slider");
+  const sv = document.getElementById("slice-val");
   if (state.renderMode === 2) {
-    if (state.sliceNorm >= 1.0) { state.sliceNorm = 0.04; document.getElementById("slice-slider").value = "0.04"; document.getElementById("slice-val").textContent = "52%"; }
+    if (state.sliceNorm >= 1.0) { state.sliceNorm = 0.04; if (sl) sl.value = "0.04"; if (sv) sv.textContent = "52%"; }
   } else {
-    state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
+    state.sliceNorm = 1.05; if (sl) sl.value = "1.05"; if (sv) sv.textContent = "Off";
   }
   if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
+  if (typeof syncUxPresetChips === "function") syncUxPresetChips();
 });
-document.getElementById("btn-ligaments").addEventListener("click", e => {
-  state.showLigaments = !state.showLigaments;
-  e.currentTarget.classList.toggle("active", state.showLigaments);
-});
-document.getElementById("btn-muscles").addEventListener("click", e => {
-  state.showMuscles = !state.showMuscles;
-  e.currentTarget.classList.toggle("active", state.showMuscles);
-  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
-});
-document.getElementById("btn-fascia").addEventListener("click", e => {
-  state.showFascia = !state.showFascia;
-  e.currentTarget.classList.toggle("active", state.showFascia);
-  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
-});
-document.getElementById("btn-adipose").addEventListener("click", e => {
-  state.showAdipose = !state.showAdipose;
-  e.currentTarget.classList.toggle("active", state.showAdipose);
-  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
-});
-document.getElementById("btn-skin").addEventListener("click", e => {
-  state.showSkin = !state.showSkin;
+
+function bindSimpleLayerToggle(btnId, stateKey, extraFn) {
+  onElId(btnId, "click", e => {
+    state[stateKey] = !state[stateKey];
+    if (e.currentTarget && e.currentTarget.classList) e.currentTarget.classList.toggle("active", Boolean(state[stateKey]));
+    if (typeof extraFn === "function") extraFn();
+    if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
+    if (typeof syncUxPresetChips === "function") syncUxPresetChips();
+    if (typeof updateHudBanner === "function" && state.activeMesh) {
+      updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+    }
+  });
+}
+
+bindSimpleLayerToggle("btn-ligaments", "showLigaments");
+bindSimpleLayerToggle("btn-muscles", "showMuscles");
+bindSimpleLayerToggle("btn-fascia", "showFascia");
+bindSimpleLayerToggle("btn-adipose", "showAdipose");
+bindSimpleLayerToggle("btn-skin", "showSkin", () => {
   const inPlay = (typeof window.bsGetWorkspaceMode === "function" && window.bsGetWorkspaceMode() !== "atlas");
   if (inPlay) state.showBones = state.showSkin ? (state.renderMode === 1) : true;
-  e.currentTarget.classList.toggle("active", state.showSkin);
   if (typeof updateContainmentPill === "function") updateContainmentPill();
-  if (state.activeTab === "genotype") renderGenotypeTab();
-  if (state.activeTab === "stats") renderStatsTab();
-  if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
+  if (state.activeTab === "genotype" && typeof renderGenotypeTab === "function") renderGenotypeTab();
+  if (state.activeTab === "stats" && typeof renderStatsTab === "function") renderStatsTab();
 });
-const btnHair = document.getElementById("btn-hair");
-if (btnHair) {
-  btnHair.addEventListener("click", e => {
-    state.showHair = !state.showHair;
-    e.currentTarget.classList.toggle("active", state.showHair);
-    if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
-  });
-}
-const btnClothing = document.getElementById("btn-clothing");
-if (btnClothing) {
-  btnClothing.addEventListener("click", e => {
-    state.showClothing = !state.showClothing;
-    e.currentTarget.classList.toggle("active", state.showClothing);
-    if (window.bsRealtimeActionController && window.bsRealtimeActionController.garment) {
-      window.bsRealtimeActionController.garment.enabled = state.showClothing;
-      const gv = document.getElementById("rt-garm-vis");
-      if (gv) gv.textContent = state.showClothing ? "Suit: On" : "Suit: Off";
-    }
-    if (typeof syncQuickLayerPill === "function") syncQuickLayerPill();
-  });
-}
-document.getElementById("btn-nerves").addEventListener("click", e => {
-  state.showNerves = !state.showNerves;
-  e.currentTarget.classList.toggle("active", state.showNerves);
+bindSimpleLayerToggle("btn-hair", "showHair");
+bindSimpleLayerToggle("btn-clothing", "showClothing", () => {
+  if (window.bsRealtimeActionController && window.bsRealtimeActionController.garment) {
+    window.bsRealtimeActionController.garment.enabled = state.showClothing;
+    const gv = document.getElementById("rt-garm-vis");
+    if (gv) gv.textContent = state.showClothing ? "Suit: On" : "Suit: Off";
+  }
 });
-document.getElementById("btn-organs").addEventListener("click", e => {
-  state.showOrgans = !state.showOrgans;
-  e.currentTarget.classList.toggle("active", state.showOrgans);
-});
-document.getElementById("btn-lungs").addEventListener("click", e => {
-  state.showLungs = !state.showLungs;
-  e.currentTarget.classList.toggle("active", state.showLungs);
-});
-document.getElementById("btn-liver").addEventListener("click", e => {
-  state.showHepatobiliary = !state.showHepatobiliary;
-  e.currentTarget.classList.toggle("active", state.showHepatobiliary);
-});
-document.getElementById("btn-gi").addEventListener("click", e => {
-  state.showGI = !state.showGI;
-  e.currentTarget.classList.toggle("active", state.showGI);
-});
-document.getElementById("btn-renal").addEventListener("click", e => {
-  state.showRenal = !state.showRenal;
-  e.currentTarget.classList.toggle("active", state.showRenal);
-});
-document.getElementById("btn-cns").addEventListener("click", e => {
-  state.showCns = !state.showCns;
-  e.currentTarget.classList.toggle("active", state.showCns);
-});
-document.getElementById("btn-endocrine").addEventListener("click", e => {
-  state.showEndocrine = !state.showEndocrine;
-  e.currentTarget.classList.toggle("active", state.showEndocrine);
-});
-document.getElementById("btn-lymph").addEventListener("click", e => {
-  state.showLymph = !state.showLymph;
-  e.currentTarget.classList.toggle("active", state.showLymph);
-});
-document.getElementById("btn-vessels").addEventListener("click", e => {
-  state.showVessels = !state.showVessels;
-  e.currentTarget.classList.toggle("active", state.showVessels);
-});
-document.getElementById("cam-mode-toggle").addEventListener("click", e => {
+bindSimpleLayerToggle("btn-nerves", "showNerves");
+bindSimpleLayerToggle("btn-organs", "showOrgans");
+bindSimpleLayerToggle("btn-lungs", "showLungs");
+bindSimpleLayerToggle("btn-liver", "showHepatobiliary");
+bindSimpleLayerToggle("btn-gi", "showGI");
+bindSimpleLayerToggle("btn-renal", "showRenal");
+bindSimpleLayerToggle("btn-cns", "showCns");
+bindSimpleLayerToggle("btn-endocrine", "showEndocrine");
+bindSimpleLayerToggle("btn-lymph", "showLymph");
+bindSimpleLayerToggle("btn-vessels", "showVessels");
+
+onElId("cam-mode-toggle", "click", e => {
   const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
 });
-document.getElementById("proj-toggle").addEventListener("click", e => {
+onElId("proj-toggle", "click", e => {
   const b = e.target.closest("button"); if (!b) return;
   state.projMode = b.dataset.proj;
   document.querySelectorAll("#proj-toggle button").forEach(x => x.classList.toggle("active", x === b));
 });
-document.getElementById("slice-axis").addEventListener("change", e => { state.sliceAxis = parseInt(e.target.value, 10); });
-document.getElementById("slice-slider").addEventListener("input", e => {
+onElId("slice-axis", "change", e => { state.sliceAxis = parseInt(e.target.value, 10); });
+onElId("slice-slider", "input", e => {
   state.sliceNorm = parseFloat(e.target.value);
-  document.getElementById("slice-val").textContent = state.sliceNorm >= 1.02 ? "Off" : `${Math.round((state.sliceNorm * 0.5 + 0.5) * 100)}%`;
+  const sv = document.getElementById("slice-val");
+  if (sv) sv.textContent = state.sliceNorm >= 1.02 ? "Off" : `${Math.round((state.sliceNorm * 0.5 + 0.5) * 100)}%`;
 });
-document.getElementById("slice-flip").addEventListener("click", () => { state.sliceFlip *= -1.0; });
-document.getElementById("slice-reset").addEventListener("click", () => {
-  state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
+onElId("slice-flip", "click", () => { state.sliceFlip *= -1.0; });
+onElId("slice-reset", "click", () => {
+  state.sliceNorm = 1.05;
+  const sl = document.getElementById("slice-slider");
+  const sv = document.getElementById("slice-val");
+  if (sl) sl.value = "1.05";
+  if (sv) sv.textContent = "Off";
 });
-document.getElementById("rough-slider").addEventListener("input", e => { state.reliefStrength = parseFloat(e.target.value); });
-document.getElementById("search-input").addEventListener("input", e => { state.searchText = e.target.value; renderBoneList(); });
-document.getElementById("btn-ruler").addEventListener("click", toggleRuler);
+onElId("rough-slider", "input", e => { state.reliefStrength = parseFloat(e.target.value); });
+onElId("search-input", "input", e => { state.searchText = e.target.value; renderBoneList(); });
+onElId("btn-ruler", "click", toggleRuler);
+
+if (typeof mountUxPresetStrip === "function") {
+  mountUxPresetStrip();
+}

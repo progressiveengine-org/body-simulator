@@ -81,6 +81,59 @@ inline float hash_to_tri(uint32_t seed_a, uint32_t seed_b) noexcept {
   return hash_to_u01(hash_u32(seed_a)) - hash_to_u01(hash_u32(seed_b));
 }
 
+/// Smooth C1 firefly-suppression specular knee: linear below `knee`, asymptotically bounded `< cap`.
+inline float soft_specular_knee(float x, float knee, float cap) noexcept {
+  const float v = std::max(0.0f, safe_f(x, 0.0f));
+  if (v <= knee) return v;
+  const float head = std::max(1e-4f, cap - knee);
+  const float ex = v - knee;
+  return knee + head * (ex / (head + ex));
+}
+
+inline V3 soft_specular_knee_v3(const V3& c, float knee, float cap) noexcept {
+  return {
+      soft_specular_knee(c.x, knee, cap),
+      soft_specular_knee(c.y, knee, cap),
+      soft_specular_knee(c.z, knee, cap),
+  };
+}
+
+/// Deterministic continuous C1 trilinear value noise in [0, 1] for alias-free lock & ribbon coherence.
+inline float smooth_vnoise3(const V3& p) noexcept {
+  const float fx = std::clamp(safe_f(p.x, 0.0f), -1.0e5f, 1.0e5f);
+  const float fy = std::clamp(safe_f(p.y, 0.0f), -1.0e5f, 1.0e5f);
+  const float fz = std::clamp(safe_f(p.z, 0.0f), -1.0e5f, 1.0e5f);
+  const int32_t ix = static_cast<int32_t>(std::floor(fx));
+  const int32_t iy = static_cast<int32_t>(std::floor(fy));
+  const int32_t iz = static_cast<int32_t>(std::floor(fz));
+  const float tx = fx - static_cast<float>(ix);
+  const float ty = fy - static_cast<float>(iy);
+  const float tz = fz - static_cast<float>(iz);
+  const float ux = tx * tx * (3.0f - 2.0f * tx);
+  const float uy = ty * ty * (3.0f - 2.0f * ty);
+  const float uz = tz * tz * (3.0f - 2.0f * tz);
+  auto cell = [](int32_t cx, int32_t cy, int32_t cz) noexcept -> float {
+    const uint32_t h = hash_u32(
+        (static_cast<uint32_t>(cx) * 374761393u) ^
+        (static_cast<uint32_t>(cy) * 668265263u) ^
+        (static_cast<uint32_t>(cz) * 2147483647u));
+    return hash_to_u01(h);
+  };
+  const float c000 = cell(ix, iy, iz);
+  const float c100 = cell(ix + 1, iy, iz);
+  const float c010 = cell(ix, iy + 1, iz);
+  const float c110 = cell(ix + 1, iy + 1, iz);
+  const float c001 = cell(ix, iy, iz + 1);
+  const float c101 = cell(ix + 1, iy, iz + 1);
+  const float c011 = cell(ix, iy + 1, iz + 1);
+  const float c111 = cell(ix + 1, iy + 1, iz + 1);
+  const float x00 = mix_f(c000, c100, ux);
+  const float x10 = mix_f(c010, c110, ux);
+  const float x01 = mix_f(c001, c101, ux);
+  const float x11 = mix_f(c011, c111, ux);
+  return mix_f(mix_f(x00, x10, uy), mix_f(x01, x11, uy), uz);
+}
+
 inline uint32_t quantize_coord_hash(const V3& p, float freq) noexcept {
   const float fx = std::clamp(safe_f(p.x, 0.0f) * freq, -1.0e6f, 1.0e6f);
   const float fy = std::clamp(safe_f(p.y, 0.0f) * freq, -1.0e6f, 1.0e6f);
@@ -243,34 +296,36 @@ struct HairFullLengthBsdfEval {
   out.strand_silver_01 = clamp01(silver_01);
 
   // 3. Natural root depth (u < 0.16): fresh follicular melanin richness & soft scalp-proximity shading.
-  //    Calibrated blonde root easing keeps Northern-German ash-blonde scalp roots authentic medium ash-blonde
-  //    rather than dark espresso brown while preserving smooth natural root-to-tip gradation.
+  //    Calibrated cool ash-blonde root easing keeps Northern-German roots authentic deeper ash-blonde
+  //    near the scalp/parting -> sun-kissed warm honey mid-shafts -> delicately lighter translucent tips.
   const float root_prox = 1.0f - smoothstep01(0.0f, 0.16f, u);
   const float blonde_root_ease = 1.0f - 0.44f * (1.0f - smoothstep01(0.06f, 0.34f, base_eum));
-  const float root_mel_add = root_prox * (0.036f + 0.024f * hair_len) * blonde_root_ease *
+  const float root_mel_add = root_prox * (0.038f + 0.024f * hair_len) * blonde_root_ease *
                              (1.0f - 0.65f * base_eum) * (1.0f - silver_01);
-  out.root_depth_factor = 1.0f - root_prox * (0.118f - 0.035f * silver_01);
-  const float soft_scalp_base = 1.0f - root_prox * (0.125f - 0.045f * (1.0f - base_eum));
+  out.root_depth_factor = 1.0f - root_prox * (0.124f - 0.038f * silver_01);
+  const float soft_scalp_base = 1.0f - root_prox * (0.118f - 0.042f * (1.0f - base_eum));
   out.scalp_soft_ao = clamp01(soft_scalp_base * (0.88f + 0.12f * scalp_ao_in));
 
   // 4. Distal UV photo-oxidation & sun-kissed tip lightening (accelerates for u > 0.55, stronger on long hair)
-  const float mid_sun = smoothstep01(0.16f, 0.85f, u) * 0.18f;
-  const float distal_sun = smoothstep01(0.55f, 1.0f, u) * 0.82f;
+  const float mid_sun = smoothstep01(0.16f, 0.85f, u) * 0.20f;
+  const float distal_sun = smoothstep01(0.55f, 1.0f, u) * 0.80f;
   const float uv_exposure_u = mid_sun + distal_sun;
   const float uv_len_scale = 0.18f + 0.82f * std::pow(hair_len, 0.85f);
-  const float uv_strand_boost = 0.88f + 0.12f * std::max(0.0f, strand_tone);
+  const float uv_strand_boost = 0.90f + 0.10f * std::max(0.0f, strand_tone);
   const float uv_bleach = clamp01(uv_exposure_u * uv_len_scale * uv_strand_boost);
   out.uv_bleach_01 = uv_bleach;
 
   // Apply multi-tonal clump + per-strand pigment modulation, root richness, and distal UV photodegradation
-  const float mel_jitter_amp = 0.16f + 0.12f * (1.0f - base_eum);
-  const float combined_tone = 0.60f * strand_tone + 0.40f * clump_warm;
+  // Balanced lock-coherence weighting (50% strand / 50% clump) prevents grainy salt-and-pepper noise
+  // while keeping realistic ribbon highlight/lowlight dimensionality across neighboring locks.
+  const float mel_jitter_amp = 0.14f + 0.11f * (1.0f - base_eum);
+  const float combined_tone = 0.50f * strand_tone + 0.50f * clump_warm;
   const float eum_toned = clamp01(
       base_eum * (1.0f - mel_jitter_amp * combined_tone) -
-      (0.042f * strand_tone + 0.024f * clump_warm) * (1.0f - 0.62f * base_eum));
+      (0.036f * strand_tone + 0.028f * clump_warm) * (1.0f - 0.62f * base_eum));
   const float pheo_toned = clamp01(
-      base_pheo * (1.0f + 0.24f * clump_warm + 0.15f * strand_tone) +
-      0.038f * std::max(0.0f, clump_warm) * (1.0f - 0.70f * base_eum));
+      base_pheo * (1.0f + 0.22f * clump_warm + 0.12f * strand_tone) +
+      0.034f * std::max(0.0f, clump_warm) * (1.0f - 0.70f * base_eum));
 
   // Eumelanin photodegrades faster than pheomelanin under solar UV, retaining warm honey-ash pigment
   // on distal blonde lengths instead of chalky-white over-bleaching under window backlight.
@@ -298,13 +353,31 @@ struct HairFullLengthBsdfEval {
     pig_albedo = clamp_v3(ov * delta_mul, 0.010f, 0.92f);
   }
 
-  // Pearlescent silver-white keratin with subtle cool steel-silver vs warm ivory strand variance
-  const float silver_lum_jit = 1.0f + 0.075f * strand_tone + 0.045f * clump_warm;
+  // Natural blonde/light-brown chromatic progression (strictly luminance-monotonic in u):
+  //   - Cooler ash-blonde follicular roots (u < 0.16): gentle R warm suppression + cool ash blue balance
+  //   - Sun-kissed warm honey mid-shafts (u = 0.12..0.68): golden honey warmth lift
+  //   - Delicately lighter translucent feathered tips (u > 0.66): luminous distal tip lift
+  const float blonde_chroma_w = (1.0f - smoothstep01(0.08f, 0.40f, base_eum)) *
+                                (1.0f - smoothstep01(0.38f, 0.68f, base_pheo)) * (1.0f - silver_01);
+  const float root_ash_w = root_prox * blonde_chroma_w;
+  const float mid_honey_w = smoothstep01(0.12f, 0.68f, u) * blonde_chroma_w * (0.35f + 0.65f * hair_len);
+  const float tip_transl_w = smoothstep01(0.66f, 1.0f, u) * (0.28f + 0.72f * hair_len) *
+                             (1.0f - 0.58f * base_eum) * (1.0f - silver_01);
+  const V3 grad_tint{
+      (1.0f - 0.068f * root_ash_w) * (1.0f + 0.092f * mid_honey_w + 0.056f * tip_transl_w),
+      (1.0f - 0.010f * root_ash_w) * (1.0f + 0.042f * mid_honey_w + 0.052f * tip_transl_w),
+      (1.0f + 0.084f * root_ash_w) * (1.0f + 0.002f * mid_honey_w + 0.044f * tip_transl_w),
+  };
+  pig_albedo = clamp_v3(pig_albedo * grad_tint, 0.010f, 0.92f);
+
+  // Authentic 90y silver-white depigmented hair: translucent pearl-ivory silver (medullary air-vacuole scatter)
+  // with gentle silky tone variance instead of cold metallic grey wire.
+  const float silver_lum_jit = 1.0f + 0.048f * strand_tone + 0.030f * clump_warm;
   const V3 silver_albedo = clamp_v3(
-      V3{0.76f + 0.030f * clump_warm,
-         0.76f + 0.018f * clump_warm,
-         0.78f - 0.025f * clump_warm} * silver_lum_jit,
-      0.52f, 0.92f);
+      V3{0.822f + 0.022f * clump_warm,
+         0.812f + 0.018f * clump_warm,
+         0.794f + 0.010f * clump_warm} * silver_lum_jit,
+      0.58f, 0.93f);
 
   out.albedo = clamp_v3(lerp3(pig_albedo, silver_albedo, silver_01) * out.root_depth_factor, 0.008f, 0.94f);
 
@@ -315,39 +388,44 @@ struct HairFullLengthBsdfEval {
       age_porosity);
   out.porosity_01 = porosity;
 
-  // Fresh root scales are slightly smoother; weathered distal tips become slightly rougher/more porous
+  // Fresh root scales are slightly smoother; weathered distal tips and depigmented 90y silver fibers scatter
+  // more broadly (eliminates harsh metallic grey wire glare on silver hair and needle sparkles on blonde hair).
   const float beta_m = std::clamp(
-      base_r - 0.018f * root_prox + 0.075f * porosity + 0.022f * strand_rough_jit,
-      0.14f, 0.52f);
+      base_r - 0.016f * root_prox + 0.072f * porosity + 0.038f * silver_01 + 0.018f * strand_rough_jit,
+      0.16f, 0.52f);
   const float beta_n = std::clamp(
-      beta_m * 1.12f + 0.045f * porosity + 0.055f * silver_01,
-      0.18f, 0.62f);
+      beta_m * 1.12f + 0.044f * porosity + 0.072f * silver_01,
+      0.20f, 0.62f);
   out.beta_m = beta_m;
   out.beta_n = beta_n;
 
   // Cuticle scale tilt strictly inside [-3.5..-2.5] deg (negative = tilted toward scalp root)
   const float alpha_deg = std::clamp(
-      -2.75f - 0.42f * smoothstep01(0.10f, 0.85f, u) - 0.16f * porosity + 0.16f * strand_tilt_jit,
+      -2.75f - 0.42f * smoothstep01(0.10f, 0.85f, u) - 0.16f * porosity + 0.14f * strand_tilt_jit,
       -3.5f, -2.5f);
   out.cuticle_tilt_deg = alpha_deg;
   out.cuticle_tilt_rad = alpha_deg * (kPi / 180.0f);
 
-  // Elliptical fiber twist azimuthal glint modulation along shaft length (separates sparkling R vs warm TRT)
-  const float twist_freq = 10.0f + 8.0f * hash_to_u01(hash_u32(s_hash ^ 0x38d01377u));
+  // Smooth elliptical fiber twist azimuthal glint modulation damped on porous & silver fibers (zero wire sparkle)
+  const float twist_freq = 8.0f + 6.0f * hash_to_u01(hash_u32(s_hash ^ 0x38d01377u));
   const float twist_phase = hash_to_u01(hash_u32(s_hash ^ 0xbe5466cfu)) * kTwoPi;
-  out.azimuthal_glint_mod = 0.86f + 0.28f * (0.5f + 0.5f * std::cos(u * twist_freq + twist_phase)) *
-                                        (1.0f - 0.35f * porosity);
+  const float glint_amp = 0.20f * (1.0f - 0.35f * porosity) * (1.0f - 0.55f * silver_01);
+  out.azimuthal_glint_mod = std::clamp(
+      1.0f + glint_amp * std::cos(u * twist_freq + twist_phase) * 0.5f,
+      0.86f, 1.14f);
 
-  // Higher forward TT transmission along tapered, sun-weathered distal ends for natural backlit halos
-  out.tt_transmission_boost = 1.0f + (0.28f * smoothstep01(0.52f, 1.0f, u) + 0.14f * porosity) *
-                                         (0.45f + 0.55f * hair_len);
+  // Higher forward TT transmission along tapered, sun-weathered distal ends & translucent silver strands
+  out.tt_transmission_boost = std::clamp(
+      1.0f + (0.28f * smoothstep01(0.52f, 1.0f, u) + 0.14f * porosity) * (0.45f + 0.55f * hair_len) +
+          0.05f * silver_01 * smoothstep01(0.25f, 1.0f, u),
+      1.0f, 1.48f);
 
   // Beer-Lambert cortical absorption sigma_a and derived TT/TRT chromatic tints.
   // Maintain a warm honey-ash minimum optical chord on backlit TT transmission so sunlit
   // blonde ponytails glow warmly instead of blowing out to chalky white under window backlight.
   out.sigma_a = eval_sigma_a_from_albedo(out.albedo, beta_n);
   const float tt_chord = std::max(1.16f, 1.50f / out.tt_transmission_boost);
-  const float tt_warm_b = 1.0f + 0.14f * (1.0f - silver_01) * (1.0f - smoothstep01(0.18f, 0.55f, base_eum));
+  const float tt_warm_b = 1.0f + 0.18f * (1.0f - silver_01) * (1.0f - smoothstep01(0.18f, 0.55f, base_eum));
   const float trt_chord = 2.45f;
   out.tt_tint = {
       std::exp(-out.sigma_a.x * tt_chord),
@@ -421,8 +499,12 @@ struct HairFullLengthBsdfEval {
 
   const float t_tr = (1.0f - f_ker) * (1.0f - f_ker);
   const float alb_lum = clamp01(luminance3(clamp_v3(prof.albedo, 0.0f, 1.0f)));
+  const float silver_01 = clamp01(safe_f(prof.strand_silver_01, 0.0f));
   // Canopy depth redistributes single-scatter photons into Zinke dual-scattering inter-fiber bounce
-  const float redist = depth * (0.16f + 0.28f * clamp01(alb_lum * 1.40f));
+  const float redist = depth * (0.24f + 0.36f * clamp01(alb_lum * 1.45f));
+  // Warm honey chromatic chord bias on pigmented blonde/light fibers (strictly >= 1.0 -> tr in (0, 1])
+  const float honey_b_bias = 1.0f + 0.14f * (1.0f - silver_01) * smoothstep01(0.08f, 0.36f, alb_lum);
+  const float ch_chord_mul[3] = {1.0f, 0.5f + 0.5f * honey_b_bias, honey_b_bias};
 
   const float sig[3] = {
       std::max(0.0f, safe_f(prof.sigma_a.x, 0.5f)),
@@ -437,7 +519,7 @@ struct HairFullLengthBsdfEval {
   float wtot[3]{};
 
   for (int c = 0; c < 3; ++c) {
-    const float tr = std::exp(-sig[c] * chord_l);  // Strictly in (0, 1]
+    const float tr = std::exp(-sig[c] * chord_l * ch_chord_mul[c]);  // Strictly in (0, 1]
     const float a_r = f_ker;
     const float a_tt = t_tr * tr;
     const float a_trt = t_tr * f_ker * tr * tr;
@@ -446,15 +528,17 @@ struct HairFullLengthBsdfEval {
     // Exact analytic identity: a_r + a_tt + a_trt + a_res <= 1.0 for every f_ker in [0,1], tr in (0,1]
     const float single_alb = clamp01(a_r + a_tt + a_trt + a_res);
     // Zinke multi-bounce survival efficiency: luminous blonde/silver/auburn bounce warmly; black stays velvety
-    const float bounce_eff = clamp01(single_alb / std::max(0.25f, 1.0f - 0.55f * single_alb * single_alb));
-    const float r_redist = 0.12f * redist * a_r;
+    const float bounce_eff = clamp01(single_alb / std::max(0.24f, 1.0f - 0.56f * single_alb * single_alb));
+    // Soften hard wire-like dielectric glare on 90y silver-white depigmented strands into silky pearl MS + TT
+    const float r_redist = clamp01(0.14f * redist + 0.26f * silver_01) * a_r;
     const float tt_redist = redist * a_tt;
     const float trt_redist = 0.50f * redist * a_trt;
 
     wr[c] = a_r - r_redist;
-    wtt[c] = a_tt - tt_redist;
+    wtt[c] = a_tt - tt_redist + 0.22f * silver_01 * r_redist;
     wtrt[c] = a_trt - trt_redist;
-    wms[c] = a_res + (r_redist + tt_redist + trt_redist) * (0.35f + 0.65f * bounce_eff);
+    wms[c] = a_res + (r_redist * (1.0f - 0.22f * silver_01) + tt_redist + trt_redist) *
+                         (0.38f + 0.62f * bounce_eff);
 
     // Defensive energy ceiling strictly <= 1.0 against any floating-point ULP drift
     const float sum_c = wr[c] + wtt[c] + wtrt[c] + wms[c];
@@ -514,47 +598,57 @@ struct HairFullLengthBsdfEval {
   const float cos_half_phi = std::sqrt(std::max(0.0f, 0.5f * (1.0f + cos_phi)));
   const float d_tt = clamp01(0.5f * (1.0f - cos_phi));
 
-  // Cuticle tilt alpha in [-3.5..-2.5] deg separates primary R peak from secondary TRT peak
+  // Cuticle tilt alpha in [-3.5..-2.5] deg separates primary R peak from secondary TRT peak.
+  // Grazing-angle roughness conditioning prevents needle-sharp specular fireflies on curved crown/ponytail locks.
   const float alpha = std::clamp(safe_f(prof.cuticle_tilt_rad, -0.05236f), -0.062f, -0.042f);
-  const float beta_r = std::clamp(safe_f(prof.beta_m, 0.26f), 0.14f, 0.52f);
-  const float beta_tt = std::clamp(beta_r * 1.08f, 0.16f, 0.56f);
-  const float beta_trt = std::clamp(beta_r * 1.55f + 0.03f, 0.24f, 0.72f);
-  const float beta_n = std::clamp(safe_f(prof.beta_n, 0.30f), 0.18f, 0.62f);
+  const float graze_broaden = 0.048f * (1.0f - cos_td) * (1.0f - cos_td);
+  const float beta_r = std::clamp(safe_f(prof.beta_m, 0.26f) + graze_broaden, 0.16f, 0.56f);
+  const float beta_tt = std::clamp(beta_r * 1.08f, 0.18f, 0.60f);
+  const float beta_trt = std::clamp(beta_r * 1.56f + 0.03f, 0.26f, 0.76f);
+  const float beta_n = std::clamp(safe_f(prof.beta_n, 0.30f) + 0.5f * graze_broaden, 0.20f, 0.66f);
 
   // Longitudinal M lobes (Gaussian-normalized peaks)
   const float r_long = std::exp(-std::pow((th_h - alpha) / beta_r, 2.0f));
   const float tt_long = std::exp(-std::pow((th_h + 0.5f * alpha) / beta_tt, 2.0f));
   const float trt_long = std::exp(-std::pow((th_h + 1.5f * alpha) / beta_trt, 2.0f));
-  const float ms_long = std::exp(-std::pow(th_h / (beta_r * 2.30f), 2.0f));
+  const float ms_long = std::exp(-std::pow(th_h / (beta_r * 2.35f), 2.0f));
   out.r_long = r_long;
   out.tt_long = tt_long;
   out.trt_long = trt_long;
 
-  // Azimuthal N lobes with elliptical cuticle glint modulation
-  const float az_r_core = std::exp(-(1.0f - cos_half_phi) / std::max(0.05f, 0.80f * beta_n * beta_n));
-  const float r_az = 0.70f * az_r_core + 0.30f * cos_half_phi * cos_half_phi;
-  const float tt_az = 0.64f * std::pow(d_tt, 1.45f) + 0.36f * d_tt;
-  const float trt_az = 0.28f + 0.72f * std::pow(cos_half_phi, 2.6f);
-  const float ms_az = 0.45f + 0.35f * d_tt + 0.20f * cos_half_phi;
+  // Azimuthal N lobes with gentle elliptical cuticle glint modulation & broad dual-scattering canopy wrap
+  const float az_r_core = std::exp(-(1.0f - cos_half_phi) / std::max(0.06f, 0.85f * beta_n * beta_n));
+  const float r_az = 0.66f * az_r_core + 0.34f * cos_half_phi * cos_half_phi;
+  const float tt_az = 0.62f * std::pow(d_tt, 1.40f) + 0.38f * d_tt;
+  const float trt_az = 0.30f + 0.70f * std::pow(cos_half_phi, 2.4f);
+  const float depth_c = clamp01(safe_f(canopy_depth_01, 0.5f));
+  // Dual-scattering canopy wrap lifts crown valleys & ponytail interiors smoothly (zero black shadow holes)
+  const float canopy_wrap = (0.72f + 0.68f * ms_long) * (0.48f + 0.32f * d_tt + 0.20f * cos_half_phi) +
+                            0.28f * (0.35f + 0.65f * depth_c) * (0.50f + 0.50f * cos_td);
 
-  const float glint = std::clamp(safe_f(prof.azimuthal_glint_mod, 1.0f), 0.80f, 1.20f);
-  const HairFullLengthMsWeights mw = eval_hair_full_length_ms_weight(prof, cos_td, h_impact, canopy_depth_01);
+  const float glint = std::clamp(safe_f(prof.azimuthal_glint_mod, 1.0f), 0.86f, 1.14f);
+  const HairFullLengthMsWeights mw = eval_hair_full_length_ms_weight(prof, cos_td, h_impact, depth_c);
 
-  // Physically bounded lobe normalization (prevents fireflies at grazing angles)
-  const float inv_cos_td = 1.0f / std::max(0.45f, cos_td);
-  const float r_norm = std::min(1.65f, (0.55f / std::max(0.18f, beta_r)) * inv_cos_td);
-  const float tt_norm = std::min(1.45f, (0.48f / std::max(0.20f, beta_tt)) * inv_cos_td);
-  const float trt_norm = std::min(1.35f, (0.52f / std::max(0.24f, beta_trt)) * inv_cos_td);
+  // Energy-conserving lobe normalization with soft-shoulder firefly knee (zero salt-and-pepper sparkles)
+  const float inv_cos_td = 1.0f / std::max(0.50f, cos_td);
+  const float r_norm = std::min(1.42f, (0.50f / std::max(0.20f, beta_r)) * inv_cos_td);
+  const float tt_norm = std::min(1.38f, (0.46f / std::max(0.22f, beta_tt)) * inv_cos_td);
+  const float trt_norm = std::min(1.28f, (0.50f / std::max(0.26f, beta_trt)) * inv_cos_td);
 
   const float soft_ao = clamp01(safe_f(prof.scalp_soft_ao, 1.0f));
   const float tip_op = clamp01(safe_f(prof.tip_opacity, 1.0f));
+  const float silver_01 = clamp01(safe_f(prof.strand_silver_01, 0.0f));
+  // Subtle pearlescent silk sheen on depigmented silver vs crisp dielectric R on pigmented strands
+  const V3 r_tint = lerp3(V3{1.0f, 0.992f, 0.980f}, V3{0.96f, 0.955f, 0.945f}, silver_01);
 
-  // Primary R is crisp dielectric-white; TT & TRT carry rich cortical Beer-Lambert warmth; MS lifts dense interiors
-  out.r = clamp_v3(mw.w_r * (r_long * r_az * r_norm * glint * soft_ao * tip_op), 0.0f, 2.2f);
-  out.tt = clamp_v3(mw.w_tt * (tt_long * tt_az * tt_norm * (0.85f + 0.15f * tip_op)), 0.0f, 2.2f);
-  out.trt = clamp_v3(mw.w_trt * (trt_long * trt_az * trt_norm * (2.0f - glint) * soft_ao * tip_op), 0.0f, 2.2f);
-  out.ms = clamp_v3(mw.w_ms * (kInvPi * (0.42f + 0.58f * ms_long) * ms_az * soft_ao * tip_op), 0.0f, 1.5f);
-  out.total = clamp_v3(out.r + out.tt + out.trt + out.ms, 0.0f, 3.2f);
+  out.r = soft_specular_knee_v3(
+      mw.w_r * r_tint * (r_long * r_az * r_norm * glint * soft_ao * tip_op), 1.05f, 1.75f);
+  out.tt = soft_specular_knee_v3(
+      mw.w_tt * (tt_long * tt_az * tt_norm * (0.86f + 0.14f * tip_op)), 1.10f, 1.85f);
+  out.trt = soft_specular_knee_v3(
+      mw.w_trt * (trt_long * trt_az * trt_norm * (2.0f - glint) * soft_ao * tip_op), 1.05f, 1.75f);
+  out.ms = clamp_v3(mw.w_ms * (kInvPi * canopy_wrap * soft_ao * tip_op), 0.0f, 1.35f);
+  out.total = soft_specular_knee_v3(out.r + out.tt + out.trt + out.ms, 1.95f, 2.75f);
   return out;
 }
 
@@ -569,19 +663,33 @@ struct HairFullLengthBsdfEval {
   return clamp01((ao - 0.36f) / 0.58f);
 }
 
-/// Derives spatially lock-coherent and fiber-coherent deterministic strand & clump hashes from HitInfo
-/// by projecting hit position perpendicular to the fiber tangent (avoids longitudinal segment-joint stripes).
+/// Derives lever-arm-free, lock-coherent deterministic strand & clump hashes from HitInfo.
+/// Avoids subtracting `t * dot(p, t)` at full world height (~1.65 m), which previously caused
+/// curved strands to cross dozens of hash cells per degree of curvature (grainy salt-and-pepper sparkle).
 inline void derive_hair_hashes_from_hit(
     const HitInfo& hit,
     uint32_t& out_strand_hash,
     uint32_t& out_clump_hash) noexcept {
   using namespace hair_opt_detail;
   const V3 p = is_finite3(hit.pos) ? hit.pos : V3{0.0f, 0.0f, 0.0f};
-  const V3 t = norm3(is_finite3(hit.fiber) ? hit.fiber : V3{0.0f, 1.0f, 0.0f});
-  const V3 p_perp = p - t * dot3(p, t);
-  // Clump hash (~9 mm transverse cell) + fine strand hash (~0.7 mm transverse cell)
-  out_clump_hash = quantize_coord_hash(p_perp, 110.0f);
-  out_strand_hash = quantize_coord_hash(p_perp, 1400.0f) ^ (out_clump_hash << 1u);
+  // Anisotropic lock-aligned coordinates (~13 mm lateral x 34 mm longitudinal clump cells; ~3.0 mm fine locks)
+  const V3 p_clump{p.x * 76.0f, p.y * 29.0f, p.z * 76.0f};
+  const V3 p_strand{p.x * 330.0f, p.y * 120.0f, p.z * 330.0f};
+  out_clump_hash = quantize_coord_hash(p_clump, 1.0f);
+  out_strand_hash = quantize_coord_hash(p_strand, 1.0f) ^ (out_clump_hash << 1u);
+}
+
+/// Continuous C1 fiber-coherent lock and ribbon variation in [-1, +1] for alias-free surface shading.
+inline void eval_hair_smooth_lock_variation(
+    const HitInfo& hit,
+    float& out_clump_warm,
+    float& out_strand_tone) noexcept {
+  using namespace hair_opt_detail;
+  const V3 p = is_finite3(hit.pos) ? hit.pos : V3{0.0f, 0.0f, 0.0f};
+  const float n_clump = smooth_vnoise3({p.x * 32.0f, p.y * 11.0f, p.z * 32.0f});
+  const float n_ribbon = smooth_vnoise3({p.x * 145.0f + 3.7f, p.y * 46.0f + 1.9f, p.z * 145.0f + 5.3f});
+  out_clump_warm = std::clamp((n_clump - 0.5f) * 2.0f, -1.0f, 1.0f);
+  out_strand_tone = std::clamp((n_ribbon - 0.5f) * 2.0f, -1.0f, 1.0f);
 }
 
 /// One-call convenience bridge evaluating `HairLongitudinalProfile` directly from CPU path tracer
@@ -594,13 +702,15 @@ inline void derive_hair_hashes_from_hit(
   uint32_t c_hash = 0u;
   derive_hair_hashes_from_hit(hit, s_hash, c_hash);
 
+  const bool is_gray_mat =
+      (hit.mat_id == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HairStrandGray));
   HairLongitudinalInput in{};
   in.u_along = derive_hair_u_along_from_hit(hit);
   in.strand_hash = s_hash;
   in.clump_hash = c_hash;
   in.base_eumelanin = opt.hair.hair_color[3];
   in.base_pheomelanin = opt.hair.hair_params[0];
-  in.base_graying = opt.hair.hair_params[1];
+  in.base_graying = is_gray_mat ? 1.0f : opt.hair.hair_params[1];
   in.age_years = opt.age_years;
   in.hair_length_factor = hair_length_factor;
   in.base_roughness = opt.hair.hair_params[2];
@@ -624,10 +734,28 @@ inline void apply_hair_full_length_surface_props(
   }
 
   const HairLongitudinalProfile prof = eval_hair_full_length_for_hit(hit, opt, hair_length_factor);
-  sp.albedo = clamp_v3(lerp3(sp.albedo, prof.albedo, 0.55f * scalp_gate), 0.008f, 0.94f);
+  // Blend discrete strand hash tone toward continuous C1 ribbon coherence to eliminate pixel-level sparkle
+  float smooth_clump = 0.0f;
+  float smooth_strand = 0.0f;
+  eval_hair_smooth_lock_variation(hit, smooth_clump, smooth_strand);
+  const float smooth_mod = 1.0f + 0.08f * smooth_clump + 0.05f * smooth_strand;
+  const float hash_cancel = 1.0f / std::max(0.75f, 1.0f + 0.07f * prof.strand_tone_shift);
+  const V3 silky_albedo = clamp_v3(prof.albedo * (smooth_mod * hash_cancel), 0.008f, 0.94f);
+
+  const float silver_01 = clamp01(prof.strand_silver_01);
+  const float alb_blend = hair_opt_detail::mix_f(0.54f, 0.68f, silver_01) * scalp_gate;
+  sp.albedo = clamp_v3(lerp3(sp.albedo, silky_albedo, alb_blend), 0.008f, 0.94f);
+  // Keep scalp roughness strictly in [0.20, 0.48]: prevents razor-thin wire glare while staying below
+  // the 0.50f vellus peach-fuzz branch threshold in `pt_materials.cpp`.
+  const float target_r = std::clamp(prof.beta_m + 0.020f * silver_01, 0.20f, 0.48f);
   sp.roughness = std::clamp(
-      hair_opt_detail::mix_f(sp.roughness, prof.beta_m, 0.65f * scalp_gate),
-      0.14f, 0.52f);
+      hair_opt_detail::mix_f(sp.roughness, target_r, 0.68f * scalp_gate),
+      0.20f, 0.48f);
+  // Soften harsh root/wire specular on dense roots and 90y silver-white depigmented hair
+  const float spec_silky = (0.90f + 0.10f * prof.root_depth_factor) * (1.0f - 0.18f * silver_01);
+  sp.spec_weight = std::clamp(
+      hair_opt_detail::mix_f(sp.spec_weight, sp.spec_weight * spec_silky, scalp_gate),
+      0.04f, 0.60f);
   // Carry full-length optical parameters on unused HairStrand SurfaceProps slots for eval_bsdf_direct
   sp.anisotropy = prof.cuticle_tilt_rad;
   sp.transmission = hair_opt_detail::mix_f(1.0f, prof.tip_opacity, scalp_gate);

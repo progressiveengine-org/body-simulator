@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton/skeleton_comp_common.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy {
 
@@ -64,26 +65,29 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
     }
     std::vector<float> tmp(nv * 3u);
     auto taubin_pass = [&](float lam, const std::vector<float>* mask) {
-      for (size_t i = 0; i < nv; ++i) {
-        const float w = (mask != nullptr) ? (*mask)[i] : 1.0f;
-        if (adj[i].empty() || w <= 1e-4f) {
-          tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u];
-          tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u];
-          tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u];
-          continue;
-        }
-        float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
-        for (uint32_t j : adj[i]) {
-          sx_a += bone.positions[j * 3u + 0u];
-          sy_a += bone.positions[j * 3u + 1u];
-          sz_a += bone.positions[j * 3u + 2u];
-        }
-        const float inv_n = 1.0f / static_cast<float>(adj[i].size());
-        const float lw = lam * w;
-        tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u] + (sx_a * inv_n - bone.positions[i * 3u + 0u]) * lw;
-        tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u] + (sy_a * inv_n - bone.positions[i * 3u + 1u]) * lw;
-        tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u] + (sz_a * inv_n - bone.positions[i * 3u + 2u]) * lw;
-      }
+      bs::parallel_for(
+          0u, nv,
+          [&](size_t i) {
+            const float w = (mask != nullptr) ? (*mask)[i] : 1.0f;
+            if (adj[i].empty() || w <= 1e-4f) {
+              tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u];
+              tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u];
+              tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u];
+              return;
+            }
+            float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
+            for (uint32_t j : adj[i]) {
+              sx_a += bone.positions[j * 3u + 0u];
+              sy_a += bone.positions[j * 3u + 1u];
+              sz_a += bone.positions[j * 3u + 2u];
+            }
+            const float inv_n = 1.0f / static_cast<float>(adj[i].size());
+            const float lw = lam * w;
+            tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u] + (sx_a * inv_n - bone.positions[i * 3u + 0u]) * lw;
+            tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u] + (sy_a * inv_n - bone.positions[i * 3u + 1u]) * lw;
+            tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u] + (sz_a * inv_n - bone.positions[i * 3u + 2u]) * lw;
+          },
+          2048u);
       bone.positions.swap(tmp);
     };
     const int n_passes = is_rib1 ? 6 : (is_rib2 ? 0 : 2);
@@ -111,7 +115,9 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
     const RibEndCap rcap = extract_rib_end_cap(bone, post_seed, rib_barrel, 5);
     if (rcap.valid) {
       const Vec3 rim_plane = rcap.c_tip + rcap.t_exit * 0.0003f;
-      for (size_t i = 0; i < nv; ++i) {
+      bs::parallel_for(
+          0u, nv,
+          [&](size_t i) {
         const Vec3 p{bone.positions[i * 3u], bone.positions[i * 3u + 1u], bone.positions[i * 3u + 2u]};
         const Vec3 vn{bone.normals[i * 3u], bone.normals[i * 3u + 1u], bone.normals[i * 3u + 2u]};
         const Vec3 dp = p - rim_plane;
@@ -206,7 +212,8 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
             bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f - 0.15f * ax_w), 70.0f, 250.0f));
           }
         }
-      }
+          },
+          1024u);
     }
     return;
   }
@@ -252,7 +259,54 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
     bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur * (1.0f - amt), 78.0f, 255.0f));
   };
 
-  for (size_t i = 0; i < nv; ++i) {
+  // Precompute sternum sagittal tilt plane & 49-station CT half-width profile once before parallel dispatch
+  // (eliminates thread_local hazards and guarantees bit-exact 1T == 8T output).
+  const auto& sternum_bp = active_thorax_blueprint_params();
+  float st_z_slope = 0.0f;
+  float st_l_st = 0.14f;
+  std::array<float, 49> st_ct_hw{};
+  if (is_sternum) {
+    double syy = 0.0, syz = 0.0;
+    float y_jug_loc = -1e9f;
+    for (size_t k = 0; k < nv; ++k) {
+      if (std::fabs(bone.positions[k * 3u + 0u] - st.mean.x) < 0.012f) {
+        y_jug_loc = std::max(y_jug_loc, bone.positions[k * 3u + 1u]);
+      }
+    }
+    if (y_jug_loc < st.bmin.y) y_jug_loc = st.bmax.y;
+    st_l_st = std::max(0.08f, y_jug_loc - st.bmin.y);
+    st_ct_hw.fill(0.0f);
+    for (size_t k = 0; k < nv; ++k) {
+      const float px = bone.positions[k * 3u + 0u];
+      const float py = bone.positions[k * 3u + 1u];
+      const float pz = bone.positions[k * 3u + 2u];
+      const double dyk = static_cast<double>(py - st.mean.y);
+      const double dzk = static_cast<double>(pz - st.mean.z);
+      syy += dyk * dyk;
+      syz += dyk * dzk;
+      const int bin = std::clamp(static_cast<int>(std::lround(((py - st.bmin.y) / st_l_st) * 48.0f)), 0, 48);
+      st_ct_hw[static_cast<size_t>(bin)] = std::max(st_ct_hw[static_cast<size_t>(bin)], std::fabs(px - st.mean.x));
+    }
+    st_z_slope = (syy > 1e-8) ? static_cast<float>(syz / syy) : 0.0f;
+    // Fill any sparse bins & apply gentle 2-pass smoothing so blueprint projection ratio is C1 smooth
+    for (int b = 1; b < 49; ++b) if (st_ct_hw[static_cast<size_t>(b)] < 0.002f) st_ct_hw[static_cast<size_t>(b)] = st_ct_hw[static_cast<size_t>(b - 1)];
+    for (int b = 47; b >= 0; --b) if (st_ct_hw[static_cast<size_t>(b)] < 0.002f) st_ct_hw[static_cast<size_t>(b)] = st_ct_hw[static_cast<size_t>(b + 1)];
+    for (int pass = 0; pass < 2; ++pass) {
+      std::array<float, 49> sm = st_ct_hw;
+      for (int b = 1; b < 48; ++b) {
+        sm[static_cast<size_t>(b)] = 0.25f * st_ct_hw[static_cast<size_t>(b - 1)] +
+                                     0.50f * st_ct_hw[static_cast<size_t>(b)] +
+                                     0.25f * st_ct_hw[static_cast<size_t>(b + 1)];
+      }
+      st_ct_hw = sm;
+    }
+  }
+  const char vert_reg = is_vertebra ? n[0] : '\0';
+  const int vert_num = is_vertebra ? std::atoi(n.c_str() + 1) : 0;
+
+  bs::parallel_for(
+      0u, nv,
+      [&](size_t i) {
     float& x = bone.positions[i * 3u + 0u];
     float& y = bone.positions[i * 3u + 1u];
     float& z = bone.positions[i * 3u + 2u];
@@ -635,47 +689,8 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         z += (-0.0014f * ridge + 0.0008f * lat_cup + 0.0005f * med_cup) * env_p;
       }
     } else if (is_sternum) {
-      // Fit local sternal sagittal tilt plane & measure empirical 49-station CT half-width profile in exact jugular-to-xiphisternal frame (`l_st`)!
-      const auto& bp = active_thorax_blueprint_params();
-      thread_local float st_z_slope = 0.0f;
-      thread_local float st_l_st = 0.14f;
-      thread_local std::array<float, 49> st_ct_hw{};
-      if (i == 0u) {
-        double syy = 0.0, syz = 0.0;
-        float y_jug_loc = -1e9f;
-        for (size_t k = 0; k < nv; ++k) {
-          if (std::fabs(bone.positions[k * 3u + 0u] - st.mean.x) < 0.012f) {
-            y_jug_loc = std::max(y_jug_loc, bone.positions[k * 3u + 1u]);
-          }
-        }
-        if (y_jug_loc < st.bmin.y) y_jug_loc = st.bmax.y;
-        st_l_st = std::max(0.08f, y_jug_loc - st.bmin.y);
-        st_ct_hw.fill(0.0f);
-        for (size_t k = 0; k < nv; ++k) {
-          const float px = bone.positions[k * 3u + 0u];
-          const float py = bone.positions[k * 3u + 1u];
-          const float pz = bone.positions[k * 3u + 2u];
-          const double dyk = static_cast<double>(py - st.mean.y);
-          const double dzk = static_cast<double>(pz - st.mean.z);
-          syy += dyk * dyk;
-          syz += dyk * dzk;
-          const int bin = std::clamp(static_cast<int>(std::lround(((py - st.bmin.y) / st_l_st) * 48.0f)), 0, 48);
-          st_ct_hw[static_cast<size_t>(bin)] = std::max(st_ct_hw[static_cast<size_t>(bin)], std::fabs(px - st.mean.x));
-        }
-        st_z_slope = (syy > 1e-8) ? static_cast<float>(syz / syy) : 0.0f;
-        // Fill any sparse bins & apply gentle 2-pass smoothing so blueprint projection ratio is C1 smooth
-        for (int b = 1; b < 49; ++b) if (st_ct_hw[static_cast<size_t>(b)] < 0.002f) st_ct_hw[static_cast<size_t>(b)] = st_ct_hw[static_cast<size_t>(b - 1)];
-        for (int b = 47; b >= 0; --b) if (st_ct_hw[static_cast<size_t>(b)] < 0.002f) st_ct_hw[static_cast<size_t>(b)] = st_ct_hw[static_cast<size_t>(b + 1)];
-        for (int pass = 0; pass < 2; ++pass) {
-          std::array<float, 49> sm = st_ct_hw;
-          for (int b = 1; b < 48; ++b) {
-            sm[static_cast<size_t>(b)] = 0.25f * st_ct_hw[static_cast<size_t>(b - 1)] +
-                                         0.50f * st_ct_hw[static_cast<size_t>(b)] +
-                                         0.25f * st_ct_hw[static_cast<size_t>(b + 1)];
-          }
-          st_ct_hw = sm;
-        }
-      }
+      // Uses hoisted sternal sagittal tilt plane & 49-station CT half-width profile (`st_z_slope`, `st_l_st`, `st_ct_hw`)
+      const auto& bp = sternum_bp;
       const float z_plane = st.mean.z + st_z_slope * (y - st.mean.y);
       const float dz_loc = z - z_plane;
       // 0. Flatten puffy CT anterior pillow into a crisp anatomical shield/dagger blade (Gray's 112/115/117 & Wikipedia)
@@ -953,8 +968,8 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
     } else if (is_vertebra) {
       // Regional posterior & transverse process osteology across ALL 24 adult vertebrae (C1-C7, T1-T12, L1-L5):
       // eliminates chubby rounded cartoon transverse processes & adds authentic facets, keels, mammillary & bifid tips!
-      const char reg = n[0];
-      const int vnum = std::atoi(n.c_str() + 1);
+      const char reg = vert_reg;
+      const int vnum = vert_num;
       const float dx_v = x - st.mean.x;
       const float abs_x = std::fabs(dx_v);
       const float abs_ux = abs_x / (0.5f * sx);
@@ -1062,7 +1077,8 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         }
       }
     }
-  }
+      },
+      1024u);
 }
 
 }  // namespace bs::anatomy

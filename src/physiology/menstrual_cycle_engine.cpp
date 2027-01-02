@@ -382,22 +382,39 @@ MenstrualCycleState evaluate_menstrual_cycle_state(
   const float d28 = map_to_canonical_28_day(st.cycle_day, p.cycle_len_days, p.ovulation_day);
   st.cycle_phase_01 = clamp01(d28 / 28.0f);
 
-  // HPO-axis hormones (Stricker 2006; Reed & Carr 2018; Bull 2019).
+  // Coupled HPO-axis endocrine cascade (Stricker 2006; Reed & Carr 2018; Bull 2019):
+  // 1) Dominant follicle maturation & asymmetric corpus luteum (CL) luteal plateau.
   const float stress_sup = 1.0f - 0.15f * p.stress;
-  const float pre_lh = (5.0f - 1.1f * gauss_cyclic_28(d28, 22.0f, 3.8f)
-                        + 48.0f * ovul_reg * gauss_cyclic_28(d28, 13.5f, 0.72f)) * stress_sup;
-  const float pre_fsh = (4.6f + 3.0f * gauss_cyclic_28(d28, 3.5f, 2.4f)
-                         - 1.1f * gauss_cyclic_28(d28, 10.5f, 1.8f)
-                         - 1.3f * gauss_cyclic_28(d28, 21.0f, 3.5f)
-                         + 2.0f * gauss_cyclic_28(d28, 28.2f, 1.8f)
-                         + 12.8f * ovul_reg * gauss_cyclic_28(d28, 13.6f, 0.85f)) * stress_sup;
-  // Biphasic E2: primary late-follicular peak day 12.8 (~280 pg/mL), dip day 15.5, luteal peak day 21 (~163 pg/mL).
-  const float pre_e2 = (38.0f
-                        + 248.0f * (0.35f + 0.65f * ovul_reg) * gauss_cyclic_28(d28, 12.8f, 1.55f)
-                        + 128.0f * ovul_reg * gauss_cyclic_28(d28, 21.0f, 2.65f)) * stress_sup;
-  // Progesterone P4: low follicular (< 1 ng/mL), mid-luteal peak day 21 (~16 ng/mL), luteolysis withdrawal.
-  const float luteal_gate = smoothstep01(13.2f, 15.2f, d28) * (1.0f - smoothstep01(27.8f, 29.0f, d28));
-  const float pre_p4 = 0.45f + 15.8f * ovul_reg * gauss_cyclic_28(d28, 21.0f, 2.75f) * luteal_gate;
+  const float foll_dom = (0.35f + 0.65f * ovul_reg) * gauss_cyclic_28(d28, 12.8f, 1.52f);
+  const float cl_rise = smoothstep01(13.6f, 17.8f, d28);
+  const float cl_luteolysis = 1.0f - smoothstep01(23.8f, 28.2f, d28);
+  const float cl_plateau = ovul_reg * cl_rise * cl_luteolysis * (0.78f + 0.22f * gauss_cyclic_28(d28, 21.0f, 2.55f));
+
+  // 2) Biphasic Estradiol E2 (granulosa follicular peak day 12.8 ~280 pg/mL -> post-ovulatory dip
+  //    day 15.5 -> CL secondary luteal plateau ~165 pg/mL) and luteal Progesterone P4 plateau (~16 ng/mL).
+  const float pre_e2 = (36.0f + 252.0f * foll_dom
+                        + 132.0f * cl_plateau * smoothstep01(15.2f, 18.8f, d28)) * stress_sup;
+  const float pre_p4 = 0.42f + 16.0f * cl_plateau;
+
+  // 3) Ovarian Inhibin-B (follicular FSH clamp for dominant follicle selection) and Inhibin-A
+  //    (CL luteal FSH clamp whose luteolytic withdrawal triggers the intercycle FSH rise).
+  const float inhibin_b = smoothstep01(4.5f, 10.5f, d28) * (1.0f - smoothstep01(13.2f, 15.8f, d28))
+                          * (0.35f + 0.65f * ovul_reg);
+  const float inhibin_a = cl_plateau;
+
+  // 4) GnRH / pituitary feedback: sustained late-follicular E2 priming (~16 h lag) with low P4
+  //    triggers the sharp day-13.5 LH & FSH ovulatory surge; luteal P4/Inhibin suppresses basal LH/FSH.
+  const float d28_lag = d28 - 0.65f;
+  const float e2_priming = (36.0f + 252.0f * (0.35f + 0.65f * ovul_reg) * gauss_cyclic_28(d28_lag, 12.8f, 1.52f)) * stress_sup;
+  const float e2_pos_fb = smoothstep01(135.0f, 225.0f, e2_priming);
+  const float p4_surge_gate = 1.0f - smoothstep01(1.6f, 4.8f, pre_p4);
+  const float lh_p4_sup = 1.0f - 0.32f * clamp01(pre_p4 / 12.0f);
+  const float pre_lh = (5.0f * lh_p4_sup
+                        + 49.0f * ovul_reg * e2_pos_fb * p4_surge_gate * gauss_cyclic_28(d28, 13.5f, 0.72f)) * stress_sup;
+  const float intercycle_fsh = 3.1f * gauss_cyclic_28(d28, 2.6f, 2.6f) * (1.0f - 0.85f * inhibin_a);
+  const float fsh_basal = std::max(2.2f, 4.6f - 1.35f * inhibin_b - 1.45f * inhibin_a + intercycle_fsh);
+  const float pre_fsh = (fsh_basal
+                         + 13.2f * ovul_reg * e2_pos_fb * p4_surge_gate * gauss_cyclic_28(d28, 13.6f, 0.85f)) * stress_sup;
 
   const float peri_s = smoothstep01(0.0f, 1.0f, peri_u);
   st.lh_iu_l = lerpf(pre_lh, 28.0f * stress_sup, 0.55f * peri_s);
@@ -426,7 +443,9 @@ MenstrualCycleState evaluate_menstrual_cycle_state(
   st.instantaneous_shed_rate_ml_day = static_cast<float>(rate_ml_day);
   st.instantaneous_shed_rate_ml_s = static_cast<float>(rate_ml_day / kSecondsPerDayD);
 
-  // Endometrial functionalis thickness: 1.8 mm (end menses) -> 10.5 (late foll.) -> 13.5 (mid-luteal) -> slough.
+  // Hormone-coupled endometrial functionalis thickness:
+  // 1.8 mm (end menses) -> E2-driven proliferation (~10.5 mm ovulation) -> P4 secretory edema
+  // (~13.5 mm mid-luteal) -> pre-menstrual luteolytic compaction (~11.8 mm) -> Days 1-5 sloughing.
   float active_endo_mm = 1.8f;
   const float mid_luteal_day = p.ovulation_day + 7.0f;
   if (st.cycle_day <= menses_end) {
@@ -434,12 +453,16 @@ MenstrualCycleState evaluate_menstrual_cycle_state(
     active_endo_mm = lerpf(11.8f, 1.8f, sf);
   } else if (st.cycle_day <= p.ovulation_day) {
     const float u = clamp01((st.cycle_day - menses_end) / std::max(1.0f, p.ovulation_day - menses_end));
-    active_endo_mm = lerpf(1.8f, 10.5f, smoothstep01(0.0f, 1.0f, std::pow(u, 0.85f)));
+    const float e2_trophic = 0.94f + 0.06f * clamp01((st.estradiol_pg_ml - 30.0f) / 220.0f);
+    active_endo_mm = lerpf(1.8f, 10.5f, clamp01(smoothstep01(0.0f, 1.0f, std::pow(u, 0.85f)) * e2_trophic));
   } else if (st.cycle_day <= mid_luteal_day) {
-    active_endo_mm = lerpf(10.5f, 13.5f, smoothstep01(0.0f, 1.0f, clamp01((st.cycle_day - p.ovulation_day) / 7.0f)));
+    const float u = clamp01((st.cycle_day - p.ovulation_day) / 7.0f);
+    const float p4_decid = clamp01(0.55f * smoothstep01(0.0f, 1.0f, u) + 0.45f * clamp01((st.progesterone_ng_ml - 0.8f) / 14.0f));
+    active_endo_mm = lerpf(10.5f, 13.5f, p4_decid);
   } else {
     const float u = clamp01((st.cycle_day - mid_luteal_day) / std::max(1.0f, (1.0f + p.cycle_len_days) - mid_luteal_day));
-    active_endo_mm = lerpf(13.5f, 11.8f, smoothstep01(0.0f, 1.0f, u));
+    const float p4_ret = clamp01((st.progesterone_ng_ml - 0.5f) / 15.0f);
+    active_endo_mm = lerpf(11.8f, 13.5f, clamp01(0.65f * (1.0f - smoothstep01(0.0f, 1.0f, u)) + 0.35f * p4_ret));
   }
   st.endometrial_thickness_mm = lerpf(1.5f, active_endo_mm, repro);
 
@@ -455,31 +478,52 @@ MenstrualCycleState evaluate_menstrual_cycle_state(
   st.cervical_os_dilation_delta_mm = std::max(mens_os, ovul_os) * repro;
   st.cervical_os_total_diameter_mm = st.cervical_os_base_diameter_mm + st.cervical_os_dilation_delta_mm;
 
-  // Basal body temperature (+0.43 deg C luteal shift), luteal breast fullness (+5..9%) & ECF (+0.4..0.9 kg).
+  // Basal body temperature: hypothalamic POA thermogenic Hill shift from Progesterone P4
+  // (crosses +0.35 C in early luteal days 16-17, plateaus ~+0.42 C across mid-luteal days 19-24).
   const float bbt_nadir = 0.04f * ovul_reg * gauss_cyclic_28(d28, 13.2f, 0.75f);
-  st.basal_body_temp_c = 36.35f - bbt_nadir + 0.43f * clamp01((st.progesterone_ng_ml - 0.85f) / 11.5f);
+  const float p4_therm = std::max(0.0f, st.progesterone_ng_ml - 0.50f);
+  const float p4_therm_pow = std::pow(p4_therm, 1.75f);
+  const float p4_hill = p4_therm_pow / (p4_therm_pow + std::pow(3.6f, 1.75f));
+  st.basal_body_temp_c = 36.35f - bbt_nadir + 0.455f * p4_hill;
+
+  // Hormone-coupled luteal breast lobuloalveolar fullness (+5..9%) & pelvic/systemic ECF retention (+0.4..0.9 kg).
   const float early_tail = (st.cycle_day < 3.0f) ? (0.35f * (1.0f - (st.cycle_day - 1.0f) * 0.5f) * ovul_reg * repro) : 0.0f;
-  const float breast_u = clamp01(ovul_reg * repro * gauss_cyclic_28(d28, 23.8f, 3.1f) * smoothstep01(16.0f, 19.5f, d28) + early_tail);
+  const float steroid_synergy = clamp01(0.45f + 0.55f * clamp01((st.progesterone_ng_ml / 11.0f)
+                                        * (0.50f + 0.50f * clamp01(st.estradiol_pg_ml / 135.0f))));
+  const float breast_u = clamp01(
+      ovul_reg * repro * steroid_synergy * gauss_cyclic_28(d28, 23.8f, 3.1f) * smoothstep01(16.0f, 19.5f, d28) + early_tail);
   st.breast_volume_gain_pct = 7.6f * breast_u;
   st.breast_tenderness_01 = clamp01(0.74f * breast_u);
-  st.luteal_ecf_retention_kg = 0.68f * clamp01(
-      ovul_reg * repro * gauss_cyclic_28(d28, 25.0f, 2.9f) * smoothstep01(17.5f, 21.0f, d28) + 0.45f * early_tail);
+  const float ecf_u = clamp01(
+      ovul_reg * repro * (0.65f + 0.35f * steroid_synergy) * gauss_cyclic_28(d28, 25.0f, 2.9f)
+      * smoothstep01(17.5f, 21.0f, d28) + 0.45f * early_tail);
+  st.luteal_ecf_retention_kg = 0.68f * ecf_u;
 
-  // Cervical mucus Spinnbarkeit & viscosity synchronized directly with `biofluid_catalog.cpp`.
-  const float estro_status = clampf(0.15f + 0.85f * clamp01((st.estradiol_pg_ml - 14.0f) / 205.0f), 0.15f, 1.0f);
+  // Billings / Odeblad 4-stage cervical mucus progression (tacky G -> creamy L -> fertile egg-white
+  // ferning S/P hydrogel at ovulation -> progesterone-closed dry luteal G plug).
+  const float p4_cerv_antag = 1.0f / (1.0f + sqf(std::max(0.0f, st.progesterone_ng_ml - 0.85f) / 2.25f));
+  const float creamy_l = smoothstep01(7.2f, 10.2f, d28) * (1.0f - smoothstep01(12.2f, 14.0f, d28))
+                         * p4_cerv_antag * (0.40f + 0.60f * ovul_reg);
+  const float eggwhite_sp = gauss_cyclic_28(d28, 13.8f, 1.40f) * smoothstep01(85.0f, 185.0f, st.estradiol_pg_ml)
+                            * p4_cerv_antag * ovul_reg;
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+  const float estro_raw = clamp01((st.estradiol_pg_ml - 14.0f) / 195.0f);
+  const float estro_status = clampf(0.15f + 0.85f * estro_raw * p4_cerv_antag, 0.15f, 1.0f);
   st.biofluid_state_mod.menstrual_phase_01 = st.cycle_phase_01;
   st.biofluid_state_mod.estrogen_status_01 = estro_status;
   const bs::BioFluidMaterialProps cm = bs::evaluate_biofluid_material(
       bs::BioFluidKind::CervicalMucus, st.biofluid_state_mod);
-  st.cervical_mucus_spinnbarkeit_cm = cm.spinnbarkeit_m * 100.0f;
-  st.cervical_mucus_viscosity_pa_s = cm.zero_shear_viscosity_pa_s;
-#else
-  const float phase_dist = (st.cycle_phase_01 - 0.50f) / 0.14f;
-  const float ovul_peak = std::exp(-0.5f * phase_dist * phase_dist) * estro_status;
+  // Layer Billings transitional creamy L-type & fertile egg-white S/P ferning refinement onto catalog CervicalMucus.
   st.cervical_mucus_spinnbarkeit_cm = clampf(
-      (0.018f + 0.117f * ovul_peak * (0.82f + 0.18f * p.hydration)) * 100.0f, 1.2f, 14.5f);
-  st.cervical_mucus_viscosity_pa_s = lerpf(2.80f, 0.28f, ovul_peak) * (0.85f + 0.35f * (1.0f - p.hydration));
+      cm.spinnbarkeit_m * 100.0f + (2.1f * creamy_l + 0.5f * eggwhite_sp) * (0.82f + 0.18f * p.hydration), 1.2f, 14.5f);
+  st.cervical_mucus_viscosity_pa_s = clampf(
+      cm.zero_shear_viscosity_pa_s * (1.0f - 0.34f * creamy_l - 0.06f * eggwhite_sp), 0.22f, 3.80f);
+#else
+  const float fertile_u = clamp01(eggwhite_sp + 0.28f * creamy_l);
+  st.cervical_mucus_spinnbarkeit_cm = clampf(
+      (0.018f + 0.114f * fertile_u * (0.82f + 0.18f * p.hydration)) * 100.0f, 1.2f, 14.5f);
+  st.cervical_mucus_viscosity_pa_s = clampf(
+      lerpf(2.85f, 0.28f, fertile_u) * (0.85f + 0.35f * (1.0f - p.hydration)), 0.22f, 3.80f);
 #endif
   return st;
 }
@@ -883,16 +927,27 @@ void MenstrualCycleSession::refresh_all_derived_states() noexcept {
 
   const float peak_ref = std::max(1.0f, cycle_state_.effective_cycle_loss_target_ml * (21.5f / 52.0f));
   const float flow_rel = cycle_state_.is_menstruating ? clamp01(cycle_state_.instantaneous_shed_rate_ml_day / peak_ref) : 0.0f;
-  outflow_state_.viscosity_high_shear_mpa_s = lerpf(4.45f, 7.95f, ox);
-  outflow_state_.viscosity_zero_shear_pa_s = lerpf(0.20f, 0.52f, ox);
-  outflow_state_.endometrial_stroma_fraction_01 = cycle_state_.is_menstruating ? lerpf(0.10f, 0.28f, flow_rel) : 0.0f;
+  const float hyd_visc = 1.0f + 0.14f * (1.0f - clamp01(p.hydration));
+  // Endometrial plasminogen-activator (tPA) fibrinolysis saturation: slow flow stays fully
+  // fibrinolysed/unclotted; heavy peak shedding (days 1-3) or fornix pooling stasis overwhelms
+  // local tPA and forms soft hemoglobin-fibrin-mucin clot flecks (2.2..7.8 mm) raising zero-shear gel viscosity.
   const float peak_gate = (cycle_state_.is_menstruating && cycle_state_.cycle_day < 3.5f) ? 1.0f : 0.0f;
-  const float clot_p = clamp01(0.55f * flow_rel * peak_gate + (gravity_gush_active_ ? 0.22f : 0.0f)
-                               + 0.15f * clamp01(static_cast<float>(vaginal_fornix_pool_ml_d_) / 10.0f))
+  const float tpa_overwhelm = smoothstep01(0.24f, 0.92f, flow_rel) * peak_gate;
+  const float pool_stasis = clamp01(static_cast<float>(vaginal_fornix_pool_ml_d_) / 10.0f);
+  const float clot_p = clamp01(0.54f * tpa_overwhelm + (gravity_gush_active_ ? 0.22f : 0.0f) + 0.16f * pool_stasis)
                        * (cycle_state_.is_menstruating ? 1.0f : 0.0f);
   outflow_state_.clot_probability_01 = clot_p;
   outflow_state_.mean_clot_diameter_mm = (clot_p > 0.12f) ? lerpf(2.2f, 7.8f, clot_p) : 0.0f;
-  outflow_state_.fluid_ph = lerpf(7.25f, 6.85f, ox);
+  outflow_state_.endometrial_stroma_fraction_01 = cycle_state_.is_menstruating
+      ? clamp01(lerpf(0.10f, 0.28f, flow_rel) + 0.06f * clot_p) : 0.0f;
+  outflow_state_.viscosity_high_shear_mpa_s = lerpf(4.45f, 7.95f, ox) * hyd_visc;
+  outflow_state_.viscosity_zero_shear_pa_s = (lerpf(0.20f, 0.52f, ox) + 0.14f * clot_p) * hyd_visc;
+  // Vaginal Lactobacillus acid buffering shifts menstrual fluid pH gently downward with residence/oxidation.
+  outflow_state_.fluid_ph = clampf(lerpf(7.28f, 6.72f, ox) - 0.10f * pool_stasis, 6.50f, 7.35f);
+  // Synchronize live oxyHb saturation into `biofluid_state_mod` for clean cloth/soiling/biofluid coupling.
+  if (cycle_state_.is_menstruating) {
+    cycle_state_.biofluid_state_mod.blood_spo2_01 = clampf(outflow_state_.oxyhemoglobin_fraction_01, 0.35f, 0.96f);
+  }
 
   // Update sanitary protection saturation, radial expansion, TSS safety & hygiene intents.
   const SanitaryProductKind prod = protection_state_.product;
@@ -1022,6 +1077,9 @@ MenstrualStepBridgeReport MenstrualCycleSession::step(
 #endif
       rheo.viscosity_zero_pa_s = outflow_state_.viscosity_zero_shear_pa_s;
       rheo.viscosity_inf_pa_s = outflow_state_.viscosity_high_shear_mpa_s * 1.0e-3f;
+      rheo.carreau_lambda_s = lerpf(2.4f, 4.6f, clamp01(0.55f * outflow_state_.oxidation_01 + 0.45f * outflow_state_.clot_probability_01));
+      rheo.carreau_power_n = lerpf(0.46f, 0.36f, outflow_state_.clot_probability_01);
+      rheo.extensional_relaxation_s = clampf(0.08f + 0.18f * outflow_state_.clot_probability_01, 0.05f, 0.32f);
       bs::physics::ClothLiquidOpticsProps opt{1.384f, outflow_state_.fluid_linear_rgb};
       wetting_solver->register_rheology(rheo, opt);
       rep.deposited_to_wetting_solver = wetting_solver->deposit_at_point(target, dep_r, vol_m3, sp_id);
@@ -1032,9 +1090,13 @@ MenstrualStepBridgeReport MenstrualCycleSession::step(
       rep.deposited_to_soiling_solver = soiling_solver->deposit_biofluid_patch(
           target, dep_r, vol_m3, bs::BioFluidKind::MenstrualFluid, cycle_state_.biofluid_state_mod);
 #else
-      const std::array<float, bs::physics::kClothResidueMassChannelCount> w{0.04f, 0.0f, 0.28f, 0.68f, 0.0f, 0.0f, 0.0f};
+      const float stroma = clamp01(outflow_state_.endometrial_stroma_fraction_01);
+      const float hb_w = clampf(0.66f - 0.14f * stroma, 0.50f, 0.72f);
+      const float muc_w = clampf(0.28f + 0.14f * stroma, 0.22f, 0.42f);
+      const std::array<float, bs::physics::kClothResidueMassChannelCount> w{
+          std::max(0.02f, 1.0f - hb_w - muc_w), 0.0f, muc_w, hb_w, 0.0f, 0.0f, 0.0f};
       rep.deposited_to_soiling_solver = soiling_solver->deposit_solution_patch(
-          target, dep_r, vol_m3, 1050.0f, 0.185f, w, 0.56f, 0.45f);
+          target, dep_r, vol_m3, 1050.0f, 0.175f + 0.040f * stroma, w, 0.56f, 0.45f);
 #endif
     }
   } else if (soiling_solver != nullptr && soiling_solver->vertex_count() > 0u) {
@@ -1059,6 +1121,9 @@ MenstrualStepBridgeReport MenstrualCycleSession::step(
       auto rheo = bs::physics::make_biofluid_rheology_from_kind(bs::BioFluidKind::MenstrualFluid, sp_id, cycle_state_.biofluid_state_mod);
       rheo.viscosity_zero_pa_s = outflow_state_.viscosity_zero_shear_pa_s;
       rheo.viscosity_inf_pa_s = outflow_state_.viscosity_high_shear_mpa_s * 1.0e-3f;
+      rheo.carreau_lambda_s = lerpf(2.4f, 4.6f, clamp01(0.55f * outflow_state_.oxidation_01 + 0.45f * outflow_state_.clot_probability_01));
+      rheo.carreau_power_n = lerpf(0.46f, 0.36f, outflow_state_.clot_probability_01);
+      rheo.extensional_relaxation_s = clampf(0.08f + 0.18f * outflow_state_.clot_probability_01, 0.05f, 0.32f);
       fluid_solver->register_rheology(rheo);
       const float spd = outflow_state_.gravity_gush_active ? 0.14f : 0.04f;
       fluid_solver->add_particle(anchor.introitus_origin_m,
@@ -1138,6 +1203,9 @@ bool populate_menstrual_biofluid_emitter(
     *rheology_out = bs::physics::make_biofluid_rheology_from_kind(bs::BioFluidKind::MenstrualFluid, sp_id, cyc.biofluid_state_mod);
     rheology_out->viscosity_zero_pa_s = out.viscosity_zero_shear_pa_s;
     rheology_out->viscosity_inf_pa_s = out.viscosity_high_shear_mpa_s * 1.0e-3f;
+    rheology_out->carreau_lambda_s = lerpf(2.4f, 4.6f, clamp01(0.55f * out.oxidation_01 + 0.45f * out.clot_probability_01));
+    rheology_out->carreau_power_n = lerpf(0.46f, 0.36f, out.clot_probability_01);
+    rheology_out->extensional_relaxation_s = clampf(0.08f + 0.18f * out.clot_probability_01, 0.05f, 0.32f);
   }
   return true;
 #else

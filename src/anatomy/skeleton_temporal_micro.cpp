@@ -27,6 +27,9 @@ struct Vec3 {
   Vec3 operator*(float s) const noexcept { return {x * s, y * s, z * s}; }
 };
 
+float dot(const Vec3& a, const Vec3& b) noexcept {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
 Vec3 cross(const Vec3& a, const Vec3& b) noexcept {
   return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
@@ -241,50 +244,113 @@ void append_smooth_tube(
   append_tube(dst, pts, rads, segs, ao, cap_ends);
 }
 
-void append_ellipsoid(
-    ProceduralBoneMesh& dst, const Vec3& ctr, const Vec3& rad, int lat = 14, int lon = 20, uint8_t ao = 220u) {
-  lat = std::max(lat, 12);
-  lon = std::max(lon, 18);
-  const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
-  for (int iy = 0; iy <= lat; ++iy) {
+/// Appends a watertight, strictly outward-wound manifold ellipsoid on an orthonormal frame (u, v, w = cross(u, v)).
+void append_oriented_ellipsoid(
+    ProceduralBoneMesh& dst, const Vec3& ctr, const Vec3& ax_u, const Vec3& ax_v,
+    float ru, float rv, float rw, int lat = 14, int lon = 20, uint8_t ao = 220u) {
+  lat = std::max(lat, 8);
+  lon = std::max(lon, 12);
+  const Vec3 u = normalize(ax_u);
+  const Vec3 v_raw = ax_v - u * dot(ax_v, u);
+  const Vec3 v = (length(v_raw) > 1e-6f) ? normalize(v_raw) : normalize(cross(u, Vec3{0.0f, 1.0f, 0.0f}));
+  const Vec3 w = cross(u, v);
+
+  auto push_v = [&](const Vec3& p) -> uint32_t {
+    const uint32_t id = static_cast<uint32_t>(dst.positions.size() / 3u);
+    dst.positions.push_back(p.x);
+    dst.positions.push_back(p.y);
+    dst.positions.push_back(p.z);
+    dst.vertex_ao.push_back(ao);
+    return id;
+  };
+
+  // Single top/bottom poles + welded longitude seam -> 0 degenerate triangles, 0 boundary edges, strictly outward!
+  const uint32_t pole_top = push_v(ctr + v * rv);
+  const uint32_t rings_base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  for (int iy = 1; iy < lat; ++iy) {
     const float phi = (static_cast<float>(iy) / static_cast<float>(lat)) * kPi;
     const float sp = std::sin(phi), cp = std::cos(phi);
-    for (int ix = 0; ix <= lon; ++ix) {
+    for (int ix = 0; ix < lon; ++ix) {
       const float th = (static_cast<float>(ix) / static_cast<float>(lon)) * 2.0f * kPi;
-      dst.positions.push_back(ctr.x + sp * std::cos(th) * rad.x);
-      dst.positions.push_back(ctr.y + cp * rad.y);
-      dst.positions.push_back(ctr.z + sp * std::sin(th) * rad.z);
-      dst.vertex_ao.push_back(ao);
+      push_v(ctr + u * (sp * std::cos(th) * ru) + v * (cp * rv) + w * (sp * std::sin(th) * rw));
     }
   }
-  const int st = lon + 1;
-  for (int iy = 0; iy < lat; ++iy) {
+  const uint32_t pole_bot = push_v(ctr - v * rv);
+
+  for (int ix = 0; ix < lon; ++ix) {
+    const int ixn = (ix + 1) % lon;
+    dst.indices.push_back(pole_top);
+    dst.indices.push_back(rings_base + static_cast<uint32_t>(ixn));
+    dst.indices.push_back(rings_base + static_cast<uint32_t>(ix));
+  }
+  for (int iy = 0; iy + 2 < lat; ++iy) {
+    const uint32_t r0 = rings_base + static_cast<uint32_t>(iy * lon);
+    const uint32_t r1 = rings_base + static_cast<uint32_t>((iy + 1) * lon);
     for (int ix = 0; ix < lon; ++ix) {
-      const uint32_t a = base + static_cast<uint32_t>(iy * st + ix);
-      const uint32_t b = a + 1u;
-      const uint32_t c = a + static_cast<uint32_t>(st);
-      const uint32_t d = c + 1u;
-      // Right-handed outward winding: T_th (+Z) x T_phi (-Y) = +X outward!
+      const int ixn = (ix + 1) % lon;
+      const uint32_t a = r0 + static_cast<uint32_t>(ix), b = r0 + static_cast<uint32_t>(ixn);
+      const uint32_t c = r1 + static_cast<uint32_t>(ix), d = r1 + static_cast<uint32_t>(ixn);
       dst.indices.push_back(a); dst.indices.push_back(b); dst.indices.push_back(c);
       dst.indices.push_back(b); dst.indices.push_back(d); dst.indices.push_back(c);
     }
   }
+  const uint32_t last_ring = rings_base + static_cast<uint32_t>((lat - 2) * lon);
+  for (int ix = 0; ix < lon; ++ix) {
+    const int ixn = (ix + 1) % lon;
+    dst.indices.push_back(pole_bot);
+    dst.indices.push_back(last_ring + static_cast<uint32_t>(ix));
+    dst.indices.push_back(last_ring + static_cast<uint32_t>(ixn));
+  }
 }
 
-/// Appends a clean torus / ring (for foramina rims, semicircular canals fallback, ossified canal collars).
-void append_torus_arc(
-    ProceduralBoneMesh& dst, const Vec3& ctr, const Vec3& u_axis, const Vec3& v_axis,
-    float major_r, float minor_r, float ang0, float ang1, int steps = 16, int segs = 8, uint8_t ao = 228u) {
-  std::vector<Vec3> pts;
-  std::vector<float> rads;
-  pts.reserve(static_cast<size_t>(steps + 1));
-  rads.reserve(static_cast<size_t>(steps + 1));
-  for (int i = 0; i <= steps; ++i) {
-    const float a = ang0 + (ang1 - ang0) * (static_cast<float>(i) / static_cast<float>(steps));
-    pts.push_back(ctr + u_axis * (std::cos(a) * major_r) + v_axis * (std::sin(a) * major_r));
-    rads.push_back(minor_r);
+void append_ellipsoid(
+    ProceduralBoneMesh& dst, const Vec3& ctr, const Vec3& rad, int lat = 14, int lon = 20, uint8_t ao = 220u) {
+  append_oriented_ellipsoid(dst, ctr, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, rad.x, rad.y, rad.z,
+                            std::max(lat, 12), std::max(lon, 18), ao);
+}
+
+/// Appends a watertight closed elliptical torus collar (zero boundary/non-manifold edges, strictly outward-wound)
+/// for the vestibule oval window (Fenestra vestibuli) and round window (Fenestra cochleae) bony rims.
+void append_closed_torus(
+    ProceduralBoneMesh& dst, const Vec3& ctr, const Vec3& u_in, const Vec3& v_in,
+    float rx, float ry, float minor_r, int steps = 28, int segs = 14, uint8_t ao = 234u) {
+  steps = std::max(steps, 16);
+  segs = std::max(segs, 10);
+  const Vec3 u = normalize(u_in);
+  const Vec3 v_raw = v_in - u * dot(v_in, u);
+  const Vec3 v = (length(v_raw) > 1e-6f) ? normalize(v_raw) : normalize(cross(u, Vec3{0.0f, 1.0f, 0.0f}));
+  const Vec3 w = cross(u, v);
+
+  const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  for (int i = 0; i < steps; ++i) {
+    const float a = (2.0f * kPi * static_cast<float>(i)) / static_cast<float>(steps);
+    const float ca = std::cos(a), sa = std::sin(a);
+    const Vec3 c = ctr + u * (ca * rx) + v * (sa * ry);
+    const Vec3 t = normalize(u * (-sa * rx) + v * (ca * ry));
+    const Vec3 n_rad = normalize(cross(t, w));  // Outward in ellipse plane
+    const Vec3 b_rad = cross(t, n_rad);         // Right-handed (t, n_rad, b_rad)
+    for (int s = 0; s < segs; ++s) {
+      const float th = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(segs);
+      const Vec3 q = c + n_rad * (std::cos(th) * minor_r) + b_rad * (std::sin(th) * minor_r);
+      dst.positions.push_back(q.x);
+      dst.positions.push_back(q.y);
+      dst.positions.push_back(q.z);
+      dst.vertex_ao.push_back(ao);
+    }
   }
-  append_tube(dst, pts, rads, segs, ao, true);
+  for (int i = 0; i < steps; ++i) {
+    const int in = (i + 1) % steps;
+    for (int s = 0; s < segs; ++s) {
+      const int sn = (s + 1) % segs;
+      const uint32_t i0 = base + static_cast<uint32_t>(i * segs + s);
+      const uint32_t i1 = base + static_cast<uint32_t>(i * segs + sn);
+      const uint32_t i2 = base + static_cast<uint32_t>(in * segs + s);
+      const uint32_t i3 = base + static_cast<uint32_t>(in * segs + sn);
+      // Right-handed (t, n_rad, b_rad): cross(+b_rad, +t) = +n_rad strictly outward!
+      dst.indices.push_back(i0); dst.indices.push_back(i1); dst.indices.push_back(i2);
+      dst.indices.push_back(i1); dst.indices.push_back(i3); dst.indices.push_back(i2);
+    }
+  }
 }
 
 struct HeadAnchor {
@@ -369,9 +435,25 @@ void simplify_raw_openear_mm(ProceduralBoneMesh& m, float cell_mm) {
   }
   std::vector<uint32_t> nidx;
   nidx.reserve(m.indices.size());
+  // Enforce strictly manifold, duplicate-free triangle emission after vertex clustering
+  std::unordered_map<uint64_t, uint8_t> undir_edge_cnt;
+  std::unordered_map<uint64_t, uint8_t> dir_edge_seen;
+  undir_edge_cnt.reserve(m.indices.size());
+  dir_edge_seen.reserve(m.indices.size());
+  auto ekey = [](uint32_t u, uint32_t v) noexcept -> uint64_t {
+    return (static_cast<uint64_t>(u) << 32) | static_cast<uint64_t>(v);
+  };
   for (size_t t = 0; t + 2 < m.indices.size(); t += 3u) {
     const uint32_t a = remap[m.indices[t]], b = remap[m.indices[t + 1u]], c = remap[m.indices[t + 2u]];
     if (a == b || b == c || c == a) continue;
+    const uint64_t d0 = ekey(a, b), d1 = ekey(b, c), d2 = ekey(c, a);
+    const uint64_t u0 = ekey(std::min(a, b), std::max(a, b));
+    const uint64_t u1 = ekey(std::min(b, c), std::max(b, c));
+    const uint64_t u2 = ekey(std::min(c, a), std::max(c, a));
+    if (dir_edge_seen.count(d0) || dir_edge_seen.count(d1) || dir_edge_seen.count(d2)) continue;
+    if (undir_edge_cnt[u0] >= 2u || undir_edge_cnt[u1] >= 2u || undir_edge_cnt[u2] >= 2u) continue;
+    dir_edge_seen[d0] = 1u; dir_edge_seen[d1] = 1u; dir_edge_seen[d2] = 1u;
+    ++undir_edge_cnt[u0]; ++undir_edge_cnt[u1]; ++undir_edge_cnt[u2];
     nidx.push_back(a); nidx.push_back(b); nidx.push_back(c);
   }
   if (nidx.empty()) return;
@@ -470,17 +552,22 @@ void append_petrous_apex_micro_structures(
   const bool have_sd = std::filesystem::exists(oe_dir / "11_Sinus_Dura.ply");
   const bool have_ica = std::filesystem::exists(oe_dir / "12_Carotis_Interna.ply");
 
-  // Labyrinth (Cochlea + Vestibule + 3 Semicircular Canals directly under Eminentia Arcuata!)
+  auto dir_pt = [&](float dx_med, float dy_sup, float dz_ant) -> Vec3 {
+    return {mirror_left ? -dx_med : dx_med, dy_sup, dz_ant};
+  };
+
+  // Labyrinth (2.5-turn Cochlea + Vestibule + 3 Orthogonal Semicircular Canals directly under Eminentia Arcuata!)
   if (have_st && have_sv) {
     ProceduralBoneMesh m_st, m_sv;
+    // Preserve native 125 um manifold OpenEar resolution (0.0f) so cochlear turns & ampullae stay crisp and non-manifold-free
     if (load_registered_openear_mesh(
             oe_dir / "01_Scala_Tympani.ply", a, "OpenEar_ScalaTympani" + sfx, "FMA:61337",
-            BoneMaterialKind::LabyrinthMembrane, 165.0f, mirror_left, {}, m_st, 0.55f)) {
+            BoneMaterialKind::LabyrinthMembrane, 165.0f, mirror_left, {}, m_st, 0.0f)) {
       skel.parts.push_back(std::move(m_st));
     }
     if (load_registered_openear_mesh(
             oe_dir / "02_Scala_Vestibuli.ply", a, "OpenEar_VestibuleSemicircularCanals" + sfx, "FMA:60184",
-            BoneMaterialKind::LabyrinthMembrane, 170.0f, mirror_left, {}, m_sv, 0.55f)) {
+            BoneMaterialKind::LabyrinthMembrane, 170.0f, mirror_left, {}, m_sv, 0.0f)) {
       skel.parts.push_back(std::move(m_sv));
     }
   } else if (include_openear_fallbacks) {
@@ -489,24 +576,120 @@ void append_petrous_apex_micro_structures(
     lab.name = "BonyLabyrinth_EminentiaArcuata" + sfx;
     lab.material = BoneMaterialKind::LabyrinthMembrane;
     lab.hounsfield_units = 170.0f;
-    // Vestibule + 3 orthogonal semicircular canals (Superior canal produces eminentia arcuata!) + 2.5-turn cochlea
-    append_ellipsoid(lab, pt(0.005f, 0.001f, -0.001f), {0.0032f, 0.0028f, 0.0032f}, 8, 12, 235u);
-    append_torus_arc(lab, pt(0.005f, 0.0055f, -0.001f), {0.707f, 0.0f, 0.707f}, {0.0f, 1.0f, 0.0f}, 0.0038f, 0.00085f, -0.4f, kPi + 0.4f, 14, 7);
-    append_torus_arc(lab, pt(0.004f, 0.0015f, -0.0045f), {0.707f, 0.0f, -0.707f}, {0.0f, 1.0f, 0.0f}, 0.0034f, 0.0008f, -0.6f, kPi + 0.5f, 14, 7);
-    append_torus_arc(lab, pt(0.003f, 0.0015f, -0.0015f), {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 0.0032f, 0.0008f, -1.2f, 2.2f, 14, 7);
-    // Spiral cochlea anteromedial to vestibule
+
+    // 1a. Vestibule (Vestibulum) positioned directly medial to the Stapes footplate / Oval Window (+3.48, -0.88, -2.69 mm)
+    const Vec3 vest_ctr = pt(0.0044f, -0.0002f, -0.0036f);
+    append_oriented_ellipsoid(lab, vest_ctr, dir_pt(1.0f, 0.0f, 0.0f), dir_pt(0.0f, 1.0f, 0.0f),
+                              0.0023f, 0.0028f, 0.0026f, 14, 22, 236u);
+
+    // 1b. Three strictly mutually orthogonal Semicircular Canals in clinical Reid's-plane basis + distinct Ampullae & Crus commune
+    // Compute basis in right-ear local coordinates first, then mirror via dir_pt so L/R ears are exact chiral mirror images!
+    const Vec3 n_lat_r = normalize({-0.08f, 0.866f, 0.494f});
+    const Vec3 n_ant_r = normalize(cross(n_lat_r, {-0.707f, 0.0f, 0.707f}));
+    const Vec3 n_post_r = cross(n_lat_r, n_ant_r);
+    const Vec3 n_lat = dir_pt(n_lat_r.x, n_lat_r.y, n_lat_r.z);
+    const Vec3 n_ant = dir_pt(n_ant_r.x, n_ant_r.y, n_ant_r.z);
+    const Vec3 n_post = dir_pt(n_post_r.x, n_post_r.y, n_post_r.z);
+    const Vec3 crus_top = pt(0.0028f, 0.0042f, -0.0068f);
+
+    auto append_scc_with_ampulla = [&](const Vec3& arc_ctr, const Vec3& ax_u, const Vec3& ax_v,
+                                       float major_r, float minor_r, float amp_r, float ang0, float ang1) {
+      constexpr int kSteps = 28;
+      std::vector<Vec3> pts;
+      std::vector<float> rads;
+      pts.reserve(kSteps + 1);
+      rads.reserve(kSteps + 1);
+      for (int i = 0; i <= kSteps; ++i) {
+        const float f = static_cast<float>(i) / static_cast<float>(kSteps);
+        const float ang = ang0 + (ang1 - ang0) * f;
+        pts.push_back(arc_ctr + ax_u * (std::cos(ang) * major_r) + ax_v * (std::sin(ang) * major_r));
+        // Smooth physiological dilation at the ampullary end (f ~ 0.10) tapering cleanly to slender canal duct
+        const float amp_env = std::exp(-std::pow((f - 0.10f) / 0.11f, 2.0f));
+        rads.push_back(minor_r + (amp_r - minor_r) * amp_env);
+      }
+      append_tube(lab, pts, rads, 16, 236u, true);
+      // Distinct osseous ampulla bulb (Ampulla ossea)
+      append_oriented_ellipsoid(lab, pts[3], ax_u, ax_v, amp_r * 1.08f, amp_r * 1.08f, amp_r * 0.96f, 12, 18, 238u);
+    };
+
+    // Anterior (Superior) semicircular canal directly under Eminentia arcuata (plane normal = n_ant)
+    append_scc_with_ampulla(pt(0.0022f, 0.0042f, -0.0052f), n_post, n_lat, 0.0036f, 0.00062f, 0.00105f, -0.45f, kPi + 0.35f);
+    // Posterior semicircular canal strictly orthogonal to anterior canal (plane normal = n_post)
+    append_scc_with_ampulla(pt(0.0008f, 0.0012f, -0.0074f), n_ant, n_lat, 0.0034f, 0.00060f, 0.00102f, -1.35f, 1.85f);
+    // Lateral (Horizontal) semicircular canal strictly orthogonal to anterior & posterior (plane normal = n_lat)
+    append_scc_with_ampulla(pt(-0.0002f, 0.0004f, -0.0068f), n_ant, n_post, 0.0030f, 0.00058f, 0.00098f, -1.15f, 2.25f);
+    // Shared Crus osseum commune uniting anterior & posterior canals into the posterior-superior vestibule
+    append_smooth_tube(lab, {crus_top, pt(0.0036f, 0.0022f, -0.0052f), vest_ctr},
+                       {0.00072f, 0.00084f, 0.00105f}, 16, 2, 236u, true);
+
+    // 1c. True 2.5-turn logarithmic-helical Cochlear Spiral Canal (Canalis spiralis cochleae, Erixon PMID:18957901)
+    const Vec3 mod_base = pt(0.0046f, -0.0024f, -0.0028f);
+    const Vec3 mod_apex = pt(0.0106f, -0.0021f, -0.0021f);
+    const Vec3 mod_ax_r = normalize({0.0060f, 0.0003f, 0.0007f});
+    const Vec3 coch_u_r = normalize(cross(mod_ax_r, {0.0f, 1.0f, 0.0f}));
+    const Vec3 coch_v_r = cross(mod_ax_r, coch_u_r);
+    const Vec3 mod_ax = dir_pt(mod_ax_r.x, mod_ax_r.y, mod_ax_r.z);
+    const float mod_len = length(mod_apex - mod_base);
+    const Vec3 coch_u = dir_pt(coch_u_r.x, coch_u_r.y, coch_u_r.z);
+    const Vec3 coch_v = dir_pt(coch_v_r.x, coch_v_r.y, coch_v_r.z);
+    constexpr int kCochSteps = 96;
     std::vector<Vec3> coch_pts;
     std::vector<float> coch_r;
-    for (int i = 0; i <= 24; ++i) {
-      const float t = static_cast<float>(i) / 24.0f;
-      const float ang = t * 5.0f * kPi;
-      const float r = 0.0036f * (1.0f - 0.68f * t);
-      coch_pts.push_back(pt(0.0085f + t * 0.0045f, -0.0015f + std::sin(ang) * r, 0.0045f + std::cos(ang) * r));
-      coch_r.push_back(0.0011f * (1.0f - 0.45f * t));
+    coch_pts.reserve(kCochSteps + 1);
+    coch_r.reserve(kCochSteps + 1);
+    for (int i = 0; i <= kCochSteps; ++i) {
+      const float t = static_cast<float>(i) / static_cast<float>(kCochSteps);
+      const float ang = -0.35f + t * 5.0f * kPi;  // Exact 2.5 turns (900 deg) from basal hook to helicotrema!
+      const float r_spiral = 0.00335f * std::pow(1.0f - 0.81f * t, 0.92f);
+      const float axial = mod_len * std::pow(t, 0.88f);
+      coch_pts.push_back(mod_base + mod_ax * axial + coch_u * (std::cos(ang) * r_spiral) + coch_v * (std::sin(ang) * r_spiral));
+      coch_r.push_back(0.00102f * (1.0f - 0.56f * t));
     }
-    append_tube(lab, coch_pts, coch_r, 8, 238u, true);
-    compute_normals(lab, 235u);
+    append_tube(lab, coch_pts, coch_r, 16, 238u, true);
+    // Central conical Modiolus core + basal vestibular hook connecting cochlea to vestibule
+    append_tube(lab, {mod_base, mod_base + mod_ax * (mod_len * 0.55f), mod_apex},
+                {0.00165f, 0.00105f, 0.00048f}, 16, 232u, true);
+    append_smooth_tube(lab, {vest_ctr, pt(0.0040f, -0.0018f, -0.0030f), coch_pts.front()},
+                       {0.00125f, 0.00112f, 0.00102f}, 16, 2, 236u, true);
+    compute_normals(lab, 236u);
     skel.parts.push_back(std::move(lab));
+  }
+
+  // 1d. Vestibule Oval Window (Fenestra vestibuli) & Round Window (Fenestra cochleae) Bony Annular Rims +
+  //     Secondary Tympanic Membrane & Promontory Bridge (always synthesized for exact Stapes footplate seating!)
+  {
+    ProceduralBoneMesh win;
+    win.fma_id = "FMA:56947";
+    win.name = "VestibuleWindows_OvalRoundRim" + sfx;
+    win.material = BoneMaterialKind::LabyrinthMembrane;
+    win.hounsfield_units = 185.0f;
+
+    // Oval window rim seated flush around Stapes footplate at (+3.48, -0.88, -2.69 mm)
+    // OpenEar stapes footplate major/minor axes mapped via (dx=+oz, dy=-oy, dz=+ox)
+    const Vec3 ow_ctr = pt(0.00348f, -0.00088f, -0.00269f);
+    const Vec3 ow_u = normalize(dir_pt(-0.14f, -0.52f, 0.84f));
+    const Vec3 ow_v_raw = dir_pt(-0.06f, -0.85f, -0.52f);
+    const Vec3 ow_v = normalize(ow_v_raw - ow_u * dot(ow_v_raw, ow_u));
+    append_closed_torus(win, ow_ctr, ow_u, ow_v, 0.00148f, 0.00076f, 0.00022f, 32, 14, 240u);
+
+    // Round window niche rim (Fenestra cochleae) posterinferior at Scala Tympani basal end (+3.01, -3.21, -3.92 mm)
+    const Vec3 rw_ctr = pt(0.00301f, -0.00321f, -0.00392f);
+    const Vec3 rw_u = normalize(dir_pt(-0.22f, 0.35f, 0.91f));
+    const Vec3 rw_v_raw = dir_pt(0.32f, 0.92f, -0.22f);
+    const Vec3 rw_v = normalize(rw_v_raw - rw_u * dot(rw_v_raw, rw_u));
+    append_closed_torus(win, rw_ctr, rw_u, rw_v, 0.00095f, 0.00082f, 0.00020f, 28, 14, 236u);
+    // Secondary tympanic membrane sealing round window niche (flattened convex-inward dome)
+    append_oriented_ellipsoid(win, rw_ctr, rw_u, rw_v, 0.00082f, 0.00070f, 0.00014f, 12, 18, 224u);
+
+    // Subiculum / cochlear promontory bony septum ridge bridging oval and round window niches
+    append_smooth_tube(win, {
+        pt(0.00335f, -0.00170f, -0.00295f),
+        pt(0.00310f, -0.00215f, -0.00335f),
+        pt(0.00325f, -0.00255f, -0.00370f),
+    }, {0.00026f, 0.00032f, 0.00024f}, 12, 1, 230u, true);
+
+    compute_normals(win, 236u);
+    skel.parts.push_back(std::move(win));
   }
 
   // Facial Nerve (CN VII) + Chorda Tympani + Cochleovestibular Nerve (CN VIII in Meatus Acusticus Internus!)

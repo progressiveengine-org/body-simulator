@@ -7,6 +7,7 @@
 #include "anatomy/face/face_geriatric_90y.h"
 #include "anatomy/face/face_state.h"
 #include "anatomy/face/hannah_3d_head_rbf.h"
+#include "anatomy/face/hannah_face_likeness_v2.h"
 
 namespace bs::anatomy {
 
@@ -1193,6 +1194,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     res.live_landmarks.chin_pt = to_arr(chin_pt);
     const float hannah_youth_w = 1.0f - smoothstep01(28.0f, 75.0f, age_f);
     apply_hannah_3d_head_rbf_refinement(*this, hannah_youth_w);
+    apply_hannah_face_likeness_v2(*this);
   } else if (is_kira_1to1) {
     nose_tip.y += (0.0036f - 0.0026f * ger_lm_90) * h_scale;
     mouth_ctr.y += 0.0072f * h_scale;

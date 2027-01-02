@@ -96,9 +96,13 @@ struct BasinGeom {
     const float nx = xr / std::max(rx, 1e-5f), nz = zr / std::max(rz, 1e-5f);
     const float rlim = std::max(0.5f, wall_r_scale(std::atan2(nz, nx)));
     const float q = std::min(1.4f, (nx * nx + nz * nz) / (rlim * rlim));
+    // Midline lingual frenulum crest plus bilateral sublingual plicae / Wharton caruncle folds.
     const float fren = 0.0010f * hs * std::exp(-(nx * nx) / 0.045f) *
                        std::exp(-((nz - 0.32f) * (nz - 0.32f)) / 0.14f);
-    return base_y + depth * (0.62f * q + 0.38f * q * q) + fren;
+    const float plica_r = std::exp(-((std::fabs(nx) - 0.34f) * (std::fabs(nx) - 0.34f)) / 0.055f) *
+                          std::exp(-((nz - 0.18f) * (nz - 0.18f)) / 0.16f);
+    const float plica = 0.00042f * hs * plica_r;
+    return base_y + depth * (0.62f * q + 0.38f * q * q) + fren + plica;
   }
 };
 
@@ -165,15 +169,31 @@ SalivaryGlandState evaluate_salivary_gland_state(const OralSalivaConfig& config)
   const float stim = clamp01(config.stimulation_01), hyd = clamp01(config.hydration_01);
   const float age_01 = smoothstep01(40.0f, 92.0f, clampf(config.age_years, 18.0f, 95.0f));
   const float mucin_cfg = clamp01(config.mucin_richness_01);
-  const float hyd_flow = 0.28f + 0.72f * std::pow(hyd, 0.75f);
+
+  // Nonlinear plasma-osmolarity xerostomia / dehydration curve (Ship & Fischer; Dawes).
+  // Serous acinar water flux drops steeply below hyd < 0.45, while mucous acini lose
+  // water faster than MUC5B exocytosis, concentrating dry-mouth salivary mucins.
+  const float h2 = hyd * hyd;
+  const float h_hill = (1.16f * h2) / (0.16f + h2);
+  const float hyd_flow_serous = clampf(0.18f + 0.82f * h_hill, 0.16f, 1.0f);
+  const float hyd_flow_mucous = clampf(0.14f + 0.86f * std::pow(h_hill, 1.15f), 0.12f, 1.0f);
   const float age_par = 1.0f - 0.10f * age_01, age_muc = 1.0f - 0.22f * age_01;
 
+  // Autonomic Hill-sigmoidal gland recruitment:
   // Basal ~0.35 mL/min (Submandibular ~65%, Parotid ~20%, Sublingual ~8%, Minor ~7%);
-  // Stimulated ~4.50 mL/min (Parotid ~53%, Submandibular ~38%, Sublingual ~5.5%, Minor ~3.5%).
-  st.parotid_ml_per_min = lerpf(0.070f, 2.400f, std::pow(stim, 1.15f)) * age_par * clampf(config.parotid_scale, 0.0f, 6.0f) * hyd_flow;
-  st.submandibular_ml_per_min = lerpf(0.228f, 1.710f, std::pow(stim, 0.92f)) * age_muc * clampf(config.submandibular_scale, 0.0f, 6.0f) * hyd_flow;
-  st.sublingual_ml_per_min = lerpf(0.028f, 0.240f, std::pow(stim, 0.85f)) * age_muc * clampf(config.sublingual_scale, 0.0f, 6.0f) * hyd_flow;
-  st.minor_labial_buccal_ml_per_min = lerpf(0.024f, 0.150f, std::pow(stim, 0.85f)) * age_muc * clampf(config.minor_gland_scale, 0.0f, 6.0f) * hyd_flow;
+  // Stimulated ~4.50 mL/min (Parotid ~53% via CN IX reflex, Submandibular ~38% via CN VII).
+  const float par_s = std::pow(stim, 1.65f);
+  const float par_rec = (1.42f * par_s) / (0.42f + par_s);
+  const float sm_s = std::pow(stim, 1.10f);
+  const float sm_rec = (1.28f * sm_s) / (0.28f + sm_s);
+  const float sl_s = std::pow(stim, 0.90f);
+  const float sl_rec = (1.22f * sl_s) / (0.22f + sl_s);
+
+  st.parotid_ml_per_min = lerpf(0.070f, 2.420f, par_rec) * age_par * clampf(config.parotid_scale, 0.0f, 6.0f) * hyd_flow_serous;
+  st.submandibular_ml_per_min = lerpf(0.228f, 1.720f, sm_rec) * age_muc * clampf(config.submandibular_scale, 0.0f, 6.0f) *
+                                lerpf(hyd_flow_mucous, hyd_flow_serous, 0.55f);
+  st.sublingual_ml_per_min = lerpf(0.028f, 0.240f, sl_rec) * age_muc * clampf(config.sublingual_scale, 0.0f, 6.0f) * hyd_flow_mucous;
+  st.minor_labial_buccal_ml_per_min = lerpf(0.024f, 0.150f, sl_rec) * age_muc * clampf(config.minor_gland_scale, 0.0f, 6.0f) * hyd_flow_mucous;
 
   st.total_secretion_ml_per_min = st.parotid_ml_per_min + st.submandibular_ml_per_min +
                                   st.sublingual_ml_per_min + st.minor_labial_buccal_ml_per_min;
@@ -189,36 +209,65 @@ SalivaryGlandState evaluate_salivary_gland_state(const OralSalivaConfig& config)
     st.sublingual_fraction_01 = 0.08f; st.minor_fraction_01 = 0.07f;
   }
 
-  const float gland_mucin = clamp01(0.04f * st.parotid_fraction_01 + 0.38f * st.submandibular_fraction_01 +
-                                    0.96f * st.sublingual_fraction_01 + 0.86f * st.minor_fraction_01);
-  const float dehyd_conc = 1.0f + 0.22f * clamp01((0.80f - hyd) / 0.55f);
+  // Polymeric MUC5B (gel-forming viscoelastic network) + MUC7 mucin weighting per gland.
+  // Dehydration reduces ductal water volume disproportionately, concentrating mucin chains.
+  const float muc5b_base = clamp01(0.02f * st.parotid_fraction_01 + 0.36f * st.submandibular_fraction_01 +
+                                   0.98f * st.sublingual_fraction_01 + 0.88f * st.minor_fraction_01);
+  const float muc7_base = clamp01(0.06f * st.parotid_fraction_01 + 0.44f * st.submandibular_fraction_01 +
+                                  0.84f * st.sublingual_fraction_01 + 0.72f * st.minor_fraction_01);
+  const float gland_mucin = clamp01(0.76f * muc5b_base + 0.24f * muc7_base);
+  const float xerostomia_01 = clamp01((0.72f - hyd) / 0.62f);
+  const float dehyd_conc = 1.0f + 0.24f * xerostomia_01 + 0.52f * xerostomia_01 * xerostomia_01;
   st.mucin_fraction_01 = clamp01(gland_mucin * (0.45f + 1.15f * mucin_cfg) * dehyd_conc);
 
   bs::BioFluidStateMod mod{}; mod.hydration_01 = hyd;
   bs::BioFluidMaterialProps cat = bs::evaluate_biofluid_material(bs::BioFluidKind::Saliva, mod);
-  st.effective_spinnbarkeit_m = clampf(0.015f + 0.040f * st.mucin_fraction_01, 0.015f, 0.055f);
+
+  // MUC5B entanglement governs spinnbarkeit & extensional relaxation; severe dry-mouth
+  // desiccation (hyd < 0.22) shifts gel from supple extensible strands toward tacky brittle film.
+  const float dry_brittle = 1.0f - 0.16f * smoothstep01(0.24f, 0.04f, hyd);
+  const float muc_pow = std::pow(st.mucin_fraction_01, 0.94f);
+  st.effective_spinnbarkeit_m = clampf((0.0145f + 0.0405f * muc_pow) * dry_brittle, 0.015f, 0.055f);
   st.extensional_relaxation_s = clampf(
-      0.075f + 0.44f * st.mucin_fraction_01 + 0.08f * st.mucin_fraction_01 * st.mucin_fraction_01, 0.06f, 0.60f);
-  st.zero_shear_viscosity_pa_s = clampf(cat.zero_shear_viscosity_pa_s * (0.35f + 1.85f * st.mucin_fraction_01), 0.008f, 0.14f);
-  st.inf_shear_viscosity_pa_s = clampf(cat.inf_shear_viscosity_pa_s * (0.80f + 0.55f * st.mucin_fraction_01), 0.0010f, 0.0045f);
-  st.surface_tension_n_m = clampf(0.061f - 0.013f * st.mucin_fraction_01, 0.045f, 0.064f);
-  st.ph = clampf(6.45f + 0.85f * stim + 0.15f * hyd, 6.20f, 7.50f);
+      (0.072f + 0.43f * st.mucin_fraction_01 + 0.095f * st.mucin_fraction_01 * st.mucin_fraction_01) *
+          (1.0f + 0.12f * xerostomia_01),
+      0.06f, 0.60f);
+
+  // Exponential dry-mouth MUC5B entanglement viscosity curve (ropey xerostomia saliva).
+  const float dry_visc_exp = std::exp(1.10f * xerostomia_01 * (0.40f + 0.60f * st.mucin_fraction_01));
+  st.zero_shear_viscosity_pa_s = clampf(
+      cat.zero_shear_viscosity_pa_s * (0.34f + 1.85f * st.mucin_fraction_01) * dry_visc_exp, 0.008f, 0.18f);
+  st.inf_shear_viscosity_pa_s = clampf(
+      cat.inf_shear_viscosity_pa_s * (0.78f + 0.56f * st.mucin_fraction_01) * (1.0f + 0.35f * xerostomia_01),
+      0.0010f, 0.0055f);
+  st.surface_tension_n_m = clampf(0.0615f - 0.0135f * st.mucin_fraction_01 - 0.0020f * xerostomia_01, 0.044f, 0.064f);
+
+  // Thaysen two-stage ductal bicarbonate model: stimulated flow outpaces striated-duct
+  // HCO3- reabsorption, driving Henderson-Hasselbalch pH from ~6.65 basal to ~7.35 stimulated.
+  const float q_tot = st.total_secretion_ml_per_min;
+  const float hco3_mmol = 2.0f + 48.0f * (q_tot / (q_tot + 1.65f)) * (0.75f + 0.25f * hyd);
+  st.ph = clampf(6.10f + 0.96f * std::log10(std::max(1.2f, hco3_mmol / 2.2f)) - 0.12f * xerostomia_01, 6.20f, 7.50f);
 
   cat.zero_shear_viscosity_pa_s = st.zero_shear_viscosity_pa_s; cat.inf_shear_viscosity_pa_s = st.inf_shear_viscosity_pa_s;
   cat.surface_tension_n_m = st.surface_tension_n_m; cat.spinnbarkeit_m = st.effective_spinnbarkeit_m; cat.pH = st.ph;
+  cat.elastic_modulus_pa = clampf(0.30f + 1.65f * st.mucin_fraction_01 * dry_visc_exp, 0.20f, 4.50f);
+  cat.adhesion_01 = clampf(0.48f + 0.24f * st.mucin_fraction_01 + 0.18f * xerostomia_01, 0.35f, 0.92f);
+  cat.cohesion_01 = clampf(0.52f + 0.34f * st.mucin_fraction_01, 0.40f, 0.92f);
+  cat.water_fraction_01 = clampf(0.994f - 0.008f * st.mucin_fraction_01 - 0.012f * xerostomia_01, 0.965f, 0.996f);
+  cat.solid_particulate_01 = clampf(0.003f + 0.007f * st.mucin_fraction_01 + 0.008f * xerostomia_01, 0.002f, 0.025f);
   st.catalog_props = cat;
 
   bs::physics::BioFluidRheology rheo{};
   rheo.species_id = 101u; rheo.rest_density_kg_m3 = cat.density_kg_m3;
   rheo.viscosity_zero_pa_s = st.zero_shear_viscosity_pa_s; rheo.viscosity_inf_pa_s = st.inf_shear_viscosity_pa_s;
-  rheo.carreau_lambda_s = clampf(1.20f + 1.30f * st.mucin_fraction_01, 0.60f, 3.00f);
-  rheo.carreau_power_n = clampf(0.56f - 0.14f * st.mucin_fraction_01, 0.36f, 0.65f);
+  rheo.carreau_lambda_s = clampf(1.15f + 1.35f * st.mucin_fraction_01 + 0.45f * xerostomia_01, 0.60f, 3.40f);
+  rheo.carreau_power_n = clampf(0.56f - 0.14f * st.mucin_fraction_01 - 0.05f * xerostomia_01, 0.34f, 0.65f);
   rheo.carreau_yasuda_a = 2.0f; rheo.surface_tension_n_m = st.surface_tension_n_m;
   rheo.extensional_relaxation_s = st.extensional_relaxation_s; rheo.max_filament_length_m = st.effective_spinnbarkeit_m;
-  rheo.contact_angle_deg = clampf(44.0f - 8.0f * st.mucin_fraction_01, 30.0f, 52.0f);
+  rheo.contact_angle_deg = clampf(44.0f - 8.5f * st.mucin_fraction_01 + 6.5f * xerostomia_01, 28.0f, 56.0f);
   st.solver_rheology = rheo;
   st.optical_kind = bs::render::BioFluidOpticalKind::Saliva;
-  st.optical_turbidity_mod_01 = clamp01(0.10f + 0.55f * st.mucin_fraction_01 + 0.20f * (1.0f - hyd));
+  st.optical_turbidity_mod_01 = clamp01(0.10f + 0.52f * st.mucin_fraction_01 + 0.24f * xerostomia_01);
   return st;
 }
 
@@ -712,9 +761,12 @@ void OralSalivaSystem::solve_sublingual_pool_surface() {
   const float c_sol = 0.5f * (c_lo + c_hi);
   (void)eval_vol(c_sol, pool_sol_.r_wet, pool_sol_.wall_contact);
 
+  // Young-Laplace / Jurin concave capillary wall meniscus: h_men ~ l_c * sqrt(2 * (1 - sin(theta_c))).
   const float l_cap = std::sqrt(std::max(0.01f, gland_state_.surface_tension_n_m) /
                                 (std::max(500.0f, gland_state_.catalog_props.density_kg_m3) * kGravityMag));
-  const float h_men = clampf(0.32f * l_cap * (0.78f + 0.45f * gland_state_.mucin_fraction_01), 0.00055f, 0.00145f) *
+  const float sin_tc = std::sin(clampf(gland_state_.solver_rheology.contact_angle_deg, 24.0f, 60.0f) * kDeg2Rad);
+  const float jurin_m = l_cap * std::sqrt(std::max(0.05f, 2.0f * (1.0f - sin_tc)));
+  const float h_men = clampf(0.42f * jurin_m * (0.82f + 0.36f * gland_state_.mucin_fraction_01), 0.00050f, 0.00150f) *
                       smoothstep01(0.04f, 0.35f, pool_volume_ml_);
   pool_sol_.valid = true; pool_sol_.plane_c = c_sol; pool_sol_.deep_x = dx; pool_sol_.deep_z = dz; pool_sol_.meniscus_height_m = h_men;
 
@@ -744,7 +796,21 @@ void OralSalivaSystem::step_swallow_cycle(float dt_s) {
   if (!swallow_active_) return;
   swallow_elapsed_s_ += dt_s;
   const float u = clamp01(swallow_elapsed_s_ / std::max(0.15f, config_.swallow_duration_s));
-  const float prog = u * u * (3.0f - 2.0f * u), dprog = std::max(0.0f, prog - swallow_prev_progress_);
+  // Tri-phasic deglutition bolus clearance (Logemann / Dodds):
+  //   [0.00..0.22] oral preparatory tongue-tip seal (~10% early bolus gathering),
+  //   [0.22..0.72] oral propulsive peristaltic wave (~76% rapid bolus sweep, viscosity-damped),
+  //   [0.72..1.00] pharyngeal stripping & residual mucosal pellicle equilibration (~14%).
+  const float visc_lag = clampf(std::pow(std::max(0.008f, gland_state_.zero_shear_viscosity_pa_s) / 0.040f, 0.14f), 0.90f, 1.18f);
+  const float u_eff = clamp01(std::pow(u, visc_lag));
+  float prog = 0.0f;
+  if (u_eff < 0.22f) {
+    prog = 0.10f * smoothstep01(0.0f, 0.22f, u_eff);
+  } else if (u_eff < 0.72f) {
+    prog = 0.10f + 0.76f * smoothstep01(0.22f, 0.72f, u_eff);
+  } else {
+    prog = 0.86f + 0.14f * smoothstep01(0.72f, 1.00f, u_eff);
+  }
+  const float dprog = std::max(0.0f, prog - swallow_prev_progress_);
   swallow_prev_progress_ = prog;
   const float avail = std::max(0.0f, pool_volume_ml_ - config_.residual_film_ml);
   float clr = (u >= 0.999f) ? avail : (swallow_target_excess_ml_ * dprog + gland_state_.total_secretion_ml_per_s * dt_s * (0.35f + 0.65f * prog));
@@ -759,6 +825,8 @@ void OralSalivaSystem::step_oral_strands(float dt_s) {
   compute_posed_strand_anchors(up_w, lo_w);
   const float spawn_max = clampf(gland_state_.effective_spinnbarkeit_m * 0.78f, 0.006f, 0.022f);
   const bool wet_ok = (pool_volume_ml_ > 0.04f && config_.hydration_01 > 0.08f);
+  const float sw_phase = swallow_active_ ? clamp01(swallow_elapsed_s_ / std::max(0.15f, config_.swallow_duration_s)) : 0.0f;
+  const bool tongue_palate_sealed = swallow_active_ && (sw_phase >= 0.18f && sw_phase <= 0.85f);
 
   auto sync_slots = [&]() {
     for (auto& sl : strand_slots_) {
@@ -783,12 +851,23 @@ void OralSalivaSystem::step_oral_strands(float dt_s) {
     const float gap = len3(to_v3(up_w[k]) - to_v3(lo_w[k]));
     if (gap <= 0.0014f) sl.was_close = true;
     const bool opening = (gap >= 0.0015f) && (gap <= spawn_max) && (gap > sl.prev_gap_m + 1e-5f || sl.was_close);
-    if (wet_ok && sl.was_close && opening && sl.active_filament_id == 0u && sl.cooldown_s <= 0.0f) {
+    const bool site_blocked = (sl.site == SalivaStrandSite::TonguePalate && tongue_palate_sealed);
+    if (wet_ok && !site_blocked && sl.was_close && opening && sl.active_filament_id == 0u && sl.cooldown_s <= 0.0f) {
+      // Site-specific MUC5B film thickness & Entov-Hinch Weissenberg coil-stretch recruitment:
+      // Wi = (dL/dt / L) * tau_E; above Wi ~ 0.5, MUC5B chains stiffen extensionally and
+      // entrain a thicker capillary bridge between separating mucosal surfaces.
+      const float open_vel = std::max(0.0f, (gap - sl.prev_gap_m) / std::max(dt_s, 1e-4f));
+      const float eps_dot = open_vel / std::max(gap, 0.0015f);
+      const float wi = eps_dot * gland_state_.extensional_relaxation_s;
+      const float wi_recruit = 0.84f + 0.34f * smoothstep01(0.15f, 1.35f, wi);
       float bv = 0.0032f;
       if (sl.site == SalivaStrandSite::CommissureLeft || sl.site == SalivaStrandSite::CommissureRight) bv = 0.0026f;
-      else if (sl.site == SalivaStrandSite::InterDental) bv = 0.0030f;
-      else if (sl.site == SalivaStrandSite::TonguePalate) bv = 0.0046f;
-      const float v_ml = std::min(bv * (0.75f + 0.50f * gland_state_.mucin_fraction_01), std::max(0.0f, pool_volume_ml_ * 0.08f));
+      else if (sl.site == SalivaStrandSite::InterDental) bv = 0.0031f;
+      else if (sl.site == SalivaStrandSite::TonguePalate) bv = 0.0049f;
+      const float hyd_wet = 0.72f + 0.28f * smoothstep01(0.10f, 0.85f, config_.hydration_01);
+      const float v_ml = std::min(
+          bv * wi_recruit * hyd_wet * (0.72f + 0.54f * gland_state_.mucin_fraction_01),
+          std::max(0.0f, pool_volume_ml_ * 0.08f));
       if (v_ml > 1e-4f) {
         const uint32_t fid = strand_solver_.spawn_surface_filament(
             kUpperOralSurfaceId, sl.upper_vertex, kLowerOralSurfaceId, sl.lower_vertex, v_ml * kMlToM3, kSalivaSpeciesId);
@@ -821,7 +900,9 @@ void OralSalivaSystem::step_lip_overflow_and_drool(float dt_s) {
   const float cap_ml = compute_lip_dam_capacity_ml();
   if (pool_volume_ml_ > cap_ml && compute_effective_lip_parting_mm() > 1.0f && !drool_solver_.surfaces().empty()) {
     const float excess = pool_volume_ml_ - cap_ml;
-    const float tau = clampf(0.45f / (1.0f + 1.4f * smoothstep01(5.0f, 35.0f, config_.head_pitch_deg)), 0.14f, 0.55f);
+    // Nusselt thin-film viscosity scaling: thicker dry-mouth/mucin saliva drains slower over lower lip.
+    const float visc_scale = clampf(std::pow(std::max(0.008f, gland_state_.zero_shear_viscosity_pa_s) / 0.042f, 0.25f), 0.78f, 1.48f);
+    const float tau = clampf((0.45f * visc_scale) / (1.0f + 1.4f * smoothstep01(5.0f, 35.0f, config_.head_pitch_deg)), 0.14f, 0.75f);
     const float spill = std::min(excess, excess * (1.0f - std::exp(-dt_s / tau)));
     if (spill > 1e-6f) {
       pool_volume_ml_ = std::max(0.0f, pool_volume_ml_ - spill);
@@ -981,13 +1062,17 @@ void OralSalivaSystem::step(float dt_s) {
 OralWetnessProfile OralSalivaSystem::evaluate_wetness_profile() const {
   OralWetnessProfile prof{};
   const float hyd = config_.hydration_01;
+  const float xerostomia_01 = clamp01((0.68f - hyd) / 0.58f);
   const float bw = clamp01(0.32f + 0.68f * hyd * (0.45f + 0.55f * smoothstep01(0.05f, 0.45f, pool_volume_ml_)));
-  prof.inner_lip_wetness_01 = clamp01(0.94f * bw); prof.outer_lip_wetness_01 = clamp01(0.24f * hyd);
-  prof.wet_dry_line_sharpness = 16.0f; prof.tongue_dorsum_gloss_01 = clamp01(0.90f * bw);
+  prof.inner_lip_wetness_01 = clamp01(0.94f * bw * (1.0f - 0.18f * xerostomia_01));
+  prof.outer_lip_wetness_01 = clamp01(0.24f * hyd * (1.0f - 0.30f * xerostomia_01));
+  prof.wet_dry_line_sharpness = lerpf(16.0f, 11.5f, xerostomia_01);
+  prof.tongue_dorsum_gloss_01 = clamp01(0.90f * bw * (1.0f - 0.20f * xerostomia_01));
   prof.dental_enamel_gloss_01 = clamp01(0.92f * (0.50f + 0.50f * bw));
-  prof.sublingual_mucosa_gloss_01 = clamp01(0.97f * bw);
-  prof.recommended_clearcoat_weight = clampf(0.86f + 0.11f * bw, 0.50f, 0.98f);
-  prof.recommended_roughness = lerpf(0.024f, 0.012f, hyd); prof.saliva_ior = gland_state_.catalog_props.ior;
+  prof.sublingual_mucosa_gloss_01 = clamp01(0.97f * bw * (1.0f - 0.12f * xerostomia_01));
+  prof.recommended_clearcoat_weight = clampf(0.86f + 0.11f * bw - 0.18f * xerostomia_01, 0.42f, 0.98f);
+  prof.recommended_roughness = lerpf(0.036f, 0.012f, hyd) + 0.008f * xerostomia_01 * gland_state_.mucin_fraction_01;
+  prof.saliva_ior = gland_state_.catalog_props.ior;
 
   const auto* cf = drool_solver_.find_surface_field(kChinSurfaceId);
   prof.lower_lip_chin_wetness_01.resize(chin_v_coords_.size(), 0.0f);

@@ -5,8 +5,31 @@
  */
 #include "anatomy/clothing/clothing_common.h"
 #include "anatomy/clothing/collar_soft_drape.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy::clothing_detail {
+
+namespace {
+/// Deterministic parallel face-normal evaluation + ascending-order vertex accumulation (bit-exact 1T == 8T).
+void accumulate_vertex_normals_parallel(
+    const std::vector<V3>& pos, const std::vector<uint32_t>& tris, std::vector<V3>& n_acc) {
+  const size_t nt = tris.size() / 3u;
+  n_acc.assign(pos.size(), {0.0f, 0.0f, 0.0f});
+  if (nt == 0u) return;
+  std::vector<V3> tri_fn(nt);
+  bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
+    for (size_t t = b; t < e; ++t) {
+      const uint32_t a = tris[t * 3u], bi = tris[t * 3u + 1u], c = tris[t * 3u + 2u];
+      tri_fn[t] = cross3(pos[bi] - pos[a], pos[c] - pos[a]);
+    }
+  }, 256u);
+  for (size_t t = 0u; t < nt; ++t) {
+    const uint32_t a = tris[t * 3u], bi = tris[t * 3u + 1u], c = tris[t * 3u + 2u];
+    const V3 fn = tri_fn[t];
+    n_acc[a] = n_acc[a] + fn; n_acc[bi] = n_acc[bi] + fn; n_acc[c] = n_acc[c] + fn;
+  }
+}
+}  // namespace
 
 NeckAnchor measure_neck_anchor(const SkinSubstrate& sub, float h_scale) {
   NeckAnchor na{0.0f, -0.010f * h_scale, 0.068f * h_scale, 0.066f * h_scale, 1.468f * h_scale};
@@ -103,7 +126,7 @@ void emit_lukas_tailored_collar(ProceduralBoneMesh& dst, const NeckAnchor& na, c
       pts[k] = {px, py, pz}; nrms[k] = norm3({sa, ny, ca});
     }
   }
-  emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0038f * h_scale, gs.primary_mat, 3u, 0.90f, 0.42f, false);
+  emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0025f * h_scale, gs.primary_mat, 3u, 0.90f, 0.40f, false);
 }
 
 /// SOTA Flat Tailored Double-Faced Coat Placket + Sculpted Horn Buttons & Recessed Welts (`#01 Lukas`).
@@ -122,10 +145,10 @@ void emit_lukas_tailored_placket(ProceduralBoneMesh& dst, const GarmentSpec& gs,
         const float px = x0 + (x1 - x0) * (static_cast<float>(c) / static_cast<float>(kCols));
         const float zs = std::clamp(sample_garment_front_z(dst, px, yh * h_scale, h_scale, zm), zm - 0.005f * h_scale, zm + 0.005f * h_scale);
         const size_t k = static_cast<size_t>(r * (kCols + 1) + c);
-        pts[k] = {px, yh * h_scale, zs + 0.0022f * h_scale}; nrms[k] = norm3({sx * 0.24f, 0.02f, 0.97f});
+        pts[k] = {px, yh * h_scale, zs + 0.0018f * h_scale}; nrms[k] = norm3({sx * 0.24f, 0.02f, 0.97f});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kCols, kRows, 0.0022f * h_scale, gs.primary_mat, 2u, 0.90f, 0.50f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kCols, kRows, 0.0015f * h_scale, gs.primary_mat, 2u, 0.90f, 0.46f, false);
   }
   if (gs.emit_lapel_buttons) {
     for (int bi = 0; bi < 4; ++bi) {
@@ -231,33 +254,28 @@ SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
       s_adj[b].push_back(a); s_adj[b].push_back(c);
       s_adj[c].push_back(a); s_adj[c].push_back(b);
     }
+    for (auto& nb : s_adj) { std::sort(nb.begin(), nb.end()); nb.erase(std::unique(nb.begin(), nb.end()), nb.end()); }
     float ymin_s = 1e9f, ymax_s = -1e9f;
     for (const auto& p : sub.pos) { ymin_s = std::min(ymin_s, p.y); ymax_s = std::max(ymax_s, p.y); }
     const float h_est = std::max(0.8f, (ymax_s - ymin_s) / 0.88f);
+    std::vector<V3> nxt(snv);
     for (int it = 0; it < 18; ++it) {
       const float lam = (it < 12) ? 0.44f : (((it & 1) == 0) ? 0.44f : -0.43f);
-      auto nxt = sub.pos;
-      for (size_t i = 0; i < snv; ++i) {
-        if (sub.is_torso[i] == 0u || s_adj[i].empty()) continue;
-        const float yh = sub.pos[i].y / h_est;
-        if (yh < 0.88f || yh > 1.42f || sub.pos[i].z < 0.01f) continue;
-        if (it < 12 && (yh < 1.10f || yh > 1.38f || std::fabs(sub.pos[i].x) > 0.170f * h_est)) continue;
-        V3 avg{};
-        for (uint32_t nb : s_adj[i]) avg = avg + sub.pos[nb];
-        avg = avg * (1.0f / static_cast<float>(s_adj[i].size()));
-        nxt[i] = sub.pos[i] + (avg - sub.pos[i]) * lam;
-      }
+      nxt = sub.pos;
+      bs::parallel_for_range(0u, snv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          if (sub.is_torso[i] == 0u || s_adj[i].empty()) continue;
+          const float yh = sub.pos[i].y / h_est;
+          if (yh < 0.88f || yh > 1.42f || sub.pos[i].z < 0.01f) continue;
+          if (it < 12 && (yh < 1.10f || yh > 1.38f || std::fabs(sub.pos[i].x) > 0.170f * h_est)) continue;
+          V3 avg{};
+          for (uint32_t nb : s_adj[i]) avg = avg + sub.pos[nb];
+          nxt[i] = sub.pos[i] + (avg * (1.0f / static_cast<float>(s_adj[i].size())) - sub.pos[i]) * lam;
+        }
+      }, 256u);
       sub.pos.swap(nxt);
     }
-    std::vector<V3> n_acc(snv, {0.0f, 0.0f, 0.0f});
-    for (size_t t = 0; t + 2u < sub.tris.size(); t += 3u) {
-      const uint32_t a = sub.tris[t], b = sub.tris[t + 1u], c = sub.tris[t + 2u];
-      const V3 fn = cross3(sub.pos[b] - sub.pos[a], sub.pos[c] - sub.pos[a]);
-      n_acc[a] = n_acc[a] + fn; n_acc[b] = n_acc[b] + fn; n_acc[c] = n_acc[c] + fn;
-    }
-    for (size_t i = 0; i < snv; ++i) {
-      if (len3(n_acc[i]) > 1e-7f) sub.nrm[i] = norm3(n_acc[i]);
-    }
+    sanitize_skin_substrate_parallel(sub, s_adj, h_est);
   }
   return sub;
 }
@@ -271,42 +289,24 @@ void append_draped_garment(
   const size_t snv = sub.pos.size();
   if (snv == 0u || sub.tris.empty()) return;
 
-  // Exact joint-based arm/leg classifier: NEVER misclassifies wide female hips (`y=0.73..0.85, |x|>0.145`) as arms!
   auto is_arm_vert = [&](size_t si) -> bool {
     const uint8_t j = sub.jid_a[si];
-    if (j >= 8u && j <= 13u) return true;   // UpperArmL/R, ForearmL/R, HandL/R
-    if (j >= 14u && j <= 19u) return false; // ThighL/R, LowerLegL/R, FootL/R
-    const float yh = sub.pos[si].y / h_scale;
-    const float axh = std::fabs(sub.pos[si].x) / h_scale;
-    return (sub.is_torso[si] == 0u && yh > 0.94f && axh > 0.145f);
+    if (j >= 8u && j <= 13u) return true;
+    if (j >= 14u && j <= 19u) return false;
+    return (sub.is_torso[si] == 0u && (sub.pos[si].y / h_scale) > 0.94f && std::fabs(sub.pos[si].x) / h_scale > 0.145f);
   };
   auto is_leg_vert = [&](size_t si) -> bool {
     const uint8_t j = sub.jid_a[si];
-    if (j >= 14u && j <= 19u) return true;
-    return (sub.is_torso[si] == 0u && (sub.pos[si].y / h_scale) <= 0.88f);
+    return (j >= 14u && j <= 19u) || (sub.is_torso[si] == 0u && (sub.pos[si].y / h_scale) <= 0.88f);
   };
 
-  // ============================================================================================
-  // Stage 4.17 2D `(X, Y)` Anterior & Posterior Gravity-Curtain Envelope!
-  // Eliminates 100% of female inframammary breast shrink-wrapping (Anna, Hannah) AND male
-  // pectoral/navel vacuum imprints so woven shirts, scrubs, aprons, vests & coats hang naturally!
-  // ============================================================================================
-  constexpr int kXB = 24;
-  constexpr int kYB = 44;
-  constexpr float kXSpan = 0.24f;  // [-0.24, +0.24] * h_scale
-  constexpr float kYMin = 0.62f;
-  constexpr float kYMax = 1.48f;
-  std::array<float, kXB * kYB> ant_z{};
-  std::array<float, kXB * kYB> post_z{};
-  ant_z.fill(-1e5f);
-  post_z.fill(1e5f);
-
-  auto x_to_bin = [&](float x) -> int {
-    return std::clamp(static_cast<int>(((x / h_scale) + kXSpan) / (2.0f * kXSpan) * static_cast<float>(kXB)), 0, kXB - 1);
-  };
-  auto y_to_bin = [&](float y) -> int {
-    return std::clamp(static_cast<int>(((y / h_scale) - kYMin) / (kYMax - kYMin) * static_cast<float>(kYB)), 0, kYB - 1);
-  };
+  // Stage 4.17 2D (X, Y) Anterior & Posterior Gravity-Curtain Envelope!
+  constexpr int kXB = 24, kYB = 44;
+  constexpr float kXSpan = 0.24f, kYMin = 0.62f, kYMax = 1.48f;
+  std::array<float, kXB * kYB> ant_z{}, post_z{};
+  ant_z.fill(-1e5f); post_z.fill(1e5f);
+  auto x_to_bin = [&](float x) -> int { return std::clamp(static_cast<int>(((x / h_scale) + kXSpan) / (2.0f * kXSpan) * static_cast<float>(kXB)), 0, kXB - 1); };
+  auto y_to_bin = [&](float y) -> int { return std::clamp(static_cast<int>(((y / h_scale) - kYMin) / (kYMax - kYMin) * static_cast<float>(kYB)), 0, kYB - 1); };
 
   for (size_t i = 0; i < snv; ++i) {
     if (is_arm_vert(i)) continue;
@@ -320,33 +320,24 @@ void append_draped_garment(
     if (sub.pos[i].z <= 0.0f) post_z[idx] = std::min(post_z[idx], sub.pos[i].z);
   }
   // Fill sparse bins from neighbors along Y then X
-  for (int pass = 0; pass < 3; ++pass) {
-    auto na_z = ant_z;
-    auto np_z = post_z;
+  auto fill_sparse_grid = [&](std::array<float, kXB * kYB>& grid, bool is_ant) {
+    auto nx_g = grid;
+    auto ok = [&](float v) { return is_ant ? (v > -1e4f) : (v < 1e4f); };
     for (int iy = 0; iy < kYB; ++iy) {
       for (int ix = 0; ix < kXB; ++ix) {
         const size_t idx = static_cast<size_t>(iy * kXB + ix);
-        if (ant_z[idx] < -1e4f) {
-          float s = 0.0f; int c = 0;
-          if (iy > 0 && ant_z[idx - kXB] > -1e4f) { s += ant_z[idx - kXB]; ++c; }
-          if (iy + 1 < kYB && ant_z[idx + kXB] > -1e4f) { s += ant_z[idx + kXB]; ++c; }
-          if (ix > 0 && ant_z[idx - 1] > -1e4f) { s += ant_z[idx - 1]; ++c; }
-          if (ix + 1 < kXB && ant_z[idx + 1] > -1e4f) { s += ant_z[idx + 1]; ++c; }
-          if (c > 0) na_z[idx] = s / static_cast<float>(c);
-        }
-        if (post_z[idx] > 1e4f) {
-          float s = 0.0f; int c = 0;
-          if (iy > 0 && post_z[idx - kXB] < 1e4f) { s += post_z[idx - kXB]; ++c; }
-          if (iy + 1 < kYB && post_z[idx + kXB] < 1e4f) { s += post_z[idx + kXB]; ++c; }
-          if (ix > 0 && post_z[idx - 1] < 1e4f) { s += post_z[idx - 1]; ++c; }
-          if (ix + 1 < kXB && post_z[idx + 1] < 1e4f) { s += post_z[idx + 1]; ++c; }
-          if (c > 0) np_z[idx] = s / static_cast<float>(c);
-        }
+        if (ok(grid[idx])) continue;
+        float s = 0.0f; int c = 0;
+        if (iy > 0 && ok(grid[idx - kXB])) { s += grid[idx - kXB]; ++c; }
+        if (iy + 1 < kYB && ok(grid[idx + kXB])) { s += grid[idx + kXB]; ++c; }
+        if (ix > 0 && ok(grid[idx - 1u])) { s += grid[idx - 1u]; ++c; }
+        if (ix + 1 < kXB && ok(grid[idx + 1u])) { s += grid[idx + 1u]; ++c; }
+        if (c > 0) nx_g[idx] = s / static_cast<float>(c);
       }
     }
-    ant_z = na_z;
-    post_z = np_z;
-  }
+    grid = nx_g;
+  };
+  for (int pass = 0; pass < 3; ++pass) { fill_sparse_grid(ant_z, true); fill_sparse_grid(post_z, false); }
 
   // Step 1: Bridge inter-mammary / sternal cleavage concavity horizontally between left & right bust apices!
   std::array<float, kXB * kYB> curtain_ant = ant_z;
@@ -548,7 +539,9 @@ void append_draped_garment(
   };
 
   std::vector<uint8_t> v_keep(snv, 0u);
-  for (size_t i = 0; i < snv; ++i) v_keep[i] = keep_vertex(i) ? 1u : 0u;
+  bs::parallel_for_range(0u, snv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) v_keep[i] = keep_vertex(i) ? 1u : 0u;
+  }, 256u);
 
   std::vector<int32_t> remap(snv, -1);
   std::vector<uint32_t> src_ids;
@@ -589,12 +582,13 @@ void append_draped_garment(
   size_t lnv = src_ids.size();
   if (lnv < 24u || local_tris.empty()) return;
 
-  // Initial draped displacement over live skin with 2D gravity curtain + sleeve ease + joint creases!
+  // Initial draped displacement over live skin with 2D gravity curtain + sleeve ease (deterministic parallel)!
   std::vector<V3> base_p(lnv), base_n(lnv), cur_p(lnv);
   std::vector<float> crease_ao(lnv, 0.0f);
   std::vector<uint8_t> loc_jid_a(lnv), loc_jid_b(lnv);
   std::vector<float> loc_jw_a(lnv);
-  for (size_t li = 0; li < lnv; ++li) {
+  bs::parallel_for_range(0u, lnv, [&](size_t b_li, size_t e_li) {
+   for (size_t li = b_li; li < e_li; ++li) {
     const uint32_t si = src_ids[li];
     loc_jid_a[li] = sub.jid_a[si];
     loc_jid_b[li] = sub.jid_b[si];
@@ -629,11 +623,21 @@ void append_draped_garment(
     const float zh = p0.z / h_scale;
     const bool is_arm = is_arm_vert(si);
 
-    // Prevent inframammary downward-pointing normal from tucking cloth under breasts!
+    // Prevent inframammary, gluteal-cleft & pubic-fork concave skin normals from shooting opposing walls through each other!
     V3 push_n = n0;
     if (!gs.is_lower_garment && !is_arm && yh > 1.06f && yh < 1.32f && zh > 0.02f && n0.y < -0.15f) {
       const float inf_w = smoothstep01(-0.15f, -0.60f, n0.y);
       push_n = norm3({n0.x, n0.y * (1.0f - 0.92f * inf_w), std::max(n0.z, 0.45f * inf_w)});
+      base_n[li] = push_n;
+    } else if (gs.is_lower_garment && !gs.bikini_bottom && axh < 0.056f && yh > 0.74f && yh < 0.98f) {
+      const float cleft_w = (1.0f - smoothstep01(0.012f, 0.056f, axh));
+      if (zh < -0.015f) {
+        push_n = norm3({n0.x * (1.0f - 0.92f * cleft_w), n0.y * (1.0f - 0.45f * cleft_w), std::min(n0.z, -0.82f * cleft_w)});
+        base_n[li] = push_n;
+      } else if (zh > -0.015f && yh < 0.88f) {
+        push_n = norm3({n0.x * (1.0f - 0.88f * cleft_w), n0.y, std::max(n0.z, 0.68f * cleft_w)});
+        base_n[li] = push_n;
+      }
     }
 
     const bool is_outer_coat = (gs.open_front || gs.offset_m >= 0.014f);
@@ -710,41 +714,47 @@ void append_draped_garment(
       }
     }
 
-    // Smooth 2D anterior & posterior pelvic/inguinal trouser bridge strictly above anatomical crotch (`0.766` trousers, `0.780` shorts):
-    // Eliminates vacuum-molded groin imprints & central pubic V-flaps while preserving distinct thigh legs below!
+    // Smooth 2D anterior & posterior pelvic/inguinal bridge strictly above anatomical crotch:
+    // Eliminates vacuum-molded groin imprints & posterior intergluteal cleft crossovers while preserving thigh legs!
     const float y_pelv_lo = gs.frayed_denim_hem ? 0.780f : 0.764f;
-    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > y_pelv_lo && yh < 1.02f && axh < 0.165f) {
-      const int ix = x_to_bin(p0.x);
+    if (gs.is_lower_garment && !gs.bikini_bottom && yh > y_pelv_lo && yh < 1.02f && axh < 0.165f) {
       const int iy = y_to_bin(p0.y);
-      const size_t idx = static_cast<size_t>(iy * kXB + ix);
-      // Find max anterior Z / min posterior Z across bilateral upper-hip plane at this row `iy`
-      float row_ant_max = -1e5f;
-      float row_post_min = 1e5f;
+      float row_ant_max = -1e5f, row_post_min = 1e5f;
+      const float x_scan = gs.fitted_leggings ? 0.068f : 0.135f;
       for (int jx = 0; jx < kXB; ++jx) {
         const float x_b = -kXSpan + (static_cast<float>(jx) + 0.5f) / static_cast<float>(kXB) * (2.0f * kXSpan);
-        if (std::fabs(x_b) < 0.135f) {
+        if (std::fabs(x_b) < x_scan) {
           const size_t ridx = static_cast<size_t>(iy * kXB + jx);
           if (ant_z[ridx] > -1e4f) row_ant_max = std::max(row_ant_max, ant_z[ridx]);
           if (post_z[ridx] < 1e4f) row_post_min = std::min(row_post_min, post_z[ridx]);
         }
       }
-      const float pelv_x = 1.0f - smoothstep01(0.080f, 0.155f, axh);
-      const float pelv_y = smoothstep01(y_pelv_lo + 0.002f, y_pelv_lo + 0.058f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
-      const float pelv_w = pelv_x * pelv_y;
-      const float ant_fw = smoothstep01(0.012f, 0.052f, zh);
       const float post_fw = smoothstep01(-0.012f, -0.052f, zh);
-      if (ant_fw > 1e-4f && row_ant_max > 0.015f * h_scale) {
-        const float z_flat = row_ant_max + off * 0.92f;
-        if (z_flat > q.z) q.z += (z_flat - q.z) * (0.90f * pelv_w * ant_fw);
-      } else if (post_fw > 1e-4f && row_post_min < -0.015f * h_scale) {
-        const float z_flat = row_post_min - off * 0.82f;
-        if (z_flat < q.z) q.z += (z_flat - q.z) * (0.76f * pelv_w * post_fw);
+      if (gs.fitted_leggings) {
+        // Tensioned compression Lycra spans smoothly over narrow posterior gluteal cleft (zero opposing-cheek crossover)
+        const float cl_w = (1.0f - smoothstep01(0.018f, 0.058f, axh)) *
+                           smoothstep01(0.766f, 0.805f, yh) * (1.0f - smoothstep01(0.93f, 0.99f, yh));
+        if (post_fw > 1e-4f && row_post_min < -0.015f * h_scale) {
+          const float z_flat = row_post_min - off * 0.72f;
+          if (z_flat < q.z) q.z += (z_flat - q.z) * (0.62f * cl_w * post_fw);
+        }
+      } else {
+        const float pelv_x = 1.0f - smoothstep01(0.080f, 0.155f, axh);
+        const float pelv_y = smoothstep01(y_pelv_lo + 0.002f, y_pelv_lo + 0.036f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
+        const float pelv_w = pelv_x * pelv_y;
+        const float ant_fw = smoothstep01(0.012f, 0.052f, zh);
+        if (ant_fw > 1e-4f && row_ant_max > 0.015f * h_scale) {
+          const float z_flat = row_ant_max + off * 0.92f;
+          if (z_flat > q.z) q.z += (z_flat - q.z) * (0.90f * pelv_w * ant_fw);
+        } else if (post_fw > 1e-4f && row_post_min < -0.015f * h_scale) {
+          const float z_flat = row_post_min - off * 0.84f;
+          if (z_flat < q.z) q.z += (z_flat - q.z) * (0.82f * pelv_w * post_fw);
+        }
+        const float g_w = (1.0f - smoothstep01(0.018f, 0.088f, axh)) *
+                          smoothstep01(y_pelv_lo + 0.004f, y_pelv_lo + 0.044f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
+        if (!gs.frayed_denim_hem) q.y += 0.0012f * g_w * h_scale;
+        q.z += (0.0038f * ant_fw - 0.0038f * post_fw) * g_w * h_scale;
       }
-      const float g_w = (1.0f - smoothstep01(0.018f, 0.088f, axh)) *
-                        smoothstep01(y_pelv_lo + 0.006f, y_pelv_lo + 0.056f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
-      if (!gs.frayed_denim_hem) q.y += 0.0012f * g_w * h_scale;
-      q.z += (0.0038f * ant_fw - 0.0032f * post_fw) * g_w * h_scale;
-      (void)idx;
     }
 
     // Base draped shell stored before Taubin relaxation; Stage 4.35 crisp tension folds are sculpted AFTER
@@ -758,43 +768,68 @@ void append_draped_garment(
       q.z += 0.0018f * (0.5f + 0.5f * std::cos(ang_h * 18.0f)) * hem_t * h_scale;
     }
     cur_p[li] = q;
-  }
+   }
+  }, 256u);
 
-  // Adjacency + open boundary detection
-  std::vector<std::vector<uint32_t>> adj(lnv);
-  std::vector<uint64_t> b_edges;
-  b_edges.reserve(local_tris.size());
-  for (size_t t = 0; t + 2u < local_tris.size(); t += 3u) {
-    const uint32_t a = local_tris[t], b = local_tris[t + 1u], c = local_tris[t + 2u];
-    adj[a].push_back(b); adj[a].push_back(c);
-    adj[b].push_back(a); adj[b].push_back(c);
-    adj[c].push_back(a); adj[c].push_back(b);
-    auto pe = [&](uint32_t u, uint32_t v) {
-      const uint32_t mn = std::min(u, v), mx = std::max(u, v);
-      b_edges.push_back((static_cast<uint64_t>(mn) << 32u) | static_cast<uint64_t>(mx));
-    };
-    pe(a, b); pe(b, c); pe(c, a);
-  }
-  std::sort(b_edges.begin(), b_edges.end());
-  std::vector<uint8_t> is_open_edge(lnv, 0u);
-  std::vector<std::vector<uint32_t>> b_adj(lnv);
-  for (size_t e = 0; e < b_edges.size();) {
-    size_t e2 = e + 1u;
-    while (e2 < b_edges.size() && b_edges[e2] == b_edges[e]) ++e2;
-    if (e2 - e == 1u) {
-      const uint32_t u = static_cast<uint32_t>(b_edges[e] >> 32u);
-      const uint32_t v = static_cast<uint32_t>(b_edges[e] & 0xFFFFFFFFu);
-      is_open_edge[u] = 1u;
-      is_open_edge[v] = 1u;
-      b_adj[u].push_back(v);
-      b_adj[v].push_back(u);
+  // Adjacency + open boundary detection (reused cleanly before & after 4x subdivision)
+  std::vector<std::vector<uint32_t>> adj, b_adj;
+  std::vector<uint8_t> is_open_edge;
+  auto rebuild_topology = [&](bool mark_open) {
+    adj.assign(lnv, {}); b_adj.assign(lnv, {});
+    if (mark_open) is_open_edge.assign(lnv, 0u);
+    std::vector<uint64_t> ek;
+    ek.reserve(local_tris.size());
+    for (size_t t = 0u; t + 2u < local_tris.size(); t += 3u) {
+      const uint32_t a = local_tris[t], b = local_tris[t + 1u], c = local_tris[t + 2u];
+      adj[a].push_back(b); adj[a].push_back(c); adj[b].push_back(a); adj[b].push_back(c); adj[c].push_back(a); adj[c].push_back(b);
+      auto pe = [&](uint32_t u, uint32_t v) { ek.push_back((static_cast<uint64_t>(std::min(u, v)) << 32u) | static_cast<uint64_t>(std::max(u, v))); };
+      pe(a, b); pe(b, c); pe(c, a);
     }
-    e = e2;
-  }
+    for (auto& nb : adj) { std::sort(nb.begin(), nb.end()); nb.erase(std::unique(nb.begin(), nb.end()), nb.end()); }
+    std::sort(ek.begin(), ek.end());
+    for (size_t e = 0u; e < ek.size();) {
+      size_t e2 = e + 1u;
+      while (e2 < ek.size() && ek[e2] == ek[e]) ++e2;
+      if (e2 - e == 1u) {
+        const uint32_t u = static_cast<uint32_t>(ek[e] >> 32u), v = static_cast<uint32_t>(ek[e] & 0xFFFFFFFFu);
+        if (mark_open) { is_open_edge[u] = 1u; is_open_edge[v] = 1u; }
+        b_adj[u].push_back(v); b_adj[v].push_back(u);
+      }
+      e = e2;
+    }
+  };
+  rebuild_topology(true);
 
-  // Analytical Boundary Edge Snapping & Tangential Chain Straightening
+  // Orientation-aware open-front corner snap: prevents collapsing multiple hem & placket vertices onto one corner point!
+  const bool is_lukas_coat_placket = (!gs.is_lower_garment && gs.open_front && gs.straight_placket && gs.sleeve_min_y_h < 1.9f);
+  auto snap_open_front_edge = [&](V3& p, size_t li, float tol_y, float tol_x) -> bool {
+    const float yh = p.y / h_scale, axh = std::fabs(p.x) / h_scale, sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
+    const float y_bot_eff = gs.ribbed_waist_hem ? (gs.y_bottom_h + 0.017f) : gs.y_bottom_h;
+    const float oz_min = is_hannah_vest ? (na.cz + 0.004f * h_scale) : (0.012f * h_scale);
+    const bool near_bot = (std::fabs(yh - y_bot_eff) < tol_y);
+    const float gap_h = eval_open_gap_h(yh);
+    const bool near_plk = (gs.open_front && p.z > oz_min && yh < (is_hannah_vest ? 1.462f : 1.44f) &&
+                           yh >= gs.y_bottom_h - tol_y && std::fabs(axh - gap_h) < tol_x);
+    if (near_bot && near_plk) {
+      bool pick_h = (std::fabs(yh - y_bot_eff) <= std::fabs(axh - gap_h));
+      if (b_adj[li].size() == 2u) {
+        const V3 bt = base_p[b_adj[li][1]] - base_p[b_adj[li][0]];
+        const float bh = std::hypot(bt.x, bt.z), bv = std::fabs(bt.y);
+        if (bh > bv * 1.15f) pick_h = true;
+        else if (bv > bh * 1.15f) pick_h = false;
+      }
+      if (pick_h) { p.y = y_bot_eff * h_scale; if (axh < gap_h) p.x = sx * gap_h * h_scale; }
+      else { p.x = sx * gap_h * h_scale; if (yh < y_bot_eff) p.y = y_bot_eff * h_scale; }
+      return true;
+    }
+    if (near_bot) { p.y = y_bot_eff * h_scale; return true; }
+    if (near_plk) { p.x = sx * gap_h * h_scale; return true; }
+    return false;
+  };
+  // Analytical Boundary Edge Snapping & Tangential Chain Straightening (deterministic parallel)
   const float min_clr = std::max(0.0044f, gs.offset_m * 0.80f) * h_scale;
-  for (size_t li = 0; li < lnv; ++li) {
+  bs::parallel_for_range(0u, lnv, [&](size_t b_li, size_t e_li) {
+   for (size_t li = b_li; li < e_li; ++li) {
     if (!is_open_edge[li]) continue;
     const uint32_t si = src_ids[li];
     V3& p = cur_p[li];
@@ -820,18 +855,13 @@ void append_draped_garment(
       if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.022f) {
         p.y = gs.sleeve_min_y_h * h_scale;
       } else {
-        if (on_bot_hem) p.y = y_bot_eff * h_scale;
-        const float open_z_min = is_hannah_vest ? (na.cz / h_scale + 0.004f) : 0.012f;
-        const float open_y_max = is_hannah_vest ? 1.462f : 1.44f;
-        if (!is_arm && gs.open_front && zh > open_z_min && yh < open_y_max && yh >= gs.y_bottom_h - 0.022f) {
-          const float gap_h = eval_open_gap_h(yh);
-          if (std::fabs(axh - gap_h) < 0.026f) p.x = sx * gap_h * h_scale;
-        } else if (!on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
-                   !gs.apron_bib_cut && yh > 1.135f && axh > 0.115f) {
+        const bool snapped_open = (!is_arm) && snap_open_front_edge(p, li, 0.022f, 0.026f);
+        if (!snapped_open && !on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
+            !gs.apron_bib_cut && yh > 1.135f && axh > 0.115f) {
           const float scye_in = smoothstep01(1.135f, 1.245f, yh);
           const float max_vest_x = 0.215f - 0.068f * scye_in + 0.011f * smoothstep01(1.32f, 1.43f, yh);
           if (std::fabs(axh - max_vest_x) < 0.024f) p.x = sx * max_vest_x * h_scale;
-        } else if (!on_bot_hem && !is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
+        } else if (!snapped_open && !on_bot_hem && !is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
           const float v_half_w = eval_vneck_half_w(yh);
           if (std::fabs(axh - v_half_w) < 0.028f) p.x = sx * v_half_w * h_scale;
         }
@@ -854,36 +884,32 @@ void append_draped_garment(
     }
     const float proj = dot3(p - base_p[li], base_n[li]);
     if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
-  }
-  const bool is_lukas_coat_placket = (!gs.is_lower_garment && gs.open_front && gs.straight_placket && gs.sleeve_min_y_h < 1.9f);
+   }
+  }, 256u);
   auto clamp_open_front_corner = [&](V3& p, size_t li) {
     if (gs.is_lower_garment || gs.arm_only_sleeves || gs.apron_bib_cut || is_arm_vert(src_ids[li])) return;
-    const float yh = p.y / h_scale, axh = std::fabs(p.x) / h_scale;
-    const float y_bot_eff = gs.ribbed_waist_hem ? (gs.y_bottom_h + 0.017f) : gs.y_bottom_h;
-    if (std::fabs(yh - y_bot_eff) < 0.020f) p.y = y_bot_eff * h_scale;
-    const float oz_min = is_hannah_vest ? (na.cz + 0.004f * h_scale) : (0.012f * h_scale);
-    if (gs.open_front && p.z > oz_min && yh < (is_hannah_vest ? 1.462f : 1.44f)) {
-      const float gap_h = eval_open_gap_h(yh);
-      if (std::fabs(axh - gap_h) < (is_lukas_coat_placket ? 0.038f : 0.028f)) {
-        p.x = ((p.x >= 0.0f) ? 1.0f : -1.0f) * gap_h * h_scale;
-      }
+    (void)snap_open_front_edge(p, li, 0.020f, is_lukas_coat_placket ? 0.038f : 0.028f);
+  };
+  auto smooth_open_boundaries = [&](int passes, float w_avg) {
+    std::vector<V3> nxt(cur_p.size());
+    for (int bit = 0; bit < passes; ++bit) {
+      nxt = cur_p;
+      bs::parallel_for_range(0u, cur_p.size(), [&](size_t b, size_t e) {
+        for (size_t li = b; li < e; ++li) {
+          if (!is_open_edge[li] || b_adj[li].size() < 2u) continue;
+          V3 bavg{};
+          for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
+          V3 p = cur_p[li] * (1.0f - w_avg) + (bavg * (1.0f / static_cast<float>(b_adj[li].size()))) * w_avg;
+          clamp_open_front_corner(p, li);
+          const float proj = dot3(p - base_p[li], base_n[li]);
+          if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+          nxt[li] = p;
+        }
+      }, 256u);
+      cur_p.swap(nxt);
     }
   };
-  for (int bit = 0; bit < 22; ++bit) {
-    auto nxt = cur_p;
-    for (size_t li = 0; li < lnv; ++li) {
-      if (!is_open_edge[li] || b_adj[li].size() < 2u) continue;
-      V3 bavg{};
-      for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
-      bavg = bavg * (1.0f / static_cast<float>(b_adj[li].size()));
-      V3 p = cur_p[li] * 0.38f + bavg * 0.62f;
-      clamp_open_front_corner(p, li);
-      const float proj = dot3(p - base_p[li], base_n[li]);
-      if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
-      nxt[li] = p;
-    }
-    cur_p.swap(nxt);
-  }
+  smooth_open_boundaries(22, 0.62f);
 
   // Phase L&H-9 Watertight 4x Cloth Subdivision before Taubin fairing & Post-Taubin tension folds
   if (local_tris.size() / 3u < 9500u) {
@@ -930,102 +956,67 @@ void append_draped_garment(
     }
     local_tris.swap(sub_tris);
     lnv = cur_p.size();
-    adj.assign(lnv, {}); b_adj.assign(lnv, {});
-    std::vector<uint64_t> sub_edges;
-    sub_edges.reserve(local_tris.size());
-    for (size_t t = 0u; t + 2u < local_tris.size(); t += 3u) {
-      const uint32_t a = local_tris[t], b = local_tris[t + 1u], c = local_tris[t + 2u];
-      adj[a].push_back(b); adj[a].push_back(c); adj[b].push_back(a); adj[b].push_back(c); adj[c].push_back(a); adj[c].push_back(b);
-      auto pse = [&](uint32_t u, uint32_t v) { sub_edges.push_back((static_cast<uint64_t>(std::min(u, v)) << 32u) | static_cast<uint64_t>(std::max(u, v))); };
-      pse(a, b); pse(b, c); pse(c, a);
-    }
-    std::sort(sub_edges.begin(), sub_edges.end());
-    for (size_t e = 0u; e < sub_edges.size();) {
-      size_t e2 = e + 1u;
-      while (e2 < sub_edges.size() && sub_edges[e2] == sub_edges[e]) ++e2;
-      if (e2 - e == 1u) {
-        const uint32_t a = static_cast<uint32_t>(sub_edges[e] >> 32u), b = static_cast<uint32_t>(sub_edges[e] & 0xFFFFFFFFu);
-        b_adj[a].push_back(b); b_adj[b].push_back(a);
-      }
-      e = e2;
-    }
-    for (int bit = 0; bit < 14; ++bit) {
-      auto nxt = cur_p;
-      for (size_t li = 0u; li < lnv; ++li) {
-        if (!is_open_edge[li] || b_adj[li].size() < 2u) continue;
-        V3 bavg{};
-        for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
-        V3 p = cur_p[li] * 0.42f + (bavg * (1.0f / static_cast<float>(b_adj[li].size()))) * 0.58f;
-        clamp_open_front_corner(p, li);
-        const float proj = dot3(p - base_p[li], base_n[li]);
-        if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
-        nxt[li] = p;
-      }
-      cur_p.swap(nxt);
-    }
+    rebuild_topology(false);
+    smooth_open_boundaries(14, 0.58f);
   }
 
-
-  // Volume-preserving Taubin cloth relaxation (preserving 2D gravity curtain + fold geometry!)
+  // Volume-preserving Taubin cloth relaxation (deterministic parallel Jacobi passes!)
   const int eff_iters = std::max(14, gs.smooth_iters * 2);
+  std::vector<V3> nxt(lnv);
   for (int it = 0; it < eff_iters; ++it) {
     const float lam = ((it & 1) == 0) ? 0.42f : -0.43f;
-    auto nxt = cur_p;
-    for (size_t li = 0; li < lnv; ++li) {
-      if (adj[li].empty() || is_open_edge[li]) continue;
-      V3 avg{};
-      for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
-      avg = avg * (1.0f / static_cast<float>(adj[li].size()));
-      V3 p = cur_p[li] + (avg - cur_p[li]) * lam;
-      const float proj = dot3(p - base_p[li], base_n[li]);
-      if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+    nxt = cur_p;
+    bs::parallel_for_range(0u, lnv, [&](size_t b, size_t e) {
       const float y_mid_lim = gs.frayed_denim_hem ? 0.782f : 0.766f;
-      if (gs.is_lower_garment && base_p[li].y < y_mid_lim * h_scale) {
-        if (base_p[li].x > 0.0f && p.x < 0.0018f * h_scale) p.x = 0.0018f * h_scale;
-        if (base_p[li].x < 0.0f && p.x > -0.0018f * h_scale) p.x = -0.0018f * h_scale;
-      }
-      nxt[li] = p;
-    }
-    cur_p.swap(nxt);
-  }
-
-  // Dedicated 14-pass anterior trouser-fly fairing on woven pants & denim jeans (flattens residual sub-pubic
-  // crease & inverted-V crotch gap cleanly into a realistic tailored front denim panel!)
-  if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom) {
-    const int fly_passes = gs.frayed_denim_hem ? 8 : 14;
-    for (int pit = 0; pit < fly_passes; ++pit) {
-      auto nxt = cur_p;
-      for (size_t li = 0; li < lnv; ++li) {
+      for (size_t li = b; li < e; ++li) {
         if (adj[li].empty() || is_open_edge[li]) continue;
-        const float yh = base_p[li].y / h_scale;
-        const float axh = std::fabs(base_p[li].x) / h_scale;
-        const float y_fly_lo = gs.frayed_denim_hem ? 0.790f : 0.756f;
-        if (yh < y_fly_lo || yh > 0.96f || axh > 0.125f || base_p[li].z < -0.01f) continue;
         V3 avg{};
         for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
         avg = avg * (1.0f / static_cast<float>(adj[li].size()));
-        V3 p = cur_p[li] * 0.42f + avg * 0.58f;
-        // Flatten anterior denim fly forward cleanly (+1.8 mm in Z across central fly to close crotch notch!)
-        if (!gs.frayed_denim_hem && axh < 0.075f && yh > 0.755f && yh < 0.87f) {
-          const float z_fly_t = std::max(cur_p[li].z, 0.088f * h_scale);
-          p.z += (z_fly_t - p.z) * 0.35f;
-        }
+        V3 p = cur_p[li] + (avg - cur_p[li]) * lam;
         const float proj = dot3(p - base_p[li], base_n[li]);
         if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+        if (gs.is_lower_garment && base_p[li].y < y_mid_lim * h_scale) {
+          if (base_p[li].x > 0.0f && p.x < 0.0018f * h_scale) p.x = 0.0018f * h_scale;
+          if (base_p[li].x < 0.0f && p.x > -0.0018f * h_scale) p.x = -0.0018f * h_scale;
+        }
         nxt[li] = p;
       }
+    }, 256u);
+    cur_p.swap(nxt);
+  }
+
+  // Dedicated anterior trouser-fly fairing on woven pants & denim jeans (deterministic parallel)
+  if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom) {
+    const int fly_passes = gs.frayed_denim_hem ? 8 : 14;
+    for (int pit = 0; pit < fly_passes; ++pit) {
+      nxt = cur_p;
+      bs::parallel_for_range(0u, lnv, [&](size_t b, size_t e) {
+        const float y_fly_lo = gs.frayed_denim_hem ? 0.790f : 0.756f;
+        for (size_t li = b; li < e; ++li) {
+          if (adj[li].empty() || is_open_edge[li]) continue;
+          const float yh = base_p[li].y / h_scale, axh = std::fabs(base_p[li].x) / h_scale;
+          if (yh < y_fly_lo || yh > 0.96f || axh > 0.125f || base_p[li].z < -0.01f) continue;
+          V3 avg{};
+          for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
+          V3 p = cur_p[li] * 0.42f + (avg * (1.0f / static_cast<float>(adj[li].size()))) * 0.58f;
+          if (!gs.frayed_denim_hem && axh < 0.075f && yh > 0.755f && yh < 0.87f) {
+            p.z += (std::max(cur_p[li].z, 0.088f * h_scale) - p.z) * 0.35f;
+          }
+          const float proj = dot3(p - base_p[li], base_n[li]);
+          if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+          nxt[li] = p;
+        }
+      }, 256u);
       cur_p.swap(nxt);
     }
   }
 
-  // Stage 4.35 Post-Taubin Tailored Tension Folds & Gravity Drapery (preserves crisp Marvelous-style folds
-  // instead of blurring them away during Taubin relaxation!):
-  //   - Gravitational lower-torso vertical drapery flutes + waist/belt cinch radial pleats
-  //   - Deep inner-elbow accordion creases + axillary tension rays + knee/ankle trouser stacking
-  //   - Gentle 2-pass normal smoothing with strict skin clearance guard!
+  // Stage 4.35 Post-Taubin Tailored Tension Folds & Gravity Drapery (deterministic parallel)
   const bool is_lukas_coat_fold = (!gs.is_lower_garment && gs.open_front && gs.straight_placket && gs.sleeve_min_y_h < 1.0f);
   if (gs.fold_amp_m > 1e-5f) {
-    for (size_t li = 0; li < lnv; ++li) {
+    bs::parallel_for_range(0u, lnv, [&](size_t b_li, size_t e_li) {
+     for (size_t li = b_li; li < e_li; ++li) {
       const uint32_t si = src_ids[li];
       const V3& p0 = base_p[li];
       const V3& n0 = base_n[li];
@@ -1057,8 +1048,9 @@ void append_draped_garment(
 
       // Waist/belt cinch vertical tension pleats & diagonal cotton bust-to-belt creases (`yh ~ 0.90..1.30`)
       if (!is_arm && !gs.is_lower_garment && yh > 0.90f && yh < 1.30f) {
-        // Keep posterior inner-shirt pleats subtle so layered outer vests/jackets drape smoothly over the back!
-        const float back_calm = 0.28f + 0.72f * smoothstep01(-0.04f, 0.04f, p0.z / h_scale);
+        // Keep posterior inner-shirt pleats subtle & damp waist pleats on sleek fitted athletic tanks!
+        const float fit_k = gs.belt_cinch_pleats ? 1.0f : smoothstep01(0.30f, 0.72f, gs.chest_bridge_01);
+        const float back_calm = (0.28f + 0.72f * smoothstep01(-0.04f, 0.04f, p0.z / h_scale)) * fit_k;
         const float belt_w = std::exp(-std::pow((yh - 1.02f) / (gs.belt_cinch_pleats ? 0.095f : 0.068f), 2.0f));
         const float ph_p = std::sin(yh * 24.0f + ang * 3.0f) * 0.9f;
         const float pleat = 0.5f + 0.36f * std::sin(ang * 17.0f + ph_p) + 0.14f * std::cos(ang * 29.0f - ph_p * 1.3f);
@@ -1136,33 +1128,43 @@ void append_draped_garment(
         fold_disp += ray * 0.0034f * ax_w;
         crease_ao[li] += (1.0f - ray) * 0.22f * ax_w;
       }
-      // Organic knee, upper-thigh drape & ankle stacking creases on woven trousers & indigo denim jeans!
-      if (gs.is_lower_garment) {
+      // Organic knee, upper-thigh drape & ankle stacking creases (scaled physically for leggings/shorts/trousers!)
+      if (gs.is_lower_garment && !gs.bikini_bottom) {
         const float knee_w = std::exp(-std::pow((yh - 0.50f) / 0.062f, 2.0f));
         const float ank_w = std::exp(-std::pow((yh - 0.19f) / 0.056f, 2.0f));
-        const float thigh_w = std::exp(-std::pow((yh - 0.78f) / 0.125f, 2.0f)) * (1.0f - smoothstep01(0.14f, 0.28f, axh));
         const float ph = std::sin(ang * 2.0f + yh * 11.0f) * 1.2f;
         const float krip = 0.5f + 0.34f * std::sin(yh * 128.0f + ph) + 0.16f * std::cos(yh * 210.0f - ph);
-        const float thigh_flute = 0.5f + 0.34f * std::sin(ang * 7.0f + yh * 16.0f + 0.5f) + 0.16f * std::sin((p0.x / h_scale) * 44.0f - yh * 22.0f);
-        const float fly_calm = (base_p[li].z > 0.02f * h_scale && yh < 0.89f && axh < 0.085f) ? 0.22f : 1.0f;
-        fold_disp += krip * (0.0054f * knee_w + 0.0058f * ank_w) + thigh_flute * 0.0064f * thigh_w * fly_calm;
-        crease_ao[li] += (1.0f - krip) * 0.24f * (knee_w + ank_w) + (1.0f - thigh_flute) * 0.30f * thigh_w * fly_calm;
+        if (gs.fitted_leggings) {
+          // Second-skin compression Lycra: subtle popliteal/ankle micro-creases only (zero baggy denim flutes!)
+          const float post_k = 0.35f + 0.65f * smoothstep01(0.02f, -0.04f, p0.z / h_scale);
+          fold_disp += krip * (0.00075f * knee_w * post_k + 0.00065f * ank_w);
+          crease_ao[li] += (1.0f - krip) * (0.09f * knee_w * post_k + 0.07f * ank_w);
+        } else {
+          const float thigh_w = std::exp(-std::pow((yh - 0.78f) / 0.125f, 2.0f)) * (1.0f - smoothstep01(0.14f, 0.28f, axh));
+          const float thigh_flute = 0.5f + 0.34f * std::sin(ang * 7.0f + yh * 16.0f + 0.5f) + 0.16f * std::sin((p0.x / h_scale) * 44.0f - yh * 22.0f);
+          const float fly_calm = (base_p[li].z > 0.02f * h_scale && yh < 0.89f && axh < 0.085f) ? 0.22f : 1.0f;
+          const float short_k = (!gs.frayed_denim_hem && gs.y_bottom_h > 0.60f) ? 0.55f : 1.0f;
+          fold_disp += krip * (0.0054f * knee_w + 0.0058f * ank_w) + thigh_flute * 0.0064f * thigh_w * fly_calm * short_k;
+          crease_ao[li] += (1.0f - krip) * 0.24f * (knee_w + ank_w) + (1.0f - thigh_flute) * 0.30f * thigh_w * fly_calm * short_k;
+        }
       }
       cur_p[li] = cur_p[li] + n0 * (fold_disp * h_scale);
-    }
-    // 2 light passes smooth fold micro-jaggies while retaining crisp macro fold valleys!
+     }
+    }, 256u);
+    // 2 parallel passes smooth fold micro-jaggies while retaining crisp macro fold valleys!
     for (int fit = 0; fit < 2; ++fit) {
-      auto nxt = cur_p;
-      for (size_t li = 0; li < lnv; ++li) {
-        if (adj[li].empty() || is_open_edge[li]) continue;
-        V3 avg{};
-        for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
-        avg = avg * (1.0f / static_cast<float>(adj[li].size()));
-        V3 p = cur_p[li] * 0.72f + avg * 0.28f;
-        const float proj = dot3(p - base_p[li], base_n[li]);
-        if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
-        nxt[li] = p;
-      }
+      nxt = cur_p;
+      bs::parallel_for_range(0u, lnv, [&](size_t b, size_t e) {
+        for (size_t li = b; li < e; ++li) {
+          if (adj[li].empty() || is_open_edge[li]) continue;
+          V3 avg{};
+          for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
+          V3 p = cur_p[li] * 0.72f + (avg * (1.0f / static_cast<float>(adj[li].size()))) * 0.28f;
+          const float proj = dot3(p - base_p[li], base_n[li]);
+          if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+          nxt[li] = p;
+        }
+      }, 256u);
       cur_p.swap(nxt);
     }
   }
@@ -1193,94 +1195,112 @@ void append_draped_garment(
       }
     }
     const float vest_rim = 0.0114f * h_scale, vest_min = 0.0108f * h_scale, vest_loft = gs.offset_m * h_scale;
-    for (size_t li = 0u; li < lnv; ++li) {
-      if (vring[li] > 4) continue;
-      const float w = 1.0f - smoothstep01(0.0f, 4.0f, static_cast<float>(vring[li]));
-      const V3 d = cur_p[li] - base_p[li];
-      const float hc = dot3(d, base_n[li]);
-      V3 tang = d - base_n[li] * hc;
-      if (tang.y > 0.0f) tang.y *= (1.0f - 0.88f * w);
-      tang = tang * (1.0f - 0.60f * w);
-      cur_p[li] = base_p[li] + tang + base_n[li] * (vest_rim * w + std::max(vest_loft * 0.92f, hc) * (1.0f - w));
-    }
-    for (int pass = 0; pass < 10; ++pass) {
-      auto nxt = cur_p;
-      for (size_t li = 0u; li < lnv; ++li) {
+    bs::parallel_for_range(0u, lnv, [&](size_t b, size_t e) {
+      for (size_t li = b; li < e; ++li) {
         if (vring[li] > 4) continue;
-        const auto& nbs = (is_open_edge[li] && b_adj[li].size() >= 2u) ? b_adj[li] : adj[li];
-        if (nbs.empty()) continue;
         const float w = 1.0f - smoothstep01(0.0f, 4.0f, static_cast<float>(vring[li]));
-        V3 avg{};
-        for (uint32_t nb : nbs) avg = avg + cur_p[nb];
-        V3 p = cur_p[li] * (1.0f - 0.46f * w) + (avg * (1.0f / static_cast<float>(nbs.size()))) * (0.46f * w);
-        const float hn = dot3(p - base_p[li], base_n[li]);
-        const float hmax = vest_rim + 0.0018f * h_scale + (1.0f - w) * (vest_loft - vest_rim + 0.003f * h_scale);
-        if (hn < vest_min) p = p + base_n[li] * (vest_min - hn);
-        else if (hn > hmax) p = p - base_n[li] * (hn - hmax);
-        const float ymax = base_p[li].y + (vest_rim + 0.0016f * h_scale) * w + (vest_loft * 1.15f) * (1.0f - w);
-        if (p.y > ymax) p.y = ymax;
-        nxt[li] = p;
+        const V3 d = cur_p[li] - base_p[li];
+        const float hc = dot3(d, base_n[li]);
+        V3 tang = d - base_n[li] * hc;
+        if (tang.y > 0.0f) tang.y *= (1.0f - 0.88f * w);
+        tang = tang * (1.0f - 0.60f * w);
+        cur_p[li] = base_p[li] + tang + base_n[li] * (vest_rim * w + std::max(vest_loft * 0.92f, hc) * (1.0f - w));
       }
+    }, 256u);
+    for (int pass = 0; pass < 10; ++pass) {
+      nxt = cur_p;
+      bs::parallel_for_range(0u, lnv, [&](size_t b, size_t e) {
+        for (size_t li = b; li < e; ++li) {
+          if (vring[li] > 4) continue;
+          const auto& nbs = (is_open_edge[li] && b_adj[li].size() >= 2u) ? b_adj[li] : adj[li];
+          if (nbs.empty()) continue;
+          const float w = 1.0f - smoothstep01(0.0f, 4.0f, static_cast<float>(vring[li]));
+          V3 avg{};
+          for (uint32_t nb : nbs) avg = avg + cur_p[nb];
+          V3 p = cur_p[li] * (1.0f - 0.46f * w) + (avg * (1.0f / static_cast<float>(nbs.size()))) * (0.46f * w);
+          const float hn = dot3(p - base_p[li], base_n[li]);
+          const float hmax = vest_rim + 0.0018f * h_scale + (1.0f - w) * (vest_loft - vest_rim + 0.003f * h_scale);
+          if (hn < vest_min) p = p + base_n[li] * (vest_min - hn);
+          else if (hn > hmax) p = p - base_n[li] * (hn - hmax);
+          const float ymax = base_p[li].y + (vest_rim + 0.0016f * h_scale) * w + (vest_loft * 1.15f) * (1.0f - w);
+          if (p.y > ymax) p.y = ymax;
+          nxt[li] = p;
+        }
+      }, 256u);
       cur_p.swap(nxt);
     }
   }
 
-  // Compute outward cloth normals
-  std::vector<V3> n_acc(lnv, {0.0f, 0.0f, 0.0f});
-  for (size_t t = 0; t + 2u < local_tris.size(); t += 3u) {
-    const uint32_t a = local_tris[t], b = local_tris[t + 1u], c = local_tris[t + 2u];
-    const V3 fn = cross3(cur_p[b] - cur_p[a], cur_p[c] - cur_p[a]);
-    n_acc[a] = n_acc[a] + fn; n_acc[b] = n_acc[b] + fn; n_acc[c] = n_acc[c] + fn;
-  }
+  // Deterministic parallel anti-inversion & tent-spike manifold polish (drives inv -> 0 & spike < 4 mm)
+  const float polish_clr = is_hannah_vest ? (0.0108f * h_scale) : (is_hannah_scrub ? std::max(min_clr, 0.0054f * h_scale) : min_clr);
+  polish_draped_shell_manifold_parallel(cur_p, base_p, base_n, adj, b_adj, is_open_edge, local_tris, polish_clr, h_scale);
+
+  // Deterministic parallel outward cloth normals + vertex buffer assembly
+  std::vector<V3> n_acc;
+  accumulate_vertex_normals_parallel(cur_p, local_tris, n_acc);
 
   const uint32_t dst_vb = static_cast<uint32_t>(dst.positions.size() / 3u);
-  for (size_t li = 0; li < lnv; ++li) {
-    const uint32_t si = src_ids[li];
-    const float yh = base_p[li].y / h_scale, axh = std::fabs(base_p[li].x) / h_scale;
-    const bool is_arm = is_arm_vert(si);
-    const uint8_t vmat = (gs.sleeve_mat != 0u && is_arm && yh < gs.sleeve_split_y_h) ? gs.sleeve_mat : gs.primary_mat;
-    const V3 nn = norm3(n_acc[li]);
-    dst.positions.insert(dst.positions.end(), {cur_p[li].x, cur_p[li].y, cur_p[li].z});
-    dst.normals.insert(dst.normals.end(), {nn.x, nn.y, nn.z});
-    dst.vertex_material.push_back(vmat);
-    const float under_arm = (yh > 1.18f && yh < 1.35f && axh > 0.115f && axh < 0.215f) ? 0.22f : 0.0f;
-    const float collar_ao = (!gs.is_lower_garment && !is_arm && yh > 1.36f && axh < 0.12f) ? 0.12f : 0.0f;
-    const float ao = clampf(0.94f - under_arm - collar_ao - crease_ao[li], 0.42f, 0.97f);
-    dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 96L, 250L)));
-    dst.vertex_joint_id.push_back(loc_jid_a[li]);
-    dst.vertex_joint_id_b.push_back(loc_jid_b[li]);
-    dst.vertex_joint_w_a.push_back(loc_jw_a[li]);
-  }
+  const size_t new_nv = static_cast<size_t>(dst_vb) + lnv;
+  dst.positions.resize(new_nv * 3u);
+  dst.normals.resize(new_nv * 3u);
+  dst.vertex_material.resize(new_nv);
+  dst.vertex_ao.resize(new_nv);
+  dst.vertex_joint_id.resize(new_nv);
+  dst.vertex_joint_id_b.resize(new_nv);
+  dst.vertex_joint_w_a.resize(new_nv);
+  bs::parallel_for_range(0u, lnv, [&](size_t b, size_t e) {
+    for (size_t li = b; li < e; ++li) {
+      const uint32_t si = src_ids[li];
+      const float yh = base_p[li].y / h_scale, axh = std::fabs(base_p[li].x) / h_scale;
+      const bool is_arm = is_arm_vert(si);
+      const uint8_t vmat = (gs.sleeve_mat != 0u && is_arm && yh < gs.sleeve_split_y_h) ? gs.sleeve_mat : gs.primary_mat;
+      const V3 nn = norm3(n_acc[li]);
+      const size_t gi = static_cast<size_t>(dst_vb) + li;
+      dst.positions[gi * 3u] = cur_p[li].x; dst.positions[gi * 3u + 1u] = cur_p[li].y; dst.positions[gi * 3u + 2u] = cur_p[li].z;
+      dst.normals[gi * 3u] = nn.x; dst.normals[gi * 3u + 1u] = nn.y; dst.normals[gi * 3u + 2u] = nn.z;
+      dst.vertex_material[gi] = vmat;
+      const float under_arm = (yh > 1.18f && yh < 1.35f && axh > 0.115f && axh < 0.215f) ? 0.22f : 0.0f;
+      const float collar_ao = (!gs.is_lower_garment && !is_arm && yh > 1.36f && axh < 0.12f) ? 0.12f : 0.0f;
+      const float hem_grv = (is_open_edge[li] && vmat != static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit)) ? 0.05f : 0.0f;
+      const float ao = clampf(0.94f - under_arm - collar_ao - hem_grv - crease_ao[li], 0.42f, 0.97f);
+      dst.vertex_ao[gi] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 96L, 250L));
+      dst.vertex_joint_id[gi] = loc_jid_a[li];
+      dst.vertex_joint_id_b[gi] = loc_jid_b[li];
+      dst.vertex_joint_w_a[gi] = loc_jw_a[li];
+    }
+  }, 256u);
+  dst.indices.reserve(dst.indices.size() + local_tris.size());
   for (uint32_t idx : local_tris) dst.indices.push_back(dst_vb + idx);
 
-  // Thickened hem/edge flange along every open boundary (zero paper-thin edges!)
-  std::vector<uint64_t> edges;
+  // Anti-plasticine thin turned-under hem flange (0.85-1.75 mm) with directed outward CCW winding & contact shadow groove!
+  struct BndHalfEdge { uint64_t key; uint32_t u; uint32_t v; };
+  std::vector<BndHalfEdge> edges;
   edges.reserve(local_tris.size());
   for (size_t t = 0; t + 2u < local_tris.size(); t += 3u) {
     const uint32_t tri[3] = {local_tris[t], local_tris[t + 1u], local_tris[t + 2u]};
     for (int e = 0; e < 3; ++e) {
       const uint32_t u = tri[e], v = tri[(e + 1) % 3];
-      const uint32_t a = std::min(u, v), b = std::max(u, v);
-      edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+      edges.push_back({(static_cast<uint64_t>(std::min(u, v)) << 32u) | static_cast<uint64_t>(std::max(u, v)), u, v});
     }
   }
-  std::sort(edges.begin(), edges.end());
-  const float rim_in = std::min(0.0038f, gs.offset_m * 0.52f) * h_scale;
+  std::sort(edges.begin(), edges.end(), [](const BndHalfEdge& x, const BndHalfEdge& y) { return x.key < y.key; });
+  const bool is_thin_ath = (gs.fitted_leggings || gs.bikini_bottom || gs.racerback_tank || gs.halter_crop);
+  const bool is_heavy_out = (!gs.is_lower_garment && (gs.open_front || gs.offset_m >= 0.014f));
+  const float base_rim_m = is_thin_ath ? 0.00085f
+      : (is_heavy_out ? 0.00175f
+         : ((gs.primary_mat == static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt) ||
+             (!gs.is_lower_garment && gs.offset_m < 0.011f)) ? 0.00110f : 0.00135f));
+  const float rim_in = std::min(base_rim_m, gs.offset_m * 0.36f) * h_scale;
+  const float inner_grv_ao = (is_thin_ath || gs.primary_mat == static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt)) ? 0.56f : 0.48f;
   for (size_t e = 0; e < edges.size();) {
     size_t e2 = e + 1u;
-    while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
+    while (e2 < edges.size() && edges[e2].key == edges[e].key) ++e2;
     if (e2 - e == 1u) {
-      const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
-      const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
+      const uint32_t a = edges[e].u, b = edges[e].v;
       const V3 pa = cur_p[a], pb = cur_p[b];
-      // Skip thick flange extrusion along collar-enclosed necklines, open-front plackets (which have tailored
-      // 3D lapels!), and vest armhole scyes -> eliminates 100% of protruding jagged sawtooth boundary teeth!
       const float edge_ym = 0.5f * (pa.y + pb.y) / h_scale;
       const float edge_ax = 0.5f * (std::fabs(pa.x) + std::fabs(pb.x)) / h_scale;
       const float edge_zm = 0.5f * (pa.z + pb.z) / h_scale;
-      // Phase H38 Skip thick jagged flange extrusion along ALL upper neckline edges (including collarless sleeveless
-      // utility vests like Hannah's navy vest -> kills scalloped dark ruffles at bottom of `hannah_face_macro`!),
-      // open-front plackets, and V-neck openings!
       const bool skip_collar = (!gs.is_lower_garment && edge_ym > 1.37f &&
                                 edge_ax < (gs.sleeve_min_y_h >= 1.9f ? 0.195f : 0.155f) &&
                                 (gs.collar_style != CollarStyle::None || gs.open_front || gs.sleeve_min_y_h >= 1.9f));
@@ -1293,110 +1313,84 @@ void append_draped_garment(
         continue;
       }
       const V3 na_v = norm3(n_acc[a]), nb_v = norm3(n_acc[b]);
-      const V3 pa_in = pa - na_v * rim_in;
-      const V3 pb_in = pb - nb_v * rim_in;
-      const V3 edge_n = norm3(cross3(pb - pa, na_v));
+      const V3 edge_n = norm3(cross3(pb - pa, norm3(na_v + nb_v)));
+      // Turned-under thin textile hem lip with recessed contact shadow groove (strictly outward CCW!)
+      const V3 pa_in = pa - na_v * rim_in - edge_n * (0.24f * rim_in);
+      const V3 pb_in = pb - nb_v * rim_in - edge_n * (0.24f * rim_in);
       const uint8_t rmat = dst.vertex_material[dst_vb + a];
-      const uint32_t sa = src_ids[a], sb = src_ids[b];
       const uint32_t rv = static_cast<uint32_t>(dst.positions.size() / 3u);
-      auto push_hem_v = [&](const V3& pp, uint32_t s_src, float ao_v) {
-        push_vert(dst, pp, edge_n, rmat, sub.jid_a[s_src], ao_v);
-        dst.vertex_joint_id_b.back() = sub.jid_b[s_src];
-        dst.vertex_joint_w_a.back() = sub.jw_a[s_src];
+      auto push_hem_v = [&](const V3& pp, uint32_t li_v, float ao_v) {
+        push_vert(dst, pp, edge_n, rmat, loc_jid_a[li_v], ao_v);
+        dst.vertex_joint_id_b.back() = loc_jid_b[li_v];
+        dst.vertex_joint_w_a.back() = loc_jw_a[li_v];
       };
-      push_hem_v(pa, sa, 0.78f);
-      push_hem_v(pb, sb, 0.78f);
-      push_hem_v(pb_in, sb, 0.62f);
-      push_hem_v(pa_in, sa, 0.62f);
-      dst.indices.push_back(rv); dst.indices.push_back(rv + 1u); dst.indices.push_back(rv + 2u);
-      dst.indices.push_back(rv); dst.indices.push_back(rv + 2u); dst.indices.push_back(rv + 3u);
+      push_hem_v(pa, a, 0.86f); push_hem_v(pb, b, 0.86f);
+      push_hem_v(pb_in, b, inner_grv_ao); push_hem_v(pa_in, a, inner_grv_ao);
+      dst.indices.push_back(rv); dst.indices.push_back(rv + 3u); dst.indices.push_back(rv + 2u);
+      dst.indices.push_back(rv); dst.indices.push_back(rv + 2u); dst.indices.push_back(rv + 1u);
     }
     e = e2;
   }
 
-  // Stage 4.17 Sculpted 3D Sleeve Cuffs / Rolled Forearm Cuffs (locked to actual sleeve boundary!)
+  // Stage 4.17 Sculpted Thin 3D Sleeve Cuffs / Rolled Forearm Cuffs (locked to actual sleeve boundary!)
   if (!gs.is_lower_garment && !gs.apron_bib_cut && gs.emit_cuff_band && gs.sleeve_min_y_h < 1.32f) {
     for (int side = 0; side < 2; ++side) {
-      const float sx = (side == 0) ? 1.0f : -1.0f;
-      V3 ctr{};
-      size_t ccnt = 0u;
-      std::vector<V3> pts_c;
+      V3 ctr{}; std::vector<V3> pts_c;
       for (size_t li = 0; li < lnv; ++li) {
-        const uint32_t si = src_ids[li];
-        if (!is_arm_vert(si)) continue;
-        if ((side == 0 && cur_p[li].x < 0.0f) || (side == 1 && cur_p[li].x >= 0.0f)) continue;
-        if (std::fabs(cur_p[li].y / h_scale - gs.sleeve_min_y_h) < 0.024f) {
-          ctr = ctr + cur_p[li];
-          pts_c.push_back(cur_p[li]);
-          ++ccnt;
-        }
+        if (!is_arm_vert(src_ids[li]) || ((side == 0) ? (cur_p[li].x < 0.0f) : (cur_p[li].x >= 0.0f))) continue;
+        if (std::fabs(cur_p[li].y / h_scale - gs.sleeve_min_y_h) < 0.024f) { ctr = ctr + cur_p[li]; pts_c.push_back(cur_p[li]); }
       }
-      if (ccnt >= 6u) {
-        ctr = ctr * (1.0f / static_cast<float>(ccnt));
-        float r_avg = 0.0f;
-        for (const auto& pp : pts_c) r_avg += std::hypot(pp.x - ctr.x, pp.z - ctr.z);
-        r_avg = std::max(0.036f * h_scale, r_avg / static_cast<float>(ccnt));
-        std::vector<V3> cuff_ring;
-        constexpr int kCS = 20;
-        cuff_ring.reserve(kCS);
-        const bool is_short_hem = (gs.sleeve_min_y_h > 1.15f && !gs.rolled_cuff_ring);
-        const float r_off = (gs.rolled_cuff_ring ? 0.0042f : (is_short_hem ? 0.0008f : 0.0018f)) * h_scale;
-        for (int s = 0; s < kCS; ++s) {
-          const float a = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kCS);
-          cuff_ring.push_back({ctr.x + std::cos(a) * (r_avg + r_off),
-                               ctr.y + (gs.rolled_cuff_ring ? 0.009f : (is_short_hem ? 0.004f : 0.005f)) * h_scale,
-                               ctr.z + std::sin(a) * (r_avg + r_off)});
-        }
-        // Short sleeves (`sleeve_min_y_h > 1.12`) end on the UPPER ARM (`8u/9u`), NEVER forearm (`10u/11u`)!
-        const uint8_t j_arm = (gs.sleeve_min_y_h > 1.12f) ? ((side == 0) ? 8u : 9u) : ((side == 0) ? 10u : 11u);
-        const uint8_t cuff_m = (gs.sleeve_mat != 0u && gs.sleeve_min_y_h < gs.sleeve_split_y_h)
-                                   ? gs.sleeve_mat
-                                   : gs.primary_mat;
-        const float rad_w = (gs.rolled_cuff_ring ? 0.0082f : (is_short_hem ? 0.0028f : 0.0044f)) * h_scale;
-        const float rad_h = (gs.rolled_cuff_ring ? 0.0145f : (is_short_hem ? 0.0095f : 0.0118f)) * h_scale;
-        emit_tube(dst, cuff_ring, rad_w, rad_h, 10, true, cuff_m, j_arm, is_short_hem ? 0.90f : 0.84f);
-        (void)sx;
+      if (pts_c.size() < 6u) continue;
+      ctr = ctr * (1.0f / static_cast<float>(pts_c.size()));
+      float r_avg = 0.0f;
+      for (const auto& pp : pts_c) r_avg += std::hypot(pp.x - ctr.x, pp.z - ctr.z);
+      r_avg = std::max(0.036f * h_scale, r_avg / static_cast<float>(pts_c.size()));
+      constexpr int kCS = 20;
+      std::vector<V3> cuff_ring; cuff_ring.reserve(kCS);
+      const bool is_short_hem = (gs.sleeve_min_y_h > 1.15f && !gs.rolled_cuff_ring);
+      const bool is_shirt_slv = (gs.primary_mat == static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt));
+      const float r_off = (gs.rolled_cuff_ring ? 0.0026f : (is_short_hem ? 0.0004f : 0.0010f)) * h_scale;
+      const float y_off = (gs.rolled_cuff_ring ? 0.0085f : (is_short_hem ? 0.0038f : 0.0048f)) * h_scale;
+      for (int s = 0; s < kCS; ++s) {
+        const float a = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kCS);
+        cuff_ring.push_back({ctr.x + std::cos(a) * (r_avg + r_off), ctr.y + y_off, ctr.z + std::sin(a) * (r_avg + r_off)});
       }
+      const uint8_t j_arm = (gs.sleeve_min_y_h > 1.12f) ? ((side == 0) ? 8u : 9u) : ((side == 0) ? 10u : 11u);
+      const uint8_t cuff_m = (gs.sleeve_mat != 0u && gs.sleeve_min_y_h < gs.sleeve_split_y_h) ? gs.sleeve_mat : gs.primary_mat;
+      const float rad_w = (gs.rolled_cuff_ring ? 0.0042f : (is_short_hem ? 0.0012f : (is_shirt_slv ? 0.0014f : 0.0021f))) * h_scale;
+      const float rad_h = (gs.rolled_cuff_ring ? 0.0135f : (is_short_hem ? 0.0082f : 0.0105f)) * h_scale;
+      emit_tube(dst, cuff_ring, rad_w, rad_h, 10, true, cuff_m, j_arm, is_short_hem ? 0.90f : 0.85f);
     }
   }
 
-  // Phase L&H-3.5 / SOTA Lukas Ribbed Knit Sweater Waistband Hem (sits cleanly ABOVE leather belt at y=0.992!)
+  // Phase L&H-3.5 / SOTA Ribbed Knit Sweater Waistband Hem (sits cleanly ABOVE leather belt at y=0.992!)
   if (gs.ribbed_waist_hem && !gs.is_lower_garment && !gs.open_front) {
     constexpr int kHB = 32;
-    std::array<V3, kHB> hb_pts{};
-    std::array<int, kHB> hb_cnt{};
+    std::array<V3, kHB> hb_pts{}; std::array<int, kHB> hb_cnt{};
     const float y_hb = (gs.y_bottom_h + 0.017f) * h_scale;
     for (size_t li = 0; li < lnv; ++li) {
-      if (is_arm_vert(src_ids[li])) continue;
-      if (std::fabs(cur_p[li].y - y_hb) < 0.028f * h_scale) {
-        const float ang = std::atan2(cur_p[li].x, cur_p[li].z);
-        const int bi = std::clamp(static_cast<int>(((ang + kPi) / (2.0f * kPi)) * static_cast<float>(kHB)), 0, kHB - 1);
-        hb_pts[static_cast<size_t>(bi)] = hb_pts[static_cast<size_t>(bi)] + cur_p[li];
-        ++hb_cnt[static_cast<size_t>(bi)];
-      }
+      if (is_arm_vert(src_ids[li]) || std::fabs(cur_p[li].y - y_hb) >= 0.028f * h_scale) continue;
+      const size_t bi = static_cast<size_t>(std::clamp(static_cast<int>(((std::atan2(cur_p[li].x, cur_p[li].z) + kPi) / (2.0f * kPi)) * static_cast<float>(kHB)), 0, kHB - 1));
+      hb_pts[bi] = hb_pts[bi] + cur_p[li]; ++hb_cnt[bi];
     }
     int valid_hb = 0;
-    for (int i = 0; i < kHB; ++i) {
-      if (hb_cnt[static_cast<size_t>(i)] > 0) {
-        hb_pts[static_cast<size_t>(i)] = hb_pts[static_cast<size_t>(i)] * (1.0f / static_cast<float>(hb_cnt[static_cast<size_t>(i)]));
-        ++valid_hb;
-      }
+    for (int i = 0; i < kHB; ++i) if (hb_cnt[static_cast<size_t>(i)] > 0) {
+      hb_pts[static_cast<size_t>(i)] = hb_pts[static_cast<size_t>(i)] * (1.0f / static_cast<float>(hb_cnt[static_cast<size_t>(i)])); ++valid_hb;
     }
     if (valid_hb >= 16) {
-      std::vector<V3> hem_ring;
-      hem_ring.reserve(kHB);
+      std::vector<V3> hem_ring; hem_ring.reserve(kHB);
       for (int i = 0; i < kHB; ++i) {
         V3 p = hb_pts[static_cast<size_t>(i)];
         if (hb_cnt[static_cast<size_t>(i)] == 0) {
-          int prev = (i + kHB - 1) % kHB, next = (i + 1) % kHB;
-          for (int step = 0; step < kHB && hb_cnt[static_cast<size_t>(prev)] == 0; ++step) prev = (prev + kHB - 1) % kHB;
-          for (int step = 0; step < kHB && hb_cnt[static_cast<size_t>(next)] == 0; ++step) next = (next + 1) % kHB;
-          p = (hb_pts[static_cast<size_t>(prev)] + hb_pts[static_cast<size_t>(next)]) * 0.5f;
+          int pr = (i + kHB - 1) % kHB, nx = (i + 1) % kHB;
+          for (int st = 0; st < kHB && hb_cnt[static_cast<size_t>(pr)] == 0; ++st) pr = (pr + kHB - 1) % kHB;
+          for (int st = 0; st < kHB && hb_cnt[static_cast<size_t>(nx)] == 0; ++st) nx = (nx + 1) % kHB;
+          p = (hb_pts[static_cast<size_t>(pr)] + hb_pts[static_cast<size_t>(nx)]) * 0.5f;
         }
         hem_ring.push_back({p.x, y_hb, p.z});
       }
-      // Vertex AO sentinel `0.73` activates authentic fine radial knit ribbing on Lukas's sweater hem!
-      emit_tube(dst, hem_ring, 0.0038f * h_scale, 0.0125f * h_scale, 8, true, gs.primary_mat, 1u, 0.73f);
+      // Vertex AO sentinel `0.73` activates authentic fine radial knit ribbing on Lukas & Sabine sweater hems!
+      emit_tube(dst, hem_ring, 0.0024f * h_scale, 0.0118f * h_scale, 8, true, gs.primary_mat, 1u, 0.73f);
     }
   }
 
@@ -1406,29 +1400,23 @@ void append_draped_garment(
     const float y_hem = gs.y_bottom_h * h_scale;
     std::vector<size_t> hem_l, hem_r;
     for (size_t li = 0u; li < lnv; ++li) {
-      if (!is_open_edge[li]) continue;
-      if (std::fabs(cur_p[li].y - y_hem) < 0.018f * h_scale) {
-        if (cur_p[li].x >= 0.0f) hem_l.push_back(li);
-        else hem_r.push_back(li);
+      if (is_open_edge[li] && std::fabs(cur_p[li].y - y_hem) < 0.018f * h_scale) {
+        (cur_p[li].x >= 0.0f ? hem_l : hem_r).push_back(li);
       }
     }
     auto emit_leg_fringe = [&](const std::vector<size_t>& pool, uint8_t j_leg) {
       if (pool.size() < 4u) return;
       const size_t step = std::max<size_t>(1u, pool.size() / 22u);
       for (size_t k = 0u; k < pool.size(); k += step) {
-        const size_t li = pool[k];
-        const V3 p0 = cur_p[li];
+        const V3 p0 = cur_p[pool[k]];
         const float h_hash = std::fabs(std::sin(static_cast<float>(k * 37u + 13u) * 12.9898f) * 43758.5453f);
-        const float f01 = h_hash - std::floor(h_hash);
-        const float flen = (0.0038f + 0.0044f * f01) * h_scale;
+        const float f01 = h_hash - std::floor(h_hash), flen = (0.0038f + 0.0044f * f01) * h_scale;
         const float sway = ((k % 2u == 0u) ? 1.0f : -1.0f) * (0.0010f + 0.0015f * f01) * h_scale;
         emit_cylinder(dst, p0 + V3{0.0f, 0.0012f * h_scale, 0.0006f * h_scale},
-                      p0 + V3{sway, -flen, 0.0014f * h_scale},
-                      0.0008f * h_scale, 0.0004f * h_scale, 5, true, m_fringe, j_leg, 0.90f);
+                      p0 + V3{sway, -flen, 0.0014f * h_scale}, 0.0008f * h_scale, 0.0004f * h_scale, 5, true, m_fringe, j_leg, 0.90f);
       }
     };
-    emit_leg_fringe(hem_l, 14u);
-    emit_leg_fringe(hem_r, 15u);
+    emit_leg_fringe(hem_l, 14u); emit_leg_fringe(hem_r, 15u);
   }
 
   // Emit sculpted tailored 3D front plackets, coat buttons, V-neck binding, collar & trouser waistband

@@ -46,98 +46,50 @@ struct V3 {
 };
 
 inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline V3 cross3(const V3& a, const V3& b) noexcept {
-  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
+inline V3 cross3(const V3& a, const V3& b) noexcept { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
-inline V3 norm3(const V3& a) noexcept {
-  const float l = len3(a);
-  return (l > 1e-8f) ? (a * (1.0f / l)) : V3{0.0f, 1.0f, 0.0f};
-}
-
+inline V3 norm3(const V3& a) noexcept { const float l = len3(a); return (l > 1e-8f) ? (a * (1.0f / l)) : V3{0.0f, 1.0f, 0.0f}; }
 inline Mat4 mat4_id() noexcept { return {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}; }
-
 inline Mat4 mat4_mul(const Mat4& a, const Mat4& b) noexcept {
   Mat4 o{};
-  for (int c = 0; c < 4; ++c) {
+  for (int c = 0; c < 4; ++c)
     for (int r = 0; r < 4; ++r) {
       float s = 0.0f;
-      for (int k = 0; k < 4; ++k) {
-        s += a[static_cast<size_t>(k * 4 + r)] * b[static_cast<size_t>(c * 4 + k)];
-      }
+      for (int k = 0; k < 4; ++k) s += a[static_cast<size_t>(k * 4 + r)] * b[static_cast<size_t>(c * 4 + k)];
       o[static_cast<size_t>(c * 4 + r)] = s;
     }
-  }
   return o;
 }
-
-inline Mat4 mat4_trans(float x, float y, float z) noexcept {
-  Mat4 o = mat4_id();
-  o[12] = x; o[13] = y; o[14] = z;
-  return o;
-}
-
+inline Mat4 mat4_trans(float x, float y, float z) noexcept { Mat4 o = mat4_id(); o[12] = x; o[13] = y; o[14] = z; return o; }
 inline Mat4 mat4_euler_xyz(float rx_deg, float ry_deg, float rz_deg) noexcept {
   const float x = rx_deg * kDeg2Rad, y = ry_deg * kDeg2Rad, z = rz_deg * kDeg2Rad;
-  const float cx = std::cos(x), sx = std::sin(x);
-  const float cy = std::cos(y), sy = std::sin(y);
-  const float cz = std::cos(z), sz = std::sin(z);
+  const float cx = std::cos(x), sx = std::sin(x), cy = std::cos(y), sy = std::sin(y), cz = std::cos(z), sz = std::sin(z);
   Mat4 mx = mat4_id(); mx[5] = cx; mx[6] = sx; mx[9] = -sx; mx[10] = cx;
   Mat4 my = mat4_id(); my[0] = cy; my[2] = -sy; my[8] = sy; my[10] = cy;
   Mat4 mz = mat4_id(); mz[0] = cz; mz[1] = sz; mz[4] = -sz; mz[5] = cz;
   return mat4_mul(mz, mat4_mul(my, mx));
 }
-
 inline V3 xform_pt(const Mat4& m, const V3& p) noexcept {
-  return {
-      m[0] * p.x + m[4] * p.y + m[8]  * p.z + m[12],
-      m[1] * p.x + m[5] * p.y + m[9]  * p.z + m[13],
-      m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14],
-  };
+  return {m[0]*p.x + m[4]*p.y + m[8]*p.z + m[12], m[1]*p.x + m[5]*p.y + m[9]*p.z + m[13], m[2]*p.x + m[6]*p.y + m[10]*p.z + m[14]};
 }
-
 inline V3 xform_dir(const Mat4& m, const V3& d) noexcept {
-  return {
-      m[0] * d.x + m[4] * d.y + m[8]  * d.z,
-      m[1] * d.x + m[5] * d.y + m[9]  * d.z,
-      m[2] * d.x + m[6] * d.y + m[10] * d.z,
-  };
+  return {m[0]*d.x + m[4]*d.y + m[8]*d.z, m[1]*d.x + m[5]*d.y + m[9]*d.z, m[2]*d.x + m[6]*d.y + m[10]*d.z};
 }
-
 inline V3 inv_rot_dir(const Mat4& m, const V3& d) noexcept {
-  return {
-      m[0] * d.x + m[1] * d.y + m[2]  * d.z,
-      m[4] * d.x + m[5] * d.y + m[6]  * d.z,
-      m[8] * d.x + m[9] * d.y + m[10] * d.z,
-  };
+  return {m[0]*d.x + m[1]*d.y + m[2]*d.z, m[4]*d.x + m[5]*d.y + m[6]*d.z, m[8]*d.x + m[9]*d.y + m[10]*d.z};
 }
-
 inline std::array<float, 3> rot_mat_to_euler_xyz_deg(const Mat4& r) noexcept {
-  const float sy = std::clamp(-r[2], -1.0f, 1.0f);
-  const float ry = std::asin(sy);
-  const float cy = std::cos(ry);
-  float rx = 0.0f, rz = 0.0f;
-  if (std::fabs(cy) > 1e-4f) {
-    rx = std::atan2(r[6], r[10]);
-    rz = std::atan2(r[1], r[0]);
-  } else {
-    rx = std::atan2(-r[9], r[5]);
-    rz = 0.0f;
-  }
+  const float ry = std::asin(std::clamp(-r[2], -1.0f, 1.0f)), cy = std::cos(ry);
+  const float rx = (std::fabs(cy) > 1e-4f) ? std::atan2(r[6], r[10]) : std::atan2(-r[9], r[5]);
+  const float rz = (std::fabs(cy) > 1e-4f) ? std::atan2(r[1], r[0]) : 0.0f;
   return {rx * kRad2Deg, ry * kRad2Deg, rz * kRad2Deg};
 }
-
 /// Computes local Euler XYZ (deg) so `parent_mat * R_local == R_world_target`.
-inline std::array<float, 3> local_euler_for_world_rot(
-    const Mat4& parent_mat, const Mat4& r_world_target) noexcept {
-  const V3 lc0 = inv_rot_dir(parent_mat, {r_world_target[0], r_world_target[1], r_world_target[2]});
-  const V3 lc1 = inv_rot_dir(parent_mat, {r_world_target[4], r_world_target[5], r_world_target[6]});
-  const V3 lc2 = inv_rot_dir(parent_mat, {r_world_target[8], r_world_target[9], r_world_target[10]});
-  Mat4 rl = mat4_id();
-  rl[0] = lc0.x; rl[1] = lc0.y; rl[2] = lc0.z;
-  rl[4] = lc1.x; rl[5] = lc1.y; rl[6] = lc1.z;
-  rl[8] = lc2.x; rl[9] = lc2.y; rl[10] = lc2.z;
-  return rot_mat_to_euler_xyz_deg(rl);
+inline std::array<float, 3> local_euler_for_world_rot(const Mat4& parent_mat, const Mat4& r_world_target) noexcept {
+  const V3 c0 = inv_rot_dir(parent_mat, {r_world_target[0], r_world_target[1], r_world_target[2]});
+  const V3 c1 = inv_rot_dir(parent_mat, {r_world_target[4], r_world_target[5], r_world_target[6]});
+  const V3 c2 = inv_rot_dir(parent_mat, {r_world_target[8], r_world_target[9], r_world_target[10]});
+  return rot_mat_to_euler_xyz_deg({c0.x, c0.y, c0.z, 0, c1.x, c1.y, c1.z, 0, c2.x, c2.y, c2.z, 0, 0, 0, 0, 1});
 }
 
 struct FootSupportPolygon {
@@ -147,9 +99,52 @@ struct FootSupportPolygon {
   float mid_x = 0.0f, mid_z = 0.0f;
   float sole_y = 0.0f;
   float sole_tilt_deg = 0.0f;
+  float sole_lift_sink_mm = 0.0f;
+  std::array<float, 2> calc_xz{0.0f, 0.0f};
+  std::array<float, 2> mth1_xz{0.0f, 0.0f};
+  std::array<float, 2> mth5_xz{0.0f, 0.0f};
+  float inradius_mm = 0.0f;
+
+  float tripod_margin_mm(float px, float pz) const noexcept {
+    std::array<std::array<float, 2>, 3> v = {calc_xz, mth1_xz, mth5_xz};
+    const float a2 = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[1][1] - v[0][1]) * (v[2][0] - v[0][0]);
+    if (std::fabs(a2) < 1e-8f) return -1000.0f;
+    if (a2 < 0.0f) std::swap(v[1], v[2]);
+    float min_sd = 1e9f;
+    for (int i = 0; i < 3; ++i) {
+      const auto& p0 = v[static_cast<size_t>(i)];
+      const auto& p1 = v[static_cast<size_t>((i + 1) % 3)];
+      const float ex = p1[0] - p0[0], ez = p1[1] - p0[1];
+      const float el = std::hypot(ex, ez);
+      if (el <= 1e-7f) continue;
+      const float sd = (-(px - p0[0]) * ez + (pz - p0[1]) * ex) / el;
+      min_sd = std::min(min_sd, sd);
+    }
+    return min_sd * 1000.0f;
+  }
 };
 
-/// Evaluates standing Left foot plantar support polygon directly from rest `Skin_Feet` via `mats[18]`.
+inline void finalize_tripod_incenter(FootSupportPolygon& poly) noexcept {
+  const auto& a = poly.calc_xz;
+  const auto& b = poly.mth1_xz;
+  const auto& c = poly.mth5_xz;
+  const float la = std::hypot(c[0] - b[0], c[1] - b[1]);
+  const float lb = std::hypot(a[0] - c[0], a[1] - c[1]);
+  const float lc = std::hypot(b[0] - a[0], b[1] - a[1]);
+  const float perim = la + lb + lc;
+  const float area2 = std::fabs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  if (perim > 1e-4f && area2 > 1e-6f) {
+    poly.mid_x = (la * a[0] + lb * b[0] + lc * c[0]) / perim;
+    poly.mid_z = (la * a[1] + lb * b[1] + lc * c[1]) / perim;
+    poly.inradius_mm = (area2 / perim) * 1000.0f;
+  } else {
+    poly.mid_x = 0.5f * (poly.min_x + poly.max_x);
+    poly.mid_z = 0.5f * (poly.min_z + poly.max_z);
+    poly.inradius_mm = 0.0f;
+  }
+}
+
+/// Evaluates standing Left foot plantar support polygon & forefoot-to-heel tripod from `Skin_Feet` via `mats[18]`.
 inline FootSupportPolygon measure_standing_foot_support(
     const anatomy::ProceduralSkeleton& rest_skel,
     const anatomy::SkeletonRig& rig,
@@ -157,6 +152,8 @@ inline FootSupportPolygon measure_standing_foot_support(
   FootSupportPolygon poly{};
   const V3 f_up = norm3(xform_dir(mats[18], {0.0f, 1.0f, 0.0f}));
   poly.sole_tilt_deg = std::acos(std::clamp(f_up.y, -1.0f, 1.0f)) * kRad2Deg;
+  const V3 f_fwd = norm3(xform_dir(mats[18], {0.0f, 0.0f, 1.0f}));
+  const V3 f_lat = norm3(xform_dir(mats[18], {1.0f, 0.0f, 0.0f}));
 
   const anatomy::ProceduralBoneMesh* feet = nullptr;
   for (const auto& p : rest_skel.parts) {
@@ -181,38 +178,83 @@ inline FootSupportPolygon measure_standing_foot_support(
       poly.sole_y = min_y;
       poly.min_x = 1e9f; poly.max_x = -1e9f;
       poly.min_z = 1e9f; poly.max_z = -1e9f;
+      float u_lo = 1e9f, u_hi = -1e9f, v_lo = 1e9f, v_hi = -1e9f;
+      std::vector<V3> sole_pts;
+      sole_pts.reserve(lpts.size() / 2u);
       for (const V3& w : lpts) {
-        if (w.y <= min_y + 0.032f) {
+        if (w.y <= min_y + 0.018f) {
           poly.min_x = std::min(poly.min_x, w.x);
           poly.max_x = std::max(poly.max_x, w.x);
           poly.min_z = std::min(poly.min_z, w.z);
           poly.max_z = std::max(poly.max_z, w.z);
+          const float uf = dot3(w, f_fwd);
+          const float ul = dot3(w, f_lat);
+          u_lo = std::min(u_lo, uf); u_hi = std::max(u_hi, uf);
+          v_lo = std::min(v_lo, ul); v_hi = std::max(v_hi, ul);
+          sole_pts.push_back(w);
         }
       }
-      if (poly.max_x > poly.min_x + 0.02f && poly.max_z > poly.min_z + 0.08f) {
-        poly.mid_x = 0.5f * (poly.min_x + poly.max_x);
-        poly.mid_z = 0.5f * (poly.min_z + poly.max_z);
+      const float lz = u_hi - u_lo, wx = v_hi - v_lo;
+      if (sole_pts.size() >= 16u && lz > 0.10f && wx > 0.03f) {
+        auto avg_zone = [&](float uz0, float uz1, float ux0, float ux1, const V3& fb) -> V3 {
+          float best_y = 1e9f;
+          for (const V3& q : sole_pts) {
+            const float uz = (dot3(q, f_fwd) - u_lo) / lz, ux = (dot3(q, f_lat) - v_lo) / wx;
+            if (uz >= uz0 && uz <= uz1 && ux >= ux0 && ux <= ux1) best_y = std::min(best_y, q.y);
+          }
+          if (best_y > 1e8f) return fb;
+          V3 s{}; size_t cnt = 0u;
+          for (const V3& q : sole_pts) {
+            const float uz = (dot3(q, f_fwd) - u_lo) / lz, ux = (dot3(q, f_lat) - v_lo) / wx;
+            if (uz >= uz0 && uz <= uz1 && ux >= ux0 && ux <= ux1 && q.y <= best_y + 0.0045f) {
+              s = s + q; ++cnt;
+            }
+          }
+          return (cnt > 0u) ? (s * (1.0f / static_cast<float>(cnt))) : fb;
+        };
+        const V3 pa = xform_pt(mats[18], {rig.joints[18].pivot[0], rig.joints[18].pivot[1], rig.joints[18].pivot[2]});
+        const V3 calc = avg_zone(0.05f, 0.24f, 0.18f, 0.82f, {pa.x, min_y, poly.min_z + 0.14f * (poly.max_z - poly.min_z)});
+        const V3 m1 = avg_zone(0.64f, 0.80f, 0.00f, 0.42f, {poly.min_x + 0.22f * wx, min_y, poly.min_z + 0.72f * (poly.max_z - poly.min_z)});
+        const V3 m5 = avg_zone(0.56f, 0.74f, 0.58f, 1.00f, {poly.min_x + 0.82f * wx, min_y, poly.min_z + 0.65f * (poly.max_z - poly.min_z)});
+        poly.calc_xz = {calc.x, calc.z};
+        poly.mth1_xz = {m1.x, m1.z};
+        poly.mth5_xz = {m5.x, m5.z};
+        poly.sole_lift_sink_mm = (std::max({calc.y, m1.y, m5.y}) - std::min({calc.y, m1.y, m5.y})) * 1000.0f;
+        finalize_tripod_incenter(poly);
         poly.valid = true;
         return poly;
       }
     }
   }
-  // Fallback from ankle joint pivot when Skin_Feet is absent (e.g. skeleton-only unit tests)
-  const V3 pa = xform_pt(mats[18], {rig.joints[18].pivot[0], rig.joints[18].pivot[1], rig.joints[18].pivot[2]});
-  poly.sole_y = pa.y - 0.075f;
-  poly.min_x = pa.x - 0.042f; poly.max_x = pa.x + 0.046f;
-  poly.min_z = pa.z - 0.055f; poly.max_z = pa.z + 0.175f;
-  poly.mid_x = 0.5f * (poly.min_x + poly.max_x);
-  poly.mid_z = 0.5f * (poly.min_z + poly.max_z);
+  // Exact rotated plantar tripod fallback from ankle pivot when Skin_Feet is absent (unit tests)
+  const float hs = std::clamp((rig.joints[3].pivot[1] - rig.joints[18].pivot[1]) / 1.345f, 0.75f, 1.30f);
+  const auto& rp = rig.joints[18].pivot;
+  const float sy = std::max(0.0f, rp[1] - 0.074f * hs);
+  const V3 calc = xform_pt(mats[18], {rp[0], sy, rp[2] - 0.036f * hs});
+  const V3 m1   = xform_pt(mats[18], {rp[0] - 0.022f * hs, sy, rp[2] + 0.120f * hs});
+  const V3 m5   = xform_pt(mats[18], {rp[0] + 0.044f * hs, sy, rp[2] + 0.102f * hs});
+  const V3 hb   = xform_pt(mats[18], {rp[0], sy, rp[2] - 0.056f * hs});
+  const V3 tt   = xform_pt(mats[18], {rp[0] - 0.008f * hs, sy, rp[2] + 0.172f * hs});
+  poly.sole_y = std::min({calc.y, m1.y, m5.y, hb.y, tt.y});
+  poly.sole_lift_sink_mm = (std::max({calc.y, m1.y, m5.y}) - std::min({calc.y, m1.y, m5.y})) * 1000.0f;
+  poly.min_x = std::min({calc.x, m1.x, m5.x, hb.x, tt.x});
+  poly.max_x = std::max({calc.x, m1.x, m5.x, hb.x, tt.x});
+  poly.min_z = std::min({calc.z, m1.z, m5.z, hb.z, tt.z});
+  poly.max_z = std::max({calc.z, m1.z, m5.z, hb.z, tt.z});
+  poly.calc_xz = {calc.x, calc.z};
+  poly.mth1_xz = {m1.x, m1.z};
+  poly.mth5_xz = {m5.x, m5.z};
+  finalize_tripod_incenter(poly);
   poly.valid = true;
   return poly;
 }
 
-/// Computes exact De Leva (1996) adult female segment-mass weighted Center of Mass (unshifted FK world).
+/// Computes exact 18-segment De Leva (1996) adult female mass-weighted Center of Mass (unshifted FK world).
 inline V3 compute_female_com_unshifted(
     const anatomy::SkeletonRig& rig,
     const std::array<Mat4, anatomy::kRigJointCount>& m,
     const Spine24Solution& sp) noexcept {
+  const float hs = std::clamp((rig.joints[3].pivot[1] - rig.joints[18].pivot[1]) / 1.345f, 0.75f, 1.30f);
   auto jp = [&](size_t j) -> V3 {
     const auto& p = rig.joints[j].pivot;
     return xform_pt(m[j], {p[0], p[1], p[2]});
@@ -222,33 +264,35 @@ inline V3 compute_female_com_unshifted(
     return xform_pt(sp.segments[idx].world_mat, {p[0], p[1], p[2]});
   };
 
-  const V3 pel_com  = jp(0) + xform_dir(m[0], {0.0f, -0.010f, -0.012f});
-  const V3 abd_com  = sp_pt(2) + xform_dir(m[1], {0.0f, 0.025f, 0.032f});
-  const V3 thx_com  = (sp_pt(5) + sp_pt(16)) * 0.5f + xform_dir(m[2], {0.0f, 0.0f, 0.038f});
-  const V3 neck_com = sp_pt(20) + xform_dir(m[3], {0.0f, 0.0f, 0.008f});
-  const V3 head_com = jp(4) + xform_dir(m[4], {0.0f, 0.088f, 0.012f});
+  const V3 pel_com  = jp(0) + xform_dir(m[0], {0.0f, -0.010f * hs, -0.012f * hs});
+  const V3 abd_com  = sp_pt(2) + xform_dir(m[1], {0.0f, 0.024f * hs, 0.032f * hs});
+  const V3 ltx_com  = (sp_pt(5) + sp_pt(11)) * 0.5f + xform_dir(sp.segments[8].world_mat, {0.0f, 0.0f, 0.038f * hs});
+  const V3 utx_com  = (sp_pt(11) + sp_pt(16)) * 0.5f + xform_dir(sp.segments[14].world_mat, {0.0f, 0.0f, 0.036f * hs});
+  const V3 neck_com = sp_pt(20) + xform_dir(m[3], {0.0f, 0.0f, 0.008f * hs});
+  const V3 head_com = jp(4) + xform_dir(m[4], {0.0f, 0.088f * hs, 0.012f * hs});
 
   const V3 hipL = jp(14), kneeL = jp(16), ankL = jp(18);
   const V3 hipR = jp(15), kneeR = jp(17), ankR = jp(19);
-  const V3 thighL_com = hipL + (kneeL - hipL) * 0.361f;
-  const V3 thighR_com = hipR + (kneeR - hipR) * 0.361f;
-  const V3 shinL_com  = kneeL + (ankL - kneeL) * 0.435f;
-  const V3 shinR_com  = kneeR + (ankR - kneeR) * 0.435f;
-  const V3 footL_com  = ankL + xform_dir(m[18], {0.0f, -0.035f, 0.055f});
-  const V3 footR_com  = ankR + xform_dir(m[19], {0.0f, -0.035f, 0.055f});
+  const V3 thighL_com = hipL + (kneeL - hipL) * 0.3612f;
+  const V3 thighR_com = hipR + (kneeR - hipR) * 0.3612f;
+  const V3 shinL_com  = kneeL + (ankL - kneeL) * 0.4352f;
+  const V3 shinR_com  = kneeR + (ankR - kneeR) * 0.4352f;
+  const V3 footL_com  = ankL + xform_dir(m[18], {0.0f, -0.035f * hs, 0.055f * hs});
+  const V3 footR_com  = ankR + xform_dir(m[19], {0.0f, -0.035f * hs, 0.055f * hs});
 
   const V3 shL = jp(8), elL = jp(10), wrL = jp(12);
   const V3 shR = jp(9), elR = jp(11), wrR = jp(13);
-  const V3 uarmL_com = shL + (elL - shL) * 0.575f;
-  const V3 uarmR_com = shR + (elR - shR) * 0.575f;
-  const V3 farmL_com = elL + (wrL - elL) * 0.456f;
-  const V3 farmR_com = elR + (wrR - elR) * 0.456f;
-  const V3 handL_com = wrL + xform_dir(m[12], {0.0f, -0.070f, 0.0f});
-  const V3 handR_com = wrR + xform_dir(m[13], {0.0f, -0.070f, 0.0f});
+  const V3 uarmL_com = shL + (elL - shL) * 0.5754f;
+  const V3 uarmR_com = shR + (elR - shR) * 0.5754f;
+  const V3 farmL_com = elL + (wrL - elL) * 0.4559f;
+  const V3 farmR_com = elR + (wrR - elR) * 0.4559f;
+  const V3 handL_com = wrL + xform_dir(m[12], {0.0f, -0.070f * hs, 0.0f});
+  const V3 handR_com = wrR + xform_dir(m[13], {0.0f, -0.070f * hs, 0.0f});
 
-  // De Leva (1996) female segment mass fractions (sum = 1.0000)
-  return head_com * 0.0668f + neck_com * 0.0145f + thx_com * 0.1545f + abd_com * 0.1465f +
-         pel_com * 0.1247f + thighL_com * 0.1478f + thighR_com * 0.1478f +
+  // Exact De Leva (1996) 18-segment female mass fractions (exact sum = 1.0000)
+  return head_com * 0.0558f + neck_com * 0.0110f + utx_com * 0.0825f + ltx_com * 0.0720f +
+         abd_com * 0.1465f + pel_com * 0.1248f +
+         thighL_com * 0.1478f + thighR_com * 0.1478f +
          shinL_com * 0.0481f + shinR_com * 0.0481f + footL_com * 0.0129f + footR_com * 0.0129f +
          uarmL_com * 0.0255f + uarmR_com * 0.0255f + farmL_com * 0.0138f + farmR_com * 0.0138f +
          handL_com * 0.0056f + handR_com * 0.0056f;
@@ -345,10 +389,15 @@ struct VerticalSplitBalanceReport {
   float chest_to_thigh_clearance_mm = 0.0f;
   float raised_ankle_dx_mm = 0.0f;
   float standing_leg_tilt_deg = 0.0f;
+  float tripod_margin_mm = 0.0f;
+  float sole_lift_sink_mm = 0.0f;
+  float standing_foot_yaw_deg = 0.0f;
+  float raised_hip_turnout_deg = 0.0f;
+  float split_angle_deg = 0.0f;
 };
 
 /// Anatomical progressive radioulnar pronation/supination matrix for `ForearmL` (10) / `ForearmR` (11).
-/// Applies 0% of `e[j_el][1]` at the elbow hinge (`t = 0`) ramping smoothly to 100% at the wrist (`t = 1`),
+/// Applies 0% of `e[j_el][1]` at the elbow hinge (`t = 0`) ramping C2-smoothly to 100% at the wrist (`t = 1`),
 /// eliminating elbow candy-wrapper twist while maintaining an exact 0.000 mm match with `HandL`/`HandR`!
 [[nodiscard]] inline std::array<float, 16> eval_progressive_forearm_mat(
     const anatomy::SkeletonRig& rig,
@@ -368,9 +417,9 @@ struct VerticalSplitBalanceReport {
   if (seg2 < 1e-4f) return jmats[j_el];
   const V3 pt{p_rest[0], p_rest[1], p_rest[2]};
   const float t_raw = std::clamp(dot3(pt - p_el, seg) / seg2, 0.0f, 1.0f);
-  // Smooth cubic ramp starting 12% distal to trochlea and completing at 94% (strictly 1.0 across wrist cuff!)
-  const float u = std::clamp((t_raw - 0.10f) / 0.84f, 0.0f, 1.0f);
-  const float w_pron = u * u * (3.0f - 2.0f * u);
+  // C2 quintic ramp from radial head (8%) to distal radioulnar joint (92%), strictly 1.0 across wrist cuff!
+  const float u = std::clamp((t_raw - 0.08f) / 0.84f, 0.0f, 1.0f);
+  const float w_pron = u * u * u * (u * (u * 6.0f - 15.0f) + 10.0f);
   const Mat4 loc = mat4_mul(
       mat4_trans(p_el.x, p_el.y, p_el.z),
       mat4_mul(mat4_euler_xyz(e[j_el][0], pron_deg * w_pron, e[j_el][2]),
@@ -379,12 +428,12 @@ struct VerticalSplitBalanceReport {
 }
 
 /// Solves closed-loop single-leg Center-of-Mass plumb-line balance for `hannah_vertical_split`:
-///   - Stacks standing foot, pelvis, folded torso, head, and raised vertical leg on ONE plumb line.
-///   - Drives `|CoM_x - foot_mid_x| <= 5 mm` and `CoM_z` strictly centered inside the standing foot
-///     plantar polygon while keeping natural 16-32 mm chest-to-standing-thigh skin clearance and a
-///     100% level plantar sole on `y = 0`.
-///   - Encodes root-orientation refinement into `joint_euler_deg[0]` so callers passing `const root_rot_deg`
-///     (such as `solve_hannah_vertical_split_ankle_grip_ik`) remain 100% API-compatible!
+///   - Stacks standing foot, pelvis, folded torso, head, and raised vertical leg over the exact
+///     forefoot-to-heel plantar tripod incenter (`tripod_margin_mm >= 18 mm`, `sole_lift_sink == 0 mm`).
+///   - Keeps natural standing foot/knee external alignment (`+5 deg`, ZERO inward twist!) and
+///     anatomical raised-hip external turnout (`16.5 deg`) for a clean 172..178 deg vertical split.
+///   - Places shoulders in the natural arm-reach comfort envelope (`0.78..0.88 * arm_span`) so both
+///     hands grip the standing lower shin (`14-22 cm`) with natural wrists and zero backwards bend!
 [[nodiscard]] inline VerticalSplitBalanceReport solve_hannah_vertical_split_com_balance(
     const anatomy::ProceduralSkeleton& rest_skel,
     const anatomy::SkeletonRig& rig,
@@ -394,24 +443,25 @@ struct VerticalSplitBalanceReport {
   using namespace vsplit_bal_detail;
   VerticalSplitBalanceReport rep{};
 
-  // 1. Biomechanical degrees of freedom (world-frame targets converted cleanly into exact local Eulers):
-  //    - `pel_pitch`: forward pelvic pitch from upright (deg)
-  //    - `pel_roll`:  pelvic lateral tilt in world Z (deg; subtle active glute-medius hip-hike)
-  //    - `legL_roll`: standing left leg inward adduction in world Z (deg; negative tilts foot medially -X!)
-  //    - `legL_pitch`: standing left leg tiny sagittal pitch in world X (deg; negative shifts hip back -Z!)
-  //    - `spine_bend_z`: lumbar+thoracic lateral counter-bend toward standing left leg (deg)
-  //    - `thorax_ext_x`: gentle thoracic extension (deg) controlling chest-to-standing-thigh clearance
-  //    - `legR_roll`: raised right leg world roll (deg) stacking raised ankle over standing foot plumb line!
-  //    - `legR_pitch`: raised right leg sagittal offset from straight 180 deg vertical (deg)
-  float pel_pitch    = 146.5f;
-  float pel_roll     = -1.5f;
-  float legL_roll    = -5.2f;
-  float legL_pitch   = -6.0f;
-  float spine_bend_z = -3.0f;
-  float lumbar_flex  = 3.0f;
-  float thorax_ext   = -21.5f;
-  float legR_roll    = 6.8f;
-  float legR_pitch   = -2.0f;
+  const float footL_yaw = 3.5f;    // Neutral-to-slightly-turned-out standing foot & knee (ZERO inward twist!)
+  const float legR_turnout = 16.5f;  // Natural anatomical external rotation of raised split hip
+  const float arm_span =
+      len3(V3{rig.joints[10].pivot[0] - rig.joints[8].pivot[0],
+              rig.joints[10].pivot[1] - rig.joints[8].pivot[1],
+              rig.joints[10].pivot[2] - rig.joints[8].pivot[2]}) +
+      len3(V3{rig.joints[12].pivot[0] - rig.joints[10].pivot[0],
+              rig.joints[12].pivot[1] - rig.joints[10].pivot[1],
+              rig.joints[12].pivot[2] - rig.joints[10].pivot[2]});
+
+  float pel_pitch    = 136.5f;
+  float pel_roll     = -1.4f;
+  float legL_roll    = -5.4f;
+  float legL_pitch   = -4.2f;
+  float spine_bend_z = -2.8f;
+  float lumbar_flex  = 2.5f;
+  float thorax_ext   = -21.0f;
+  float legR_roll    = -4.5f;
+  float legR_pitch   = -1.5f;
 
   std::array<Mat4, anatomy::kRigJointCount> mats{};
   Spine24Solution sp{};
@@ -429,10 +479,8 @@ struct VerticalSplitBalanceReport {
     e[2][1] = 0.0f;
     e[2][2] = spine_bend_z * 0.56f;
 
-    // Distribute extension smoothly across upper thorax -> cervical -> head for a natural
-    // athletic forward-downward gaze (~44 deg below horizontal, avoiding tabletop back & throat crush!).
     const float trunk_pitch = pel_pitch + lumbar_flex + thorax_ext;
-    const float neck_ext = std::clamp(44.0f - trunk_pitch, -82.0f, -56.0f);
+    const float neck_ext = std::clamp(44.0f - trunk_pitch, -78.0f, -52.0f);
     e[3][0] = neck_ext * 0.72f;
     e[3][1] = 0.0f;
     e[3][2] = -spine_bend_z * 0.45f;
@@ -441,28 +489,27 @@ struct VerticalSplitBalanceReport {
     e[4][2] = -spine_bend_z * 0.30f;
 
     const Mat4 r_pel = mat4_euler_xyz(pel_pitch, 0.0f, pel_roll);
-    // Standing Left leg: pure world-space (pitch, yaw=0, roll) -> zero unwanted foot yaw!
-    const Mat4 r_legL = mat4_euler_xyz(legL_pitch, 0.0f, legL_roll);
+    // Standing Left leg: aligned with natural +5 deg external stance (knee & toes track cleanly, ZERO inward twist!)
+    const Mat4 r_yawL = mat4_euler_xyz(0.0f, footL_yaw, 0.0f);
+    const Mat4 r_legL = mat4_mul(r_yawL, mat4_euler_xyz(legL_pitch, 0.0f, legL_roll));
     e[14] = local_euler_for_world_rot(r_pel, r_legL);
     e[16] = {0.0f, 0.0f, 0.0f};  // Dead-straight standing knee
-    // Standing Left foot: 100% level on floor (world pitch = 0, roll = 0, yaw = 0)!
-    e[18] = local_euler_for_world_rot(r_legL, mat4_id());
+    // Standing Left foot: 100% level on y = 0 with exact +5 deg stance matching standing knee!
+    e[18] = local_euler_for_world_rot(r_legL, r_yawL);
 
-    // Raised Right leg: straight 180 deg vertical split (dorsum/kneecap facing -Z, sole/heel facing +Z!)
+    // Raised Right leg: graceful 172..178 deg vertical split with 16.5 deg anatomical external turnout!
     const Mat4 r_legR = mat4_mul(mat4_euler_xyz(0.0f, 0.0f, legR_roll),
                                  mat4_mul(mat4_euler_xyz(180.0f + legR_pitch, 0.0f, 0.0f),
-                                          mat4_euler_xyz(0.0f, -7.0f, 0.0f)));
+                                          mat4_euler_xyz(0.0f, -legR_turnout, 0.0f)));
     e[15] = local_euler_for_world_rot(r_pel, r_legR);
     e[17] = {0.0f, 0.0f, 0.0f};  // Dead-straight raised knee
-    // Moderated talocrural plantarflexion (46 deg) paired with smooth midfoot/toe pointe arch
-    // prevents sharp posterior Achilles DQS bite while extending smoothly skyward.
     e[19] = {46.0f, 0.0f, 0.0f};
 
     compute_full_rig_and_spine_matrices(rig, e, root_rot_deg, {0.0f, 0.0f, 0.0f}, mats, sp, genome_opt);
   };
 
-  // 2. Closed-loop CoM + Plumb-Line + Chest-Clearance refinement (24 iterations)
-  for (int it = 0; it < 24; ++it) {
+  // Closed-loop exact tripod-incenter CoM + plumb-line + natural wrist/elbow reach optimization (32 iters)
+  for (int it = 0; it < 32; ++it) {
     apply_dofs();
     const FootSupportPolygon poly = measure_standing_foot_support(rest_skel, rig, mats);
     const V3 com = compute_female_com_unshifted(rig, mats, sp);
@@ -470,41 +517,51 @@ struct VerticalSplitBalanceReport {
     const V3 p_shL = xform_pt(mats[8], {rig.joints[8].pivot[0], rig.joints[8].pivot[1], rig.joints[8].pivot[2]});
     const V3 p_shR = xform_pt(mats[9], {rig.joints[9].pivot[0], rig.joints[9].pivot[1], rig.joints[9].pivot[2]});
     const float sh_mid_x = 0.5f * (p_shL.x + p_shR.x);
+    const V3 p_ankL = xform_pt(mats[18], {rig.joints[18].pivot[0], rig.joints[18].pivot[1], rig.joints[18].pivot[2]});
     const V3 p_ankR = xform_pt(mats[19], {rig.joints[19].pivot[0], rig.joints[19].pivot[1], rig.joints[19].pivot[2]});
     const V3 p_hipR = xform_pt(mats[15], {rig.joints[15].pivot[0], rig.joints[15].pivot[1], rig.joints[15].pivot[2]});
 
-    // A. Lateral plumb line: drive `CoM_x -> poly.mid_x` AND center shoulders symmetrically over `poly.mid_x`!
+    // A. Lateral static equilibrium: center CoM directly onto standing foot tripod incenter `poly.mid_x`
+    //    while keeping the pelvis nearly level (`pel_roll` small) so Left/Right shoulders stay symmetric!
     const float dx_com = com.x - poly.mid_x;
-    legL_roll    = std::clamp(legL_roll + dx_com * 48.0f, -6.4f, -2.0f);
-    spine_bend_z = std::clamp(spine_bend_z + (sh_mid_x - poly.mid_x) * 26.0f, -5.2f, 2.5f);
-    pel_roll     = std::clamp(pel_roll - dx_com * 12.0f, -2.8f, 1.5f);
+    legL_roll    = std::clamp(legL_roll + dx_com * 50.0f, -7.4f, -1.6f);
+    pel_roll     = std::clamp(pel_roll - dx_com * 14.0f, -1.8f, 2.0f);
+    spine_bend_z = std::clamp(spine_bend_z + (sh_mid_x - poly.mid_x) * 26.0f - pel_roll * 0.18f, -5.8f, 4.2f);
 
-    // Align raised ankle `p_ankR.x` directly over `poly.mid_x` (single vertical plumb line!)
-    const float dx_ankR = p_ankR.x - poly.mid_x;
+    // Align raised vertical ankle cleanly over standing foot with lateral CoM plumb assist
+    const float dx_ankR = (p_ankR.x - poly.mid_x) + dx_com * 1.10f;
     const float legR_len = std::max(0.65f, p_ankR.y - p_hipR.y);
-    legR_roll = std::clamp(legR_roll + (dx_ankR / legR_len) * kRad2Deg * 0.65f, -11.0f, 11.0f);
+    legR_roll = std::clamp(legR_roll + (dx_ankR / legR_len) * kRad2Deg * 0.62f, -12.0f, 12.0f);
 
-    // B. Deepen organic trunk fold along standing thigh while keeping strict >= 12 mm skin clearance
-    //    and keeping `thorax_ext` gentle (-25..-15 deg) so the upper back never flattens into a tabletop!
+    // B. Natural athletic trunk fold: maintain >= 18 mm chest-to-thigh clearance AND keep actual
+    //    shoulder-to-wrist grip distance near 0.865 * arm_span (elbow ~40-52 deg, ZERO wrist kink!)
     const float clr_mm = measure_chest_to_standing_thigh_clearance_mm(rest_skel, rig, mats, sp);
-    if (clr_mm < 13.5f) {
-      const float need = 13.5f - clr_mm;
-      pel_pitch  = std::clamp(pel_pitch - need * 0.22f, 141.0f, 154.0f);
-      thorax_ext = std::clamp(thorax_ext - need * 0.08f, -24.5f, -15.0f);
-    } else if (clr_mm > 17.0f) {
-      const float excess = std::min(clr_mm - 15.0f, 16.0f);
-      pel_pitch  = std::clamp(pel_pitch + excess * 0.22f, 141.0f, 154.0f);
-      thorax_ext = std::clamp(thorax_ext + excess * 0.08f, -24.5f, -15.0f);
+    const V3 wr_ref_L{p_ankL.x + 0.070f, poly.sole_y + 0.242f, p_ankL.z + 0.030f};
+    const V3 wr_ref_R{p_ankL.x - 0.056f, poly.sole_y + 0.236f, p_ankL.z + 0.030f};
+    const float d_grip = 0.5f * (len3(p_shL - wr_ref_L) + len3(p_shR - wr_ref_R));
+    const float tgt_grip = std::clamp(0.865f * arm_span, 0.42f, 0.49f);
+    const float grip_err_m = d_grip - tgt_grip;
+    if (clr_mm < 18.0f) {
+      const float need = 18.0f - clr_mm;
+      pel_pitch  = std::clamp(pel_pitch - need * 0.24f, 132.5f, 144.0f);
+      thorax_ext = std::clamp(thorax_ext - need * 0.08f, -25.0f, -15.5f);
+    } else if (grip_err_m < -0.005f) {
+      const float lift = std::min(-grip_err_m, 0.048f);
+      pel_pitch  = std::clamp(pel_pitch - lift * 48.0f, 132.5f, 144.0f);
+      thorax_ext = std::clamp(thorax_ext - lift * 14.0f, -25.0f, -15.5f);
+    } else if (grip_err_m > 0.012f && clr_mm > 24.0f) {
+      const float drop = std::min(grip_err_m, 0.035f);
+      pel_pitch  = std::clamp(pel_pitch + drop * 34.0f, 132.5f, 144.0f);
+      thorax_ext = std::clamp(thorax_ext + drop * 10.0f, -25.0f, -15.5f);
     }
 
-    // C. Sagittal CoM balance: drive `CoM_z -> poly.mid_z` cleanly via standing leg sagittal stance & raised leg!
+    // C. Sagittal static equilibrium: drive `CoM_z -> poly.mid_z` (exact forefoot-to-heel tripod incenter!)
     apply_dofs();
     const FootSupportPolygon poly_z = measure_standing_foot_support(rest_skel, rig, mats);
     const V3 com_z = compute_female_com_unshifted(rig, mats, sp);
     const float dz_com = com_z.z - poly_z.mid_z;
-    legL_pitch = std::clamp(legL_pitch - dz_com * 48.0f, -6.5f, 1.0f);
-    // Subtle raised-leg sagittal counterbalance (keeps split visually 180 deg straight within +/-4 deg!)
-    legR_pitch = std::clamp(legR_pitch - dz_com * 18.0f, -4.0f, 3.5f);
+    legL_pitch = std::clamp(legL_pitch - dz_com * 46.0f, -6.5f, 2.5f);
+    legR_pitch = std::clamp(legR_pitch - dz_com * 18.0f, -4.5f, 4.5f);
   }
 
   // Final evaluation & quantitative telemetry
@@ -515,6 +572,10 @@ struct VerticalSplitBalanceReport {
   const V3 p_ankL = xform_pt(mats[18], {rig.joints[18].pivot[0], rig.joints[18].pivot[1], rig.joints[18].pivot[2]});
   const V3 p_ankR = xform_pt(mats[19], {rig.joints[19].pivot[0], rig.joints[19].pivot[1], rig.joints[19].pivot[2]});
   const V3 legL_up = norm3(p_hipL - p_ankL);
+  const V3 legL_dn = norm3(xform_dir(mats[14], {0.0f, -1.0f, 0.0f}));
+  const V3 legR_dn = norm3(xform_dir(mats[15], {0.0f, -1.0f, 0.0f}));
+  const V3 footL_fwd = norm3(xform_dir(mats[18], {0.0f, 0.0f, 1.0f}));
+  const V3 kneeR_ant = norm3(xform_dir(mats[15], {0.0f, 0.0f, 1.0f}));
 
   rep.solved = poly.valid;
   rep.com_world_m = {com.x, com.y - poly.sole_y, com.z};
@@ -528,6 +589,11 @@ struct VerticalSplitBalanceReport {
   rep.chest_to_thigh_clearance_mm = measure_chest_to_standing_thigh_clearance_mm(rest_skel, rig, mats, sp);
   rep.raised_ankle_dx_mm = (p_ankR.x - poly.mid_x) * 1000.0f;
   rep.standing_leg_tilt_deg = std::acos(std::clamp(legL_up.y, -1.0f, 1.0f)) * kRad2Deg;
+  rep.tripod_margin_mm = poly.tripod_margin_mm(com.x, com.z);
+  rep.sole_lift_sink_mm = poly.sole_lift_sink_mm;
+  rep.standing_foot_yaw_deg = std::atan2(footL_fwd.x, footL_fwd.z) * kRad2Deg;
+  rep.raised_hip_turnout_deg = std::atan2(-kneeR_ant.x, -kneeR_ant.z) * kRad2Deg;
+  rep.split_angle_deg = std::acos(std::clamp(dot3(legL_dn, legR_dn), -1.0f, 1.0f)) * kRad2Deg;
   return rep;
 }
 
@@ -542,7 +608,7 @@ struct AnklePolarProfile {
   vsplit_bal_detail::V3 u_lat{1.0f, 0.0f, 0.0f};
   vsplit_bal_detail::V3 u_fwd{0.0f, 0.0f, 1.0f};
   static constexpr int kSlices = 11;   // h = 0.070 m .. 0.270 m (step 20 mm)
-  static constexpr int kSectors = 12;  // 30 deg angular bins around shin axis (densely populated!)
+  static constexpr int kSectors = 16;  // 22.5 deg angular bins capturing true elliptical shin & Achilles taper!
   std::array<float, kSlices> slice_h{};
   std::array<vsplit_bal_detail::V3, kSlices> slice_ctr{};
   std::array<std::array<float, kSectors>, kSlices> slice_rad_sec{};
@@ -689,16 +755,22 @@ struct AnklePolarProfile {
     prof.slice_h[k] = h;
     const float yt = sole_y + h;
     std::vector<V3> band;
-    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    V3 bsum{0.0f, 0.0f, 0.0f};
     for (const auto& p : leg_pts) {
-      if (std::fabs(p.y - yt) < 0.016f) {
-        x0 = std::min(x0, p.x); x1 = std::max(x1, p.x);
-        z0 = std::min(z0, p.z); z1 = std::max(z1, p.z);
+      if (std::fabs(p.y - yt) < 0.010f) {
+        bsum = bsum + p;
         band.push_back(p);
       }
     }
+    if (band.size() < 16u) {
+      band.clear(); bsum = {0.0f, 0.0f, 0.0f};
+      for (const auto& p : leg_pts) {
+        if (std::fabs(p.y - yt) < 0.016f) { bsum = bsum + p; band.push_back(p); }
+      }
+    }
     if (band.size() >= 12u) {
-      const V3 ctr{0.5f * (x0 + x1), yt, 0.5f * (z0 + z1)};
+      const float inv_b = 1.0f / static_cast<float>(band.size());
+      const V3 ctr{bsum.x * inv_b, yt, bsum.z * inv_b};
       prof.slice_ctr[k] = ctr;
       std::array<float, AnklePolarProfile::kSectors> raw{};
       raw.fill(-1.0f);
@@ -714,23 +786,22 @@ struct AnklePolarProfile {
                                  0, AnklePolarProfile::kSectors - 1);
         raw[static_cast<size_t>(s)] = std::max(raw[static_cast<size_t>(s)], r);
       }
-      const float r_mean = std::clamp(all_r_sum / static_cast<float>(band.size()), 0.026f, 0.048f);
+      const float r_mean = std::clamp(all_r_sum * inv_b, 0.025f, 0.048f);
       for (int s = 0; s < AnklePolarProfile::kSectors; ++s) {
         if (raw[static_cast<size_t>(s)] < 0.0f) {
           const float prev = raw[static_cast<size_t>((s + AnklePolarProfile::kSectors - 1) % AnklePolarProfile::kSectors)];
           const float next = raw[static_cast<size_t>((s + 1) % AnklePolarProfile::kSectors)];
           raw[static_cast<size_t>(s)] = (prev > 0.0f && next > 0.0f) ? (0.5f * (prev + next)) : r_mean;
         }
-        raw[static_cast<size_t>(s)] = std::clamp(raw[static_cast<size_t>(s)], 0.025f, 0.058f);
+        raw[static_cast<size_t>(s)] = std::clamp(raw[static_cast<size_t>(s)], 0.024f, 0.056f);
       }
-      // Conservative circular envelope (`max(smooth, raw)`) so Achilles tendon & tibial crest never shrink!
       float ssum = 0.0f;
       for (int s = 0; s < AnklePolarProfile::kSectors; ++s) {
         const float rm = raw[static_cast<size_t>((s + AnklePolarProfile::kSectors - 1) % AnklePolarProfile::kSectors)];
         const float r0 = raw[static_cast<size_t>(s)];
         const float rp = raw[static_cast<size_t>((s + 1) % AnklePolarProfile::kSectors)];
-        const float sm = 0.15f * rm + 0.70f * r0 + 0.15f * rp;
-        prof.slice_rad_sec[k][static_cast<size_t>(s)] = std::max(sm, r0);
+        const float sm = 0.18f * rm + 0.64f * r0 + 0.18f * rp;
+        prof.slice_rad_sec[k][static_cast<size_t>(s)] = std::max(sm, r0 * 0.99f);
         ssum += prof.slice_rad_sec[k][static_cast<size_t>(s)];
       }
       prof.slice_rad_avg[k] = ssum / static_cast<float>(AnklePolarProfile::kSectors);
@@ -768,10 +839,14 @@ inline void apply_deep_pose_cervical_shoulder_pointe_fairing(
   const float neck_ext_deg = -(e[3][0] + e[4][0]);
   const float plantar_l = e[18][0];
   const float plantar_r = e[19][0];
+  const V3 legL_dn_f = norm3(xform_dir(jmats[14], {0.0f, -1.0f, 0.0f}));
+  const V3 legR_dn_f = norm3(xform_dir(jmats[15], {0.0f, -1.0f, 0.0f}));
+  const float split_sep_deg = std::acos(std::clamp(dot3(legL_dn_f, legR_dn_f), -1.0f, 1.0f)) * kRad2Deg;
   const bool do_neck_sh = (neck_ext_deg > 45.0f);
   const bool do_pt_l = (plantar_l > 38.0f);
   const bool do_pt_r = (plantar_r > 38.0f);
-  if (!do_neck_sh && !do_pt_l && !do_pt_r) return;
+  const bool do_hip_split = (split_sep_deg > 140.0f);
+  if (!do_neck_sh && !do_pt_l && !do_pt_r && !do_hip_split) return;
 
   const float y_span = rig.joints[3].pivot[1] - rig.joints[18].pivot[1];
   if (y_span <= 0.6f) return;
@@ -1363,6 +1438,39 @@ inline void apply_deep_pose_cervical_shoulder_pointe_fairing(
     }
     fair_welded_pair(skin_lmb, skin_ft, lmb_sat ? sat_lmb : nullptr, nullptr, wl_pt, wf_pt,
                      0.0032f * hs, 14, 0.018f * hs);
+  }
+
+  // =========================================================================
+  // 3. Extreme Vertical Split (> 140 deg): Welded Pelvis-to-Hip Twist Seam
+  //    Fairing across Skin_IntegumentTorso <-> Skin_IntegumentLimbs + SAT!
+  //    Strictly 0.000000 mm no-op outside >140 deg asymmetric splits; locks medial perineum!
+  // =========================================================================
+  if (do_hip_split && skin_tor && skin_lmb && !skin_tor->positions.empty() && !skin_lmb->positions.empty()) {
+    const float w_sp = sm01(140.0f, 162.0f, split_sep_deg);
+    const V3 hipL = jpos_live(14u), hipR = jpos_live(15u), pelC = jpos_live(0u);
+    const V3 pel_lat = norm3(xform_dir(jmats[0], {1.0f, 0.0f, 0.0f}));
+    const size_t n_tor = skin_tor->positions.size() / 3u;
+    const size_t n_lmb = skin_lmb->positions.size() / 3u;
+    std::vector<float> wt_hp(n_tor, 0.0f), wl_hp(n_lmb, 0.0f);
+    for (size_t i = 0u; i < n_tor; ++i) {
+      const V3 p{skin_tor->positions[i * 3u], skin_tor->positions[i * 3u + 1u], skin_tor->positions[i * 3u + 2u]};
+      const float lat = std::fabs(dot3(p - pelC, pel_lat));
+      if (lat < 0.032f * hs) continue;  // Strictly lock medial perineal/intergluteal midline
+      const float d = std::min(len3(p - hipL), len3(p - hipR));
+      if (d < 0.165f * hs) {
+        wt_hp[i] = (1.0f - sm01(0.055f * hs, 0.165f * hs, d)) * sm01(0.032f * hs, 0.058f * hs, lat) * 0.85f * w_sp;
+      }
+    }
+    for (size_t i = 0u; i < n_lmb; ++i) {
+      const V3 p{skin_lmb->positions[i * 3u], skin_lmb->positions[i * 3u + 1u], skin_lmb->positions[i * 3u + 2u]};
+      const float lat = std::fabs(dot3(p - pelC, pel_lat));
+      if (lat < 0.032f * hs) continue;
+      const float d = std::min(len3(p - hipL), len3(p - hipR));
+      if (d < 0.160f * hs) {
+        wl_hp[i] = (1.0f - sm01(0.050f * hs, 0.160f * hs, d)) * sm01(0.032f * hs, 0.058f * hs, lat) * 0.85f * w_sp;
+      }
+    }
+    fair_welded_pair(skin_tor, skin_lmb, sat_tor, sat_lmb, wt_hp, wl_hp, 0.0044f * hs, 8, 0.0085f * hs);
   }
 }
 

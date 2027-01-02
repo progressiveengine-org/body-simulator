@@ -254,10 +254,47 @@ inline float smooth01(float e0, float e1, float x) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 
+inline float hash21(int ix, int iy, uint32_t seed) noexcept {
+  uint32_t h = static_cast<uint32_t>(ix) * 374761393u +
+               static_cast<uint32_t>(iy) * 668265263u + seed * 1442695041u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  h ^= (h >> 16u);
+  return static_cast<float>(h & 0x00FFFFFFu) * (1.0f / 16777215.0f);
+}
+
+inline float vnoise2(float x, float y, uint32_t seed) noexcept {
+  const float fx = std::floor(x);
+  const float fy = std::floor(y);
+  const int ix = static_cast<int>(fx);
+  const int iy = static_cast<int>(fy);
+  const float tx = x - fx;
+  const float ty = y - fy;
+  const float ux = tx * tx * (3.0f - 2.0f * tx);
+  const float uy = ty * ty * (3.0f - 2.0f * ty);
+  const float a = hash21(ix, iy, seed);
+  const float b = hash21(ix + 1, iy, seed);
+  const float c = hash21(ix, iy + 1, seed);
+  const float d = hash21(ix + 1, iy + 1, seed);
+  return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+}
+
+inline float living_mottle(float u, float v, uint32_t seed) noexcept {
+  const float n0 = vnoise2(u * 21.0f + 1.3f, v * 21.0f - 0.7f, seed) - 0.5f;
+  const float n1 = vnoise2(u * 51.0f - 3.9f, v * 51.0f + 2.4f, seed ^ 0x9E3779B9u) - 0.5f;
+  return (n0 * 0.62f + n1 * 0.38f) * 2.0f;
+}
+
+inline float gauss2(float x, float x0, float sx, float y, float y0, float sy) noexcept {
+  const float dx = (x - x0) / sx;
+  const float dy = (y - y0) / sy;
+  return std::exp(-(dx * dx + dy * dy));
+}
+
 inline MacroChromoSample sample_macro_chromophores(float u, float v) noexcept {
   MacroChromoSample out{};
-  const float env = smooth01(kU0, kU0 + 0.035f, u) * (1.0f - smooth01(kU1 - 0.035f, kU1, u)) *
-                    smooth01(kV0, kV0 + 0.035f, v) * (1.0f - smooth01(kV1 - 0.035f, kV1, v));
+  // Wider lower-neck and lateral jaw envelope for a silky face-to-neck transition.
+  const float env = smooth01(kU0, kU0 + 0.048f, u) * (1.0f - smooth01(kU1 - 0.048f, kU1, u)) *
+                    smooth01(kV0, kV0 + 0.082f, v) * (1.0f - smooth01(kV1 - 0.038f, kV1, v));
   if (env < 1e-4f) return out;
   const float fu = std::clamp((u - kU0) / (kU1 - kU0), 0.0f, 1.0f) * static_cast<float>(kGridRes - 1);
   const float fv = std::clamp((v - kV0) / (kV1 - kV0), 0.0f, 1.0f) * static_cast<float>(kGridRes - 1);
@@ -277,10 +314,59 @@ inline MacroChromoSample sample_macro_chromophores(float u, float v) noexcept {
     return w00 * static_cast<float>(kMacroChromoGrid[i00]) + w10 * static_cast<float>(kMacroChromoGrid[i10]) +
            w01 * static_cast<float>(kMacroChromoGrid[i01]) + w11 * static_cast<float>(kMacroChromoGrid[i11]);
   };
-  out.d_mel  = rd(0) * (0.20f / 127.0f) * env;
-  out.d_hb   = rd(1) * (0.40f / 127.0f) * env;
-  out.d_ven  = rd(2) * (0.45f / 127.0f) * env;
-  out.f_dens = rd(3) * (1.50f / 127.0f) * env;
+
+  const float du = u - 0.5000f;
+  const float adu = std::fabs(du);
+  const float side_sgn = (du >= 0.0f) ? 1.0f : -1.0f;
+
+  // Regional anatomical masks anchored to BFAC0001 face UV.
+  const float neck_relax = 1.0f - smooth01(0.195f, 0.305f, v);
+  const float face_core = env * smooth01(0.215f, 0.310f, v);
+  const float malar_m = gauss2(adu, 0.086f, 0.052f, v, 0.486f, 0.056f);
+  const float medchk_m = gauss2(adu, 0.055f, 0.034f, v, 0.470f, 0.046f);
+  const float bridge_m = std::exp(-std::pow(adu / 0.022f, 2.0f)) *
+                         smooth01(0.472f, 0.508f, v) * (1.0f - smooth01(0.575f, 0.620f, v));
+  const float tip_m = gauss2(adu, 0.0f, 0.028f, v, 0.472f, 0.026f);
+  const float forehead_m = std::exp(-std::pow(adu / 0.130f, 2.0f)) *
+                           smooth01(0.648f, 0.705f, v) * (1.0f - smooth01(0.815f, 0.850f, v));
+  const float tt_v = 0.533f - 0.008f * smooth01(0.028f, 0.068f, adu);
+  const float tear_m = gauss2(adu, 0.046f, 0.022f, v, tt_v, 0.016f);
+  const float temple_m = gauss2(adu, 0.155f, 0.046f, v, 0.610f, 0.065f);
+  const float eye_calm = gauss2(adu, 0.0608f, 0.034f, v, 0.5631f, 0.028f);
+  const float lip_calm = gauss2(adu, 0.0f, 0.052f, v, 0.365f, 0.024f);
+
+  // Relax abrupt lower-jaw dark/cold grid edge smoothly into the neck tone.
+  const float g_mel = rd(0) * (1.0f - 0.58f * neck_relax);
+  const float g_hb = rd(1) * (1.0f - 0.55f * neck_relax);
+  const float g_ven = rd(2);
+  const float g_fd = rd(3) * (1.0f - 0.72f * neck_relax);
+
+  // Subtle deterministic biological L/R asymmetry & 2-octave living dermal chromophore mottle.
+  const float side_asym = 1.0f + 0.075f * side_sgn * std::sin(v * 14.0f + 0.6f);
+  const float m_mel = living_mottle(u, v, 0x4C554B11u);
+  const float m_hb = living_mottle(u + 0.17f, v - 0.13f, 0x4C554B73u);
+  const float fd_mod = 0.86f + 0.28f * vnoise2(u * 26.0f + 1.9f, v * 26.0f - 0.8f, 0x4C554BD9u);
+
+  // Athletic sun-kissed Nordic Fitz II: malar warmth, bony nasal bridge light-scatter,
+  // cool-slate infraorbital/temporal depth, and organic living micro-tone variation.
+  float d_mel = g_mel * (0.20f / 127.0f) * env;
+  d_mel -= (bridge_m * 0.032f + tip_m * 0.016f) * env;
+  d_mel += m_mel * 0.014f * face_core * (1.0f - 0.55f * forehead_m) * (1.0f - 0.65f * lip_calm);
+
+  float d_hb = g_hb * (0.40f / 127.0f) * env;
+  d_hb += (malar_m * 0.078f * side_asym + medchk_m * 0.028f + tip_m * 0.022f - forehead_m * 0.032f) * env;
+  d_hb += m_hb * 0.030f * face_core * (1.0f - 0.45f * eye_calm) * (1.0f - 0.65f * lip_calm);
+
+  float d_ven = g_ven * (0.45f / 127.0f) * env;
+  d_ven += (tear_m * 0.068f + temple_m * 0.026f) * env;
+
+  float f_dens = g_fd * (1.50f / 127.0f) * env * fd_mod;
+  f_dens *= (1.0f - 0.82f * tear_m) * (1.0f - 0.90f * lip_calm);
+
+  out.d_mel  = std::clamp(d_mel, -0.14f, 0.20f);
+  out.d_hb   = std::clamp(d_hb, -0.30f, 0.30f);
+  out.d_ven  = std::clamp(d_ven, 0.0f, 0.32f);
+  out.f_dens = std::clamp(f_dens, 0.0f, 1.45f);
   out.env    = env;
   return out;
 }

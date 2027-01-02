@@ -2,9 +2,180 @@
 #include "anatomy/skeleton_sdf_math.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace bs::anatomy::detail {
+
+namespace {
+
+struct FastAABB {
+  Vec3 mn{1e9f, 1e9f, 1e9f};
+  Vec3 mx{-1e9f, -1e9f, -1e9f};
+
+  void expand(Vec3 p, float pad) noexcept {
+    mn.x = std::min(mn.x, p.x - pad); mx.x = std::max(mx.x, p.x + pad);
+    mn.y = std::min(mn.y, p.y - pad); mx.y = std::max(mx.y, p.y + pad);
+    mn.z = std::min(mn.z, p.z - pad); mx.z = std::max(mx.z, p.z + pad);
+  }
+  void expand_seg(Vec3 a, Vec3 b, float pad) noexcept {
+    expand(a, pad);
+    expand(b, pad);
+  }
+};
+
+inline float aabb_outside_dist_sq(Vec3 p, const FastAABB& b) noexcept {
+  const float dx = std::max({b.mn.x - p.x, 0.0f, p.x - b.mx.x});
+  const float dy = std::max({b.mn.y - p.y, 0.0f, p.y - b.mx.y});
+  const float dz = std::max({b.mn.z - p.z, 0.0f, p.z - b.mx.z});
+  return dx * dx + dy * dy + dz * dz;
+}
+
+inline bool aabb_can_skip_scaled(
+    Vec3 p, const FastAABB& b, float cur_d, float min_aspect = 1.0f, float k_smin = 0.0f) noexcept {
+  const float d2 = aabb_outside_dist_sq(p, b);
+  const float thresh = cur_d + k_smin;
+  if (thresh <= 0.0f) return d2 > 0.0f;
+  return (d2 * (min_aspect * min_aspect)) >= (thresh * thresh);
+}
+
+struct FastFlatSeg {
+  Vec3 a, ba, t_ax, n_ax, w_ax;
+  float inv_ba2, inv_rt, inv_rw, min_r;
+};
+
+inline FastFlatSeg make_fast_flat(Vec3 a, Vec3 b, Vec3 normal_dir, float r_width, float r_thick) noexcept {
+  FastFlatSeg s{};
+  s.a = a;
+  s.ba = b - a;
+  s.inv_ba2 = 1.0f / std::max(dot3(s.ba, s.ba), 1e-10f);
+  s.t_ax = norm3(s.ba);
+  s.n_ax = norm3(normal_dir - s.t_ax * dot3(normal_dir, s.t_ax));
+  s.w_ax = cross3(s.t_ax, s.n_ax);
+  s.inv_rt = 1.0f / std::max(r_thick, 1e-5f);
+  s.inv_rw = 1.0f / std::max(r_width, 1e-5f);
+  s.min_r = std::min(r_thick, r_width);
+  return s;
+}
+
+inline float eval_fast_flat(Vec3 p, const FastFlatSeg& s) noexcept {
+  const Vec3 pa = p - s.a;
+  const float h = std::clamp(dot3(pa, s.ba) * s.inv_ba2, 0.0f, 1.0f);
+  const Vec3 d = pa - s.ba * h;
+  const float dn = dot3(d, s.n_ax) * s.inv_rt;
+  const float dw = dot3(d, s.w_ax) * s.inv_rw;
+  const float dt = dot3(d, s.t_ax) * s.inv_rt;
+  return (std::sqrt(dn * dn + dw * dw + dt * dt) - 1.0f) * s.min_r;
+}
+
+struct FastTri {
+  Vec3 a, b, c, ba, cb, ac, nor, e0, e1, e2;
+  float inv_ba2, inv_cb2, inv_ac2, inv_n2;
+};
+
+inline FastTri make_fast_tri(Vec3 a, Vec3 b, Vec3 c) noexcept {
+  FastTri t{};
+  t.a = a; t.b = b; t.c = c;
+  t.ba = b - a; t.cb = c - b; t.ac = a - c;
+  t.inv_ba2 = 1.0f / std::max(dot3(t.ba, t.ba), 1e-10f);
+  t.inv_cb2 = 1.0f / std::max(dot3(t.cb, t.cb), 1e-10f);
+  t.inv_ac2 = 1.0f / std::max(dot3(t.ac, t.ac), 1e-10f);
+  t.nor = cross3(t.ba, t.ac);
+  t.inv_n2 = 1.0f / std::max(dot3(t.nor, t.nor), 1e-10f);
+  t.e0 = cross3(t.ba, t.nor);
+  t.e1 = cross3(t.cb, t.nor);
+  t.e2 = cross3(t.ac, t.nor);
+  return t;
+}
+
+inline float eval_fast_tri(Vec3 p, const FastTri& t) noexcept {
+  const Vec3 pa = p - t.a, pb = p - t.b, pc = p - t.c;
+  const float s = signf(dot3(t.e0, pa)) + signf(dot3(t.e1, pb)) + signf(dot3(t.e2, pc));
+  if (s < 2.0f) {
+    const float t0 = std::clamp(dot3(t.ba, pa) * t.inv_ba2, 0.0f, 1.0f);
+    const Vec3 d0 = t.ba * t0 - pa;
+    const float t1 = std::clamp(dot3(t.cb, pb) * t.inv_cb2, 0.0f, 1.0f);
+    const Vec3 d1 = t.cb * t1 - pb;
+    const float t2 = std::clamp(dot3(t.ac, pc) * t.inv_ac2, 0.0f, 1.0f);
+    const Vec3 d2 = t.ac * t2 - pc;
+    return std::sqrt(std::min({dot3(d0, d0), dot3(d1, d1), dot3(d2, d2)}));
+  }
+  const float dp = dot3(t.nor, pa);
+  return std::sqrt((dp * dp) * t.inv_n2);
+}
+
+inline bool vec3_eq(Vec3 a, Vec3 b) noexcept {
+  return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+struct PelvisWingCache {
+  bool valid = false;
+  float hs = 0.0f, ix = 0.0f, iz = 0.0f;
+  Vec3 aiis{}, si_joint{}, piis{}, psis{};
+  std::array<Vec3, 7> row_t{};
+  std::array<FastTri, 24> tris{};
+  std::array<FastAABB, 6> strip_box{};
+  FastAABB wing_box{};
+};
+
+const PelvisWingCache& get_pelvis_wing_cache(const SkeletalLayout& L) noexcept {
+  thread_local PelvisWingCache c{};
+  if (c.valid && c.hs == L.h_scale && c.ix == L.inlet_rx && c.iz == L.inlet_rz) return c;
+  c = PelvisWingCache{};
+  c.valid = true;
+  const float hs = L.h_scale;
+  const float ix = L.inlet_rx;
+  const float iz = L.inlet_rz;
+  c.hs = hs; c.ix = ix; c.iz = iz;
+  c.aiis = {ix + 0.036f * hs, 0.008f * hs, 0.034f * hs};
+  c.si_joint = {ix * 0.62f, 0.014f * hs, -iz - 0.004f};
+  c.piis = {ix * 0.72f, 0.026f * hs, -iz - 0.016f};
+  c.psis = {ix * 0.85f, 0.056f * hs, -iz - 0.016f};
+
+  const Vec3 row_b[7] = {
+      c.aiis,
+      {ix + 0.028f * hs, -0.012f * hs, 0.022f * hs},
+      {ix + 0.022f * hs, -0.020f * hs, 0.004f * hs},
+      {ix + 0.012f * hs, -0.010f * hs, -0.018f * hs},
+      {ix * 0.84f, 0.002f * hs, -0.042f * hs},
+      c.si_joint,
+      c.piis,
+  };
+  const Vec3 row_m[7] = {
+      {ix + 0.050f * hs, 0.034f * hs, 0.042f * hs},
+      {ix + 0.057f * hs, 0.035f * hs, 0.026f * hs},
+      {ix + 0.057f * hs, 0.036f * hs, 0.005f * hs},
+      {ix + 0.048f * hs, 0.039f * hs, -0.019f * hs},
+      {ix + 0.032f * hs, 0.043f * hs, -0.042f * hs},
+      {ix + 0.010f * hs, 0.044f * hs, -0.058f * hs},
+      {ix * 0.84f, 0.040f * hs, -iz - 0.014f},
+  };
+  c.row_t = {{
+      {ix + 0.058f * hs, 0.058f * hs, 0.044f * hs},
+      {ix + 0.068f * hs, 0.074f * hs, 0.028f * hs},
+      {ix + 0.069f * hs, 0.084f * hs, 0.005f * hs},
+      {ix + 0.060f * hs, 0.086f * hs, -0.020f * hs},
+      {ix + 0.042f * hs, 0.079f * hs, -0.042f * hs},
+      {ix + 0.018f * hs, 0.068f * hs, -0.059f * hs},
+      c.psis,
+  }};
+  for (int i = 0; i < 6; ++i) {
+    c.tris[i * 4 + 0] = make_fast_tri(row_b[i], row_b[i + 1], row_m[i + 1]);
+    c.tris[i * 4 + 1] = make_fast_tri(row_b[i], row_m[i + 1], row_m[i]);
+    c.tris[i * 4 + 2] = make_fast_tri(row_m[i], row_m[i + 1], c.row_t[i + 1]);
+    c.tris[i * 4 + 3] = make_fast_tri(row_m[i], c.row_t[i + 1], c.row_t[i]);
+    FastAABB sb{};
+    sb.expand(row_b[i], 0.0f); sb.expand(row_b[i + 1], 0.0f);
+    sb.expand(row_m[i], 0.0f); sb.expand(row_m[i + 1], 0.0f);
+    sb.expand(c.row_t[i], 0.0f); sb.expand(c.row_t[i + 1], 0.0f);
+    c.strip_box[static_cast<size_t>(i)] = sb;
+    c.wing_box.expand(sb.mn, 0.0f);
+    c.wing_box.expand(sb.mx, 0.0f);
+  }
+  return c;
+}
+
+}  // namespace
 
 SkeletalLayout build_complete_layout(const BodyGenome& genome) {
   SkeletalLayout L{};
@@ -176,54 +347,30 @@ float eval_pelvis_sacrum_sdf(const SkeletalLayout& L, Vec3 p) {
   const Vec3 acet = L.acetabulum_r;
 
   // 1. Iliac wing (ala ossis ilii): smooth 7-column x 3-row (24-triangle) concave shell (ZERO holes!)
-  const Vec3 aiis{ix + 0.036f * hs, 0.008f * hs, 0.034f * hs};
-  const Vec3 si_joint{ix * 0.62f, 0.014f * hs, -iz - 0.004f};
-  const Vec3 piis{ix * 0.72f, 0.026f * hs, -iz - 0.016f};
-  const Vec3 psis{ix * 0.85f, 0.056f * hs, -iz - 0.016f};
+  const auto& wc = get_pelvis_wing_cache(L);
+  const Vec3 aiis = wc.aiis;
+  const Vec3 si_joint = wc.si_joint;
+  const Vec3 piis = wc.piis;
+  const Vec3 psis = wc.psis;
 
   float d_ilium = 1e9f;
   // Tight AABB guard around the iliac wing shell for major speedup outside the upper pelvis
   if (q.y > -0.055f * hs && q.x > ix * 0.40f) {
-    const Vec3 row_b[7] = {
-        aiis,
-        {ix + 0.028f * hs, -0.012f * hs, 0.022f * hs},
-        {ix + 0.022f * hs, -0.020f * hs, 0.004f * hs},
-        {ix + 0.012f * hs, -0.010f * hs, -0.018f * hs},
-        {ix * 0.84f, 0.002f * hs, -0.042f * hs},
-        si_joint,
-        piis,
-    };
-    const Vec3 row_m[7] = {
-        {ix + 0.050f * hs, 0.034f * hs, 0.042f * hs},
-        {ix + 0.057f * hs, 0.035f * hs, 0.026f * hs},
-        {ix + 0.057f * hs, 0.036f * hs, 0.005f * hs},
-        {ix + 0.048f * hs, 0.039f * hs, -0.019f * hs},
-        {ix + 0.032f * hs, 0.043f * hs, -0.042f * hs},
-        {ix + 0.010f * hs, 0.044f * hs, -0.058f * hs},
-        {ix * 0.84f, 0.040f * hs, -iz - 0.014f},
-    };
-    const Vec3 row_t[7] = {
-        {ix + 0.058f * hs, 0.058f * hs, 0.044f * hs},  // ASIS
-        {ix + 0.068f * hs, 0.074f * hs, 0.028f * hs},  // Iliac tubercle region
-        {ix + 0.069f * hs, 0.084f * hs, 0.005f * hs},
-        {ix + 0.060f * hs, 0.086f * hs, -0.020f * hs},
-        {ix + 0.042f * hs, 0.079f * hs, -0.042f * hs},
-        {ix + 0.018f * hs, 0.068f * hs, -0.059f * hs},
-        psis,
-    };
-
     float d_wing = 1e9f;
     for (int i = 0; i < 6; ++i) {
-      d_wing = std::min(d_wing, ud_triangle(q, row_b[i], row_b[i + 1], row_m[i + 1]));
-      d_wing = std::min(d_wing, ud_triangle(q, row_b[i], row_m[i + 1], row_m[i]));
-      d_wing = std::min(d_wing, ud_triangle(q, row_m[i], row_m[i + 1], row_t[i + 1]));
-      d_wing = std::min(d_wing, ud_triangle(q, row_m[i], row_t[i + 1], row_t[i]));
+      if (d_wing < 1e8f && aabb_can_skip_scaled(q, wc.strip_box[static_cast<size_t>(i)], d_wing, 1.0f, 0.0f)) {
+        continue;
+      }
+      d_wing = std::min(d_wing, eval_fast_tri(q, wc.tris[i * 4 + 0]));
+      d_wing = std::min(d_wing, eval_fast_tri(q, wc.tris[i * 4 + 1]));
+      d_wing = std::min(d_wing, eval_fast_tri(q, wc.tris[i * 4 + 2]));
+      d_wing = std::min(d_wing, eval_fast_tri(q, wc.tris[i * 4 + 3]));
     }
     d_ilium = d_wing - 0.0052f * hs;
 
     // Smooth curved iliac crest lip (6 segments -> silky curve!)
     for (int i = 0; i < 6; ++i) {
-      d_ilium = smin(d_ilium, sd_tapered_capsule(q, row_t[i], row_t[i + 1], 0.0086f * hs, 0.0092f * hs), 0.007f);
+      d_ilium = smin(d_ilium, sd_tapered_capsule(q, wc.row_t[i], wc.row_t[i + 1], 0.0086f * hs, 0.0092f * hs), 0.007f);
     }
     d_ilium = smin(d_ilium, sd_tapered_capsule(q, psis, piis, 0.0090f * hs, 0.0100f * hs), 0.007f);
   }
@@ -384,7 +531,78 @@ float eval_pubic_bone_r_isolated_sdf(const SkeletalLayout& L, Vec3 p) {
 
 namespace {
 
-float eval_vertebra_sdf(const SpineNode& v, float hs, Vec3 p) {
+struct CachedVertebra {
+  Vec3 ped_a{}, ped_b{}, lam_mid{}, facet_sup{}, facet_inf{}, sp_tip{}, tp_tip{};
+  float ped_r = 0.0f;
+  float sp_r0 = 0.0f;
+  float y_lo = 0.0f, y_hi = 0.0f;
+  FastAABB box{};
+};
+
+struct SpineCache {
+  bool valid = false;
+  float hs = 0.0f;
+  size_t count = 0u;
+  Vec3 l5_c{}, c1_c{};
+  std::array<CachedVertebra, 24> verts{};
+};
+
+const SpineCache& get_spine_cache(const SkeletalLayout& L) noexcept {
+  thread_local SpineCache sc{};
+  const size_t n = std::min<size_t>(24u, L.spine.size());
+  if (sc.valid && sc.hs == L.h_scale && sc.count == n && n > 0u &&
+      vec3_eq(sc.l5_c, L.spine.front().center) && vec3_eq(sc.c1_c, L.spine[n - 1u].center)) {
+    return sc;
+  }
+  sc = SpineCache{};
+  sc.valid = true;
+  sc.hs = L.h_scale;
+  sc.count = n;
+  if (n > 0u) {
+    sc.l5_c = L.spine.front().center;
+    sc.c1_c = L.spine[n - 1u].center;
+  }
+  const float hs = L.h_scale;
+  for (size_t i = 0u; i < n; ++i) {
+    const auto& v = L.spine[i];
+    auto& cv = sc.verts[i];
+    cv.y_lo = v.center.y - 0.048f * hs;
+    cv.y_hi = v.center.y + 0.048f * hs;
+    const float r_can = v.canal_r;
+    if (v.level == 23) {
+      const Vec3 ring_c{0.0f, v.center.y, v.canal.z + 0.003f * hs};
+      cv.box.expand(ring_c, r_can + 0.012f * hs);
+      cv.box.expand({v.trans_len * 1.05f, v.center.y, v.canal.z + 0.001f * hs}, 0.006f * hs);
+      cv.box.expand({-v.trans_len * 1.05f, v.center.y, v.canal.z + 0.001f * hs}, 0.006f * hs);
+      continue;
+    }
+    cv.ped_a = {v.body_rx * 0.72f, v.center.y, v.center.z - v.body_rz * 0.50f};
+    cv.ped_b = {r_can + 0.0052f * hs, v.center.y, v.canal.z - 0.002f * hs};
+    cv.ped_r = std::max(0.0034f * hs, v.body_ry * 0.45f);
+    cv.lam_mid = {0.0f, v.center.y - 0.001f * hs, v.canal.z - r_can - 0.0048f * hs};
+    cv.facet_sup = {cv.ped_b.x * 0.96f, v.center.y + v.body_ry * 1.15f, cv.ped_b.z - 0.001f * hs};
+    cv.facet_inf = {cv.ped_b.x * 0.92f, v.center.y - v.body_ry * 1.15f, cv.ped_b.z - 0.003f * hs};
+    cv.sp_tip = {0.0f,
+                 cv.lam_mid.y - v.spinous_len * std::sin(v.pitch_rad),
+                 cv.lam_mid.z - v.spinous_len * std::cos(v.pitch_rad)};
+    cv.sp_r0 = (v.level < 5) ? (cv.ped_r * 0.85f) : (cv.ped_r * 0.72f);
+    cv.tp_tip = {v.trans_len, v.center.y, cv.ped_b.z - 0.005f * hs};
+
+    const float pad_body = std::max({v.body_rx, v.body_ry, v.body_rz}) + 0.004f * hs;
+    cv.box.expand(v.center, pad_body);
+    cv.box.expand(cv.sp_tip, cv.sp_r0 + 0.004f * hs);
+    cv.box.expand(cv.tp_tip, cv.ped_r + 0.004f * hs);
+    cv.box.expand({-cv.tp_tip.x, cv.tp_tip.y, cv.tp_tip.z}, cv.ped_r + 0.004f * hs);
+    cv.box.expand(cv.facet_sup, cv.ped_r + 0.004f * hs);
+    cv.box.expand(cv.facet_inf, cv.ped_r + 0.004f * hs);
+    if (v.level == 22) {
+      cv.box.expand({0.0f, v.center.y + v.body_ry + 0.0145f * hs, v.center.z - 0.003f * hs}, 0.006f * hs);
+    }
+  }
+  return sc;
+}
+
+float eval_vertebra_cached_sdf(const SpineNode& v, const CachedVertebra& cv, float hs, Vec3 p) {
   const Vec3 q{std::fabs(p.x), p.y, p.z};
   const float r_can = v.canal_r;
 
@@ -392,16 +610,13 @@ float eval_vertebra_sdf(const SpineNode& v, float hs, Vec3 p) {
   if (v.level == 23) {
     const Vec3 ring_c{0.0f, v.center.y, v.canal.z + 0.003f * hs};
     float d = sd_elliptic_cyl_y(p, ring_c, r_can + 0.0095f * hs, r_can + 0.0085f * hs, 0.0058f * hs);
-    // Lateral masses & wide transverse processes
     d = smin(d, sd_ellipsoid(q, {r_can + 0.007f * hs, v.center.y, v.canal.z + 0.002f * hs},
                              {0.0075f * hs, 0.0075f * hs, 0.0085f * hs}), 0.003f);
     d = smin(d, sd_tapered_capsule(q, {r_can + 0.006f * hs, v.center.y, v.canal.z + 0.002f * hs},
                                    {v.trans_len * 1.05f, v.center.y, v.canal.z + 0.001f * hs},
                                    0.0045f * hs, 0.0032f * hs), 0.0025f);
-    // Open central neural ring (accommodates spinal cord + C2 dens anteriorly)
     const float d_hole = sd_elliptic_cyl_y(p, ring_c, r_can * 1.05f, r_can * 1.15f, 0.018f * hs);
     d = smax(d, -d_hole, 0.0012f);
-    // Transverse foramina (vertebral artery tunnels)
     const float d_tf = sd_elliptic_cyl_y(q, {v.trans_len * 0.78f, v.center.y, v.canal.z + 0.001f * hs},
                                          0.0026f * hs, 0.0026f * hs, 0.014f * hs);
     d = smax(d, -d_tf, 0.0008f);
@@ -415,48 +630,25 @@ float eval_vertebra_sdf(const SpineNode& v, float hs, Vec3 p) {
   float d = sd_elliptic_cyl_y(p, v.center, v.body_rx * waist - bevel, v.body_rz * waist - bevel,
                               std::max(0.002f, v.body_ry - bevel)) - bevel;
 
-  // Special case 2: C2 Axis (level == 22) — upward-projecting Odontoid Process (Dens) inside C1!
   if (v.level == 22) {
     const Vec3 dens_base{0.0f, v.center.y + v.body_ry * 0.6f, v.center.z - 0.002f * hs};
     const Vec3 dens_tip{0.0f, v.center.y + v.body_ry + 0.0145f * hs, v.center.z - 0.003f * hs};
     d = smin(d, sd_tapered_capsule(p, dens_base, dens_tip, 0.0052f * hs, 0.0040f * hs), 0.0025f);
   }
 
-  // Pedicles projecting posteriorly from vertebral body lateral margins
-  const Vec3 ped_a{v.body_rx * 0.72f, v.center.y, v.center.z - v.body_rz * 0.50f};
-  const Vec3 ped_b{r_can + 0.0052f * hs, v.center.y, v.canal.z - 0.002f * hs};
-  const float ped_r = std::max(0.0034f * hs, v.body_ry * 0.45f);
-  d = smin(d, sd_capsule(q, ped_a, ped_b, ped_r), 0.0025f);
+  d = smin(d, sd_capsule(q, cv.ped_a, cv.ped_b, cv.ped_r), 0.0025f);
+  d = smin(d, sd_capsule(q, cv.ped_b, cv.lam_mid, cv.ped_r * 0.90f), 0.0025f);
+  d = smin(d, sd_tapered_capsule(q, cv.ped_b, cv.facet_sup, cv.ped_r * 0.65f, cv.ped_r * 0.55f), 0.002f);
+  d = smin(d, sd_tapered_capsule(q, cv.ped_b, cv.facet_inf, cv.ped_r * 0.65f, cv.ped_r * 0.55f), 0.002f);
+  d = smin(d, sd_tapered_capsule(p, cv.lam_mid, cv.sp_tip, cv.sp_r0, 0.0026f * hs), 0.0025f);
+  d = smin(d, sd_tapered_capsule(q, cv.ped_b, cv.tp_tip, cv.ped_r * 0.72f, 0.0028f * hs), 0.0025f);
 
-  // Laminae closing posterior neural arch behind spinal canal
-  const Vec3 lam_mid{0.0f, v.center.y - 0.001f * hs, v.canal.z - r_can - 0.0048f * hs};
-  d = smin(d, sd_capsule(q, ped_b, lam_mid, ped_r * 0.90f), 0.0025f);
-
-  // Superior & Inferior Articular Facet Processes (interlocking zygapophyseal joints!)
-  const Vec3 facet_sup{ped_b.x * 0.96f, v.center.y + v.body_ry * 1.15f, ped_b.z - 0.001f * hs};
-  const Vec3 facet_inf{ped_b.x * 0.92f, v.center.y - v.body_ry * 1.15f, ped_b.z - 0.003f * hs};
-  d = smin(d, sd_tapered_capsule(q, ped_b, facet_sup, ped_r * 0.65f, ped_r * 0.55f), 0.002f);
-  d = smin(d, sd_tapered_capsule(q, ped_b, facet_inf, ped_r * 0.65f, ped_r * 0.55f), 0.002f);
-
-  // Spinous process (steep downward overlap in mid-thoracic, broad horizontal in lumbar)
-  const Vec3 sp_tip{0.0f,
-                    lam_mid.y - v.spinous_len * std::sin(v.pitch_rad),
-                    lam_mid.z - v.spinous_len * std::cos(v.pitch_rad)};
-  const float sp_r0 = (v.level < 5) ? (ped_r * 0.85f) : (ped_r * 0.72f);
-  d = smin(d, sd_tapered_capsule(p, lam_mid, sp_tip, sp_r0, 0.0026f * hs), 0.0025f);
-
-  // Transverse processes
-  const Vec3 tp_tip{v.trans_len, v.center.y, ped_b.z - 0.005f * hs};
-  d = smin(d, sd_tapered_capsule(q, ped_b, tp_tip, ped_r * 0.72f, 0.0028f * hs), 0.0025f);
-
-  // Carve open transverse foramina in cervical C2-C6 (levels 18..22)
   if (v.level >= 18 && v.level <= 22) {
-    const float d_tf = sd_elliptic_cyl_y(q, {v.trans_len * 0.74f, v.center.y, ped_b.z - 0.002f * hs},
+    const float d_tf = sd_elliptic_cyl_y(q, {v.trans_len * 0.74f, v.center.y, cv.ped_b.z - 0.002f * hs},
                                          0.0022f * hs, 0.0022f * hs, 0.012f * hs);
     d = smax(d, -d_tf, 0.0007f);
   }
 
-  // Carve strictly open vertebral canal (neural tunnel)
   const float d_canal = sd_elliptic_cyl_y(p, v.canal, r_can * 1.05f, r_can * 0.96f, v.body_ry * 2.1f);
   d = smax(d, -d_canal, 0.0014f);
   return d;
@@ -466,14 +658,19 @@ float eval_vertebra_sdf(const SpineNode& v, float hs, Vec3 p) {
 
 float eval_single_vertebra_sdf(const SkeletalLayout& L, int level, Vec3 p) {
   if (level < 0 || level >= static_cast<int>(L.spine.size())) return 1e9f;
-  return eval_vertebra_sdf(L.spine[static_cast<size_t>(level)], L.h_scale, p);
+  const auto& sc = get_spine_cache(L);
+  const size_t idx = static_cast<size_t>(level);
+  return eval_vertebra_cached_sdf(L.spine[idx], sc.verts[idx], L.h_scale, p);
 }
 
 float eval_spine_bones_sdf(const SkeletalLayout& L, Vec3 p) {
+  const auto& sc = get_spine_cache(L);
   float d = 1e9f;
-  for (const auto& v : L.spine) {
-    if (std::fabs(p.y - v.center.y) > 0.048f * L.h_scale) continue;
-    d = std::min(d, eval_vertebra_sdf(v, L.h_scale, p));
+  for (size_t i = 0u; i < sc.count; ++i) {
+    const auto& cv = sc.verts[i];
+    if (p.y < cv.y_lo || p.y > cv.y_hi) continue;
+    if (d < 1e8f && aabb_can_skip_scaled(p, cv.box, d, 0.72f, 0.0f)) continue;
+    d = std::min(d, eval_vertebra_cached_sdf(L.spine[i], cv, L.h_scale, p));
   }
   return d;
 }
@@ -576,48 +773,130 @@ RibCurve compute_rib_curve(const SkeletalLayout& L, int r) {
   return rc;
 }
 
+struct RibcageCache {
+  bool valid = false;
+  bool is_female = true;
+  float hs = 0.0f;
+  Vec3 manubrium_top{};
+  Vec3 xiphoid_tip{};
+  Vec3 t1_center{};
+  Vec3 t12_center{};
+  std::array<RibCurve, 12> curves{};
+  std::array<std::array<FastFlatSeg, 14>, 12> rib_segs{};
+  std::array<FastAABB, 12> rib_box{};
+  std::array<float, 12> rib_aspect{};
+  std::array<float, 12> rib_y_lo{};
+  std::array<float, 12> rib_y_hi{};
+  FastFlatSeg st_man{};
+  FastFlatSeg st_body{};
+  Vec3 man_top{}, ang_louis{}, body_bot{}, xiph_tip{};
+  std::array<FastFlatSeg, 10> cart_seg0{};
+  std::array<FastFlatSeg, 10> cart_seg1{};
+  std::array<FastAABB, 10> cart_box{};
+  float cart_aspect = 0.5f;
+};
+
+const RibcageCache& get_ribcage_cache(const SkeletalLayout& L) noexcept {
+  thread_local RibcageCache c{};
+  const Vec3 t1c = L.spine[16].center;
+  const Vec3 t12c = L.spine[5].center;
+  if (c.valid && c.is_female == L.is_female && c.hs == L.h_scale &&
+      vec3_eq(c.manubrium_top, L.manubrium_top) && vec3_eq(c.xiphoid_tip, L.xiphoid_tip) &&
+      vec3_eq(c.t1_center, t1c) && vec3_eq(c.t12_center, t12c)) {
+    return c;
+  }
+  c = RibcageCache{};
+  c.valid = true;
+  c.is_female = L.is_female;
+  c.hs = L.h_scale;
+  c.manubrium_top = L.manubrium_top;
+  c.xiphoid_tip = L.xiphoid_tip;
+  c.t1_center = t1c;
+  c.t12_center = t12c;
+
+  const float hs = L.h_scale;
+  c.man_top = L.manubrium_top;
+  c.ang_louis = {0.0f, c.man_top.y - 0.042f * hs, c.man_top.z + 0.014f * hs};
+  c.body_bot = {0.0f, L.xiphoid_tip.y + 0.030f * hs, L.xiphoid_tip.z + 0.006f * hs};
+  c.xiph_tip = L.xiphoid_tip;
+  c.st_man = make_fast_flat(c.man_top + Vec3{0.0f, -0.006f * hs, 0.0f}, c.ang_louis,
+                            {0.0f, 0.15f, 1.0f}, 0.024f * hs, 0.0062f * hs);
+  c.st_body = make_fast_flat(c.ang_louis, c.body_bot, {0.0f, 0.08f, 1.0f},
+                             0.0165f * hs, 0.0055f * hs);
+
+  const float rt = 0.0033f * hs;
+  const float rw = 0.0054f * hs;
+  const float c_pad = std::max(rt, rw);
+  c.cart_aspect = rt / rw;
+  const Vec3 n_front{0.25f, 0.0f, 0.97f};
+  Vec3 prev_arch{};
+
+  for (int r = 0; r < 12; ++r) {
+    const auto& v = L.spine[16 - r];
+    const RibCurve rc = compute_rib_curve(L, r);
+    c.curves[static_cast<size_t>(r)] = rc;
+    c.rib_y_lo[static_cast<size_t>(r)] = v.center.y - 0.090f * hs;
+    c.rib_y_hi[static_cast<size_t>(r)] = v.center.y + 0.022f * hs;
+    const float r_thick = (r == 0 ? 0.0040f : 0.0036f) * hs;
+    const float r_width = (r == 0 ? 0.0072f : 0.0062f) * hs;
+    const float pad = std::max(r_width, r_thick);
+    c.rib_aspect[static_cast<size_t>(r)] = r_thick / r_width;
+    FastAABB rb{};
+    for (int s = 0; s < rc.num_pts - 1; ++s) {
+      const Vec3 mid = (rc.pts[s] + rc.pts[s + 1]) * 0.5f;
+      const Vec3 out_n = norm3({mid.x, 0.0f, mid.z - v.center.z - 0.04f * hs});
+      c.rib_segs[static_cast<size_t>(r)][static_cast<size_t>(s)] =
+          make_fast_flat(rc.pts[s], rc.pts[s + 1], out_n, r_width, r_thick);
+      rb.expand_seg(rc.pts[s], rc.pts[s + 1], pad);
+    }
+    c.rib_box[static_cast<size_t>(r)] = rb;
+
+    if (r < 10 && rc.has_cartilage) {
+      const Vec3 mid{
+          0.5f * (rc.cart_start.x + rc.cart_end.x),
+          0.5f * (rc.cart_start.y + rc.cart_end.y) - ((r >= 5) ? 0.007f * hs : 0.002f * hs),
+          0.5f * (rc.cart_start.z + rc.cart_end.z) + 0.006f * hs,
+      };
+      c.cart_seg0[static_cast<size_t>(r)] = make_fast_flat(rc.cart_start, mid, n_front, rw, rt);
+      c.cart_seg1[static_cast<size_t>(r)] = make_fast_flat(mid, rc.cart_end, n_front, rw, rt);
+      FastAABB cb{};
+      cb.expand_seg(rc.cart_start, mid, c_pad);
+      cb.expand_seg(mid, rc.cart_end, c_pad);
+      if (r >= 7) cb.expand_seg(prev_arch, rc.cart_end, 0.0038f * hs);
+      c.cart_box[static_cast<size_t>(r)] = cb;
+      prev_arch = rc.cart_end;
+    }
+  }
+  return c;
+}
+
 }  // namespace
 
 float eval_ribcage_bones_sdf(const SkeletalLayout& L, Vec3 p) {
   const Vec3 q{std::fabs(p.x), p.y, p.z};
   const float hs = L.h_scale;
+  const auto& rc_cache = get_ribcage_cache(L);
   float d = 1e9f;
 
   // 1. Sculpted 3-Part Anatomical Sternum (Manubrium + Sternal Angle + Body + Xiphoid Process)
   if (q.x < 0.045f * hs && p.z > 0.015f * hs) {
-    const Vec3 man_top = L.manubrium_top;
-    const Vec3 ang_louis{0.0f, man_top.y - 0.042f * hs, man_top.z + 0.014f * hs};
-    const Vec3 body_bot{0.0f, L.xiphoid_tip.y + 0.030f * hs, L.xiphoid_tip.z + 0.006f * hs};
-    const Vec3 xiph_tip = L.xiphoid_tip;
-
-    // Wide flat trapezoidal Manubrium with jugular (suprasternal) notch carved at superior midline
-    float d_st = sd_flat_segment(p, man_top + Vec3{0.0f, -0.006f * hs, 0.0f}, ang_louis,
-                                 {0.0f, 0.15f, 1.0f}, 0.024f * hs, 0.0062f * hs);
-    // Slight superior lateral flare at clavicular notches
-    d_st = smin(d_st, sd_sphere(q, {0.018f * hs, man_top.y - 0.004f * hs, man_top.z}, 0.0085f * hs), 0.004f);
-    // Carve smooth suprasternal (jugular) notch right at top midline
-    d_st = smax(d_st, -sd_sphere(p, man_top + Vec3{0.0f, 0.008f * hs, 0.0f}, 0.012f * hs), 0.0025f);
-    // Flat segmented Sternal Body (gladiolus)
-    d_st = smin(d_st, sd_flat_segment(p, ang_louis, body_bot, {0.0f, 0.08f, 1.0f},
-                                      0.0165f * hs, 0.0055f * hs), 0.003f);
-    // Narrow tapering Xiphoid Process
-    d_st = smin(d_st, sd_tapered_capsule(p, body_bot, xiph_tip, 0.0065f * hs, 0.0026f * hs), 0.0025f);
+    float d_st = eval_fast_flat(p, rc_cache.st_man);
+    d_st = smin(d_st, sd_sphere(q, {0.018f * hs, rc_cache.man_top.y - 0.004f * hs, rc_cache.man_top.z}, 0.0085f * hs), 0.004f);
+    d_st = smax(d_st, -sd_sphere(p, rc_cache.man_top + Vec3{0.0f, 0.008f * hs, 0.0f}, 0.012f * hs), 0.0025f);
+    d_st = smin(d_st, eval_fast_flat(p, rc_cache.st_body), 0.003f);
+    d_st = smin(d_st, sd_tapered_capsule(p, rc_cache.body_bot, rc_cache.xiph_tip, 0.0065f * hs, 0.0026f * hs), 0.0025f);
     d = std::min(d, d_st);
   }
 
-  // 2. 12 pairs of flat ribbon-cross-section bony ribs
+  // 2. 12 pairs of flat ribbon-cross-section bony ribs (precomputed frames + conservative AABB culling)
   for (int r = 0; r < 12; ++r) {
-    const auto& v = L.spine[16 - r];
-    if (p.y > v.center.y + 0.022f * hs || p.y < v.center.y - 0.090f * hs) continue;
-    const RibCurve rc = compute_rib_curve(L, r);
-    const float r_thick = (r == 0 ? 0.0040f : 0.0036f) * hs;
-    const float r_width = (r == 0 ? 0.0072f : 0.0062f) * hs;
-    float d_rib = 1e9f;
-    for (int s = 0; s < rc.num_pts - 1; ++s) {
-      // Outward radial normal keeps the rib's flat blade vertical/anatomically oriented!
-      const Vec3 mid = (rc.pts[s] + rc.pts[s + 1]) * 0.5f;
-      const Vec3 out_n = norm3({mid.x, 0.0f, mid.z - v.center.z - 0.04f * hs});
-      d_rib = std::min(d_rib, sd_flat_segment(q, rc.pts[s], rc.pts[s + 1], out_n, r_width, r_thick));
+    const size_t ru = static_cast<size_t>(r);
+    if (p.y > rc_cache.rib_y_hi[ru] || p.y < rc_cache.rib_y_lo[ru]) continue;
+    if (d < 1e8f && aabb_can_skip_scaled(q, rc_cache.rib_box[ru], d, rc_cache.rib_aspect[ru], 0.0f)) continue;
+    float d_rib = d;
+    const auto& segs = rc_cache.rib_segs[ru];
+    for (int s = 0; s < 14; ++s) {
+      d_rib = std::min(d_rib, eval_fast_flat(q, segs[static_cast<size_t>(s)]));
     }
     d = std::min(d, d_rib);
   }
@@ -629,37 +908,22 @@ float eval_costal_cartilage_sdf(const SkeletalLayout& L, Vec3 p) {
   const Vec3 q{std::fabs(p.x), p.y, p.z};
   const float hs = L.h_scale;
   if (p.z < -0.01f * hs) return 0.10f;  // Costal cartilages live strictly on anterior chest wall
+  const auto& rc_cache = get_ribcage_cache(L);
   float d = 1e9f;
 
   // Individual hyaline costal cartilage bars for ribs 1-10 + continuous anterior costal arch rim
-  Vec3 prev_arch{};
   for (int r = 0; r < 10; ++r) {
     const auto& v = L.spine[16 - r];
-    if (p.y > v.center.y + 0.020f * hs || p.y < v.center.y - 0.115f * hs) {
-      if (r >= 6) {
-        const RibCurve rc = compute_rib_curve(L, r);
-        prev_arch = rc.cart_end;
-      }
-      continue;
-    }
-    const RibCurve rc = compute_rib_curve(L, r);
-    if (!rc.has_cartilage) continue;
-    // Slight gentle anterior arch midpoint so cartilage curves naturally upward into sternum
-    const Vec3 mid{
-        0.5f * (rc.cart_start.x + rc.cart_end.x),
-        0.5f * (rc.cart_start.y + rc.cart_end.y) - ((r >= 5) ? 0.007f * hs : 0.002f * hs),
-        0.5f * (rc.cart_start.z + rc.cart_end.z) + 0.006f * hs,
-    };
-    const float rt = 0.0033f * hs;
-    const float rw = 0.0054f * hs;
-    const Vec3 n_front{0.25f, 0.0f, 0.97f};
-    d = std::min(d, sd_flat_segment(q, rc.cart_start, mid, n_front, rw, rt));
-    d = std::min(d, sd_flat_segment(q, mid, rc.cart_end, n_front, rw, rt));
+    if (p.y > v.center.y + 0.020f * hs || p.y < v.center.y - 0.115f * hs) continue;
+    const size_t ru = static_cast<size_t>(r);
+    const float k_sm = (r >= 7) ? 0.0025f : 0.0f;
+    if (d < 1e8f && aabb_can_skip_scaled(q, rc_cache.cart_box[ru], d, rc_cache.cart_aspect, k_sm)) continue;
+    d = std::min(d, eval_fast_flat(q, rc_cache.cart_seg0[ru]));
+    d = std::min(d, eval_fast_flat(q, rc_cache.cart_seg1[ru]));
     // Connect costal arch rim seamlessly between ribs 7, 8, 9, 10
     if (r >= 7) {
-      d = smin(d, sd_capsule(q, prev_arch, rc.cart_end, 0.0038f * hs), 0.0025f);
+      d = smin(d, sd_capsule(q, rc_cache.curves[ru - 1u].cart_end, rc_cache.curves[ru].cart_end, 0.0038f * hs), 0.0025f);
     }
-    prev_arch = rc.cart_end;
   }
   return d;
 }
@@ -668,7 +932,103 @@ float eval_costal_cartilage_sdf(const SkeletalLayout& L, Vec3 p) {
 // 4. Museum-Grade Dimorphic Cranium, Open Zygomatic Arches, Mandible, 32 Teeth & Hyoid
 // ============================================================================
 
+namespace {
+
+struct CraniumMandibleCache {
+  bool valid = false;
+  bool is_female = true;
+  float hs = 0.0f;
+  Vec3 c{};
+  FastFlatSeg zyg_f1{}, zyg_f2{};
+  FastFlatSeg mand_f1{}, mand_f2{};
+  FastAABB mand_box{};
+  float mand_aspect = 0.42f;
+};
+
+const CraniumMandibleCache& get_cranium_cache(const SkeletalLayout& L) noexcept {
+  thread_local CraniumMandibleCache cc{};
+  if (cc.valid && cc.is_female == L.is_female && cc.hs == L.h_scale && vec3_eq(cc.c, L.cranium_center)) {
+    return cc;
+  }
+  cc = CraniumMandibleCache{};
+  cc.valid = true;
+  cc.is_female = L.is_female;
+  cc.hs = L.h_scale;
+  cc.c = L.cranium_center;
+  const Vec3 c = L.cranium_center;
+  const float hs = L.h_scale;
+  const float sex_chin = L.is_female ? 0.011f * hs : 0.017f * hs;
+
+  const Vec3 zyg_ant{0.044f * hs, c.y - 0.024f * hs, c.z + 0.064f * hs};
+  const Vec3 zyg_mid{0.066f * hs, c.y - 0.026f * hs, c.z + 0.026f * hs};
+  const Vec3 zyg_post{0.059f * hs, c.y - 0.024f * hs, c.z - 0.012f * hs};
+  cc.zyg_f1 = make_fast_flat(zyg_ant, zyg_mid, {1.0f, 0.0f, 0.35f}, 0.0055f * hs, 0.0032f * hs);
+  cc.zyg_f2 = make_fast_flat(zyg_mid, zyg_post, {1.0f, 0.0f, -0.15f}, 0.0052f * hs, 0.0030f * hs);
+
+  const Vec3 chin_l{sex_chin * 0.65f, c.y - 0.097f * hs, c.z + 0.078f * hs};
+  const Vec3 jaw_mid{0.030f * hs, c.y - 0.091f * hs, c.z + 0.055f * hs};
+  const Vec3 gonion{0.044f * hs, c.y - 0.080f * hs, c.z + 0.012f * hs};
+  const Vec3 tmj_condyle{0.049f * hs, c.y - 0.036f * hs, c.z - 0.004f * hs};
+  const Vec3 coronoid{0.045f * hs, c.y - 0.040f * hs, c.z + 0.024f * hs};
+  cc.mand_f1 = make_fast_flat(gonion, tmj_condyle, {1.0f, 0.0f, 0.0f}, 0.0095f * hs, 0.0042f * hs);
+  cc.mand_f2 = make_fast_flat(gonion + Vec3{0.0f, 0.010f * hs, 0.012f * hs}, coronoid,
+                              {1.0f, 0.0f, 0.0f}, 0.0075f * hs, 0.0036f * hs);
+  cc.mand_box.expand({0.0f, c.y - 0.098f * hs, c.z + 0.082f * hs}, 0.0095f * hs);
+  cc.mand_box.expand(chin_l, 0.0095f * hs);
+  cc.mand_box.expand(jaw_mid, 0.0095f * hs);
+  cc.mand_box.expand(gonion, 0.0105f * hs);
+  cc.mand_box.expand(tmj_condyle, 0.0105f * hs);
+  cc.mand_box.expand(coronoid, 0.0085f * hs);
+  cc.mand_aspect = 0.0042f / 0.0095f;
+  return cc;
+}
+
+struct Teeth32Cache {
+  bool valid = false;
+  float hs = 0.0f;
+  Vec3 c{};
+  float occ_y = 0.0f;
+  std::array<Vec3, 8> up_c{}, up_r{}, lo_c{}, lo_r{};
+};
+
+const Teeth32Cache& get_teeth_cache(const SkeletalLayout& L) noexcept {
+  thread_local Teeth32Cache tc{};
+  if (tc.valid && tc.hs == L.h_scale && vec3_eq(tc.c, L.cranium_center)) return tc;
+  tc = Teeth32Cache{};
+  tc.valid = true;
+  tc.hs = L.h_scale;
+  tc.c = L.cranium_center;
+  const Vec3 c = L.cranium_center;
+  const float hs = L.h_scale;
+  tc.occ_y = c.y - 0.0755f * hs;
+  const float arch_z_back = c.z + 0.036f * hs;
+  const float arch_z_front = c.z + 0.0825f * hs;
+  const float arch_hw = 0.0272f * hs;
+
+  constexpr float kTheta[8] = {0.11f, 0.29f, 0.48f, 0.68f, 0.88f, 1.10f, 1.32f, 1.52f};
+  constexpr float kCrownW[8] = {0.0036f, 0.0029f, 0.0033f, 0.0033f, 0.0033f, 0.0044f, 0.0042f, 0.0038f};
+  constexpr float kCrownD[8] = {0.0023f, 0.0022f, 0.0030f, 0.0036f, 0.0037f, 0.0044f, 0.0042f, 0.0038f};
+  constexpr float kCrownH[8] = {0.0048f, 0.0044f, 0.0052f, 0.0042f, 0.0040f, 0.0038f, 0.0036f, 0.0034f};
+  for (int k = 0; k < 8; ++k) {
+    const float th = kTheta[k];
+    const float tx_u = arch_hw * std::sin(th);
+    const float tz_u = arch_z_back + (arch_z_front - arch_z_back) * std::pow(std::max(0.0f, std::cos(th)), 0.78f);
+    const float cw = kCrownW[k] * hs;
+    const float cd = kCrownD[k] * hs;
+    const float ch = kCrownH[k] * hs;
+    tc.up_c[static_cast<size_t>(k)] = {tx_u, tc.occ_y + ch * 0.90f, tz_u};
+    tc.up_r[static_cast<size_t>(k)] = {cw * 0.88f, ch * 1.10f, cd * 0.86f};
+    tc.lo_c[static_cast<size_t>(k)] = {tx_u * 0.93f, tc.occ_y - ch * 0.94f - 0.0010f * hs,
+                                       arch_z_back + (tz_u - arch_z_back) * 0.94f};
+    tc.lo_r[static_cast<size_t>(k)] = {cw * 0.80f, ch * 1.04f, cd * 0.80f};
+  }
+  return tc;
+}
+
+}  // namespace
+
 float eval_cranium_mandible_sdf(const SkeletalLayout& L, Vec3 p) {
+  const auto& cc = get_cranium_cache(L);
   const Vec3 c = L.cranium_center;
   const Vec3 q{std::fabs(p.x), p.y, p.z};
   const float hs = L.h_scale;
@@ -712,12 +1072,10 @@ float eval_cranium_mandible_sdf(const SkeletalLayout& L, Vec3 p) {
 
   // Sculpted Cheekbone (Zygomatic body) + TRUE OPEN ZYGOMATIC ARCH sweeping back to temporal bone!
   const Vec3 zyg_ant{0.044f * hs, c.y - 0.024f * hs, c.z + 0.064f * hs};
-  const Vec3 zyg_mid{0.066f * hs, c.y - 0.026f * hs, c.z + 0.026f * hs};
-  const Vec3 zyg_post{0.059f * hs, c.y - 0.024f * hs, c.z - 0.012f * hs};
   const Vec3 zyg_orb_lat{0.048f * hs, c.y - 0.002f * hs, c.z + 0.063f * hs};
   float d_zyg = sd_tapered_capsule(q, zyg_ant, zyg_orb_lat, 0.0085f * hs, 0.0060f * hs);
-  d_zyg = smin(d_zyg, sd_flat_segment(q, zyg_ant, zyg_mid, {1.0f, 0.0f, 0.35f}, 0.0055f * hs, 0.0032f * hs), 0.0035f);
-  d_zyg = smin(d_zyg, sd_flat_segment(q, zyg_mid, zyg_post, {1.0f, 0.0f, -0.15f}, 0.0052f * hs, 0.0030f * hs), 0.0035f);
+  d_zyg = smin(d_zyg, eval_fast_flat(q, cc.zyg_f1), 0.0035f);
+  d_zyg = smin(d_zyg, eval_fast_flat(q, cc.zyg_f2), 0.0035f);
 
   float d_cranium = smin(d_vault, d_face, 0.008f);
   d_cranium = smin(d_cranium, d_zyg, 0.0045f);
@@ -762,20 +1120,23 @@ float eval_cranium_mandible_sdf(const SkeletalLayout& L, Vec3 p) {
   const float fm_rz = static_cast<float>(0.5 * L.m.axial.foramen_magnum_ap_mm * 1e-3);
   d_cranium = smax(d_cranium, -sd_elliptic_cyl_y(p, L.foramen_magnum, fm_rx, fm_rz, 0.030f * hs), 0.0025f);
 
+  // Conservative skip of mandible when voxel is strictly closer to neurocranium/upper vault
+  if (aabb_can_skip_scaled(q, cc.mand_box, d_cranium, cc.mand_aspect, 0.0f)) {
+    return d_cranium;
+  }
+
   // 3. Sculpted Articulated Mandible (separate joint at TMJ fossa, coronoid process, mandibular notch!)
   const Vec3 chin_l{sex_chin * 0.65f, c.y - 0.097f * hs, c.z + 0.078f * hs};
   const Vec3 jaw_mid{0.030f * hs, c.y - 0.091f * hs, c.z + 0.055f * hs};
-  const Vec3 gonion{0.044f * hs, c.y - 0.080f * hs, c.z + 0.012f * hs};  // Gonial angle
-  const Vec3 tmj_condyle{0.049f * hs, c.y - 0.036f * hs, c.z - 0.004f * hs};  // Mandibular condyle
-  const Vec3 coronoid{0.045f * hs, c.y - 0.040f * hs, c.z + 0.024f * hs};     // Coronoid process
+  const Vec3 gonion{0.044f * hs, c.y - 0.080f * hs, c.z + 0.012f * hs};
+  const Vec3 tmj_condyle{0.049f * hs, c.y - 0.036f * hs, c.z - 0.004f * hs};
 
   float d_mand = sd_capsule(q, {0.0f, c.y - 0.098f * hs, c.z + 0.082f * hs}, chin_l, 0.0085f * hs);
   d_mand = smin(d_mand, sd_tapered_capsule(q, chin_l, jaw_mid, 0.0082f * hs, 0.0088f * hs), 0.004f);
   d_mand = smin(d_mand, sd_tapered_capsule(q, jaw_mid, gonion, 0.0088f * hs, 0.0092f * hs), 0.004f);
   // Ascending mandibular ramus (flat vertical plate splitting into condyle + coronoid!)
-  d_mand = smin(d_mand, sd_flat_segment(q, gonion, tmj_condyle, {1.0f, 0.0f, 0.0f}, 0.0095f * hs, 0.0042f * hs), 0.004f);
-  d_mand = smin(d_mand, sd_flat_segment(q, gonion + Vec3{0.0f, 0.010f * hs, 0.012f * hs}, coronoid,
-                                        {1.0f, 0.0f, 0.0f}, 0.0075f * hs, 0.0036f * hs), 0.0035f);
+  d_mand = smin(d_mand, eval_fast_flat(q, cc.mand_f1), 0.004f);
+  d_mand = smin(d_mand, eval_fast_flat(q, cc.mand_f2), 0.0035f);
   // Rounded mandibular condylar head at TMJ
   d_mand = smin(d_mand, sd_ellipsoid(q, tmj_condyle, {0.0080f * hs, 0.0048f * hs, 0.0052f * hs}), 0.002f);
   // Carve crisp U-shaped mandibular notch between coronoid and condyle!
@@ -799,37 +1160,18 @@ float eval_teeth_32_sdf(const SkeletalLayout& L, Vec3 p) {
     return 0.05f;
   }
 
+  const auto& tc = get_teeth_cache(L);
   const Vec3 q{std::fabs(p.x), p.y, p.z};
-  const float arch_z_back = c.z + 0.036f * hs;
-  const float arch_z_front = c.z + 0.0825f * hs;
-  const float arch_hw = 0.0272f * hs;
-
-  // 8 permanent teeth per quadrant (k = 0: central incisor .. 7: 3rd molar)
-  constexpr float kTheta[8] = {0.11f, 0.29f, 0.48f, 0.68f, 0.88f, 1.10f, 1.32f, 1.52f};
-  constexpr float kCrownW[8] = {0.0036f, 0.0029f, 0.0033f, 0.0033f, 0.0033f, 0.0044f, 0.0042f, 0.0038f};
-  constexpr float kCrownD[8] = {0.0023f, 0.0022f, 0.0030f, 0.0036f, 0.0037f, 0.0044f, 0.0042f, 0.0038f};
-  constexpr float kCrownH[8] = {0.0048f, 0.0044f, 0.0052f, 0.0042f, 0.0040f, 0.0038f, 0.0036f, 0.0034f};
-
+  const float lo_plane = occ_y - 0.0010f * hs;
   float d = 1e9f;
   for (int k = 0; k < 8; ++k) {
-    const float th = kTheta[k];
-    const float tx_u = arch_hw * std::sin(th);
-    const float tz_u = arch_z_back + (arch_z_front - arch_z_back) * std::pow(std::max(0.0f, std::cos(th)), 0.78f);
-    const float cw = kCrownW[k] * hs;
-    const float cd = kCrownD[k] * hs;
-    const float ch = kCrownH[k] * hs;
-
-    // Maxillary (upper) tooth: smooth organically rounded enamel crown tapering toward alveolar root
-    const Vec3 up_c{tx_u, occ_y + ch * 0.90f, tz_u};
-    const float up_crown = sd_ellipsoid(q, up_c, {cw * 0.88f, ch * 1.10f, cd * 0.86f});
-    const float up_flat = std::max(up_crown, occ_y - p.y);  // Crisp natural incisal/occlusal edge!
+    const size_t ku = static_cast<size_t>(k);
+    const float up_crown = sd_ellipsoid(q, tc.up_c[ku], tc.up_r[ku]);
+    const float up_flat = std::max(up_crown, occ_y - p.y);
     d = std::min(d, up_flat);
 
-    // Mandibular (lower) tooth tucked slightly inside upper arch (realistic physiological overjet!)
-    const Vec3 lo_c{tx_u * 0.93f, occ_y - ch * 0.94f - 0.0010f * hs,
-                    arch_z_back + (tz_u - arch_z_back) * 0.94f};
-    const float lo_crown = sd_ellipsoid(q, lo_c, {cw * 0.80f, ch * 1.04f, cd * 0.80f});
-    const float lo_flat = std::max(lo_crown, p.y - (occ_y - 0.0010f * hs));
+    const float lo_crown = sd_ellipsoid(q, tc.lo_c[ku], tc.lo_r[ku]);
+    const float lo_flat = std::max(lo_crown, p.y - lo_plane);
     d = std::min(d, lo_flat);
   }
   return d;

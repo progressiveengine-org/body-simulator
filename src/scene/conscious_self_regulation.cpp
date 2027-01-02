@@ -865,32 +865,40 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
       else { env.cold_draft_active = (env.outdoor_temp_c < 15.0f); }
       env.room_co2_ppm = 440.0f + 0.18f * (env.room_co2_ppm - 440.0f);
       env.room_odor_01 *= 0.22f; th.thermal_discomfort_signed *= 0.55f;
+      mn.morning_alertness_01 += 0.07f; mn.fatigue_01 -= 0.04f; mn.mood_valence_01 += 0.05f;
     } break;
     case A::CloseWindowDraft:
       env.window_open = false; env.cold_draft_active = false;
       env.room_temp_c += clampf((env.thermostat_setpoint_c - env.room_temp_c) * 0.30f, 0.0f, 1.5f);
-      th.skin_temp_c += 0.35f; if (th.thermal_discomfort_signed < 0.0f) th.thermal_discomfort_signed *= 0.45f;
+      th.skin_temp_c += 0.35f; bd.neck_calf_tension_01 *= 0.88f;
+      if (th.thermal_discomfort_signed < 0.0f) th.thermal_discomfort_signed *= 0.45f;
       break;
     case A::AdjustThermostatUp:
       env.thermostat_setpoint_c = clampf(env.thermostat_setpoint_c + 1.5f, 18.0f, 24.5f);
       env.room_temp_c += clampf((env.thermostat_setpoint_c - env.room_temp_c) * 0.55f, 0.4f, 2.5f);
-      th.skin_temp_c += 0.40f; if (th.thermal_discomfort_signed < 0.0f) th.thermal_discomfort_signed *= 0.50f;
+      th.skin_temp_c += 0.40f; mn.sympathetic_stress_01 -= 0.04f;
+      if (th.thermal_discomfort_signed < 0.0f) th.thermal_discomfort_signed *= 0.50f;
       break;
     case A::AdjustThermostatDown:
       env.thermostat_setpoint_c = clampf(env.thermostat_setpoint_c - 1.5f, 18.5f, 24.0f);
       env.room_temp_c -= clampf((env.room_temp_c - env.thermostat_setpoint_c) * 0.50f, 0.4f, 2.5f);
-      th.skin_temp_c -= 0.35f; if (th.thermal_discomfort_signed > 0.0f) th.thermal_discomfort_signed *= 0.55f;
+      th.skin_temp_c -= 0.35f; mn.heart_rate_bpm -= 2.0f;
+      if (th.thermal_discomfort_signed > 0.0f) th.thermal_discomfort_signed *= 0.55f;
       break;
     case A::PutOnWarmLayer:
       th.wearing_warm_outer_layer = true;
       if (th.current_outfit == ConsciousOutfitKind::CasualDaywear || th.current_outfit == ConsciousOutfitKind::EveningLoungewear)
         th.current_outfit = ConsciousOutfitKind::WarmHoodieLounge;
-      th.skin_temp_c += 0.95f; th.thermal_discomfort_signed = clampf(th.thermal_discomfort_signed + 0.55f, -0.15f, 0.25f);
+      th.skin_temp_c += 0.95f; th.core_temp_c += (th.core_temp_c < 36.8f) ? 0.08f : 0.0f;
+      bd.neck_calf_tension_01 *= 0.82f; mn.sympathetic_stress_01 -= 0.05f;
+      th.thermal_discomfort_signed = clampf(th.thermal_discomfort_signed + 0.55f, -0.15f, 0.25f);
       break;
     case A::RemoveOuterLayer:
       th.wearing_warm_outer_layer = false;
       if (th.current_outfit == ConsciousOutfitKind::WarmHoodieLounge) th.current_outfit = ConsciousOutfitKind::CasualDaywear;
-      th.skin_temp_c -= 0.85f; th.thermal_discomfort_signed = clampf(th.thermal_discomfort_signed - 0.52f, -0.15f, 0.25f);
+      th.skin_temp_c -= 0.85f; gr.skin_sweat_residue_01 *= 0.85f;
+      mn.heart_rate_bpm -= 3.0f; mn.sympathetic_stress_01 -= 0.05f;
+      th.thermal_discomfort_signed = clampf(th.thermal_discomfort_signed - 0.52f, -0.15f, 0.25f);
       break;
     case A::SplashColdWaterFace:
       th.skin_temp_c -= 0.75f; mn.heart_rate_bpm -= 11.0f; mn.sympathetic_stress_01 -= 0.24f;
@@ -903,25 +911,45 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
       gr.skin_sweat_residue_01 *= 0.08f; gr.skin_wetness_01 = 0.72f;
       gr.hair_wetness_01 = std::max(gr.hair_wetness_01, 0.40f);
       gr.intimate_cleanliness_01 = std::max(gr.intimate_cleanliness_01, 0.94f);
-      bd.neck_calf_tension_01 *= 0.55f; bd.doms_01 *= 0.78f; mn.sympathetic_stress_01 -= 0.18f; mn.vagal_tone_01 += 0.12f;
+      gr.intimate_moisture_residue_01 *= 0.15f;
+      bd.neck_calf_tension_01 *= 0.55f; bd.doms_01 *= 0.78f;
+      mn.sympathetic_stress_01 -= 0.18f; mn.vagal_tone_01 += 0.12f; mn.mood_valence_01 += 0.08f;
       break;
     case A::AdjustBedDuvet:
       env.bed_duvet_pulled_up = (th.thermal_discomfort_signed < 0.0f);
       th.skin_temp_c += env.bed_duvet_pulled_up ? 0.75f : -0.75f; th.thermal_discomfort_signed *= 0.25f;
+      mn.sympathetic_stress_01 -= 0.06f; mn.heart_rate_bpm -= 3.0f;
+      if (env.bed_duvet_pulled_up && is_evening_wind_down(state_)) mn.melatonin_01 += 0.05f;
       break;
 
     // 2. BodyRecovery
-    case A::CorrectSlouchedPosture: bd.posture_slouch_01 *= 0.12f; bd.neck_calf_tension_01 *= 0.76f; break;
+    case A::CorrectSlouchedPosture:
+      bd.posture_slouch_01 *= 0.12f; bd.neck_calf_tension_01 *= 0.76f; bd.eye_strain_01 *= 0.92f;
+      mn.vagal_tone_01 += 0.04f; mn.sympathetic_stress_01 -= 0.03f;
+      break;
     case A::DeskBreakWalkAndStretch:
       bd.continuous_sitting_min = 0.0f; bd.posture_slouch_01 *= 0.25f; bd.venous_leg_heaviness_01 *= 0.50f;
-      bd.neck_calf_tension_01 *= 0.62f; bd.eye_strain_01 *= 0.55f; mn.heart_rate_bpm += 6.0f;
+      bd.neck_calf_tension_01 *= 0.62f; bd.eye_strain_01 *= 0.55f;
+      th.skin_temp_c += 0.18f; mn.heart_rate_bpm += 6.0f; mn.fatigue_01 -= 0.05f; mn.mood_valence_01 += 0.05f;
       break;
-    case A::SelfMassageNeckOrCalves: bd.neck_calf_tension_01 *= 0.32f; w.pain_01 *= 0.72f; mn.sympathetic_stress_01 -= 0.10f; break;
-    case A::FoamRollRecovery: bd.doms_01 *= 0.42f; bd.neck_calf_tension_01 *= 0.58f; bd.venous_leg_heaviness_01 *= 0.62f; break;
-    case A::ElevateLegsAgainstWall: bd.venous_leg_heaviness_01 *= 0.22f; mn.heart_rate_bpm -= 5.0f; mn.vagal_tone_01 += 0.10f; mn.fatigue_01 -= 0.08f; break;
+    case A::SelfMassageNeckOrCalves:
+      bd.neck_calf_tension_01 *= 0.32f; bd.doms_01 *= 0.85f; bd.venous_leg_heaviness_01 *= 0.78f;
+      w.pain_01 *= 0.72f; mn.heart_rate_bpm -= 4.0f; mn.vagal_tone_01 += 0.08f; mn.sympathetic_stress_01 -= 0.10f;
+      break;
+    case A::FoamRollRecovery:
+      bd.doms_01 *= 0.42f; bd.neck_calf_tension_01 *= 0.58f; bd.venous_leg_heaviness_01 *= 0.62f;
+      w.pain_01 *= 0.78f; th.skin_temp_c += 0.22f; gr.skin_sweat_residue_01 += 0.04f; mn.mood_valence_01 += 0.05f;
+      break;
+    case A::ElevateLegsAgainstWall:
+      bd.venous_leg_heaviness_01 *= 0.22f; bd.doms_01 *= 0.88f;
+      mn.heart_rate_bpm -= 5.0f; mn.vagal_tone_01 += 0.10f; mn.cortisol_01 *= 0.88f;
+      mn.sympathetic_stress_01 -= 0.08f; mn.fatigue_01 -= 0.08f;
+      break;
     case A::WarmupBeforeGymnastics:
       bd.warmed_up_for_gymnastics = true; bd.warmup_readiness_01 = 1.0f;
-      bd.posture_slouch_01 *= 0.20f; bd.neck_calf_tension_01 *= 0.55f; mn.heart_rate_bpm += 16.0f; th.skin_temp_c += 0.40f;
+      bd.posture_slouch_01 *= 0.20f; bd.neck_calf_tension_01 *= 0.55f; bd.doms_01 *= 0.84f;
+      mn.heart_rate_bpm += 16.0f; th.core_temp_c += 0.20f; th.skin_temp_c += 0.40f;
+      gr.skin_sweat_residue_01 += 0.08f; mn.morning_alertness_01 += 0.08f;
       break;
 
     // 3. MedicalFirstAid
@@ -955,9 +983,13 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
       break;
 
     // 4. GroomingHygiene
-    case A::BrushTeeth: gr.oral_plaque_01 *= 0.08f; gr.breath_staleness_01 *= 0.18f; gr.brushed_teeth_this_period = true; break;
+    case A::BrushTeeth:
+      gr.oral_plaque_01 *= 0.08f; gr.breath_staleness_01 *= 0.18f; gr.brushed_teeth_this_period = true;
+      gr.hand_contamination_01 *= 0.65f; mn.mood_valence_01 += 0.04f;
+      if (is_morning_window(state_)) mn.morning_alertness_01 += 0.06f;
+      break;
     case A::FlossInterdental: gr.interdental_debris_01 *= 0.10f; gr.oral_plaque_01 *= 0.72f; gr.flossed_today = true; break;
-    case A::MouthwashRinse: gr.breath_staleness_01 *= 0.14f; gr.oral_plaque_01 *= 0.75f; break;
+    case A::MouthwashRinse: gr.breath_staleness_01 *= 0.14f; gr.oral_plaque_01 *= 0.75f; mn.morning_alertness_01 += 0.03f; break;
     case A::WashFaceWithCleanser: gr.forehead_sebum_ug_cm2 *= 0.15f; gr.skin_sweat_residue_01 *= 0.18f; gr.skin_hydration_01 -= 0.10f; break;
     case A::BlotOilyTZoneWithTissue: gr.forehead_sebum_ug_cm2 *= 0.50f; break;
     case A::ApplyFaceMoisturizer: gr.skin_hydration_01 = std::min(0.95f, gr.skin_hydration_01 + 0.36f); break;
@@ -967,8 +999,16 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
       gr.skin_wetness_01 = std::max(gr.skin_wetness_01, 0.55f); gr.hair_tangle_01 *= 0.55f;
       out.chained_followups.push_back(A::TowelAndDryHair);
       break;
-    case A::TowelAndDryHair: gr.hair_wetness_01 *= 0.12f; gr.skin_wetness_01 *= 0.15f; break;
-    case A::CombAndTiePonytail: gr.hair_tangle_01 *= 0.12f; gr.hair_tied_ponytail = true; break;
+    case A::TowelAndDryHair:
+      gr.hair_wetness_01 *= 0.12f; gr.skin_wetness_01 *= 0.15f;
+      if (th.skin_temp_c < 33.2f) th.skin_temp_c += 0.35f;
+      th.thermal_discomfort_signed *= 0.65f;
+      break;
+    case A::CombAndTiePonytail:
+      gr.hair_tangle_01 *= 0.12f; gr.hair_tied_ponytail = true; th.appearance_checked_recently = true;
+      if (th.skin_temp_c > 33.6f) th.skin_temp_c -= 0.18f;
+      mn.mood_valence_01 += 0.03f;
+      break;
     case A::CleanOuterEarGently: gr.outer_ear_wax_01 *= 0.14f; break;
     case A::BlowNoseWithTissue: gr.nasal_mucus_01 *= 0.15f; gr.hand_contamination_01 += 0.16f; break;
     case A::WipeEyesMorning: gr.morning_eye_crust_01 = 0.0f; mn.morning_alertness_01 += 0.06f; break;
@@ -976,6 +1016,7 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
     case A::GroomShaveOrTrimBodyHair: gr.body_hair_groom_need_01 = 0.05f; gr.skin_hydration_01 -= 0.04f; break;
     case A::IntimateBidetWash:
       gr.intimate_cleanliness_01 = 0.98f; gr.intimate_moisture_residue_01 = 0.03f; gr.skin_sweat_residue_01 *= 0.65f;
+      mb.pelvic_floor_hold_effort_01 *= 0.50f; mn.mood_valence_01 += 0.05f;
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
       state_.intimate.post_resolution_wash_pending = false;
 #endif
@@ -986,15 +1027,37 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
       th.current_outfit = (state_.planned_activity == ConsciousPlannedActivity::Gymnastics)
                               ? ConsciousOutfitKind::GymnasticsActivewear : ConsciousOutfitKind::CasualDaywear;
       th.skin_temp_c += (th.skin_temp_c < 33.0f) ? 0.45f : -0.20f;
+      th.thermal_discomfort_signed *= 0.45f; mn.mood_valence_01 += 0.04f;
       if (gr.intimate_cleanliness_01 < 0.78f || gr.intimate_moisture_residue_01 >= 0.35f) out.chained_followups.push_back(A::IntimateBidetWash);
       break;
 
     // 5. NutritionHydration
-    case A::PreemptiveDrinkWater: mb.hydration_01 += 0.18f; mb.thirst_01 -= 0.38f; break;
-    case A::MakeWarmTeaOrHydrate: mb.hydration_01 += 0.14f; mb.thirst_01 -= 0.32f; th.skin_temp_c += 0.38f; mn.sympathetic_stress_01 -= 0.12f; mn.mood_valence_01 += 0.07f; break;
-    case A::EatBalancedMeal: mb.hunger_01 = 0.08f; mb.stomach_fullness_01 = 0.78f; mb.time_since_meal_min = 0.0f; mb.reflux_risk_01 = 0.52f; mb.hydration_01 += 0.06f; mn.fatigue_01 -= 0.08f; break;
-    case A::EatLightPreWorkoutSnack: mb.hunger_01 *= 0.35f; mb.stomach_fullness_01 = std::min(0.45f, mb.stomach_fullness_01 + 0.22f); mb.time_since_meal_min = 0.0f; mn.fatigue_01 -= 0.06f; break;
-    case A::SitUprightAfterMeal: mb.reflux_risk_01 *= 0.18f; mb.time_since_meal_min += 20.0f; break;
+    case A::PreemptiveDrinkWater:
+      mb.hydration_01 += 0.18f; mb.thirst_01 -= 0.38f;
+      gr.lip_moisture_01 += 0.07f; gr.skin_hydration_01 += 0.03f;
+      if (mn.heart_rate_bpm > 75.0f) mn.heart_rate_bpm -= 2.5f;
+      mn.fatigue_01 -= 0.04f; w.dizziness_01 *= 0.70f;
+      break;
+    case A::MakeWarmTeaOrHydrate:
+      mb.hydration_01 += 0.14f; mb.thirst_01 -= 0.32f; gr.lip_moisture_01 += 0.06f;
+      th.core_temp_c += 0.09f; th.skin_temp_c += 0.38f; bd.neck_calf_tension_01 *= 0.85f;
+      mn.sympathetic_stress_01 -= 0.12f; mn.cortisol_01 -= 0.06f; mn.mood_valence_01 += 0.07f;
+      break;
+    case A::EatBalancedMeal:
+      mb.hunger_01 = 0.08f; mb.stomach_fullness_01 = 0.78f; mb.time_since_meal_min = 0.0f;
+      mb.reflux_risk_01 = 0.52f; mb.hydration_01 += 0.06f;
+      gr.oral_plaque_01 += 0.06f; gr.interdental_debris_01 += 0.08f; gr.breath_staleness_01 += 0.06f;
+      mn.vagal_tone_01 += 0.06f; mn.fatigue_01 -= 0.08f; mn.mood_valence_01 += 0.08f;
+      break;
+    case A::EatLightPreWorkoutSnack:
+      mb.hunger_01 *= 0.35f; mb.stomach_fullness_01 = std::min(0.45f, mb.stomach_fullness_01 + 0.22f);
+      mb.time_since_meal_min = 0.0f; gr.oral_plaque_01 += 0.02f;
+      bd.warmup_readiness_01 += 0.12f; mn.fatigue_01 -= 0.06f; mn.mood_valence_01 += 0.04f;
+      break;
+    case A::SitUprightAfterMeal:
+      mb.reflux_risk_01 *= 0.18f; mb.stomach_fullness_01 *= 0.88f; mb.time_since_meal_min += 20.0f;
+      mn.heart_rate_bpm -= 2.0f;
+      break;
 
     // 6. EliminationPlanning
     case A::PreemptiveToiletBeforeActivity:
@@ -1019,14 +1082,31 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
     case A::FlushAndSanitizeCheck: env.toilet_needs_flush_check = false; mb.seated_on_toilet = false; env.room_odor_01 *= 0.60f; break;
 
     // 7. MentalEmotional
-    case A::BoxBreathing4444: mn.sympathetic_stress_01 -= 0.38f; mn.heart_rate_bpm -= 16.0f; mn.vagal_tone_01 += 0.22f; mn.cortisol_01 -= 0.14f; break;
+    case A::BoxBreathing4444:
+      mn.sympathetic_stress_01 -= 0.38f; mn.heart_rate_bpm -= 16.0f; mn.vagal_tone_01 += 0.22f; mn.cortisol_01 -= 0.14f;
+      bd.neck_calf_tension_01 *= 0.78f; bd.posture_slouch_01 *= 0.65f; w.pain_01 *= 0.86f;
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      state_.intimate.autonomic_arousal_01 *= 0.72f;
+#endif
+      break;
     case A::Breathing478Calm:
       mn.sympathetic_stress_01 -= 0.42f; mn.heart_rate_bpm -= 18.0f; mn.vagal_tone_01 += 0.25f; mn.cortisol_01 -= 0.16f;
+      bd.neck_calf_tension_01 *= 0.76f; bd.posture_slouch_01 *= 0.65f; w.pain_01 *= 0.84f;
       if (is_evening_wind_down(state_)) mn.melatonin_01 += 0.08f;
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      state_.intimate.autonomic_arousal_01 *= 0.68f;
+#endif
       break;
-    case A::GuidedMatMeditation: mn.cortisol_01 *= 0.48f; mn.sympathetic_stress_01 *= 0.52f; mn.vagal_tone_01 += 0.24f; mn.heart_rate_bpm -= 12.0f; mn.mood_valence_01 += 0.12f; break;
-    case A::EyeRestWindowLook202020: bd.screen_focus_min = 0.0f; bd.eye_strain_01 *= 0.18f; break;
-    case A::MoodLiftDanceOrMusic: env.music_playing = true; mn.mood_valence_01 += 0.30f; mn.sympathetic_stress_01 -= 0.14f; mn.heart_rate_bpm += 10.0f; break;
+    case A::GuidedMatMeditation:
+      mn.cortisol_01 *= 0.48f; mn.sympathetic_stress_01 *= 0.52f; mn.vagal_tone_01 += 0.24f;
+      mn.heart_rate_bpm -= 12.0f; mn.mood_valence_01 += 0.12f; mn.fatigue_01 -= 0.08f;
+      bd.neck_calf_tension_01 *= 0.65f; mn.acute_startle_frustration_01 *= 0.40f;
+      break;
+    case A::EyeRestWindowLook202020: bd.screen_focus_min = 0.0f; bd.eye_strain_01 *= 0.18f; mn.sympathetic_stress_01 -= 0.04f; break;
+    case A::MoodLiftDanceOrMusic:
+      env.music_playing = true; mn.mood_valence_01 += 0.30f; mn.sympathetic_stress_01 -= 0.14f; mn.heart_rate_bpm += 10.0f;
+      th.skin_temp_c += 0.28f; bd.posture_slouch_01 *= 0.40f; bd.venous_leg_heaviness_01 *= 0.65f; gr.skin_sweat_residue_01 += 0.05f;
+      break;
     case A::CognitiveReappraisalPause: mn.acute_startle_frustration_01 *= 0.18f; mn.sympathetic_stress_01 -= 0.20f; mn.heart_rate_bpm -= 8.0f; mn.mood_valence_01 += 0.10f; break;
     case A::TidyFloorClothesAndRoom: env.floor_clothes_count = 0u; mn.mood_valence_01 += 0.06f; mn.sympathetic_stress_01 -= 0.05f; break;
 
@@ -1057,17 +1137,24 @@ ConsciousActionOutcome ConsciousSelfRegulationEngine::execute_conscious_action(
     // 10. IntimatePrivacy (FULL edition ONLY)
     case A::VerifyRoomPrivacyDoorCurtains:
       state_.door_closed_private = true; env.curtains_open = false; state_.privacy_verified = !state_.others_present_or_visible;
+      if (state_.privacy_verified) mn.sympathetic_stress_01 -= 0.05f;
       break;
     case A::PrivateArousalDownRegulate:
-      state_.intimate.autonomic_arousal_01 *= 0.22f; mn.heart_rate_bpm -= 10.0f; mn.sympathetic_stress_01 -= 0.16f; mn.vagal_tone_01 += 0.14f;
+      state_.intimate.autonomic_arousal_01 *= 0.22f;
+      mn.heart_rate_bpm -= 10.0f; mn.sympathetic_stress_01 -= 0.16f; mn.vagal_tone_01 += 0.14f; mn.cortisol_01 -= 0.06f;
+      th.skin_temp_c -= 0.30f; bd.neck_calf_tension_01 *= 0.82f;
       break;
     case A::PrivateIntimateResolutionAndWash:
       state_.intimate.autonomic_arousal_01 = 0.04f; state_.intimate.private_resolution_completed = true;
       state_.intimate.post_resolution_wash_pending = false; state_.intimate.refractory_parasympathetic_rest_01 = 0.88f;
-      gr.intimate_cleanliness_01 = 0.98f; gr.intimate_moisture_residue_01 = 0.03f;
+      gr.intimate_cleanliness_01 = 0.98f; gr.intimate_moisture_residue_01 = 0.03f; gr.hand_contamination_01 = 0.02f;
       th.garment_wetness_01 = 0.0f; th.garment_sweat_odor_01 = 0.0f;
-      mn.vagal_tone_01 += 0.22f; mn.sympathetic_stress_01 -= 0.26f; mn.heart_rate_bpm -= 12.0f;
+      mb.thirst_01 += 0.05f; bd.neck_calf_tension_01 *= 0.60f;
+      mn.vagal_tone_01 += 0.22f; mn.sympathetic_stress_01 -= 0.26f; mn.cortisol_01 -= 0.16f;
+      mn.heart_rate_bpm -= 12.0f; mn.mood_valence_01 += 0.14f;
+      if (is_evening_wind_down(state_)) { mn.melatonin_01 += 0.06f; mn.sleep_pressure_01 += 0.06f; }
       out.chained_followups.push_back(A::IntimateBidetWash);
+      out.chained_followups.push_back(A::WashHandsWithSoap);
       break;
 #endif
     case A::Count: break;
@@ -1148,9 +1235,33 @@ void ConsciousSelfRegulationEngine::advance_passive_drift_minutes(float dt_min) 
   state_.env.room_co2_ppm = state_.env.window_open
       ? (state_.env.room_co2_ppm + (440.0f - state_.env.room_co2_ppm) * clamp01(mins / 20.0f))
       : (state_.env.room_co2_ppm + 45.0f * hrs);
-  if (state_.current_posture == P::SeatedUpright) state_.body.continuous_sitting_min += mins;
-  if (state_.mental.in_bed_sleeping) { state_.mental.sleep_pressure_01 -= 0.14f * hrs; state_.mental.fatigue_01 -= 0.12f * hrs; }
-  else { state_.mental.sleep_pressure_01 += 0.055f * hrs; }
+  // Coupled micro-climate skin drift and evaporative drying of damp skin/hair/garments.
+  const float insul_c = (state_.thermal.wearing_warm_outer_layer ? 1.4f : 0.0f) +
+                        (state_.env.bed_duvet_pulled_up ? 1.6f : 0.0f) -
+                        (1.1f * state_.grooming.skin_wetness_01 + 0.8f * state_.thermal.garment_wetness_01);
+  const float target_skin_c = clampf(33.2f + 0.16f * (state_.env.room_temp_c - 22.0f) + 0.35f * insul_c, 28.0f, 36.8f);
+  state_.thermal.skin_temp_c += (target_skin_c - state_.thermal.skin_temp_c) * clamp01(mins / 45.0f);
+  state_.thermal.thermal_discomfort_signed = clampf((state_.thermal.skin_temp_c - 33.2f) / 2.2f, -1.0f, 1.0f);
+  state_.grooming.skin_wetness_01 *= std::exp(-mins / 18.0f);
+  state_.grooming.hair_wetness_01 *= std::exp(-mins / 45.0f);
+  state_.thermal.garment_wetness_01 *= std::exp(-mins / 60.0f);
+  if (state_.current_posture == P::SeatedUpright) {
+    state_.body.continuous_sitting_min += mins;
+    state_.body.posture_slouch_01 += 0.12f * hrs;
+    state_.body.neck_calf_tension_01 += 0.08f * hrs;
+    state_.body.venous_leg_heaviness_01 += 0.07f * hrs;
+  }
+  if (state_.mental.in_bed_sleeping) {
+    state_.mental.sleep_pressure_01 -= 0.14f * hrs;
+    state_.mental.fatigue_01 -= 0.12f * hrs;
+    state_.body.doms_01 -= 0.08f * hrs;
+  } else {
+    state_.mental.sleep_pressure_01 += 0.055f * hrs;
+  }
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+  state_.intimate.refractory_parasympathetic_rest_01 -= 0.35f * hrs;
+  state_.intimate.autonomic_arousal_01 -= 0.16f * hrs;
+#endif
   sanitize_state();
 }
 
@@ -1178,6 +1289,10 @@ void ConsciousSelfRegulationEngine::sync_from_apartment_life(
   state_.mental.heart_rate_bpm = clampf(character.heart_rate_bpm, 42.0f, 200.0f);
   state_.mental.vagal_tone_01 = clamp01(character.vagal_tone_01);
   state_.mental.fatigue_01 = clamp01(character.fatigue_01);
+  state_.mental.in_bed_sleeping = (character.activity == ActivityMode::Sleeping);
+  if (character.activity == ActivityMode::YogaExercise && character.fatigue_01 > 0.45f) {
+    state_.body.doms_01 = std::max(state_.body.doms_01, 0.35f * character.fatigue_01);
+  }
   if (toilet != nullptr) {
     state_.metabolic.seated_on_toilet = toilet->seated_on_toilet;
     state_.env.toilet_needs_flush_check =
@@ -1199,6 +1314,8 @@ void ConsciousSelfRegulationEngine::apply_to_apartment_life(
   character.time_since_meal_min = s.metabolic.time_since_meal_min;
   skin.skin_temp_c = s.thermal.skin_temp_c; skin.skin_sebum_ug_cm2 = s.grooming.forehead_sebum_ug_cm2;
   skin.skin_wetness_01 = s.grooming.skin_wetness_01; skin.hair_wetness_01 = s.grooming.hair_wetness_01;
+  skin.skin_water_ml = s.grooming.skin_wetness_01 * skin.skin_max_water_ml;
+  skin.hair_water_ml = s.grooming.hair_wetness_01 * skin.hair_max_water_ml;
   skin.surface_sweat_residue_01 = s.grooming.skin_sweat_residue_01;
   skin.surface_dandruff_residue_01 = s.grooming.scalp_oil_dandruff_01;
   character.skin_temp_c = skin.skin_temp_c; character.skin_sebum_ug_cm2 = skin.skin_sebum_ug_cm2;

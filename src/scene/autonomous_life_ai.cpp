@@ -326,6 +326,11 @@ void AutonomousLifeEngine::set_mucosal_secretion_residue_ml(float r) noexcept {
 #endif
 
 LifeRoomId AutonomousLifeEngine::classify_room(const std::array<float, 3>& p) const noexcept {
+  const bool twin_wing = (floor_plan_.width_x_m > 10.5f);
+  if (twin_wing && p[0] >= 9.65f) {
+    if (p[0] <= 10.45f && p[2] >= 2.70f && p[2] <= 4.45f) return LifeRoomId::Hallway;  // Wanddurchbruch archway
+    return (p[2] < floor_plan_.north_partition_z_m) ? LifeRoomId::LivingStudio : LifeRoomId::Bedroom;
+  }
   if (p[2] >= floor_plan_.north_partition_z_m) {
     return (p[0] < floor_plan_.bedroom_bathroom_split_x_m) ? LifeRoomId::Bedroom : LifeRoomId::Bathroom;
   }
@@ -646,39 +651,55 @@ float AutonomousLifeEngine::score_activity_utility(SelfCareActivityId act, const
   const float hr = drives_.time_of_day_s / kSecPerHour;
   const bool sleeping = (active_activity_ == SelfCareActivityId::SleepInBed && active_phase_ == SelfCareMicroPhase::NocturnalSleepCycle);
   const bool evening = (hr >= 21.0f || hr < 2.0f);
-  const bool morning = (hr >= 6.0f && hr <= 10.5f);
+  const bool morning = (hr >= 5.0f && hr <= 10.5f);
+  const LifeRoomId cur_room = classify_room(world_pos_m_);
+  auto room_coherence = [&](LifeRoomId target_room) noexcept {
+    return (cur_room == target_room) ? 0.032f : 0.0f;
+  };
 
   switch (act) {
     case SelfCareActivityId::ToiletUrinate: {
       if (toilet_access_blocked_) return 0.0f;
-      const float thr = sleeping ? 420.0f : (evening ? 205.0f : (morning ? 265.0f : 310.0f));
+      const float thr = sleeping ? 420.0f : (evening ? 185.0f : (morning ? 245.0f : 310.0f));
       if (drives_.bladder_ml < thr) return 0.0f;
-      reason = (drives_.bladder_ml >= 375.0f) ? "urgent_bladder_pressure" : "bladder_urge";
-      return 0.78f + 0.65f * smoothstep01(thr, 480.0f, drives_.bladder_ml);
+      reason = (drives_.bladder_ml >= 375.0f) ? "urgent_bladder_pressure"
+                                              : (evening ? "prebed_bladder_clearance" : "bladder_urge");
+      const float morning_boost = (morning && drives_.bladder_ml >= 260.0f) ? 0.12f : 0.0f;
+      return 0.78f + morning_boost + 0.65f * smoothstep01(thr, 480.0f, drives_.bladder_ml);
     }
     case SelfCareActivityId::ToiletDefecate: {
       if (toilet_access_blocked_) return 0.0f;
       const float thr = sleeping ? 245.0f : 172.0f;
       if (drives_.rectal_stool_ml < thr) return 0.0f;
       reason = "bowel_evacuation_urge";
-      return 0.84f + 0.56f * smoothstep01(thr, 240.0f, drives_.rectal_stool_ml);
+      const float dual_void_bonus = (drives_.bladder_ml >= 245.0f) ? 0.16f : 0.0f;
+      return 0.88f + dual_void_bonus + 0.56f * smoothstep01(thr, 240.0f, drives_.rectal_stool_ml);
     }
     case SelfCareActivityId::BrushTeethAndRinse:
       if (sleeping || activity_cooldown_remaining_s(act) > 0.0f) return 0.0f;
-      if (morning && !drives_.brushed_teeth_morning && drives_.oral_plaque_01 >= 0.35f) { reason = "morning_oral_hygiene"; return 0.87f; }
-      if (hr >= 21.0f && hr <= 23.85f && !drives_.brushed_teeth_evening && drives_.oral_plaque_01 >= 0.16f) { reason = "evening_prebed_oral_hygiene"; return 0.94f; }
+      if (morning && !drives_.brushed_teeth_morning && drives_.oral_plaque_01 >= 0.35f) {
+        reason = "morning_oral_hygiene"; return 0.86f + room_coherence(LifeRoomId::Bathroom);
+      }
+      if (hr >= 20.5f && hr <= 23.85f && !drives_.brushed_teeth_evening && drives_.oral_plaque_01 >= 0.14f) {
+        reason = "evening_prebed_oral_hygiene"; return 0.94f + room_coherence(LifeRoomId::Bathroom);
+      }
       if (drives_.oral_plaque_01 >= 0.78f) { reason = "high_oral_plaque_biofilm"; return 0.80f; }
       return 0.0f;
-    case SelfCareActivityId::IntimateBidetWash:
-      if (!sleeping && !toilet_access_blocked_ && activity_cooldown_remaining_s(act) <= 0.0f &&
-          (drives_.perineal_cleanliness_01 < 0.74f || drives_.perineal_residue_ml >= 2.2f)) {
-        reason = "perineal_hygiene_refresh"; return 0.76f;
+    case SelfCareActivityId::IntimateBidetWash: {
+      bool need_bidet = (drives_.perineal_cleanliness_01 < 0.74f || drives_.perineal_residue_ml >= 2.2f);
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      if (drives_.mucosal_secretion_residue_ml >= 1.2f) need_bidet = true;
+#endif
+      if (!sleeping && !toilet_access_blocked_ && activity_cooldown_remaining_s(act) <= 0.0f && need_bidet) {
+        reason = "perineal_hygiene_refresh"; return 0.78f + room_coherence(LifeRoomId::Bathroom);
       }
       return 0.0f;
+    }
     case SelfCareActivityId::DrinkWaterGlass:
       if (!sleeping && !(activity_cooldown_remaining_s(act) > 0.0f && drives_.hydration_01 > 0.60f) && drives_.hydration_01 < 0.74f) {
+        const float deficit_u = 1.0f - smoothstep01(0.54f, 0.74f, drives_.hydration_01);
         reason = (drives_.hydration_01 < 0.62f) ? "strong_thirst_rehydration" : "routine_hydration";
-        return 0.66f + 0.42f * smoothstep01(0.74f, 0.54f, drives_.hydration_01);
+        return 0.68f + 0.38f * deficit_u + room_coherence(LifeRoomId::Kitchenette);
       }
       return 0.0f;
     case SelfCareActivityId::TakeWarmShowerAndDry:
@@ -686,24 +707,25 @@ float AutonomousLifeEngine::score_activity_utility(SelfCareActivityId act, const
       if (drives_.body_sweat_residue_01 >= 0.48f) { reason = "post_workout_sweat_and_sebum_wash"; return 0.88f; }
       if (activity_cooldown_remaining_s(act) <= 0.0f && hr >= 7.0f && hr <= 21.5f &&
           (drives_.skin_sebum_ug_cm2 >= 158.0f || drives_.dandruff_load_01 >= 0.42f)) {
-        reason = "daily_sebum_and_scalp_hygiene"; return 0.74f;
+        reason = "daily_sebum_and_scalp_hygiene"; return 0.74f + room_coherence(LifeRoomId::Bathroom);
       }
       return 0.0f;
     case SelfCareActivityId::WashFaceAndHands:
       if (sleeping) return 0.0f;
       if (drives_.hands_need_wash && self_control_.social_hygiene_enforced) { reason = "mandatory_hand_hygiene"; return 0.96f; }
       if (activity_cooldown_remaining_s(act) <= 0.0f && (drives_.hand_residue_01 > 0.30f || drives_.skin_sebum_ug_cm2 >= 152.0f)) {
-        reason = "facial_sebum_and_hand_cleanse"; return 0.62f;
+        reason = "facial_sebum_and_hand_cleanse"; return 0.62f + room_coherence(LifeRoomId::Bathroom);
       }
       return 0.0f;
     case SelfCareActivityId::BrushAndStyleHair:
       if (!sleeping && activity_cooldown_remaining_s(act) <= 0.0f && drives_.hair_untidiness_01 >= 0.48f && hr >= 6.5f && hr <= 21.0f) {
-        reason = "detangle_and_style_hair"; return 0.64f;
+        reason = "detangle_and_style_hair"; return 0.68f + room_coherence(LifeRoomId::Bathroom);
       }
       return 0.0f;
     case SelfCareActivityId::PrepareAndEatMeal:
       if (!sleeping && activity_cooldown_remaining_s(act) <= 0.0f && drives_.hunger_01 >= 0.50f && hr >= 6.75f && hr <= 20.8f) {
-        reason = "homeostatic_meal_hunger"; return 0.70f + 0.24f * smoothstep01(0.50f, 0.88f, drives_.hunger_01);
+        reason = "homeostatic_meal_hunger";
+        return 0.70f + 0.24f * smoothstep01(0.50f, 0.88f, drives_.hunger_01) + room_coherence(LifeRoomId::Kitchenette);
       }
       return 0.0f;
     case SelfCareActivityId::GymnasticsWorkoutSession:
@@ -717,12 +739,20 @@ float AutonomousLifeEngine::score_activity_utility(SelfCareActivityId act, const
         reason = "garment_noticed_on_floor"; return 0.69f;
       }
       return 0.0f;
-    case SelfCareActivityId::SelfRegulateBreathAndPosture:
-      if (!sleeping && activity_cooldown_remaining_s(act) <= 0.0f &&
-          (drives_.stress_01 >= 0.45f || self_control_.self_control_capacity_01 <= 0.62f)) {
-        reason = "executive_stress_and_breath_regulation"; return 0.75f;
+    case SelfCareActivityId::SelfRegulateBreathAndPosture: {
+      bool need_breath = (drives_.stress_01 >= 0.45f || self_control_.self_control_capacity_01 <= 0.62f);
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      if (drives_.arousal_01 >= 0.62f && self_control_.self_control_capacity_01 > 0.35f) {
+        need_breath = true;
+        reason = "autonomic_arousal_composure_regulation";
+      }
+#endif
+      if (!sleeping && activity_cooldown_remaining_s(act) <= 0.0f && need_breath) {
+        if (reason[0] == '\0') reason = "executive_stress_and_breath_regulation";
+        return 0.75f;
       }
       return 0.0f;
+    }
     case SelfCareActivityId::SleepInBed:
       if (sleeping) {
         if ((sleep_bout_elapsed_s_ >= 7.3f * kSecPerHour && drives_.fatigue_01 <= 0.09f) ||
@@ -829,8 +859,9 @@ void AutonomousLifeEngine::enter_arrival_phase() noexcept {
       break;
     case SelfCareActivityId::GymnasticsWorkoutSession:
       if (!active_workout_clothes_changed_) enter_phase(SelfCareMicroPhase::ChangeIntoActivewear, 35.0f);
-      else if (active_fixture_ == LifeFixtureId::GymnasticsMat && activity_elapsed_s_ < 300.0f) enter_phase(SelfCareMicroPhase::WarmupStretchesOnMat, 240.0f);
-      else if (active_fixture_ == LifeFixtureId::PullUpBar) enter_phase(SelfCareMicroPhase::PullUpAndGymBallDrills, 385.0f);
+      else if (active_fixture_ == LifeFixtureId::GymnasticsMat && activity_elapsed_s_ < 280.0f) enter_phase(SelfCareMicroPhase::WarmupStretchesOnMat, 210.0f);
+      else if (active_fixture_ == LifeFixtureId::PullUpBar) enter_phase(SelfCareMicroPhase::PullUpAndGymBallDrills, 220.0f);
+      else if (active_fixture_ == LifeFixtureId::GymBall) enter_phase(SelfCareMicroPhase::PullUpAndGymBallDrills, 195.0f);
       else enter_phase(SelfCareMicroPhase::VerticalSplitAndCooldown, 240.0f);
       break;
     case SelfCareActivityId::TidyDroppedClothes:
@@ -1074,7 +1105,7 @@ void AutonomousLifeEngine::step_active_activity(float dt_s) {
       break;
     case SelfCareMicroPhase::PullUpAndGymBallDrills:
       drives_.exercise_need_01 = clamp01(drives_.exercise_need_01 - dt_s / 700.0f);
-      if (done) navigate_to_fixture(LifeFixtureId::GymnasticsMat);
+      if (done) navigate_to_fixture(active_fixture_ == LifeFixtureId::PullUpBar ? LifeFixtureId::GymBall : LifeFixtureId::GymnasticsMat);
       break;
     case SelfCareMicroPhase::VerticalSplitAndCooldown:
       drives_.exercise_need_01 = clamp01(drives_.exercise_need_01 - dt_s / 700.0f);
@@ -1117,7 +1148,7 @@ void AutonomousLifeEngine::finish_current_activity() {
       ++telemetry_.brush_teeth_count;
       telemetry_.min_oral_plaque_after_brush_01 = std::min(telemetry_.min_oral_plaque_after_brush_01, drives_.oral_plaque_01);
       if (hr < 14.0f) drives_.brushed_teeth_morning = true;
-      else if (hr >= 20.5f) drives_.brushed_teeth_evening = true;
+      else if (hr >= 20.0f) drives_.brushed_teeth_evening = true;
       activity_cooldowns_s_[activity_index(fin)] = 4.0f * kSecPerHour;
       break;
     case SelfCareActivityId::IntimateBidetWash:
@@ -1144,15 +1175,21 @@ void AutonomousLifeEngine::finish_current_activity() {
       break;
     case SelfCareActivityId::TakeWarmShowerAndDry:
       ++telemetry_.shower_and_dry_count;
+      drives_.core_temp_c = clampf(drives_.core_temp_c - 0.25f, 36.65f, 37.25f);
+      drives_.fatigue_01 = clamp01(drives_.fatigue_01 - 0.035f);
       activity_cooldowns_s_[activity_index(fin)] = 8.0f * kSecPerHour;
       if (control_mode_ == LifeControlMode::AutonomousObserver && drives_.hair_untidiness_01 >= 0.45f) {
         pending_chain_.push_back({SelfCareActivityId::BrushAndStyleHair, false, "post_shower_hair_care"});
+      }
+      if (control_mode_ == LifeControlMode::AutonomousObserver && drives_.hydration_01 < 0.74f) {
+        pending_chain_.push_back({SelfCareActivityId::DrinkWaterGlass, false, "post_shower_rehydration"});
       }
       break;
     case SelfCareActivityId::WashFaceAndHands:
       ++telemetry_.wash_face_and_hands_count;
       if (quick_handwash_mode_ || drives_.hands_need_wash) { ++telemetry_.post_toilet_handwash_count; drives_.hands_need_wash = false; }
-      if (!quick_handwash_mode_) activity_cooldowns_s_[activity_index(fin)] = 3.0f * kSecPerHour;
+      // Prevent back-to-back cosmetic sink wash immediately after mandatory post-toilet handwash.
+      activity_cooldowns_s_[activity_index(fin)] = quick_handwash_mode_ ? (25.0f * kSecPerMin) : (3.0f * kSecPerHour);
       break;
     case SelfCareActivityId::BrushAndStyleHair: ++telemetry_.brush_and_style_hair_count; activity_cooldowns_s_[activity_index(fin)] = 5.0f * kSecPerHour; break;
     case SelfCareActivityId::DrinkWaterGlass: ++telemetry_.water_glasses_drunk; activity_cooldowns_s_[activity_index(fin)] = 30.0f * kSecPerMin; break;
@@ -1194,21 +1231,49 @@ void AutonomousLifeEngine::build_route_to_point(const std::array<float, 3>& dest
   nav_waypoint_idx_ = 0u;
   nav_arrived_ = false;
 
+  const bool twin_wing = (floor_plan_.width_x_m > 10.5f);
+  const bool src_east = twin_wing && (world_pos_m_[0] >= 10.0f);
+  const bool dst_east = twin_wing && (dst[0] >= 10.0f);
+  const bool src_guest = src_east && (world_pos_m_[2] >= floor_plan_.north_partition_z_m);
+  const bool dst_guest = dst_east && (dst[2] >= floor_plan_.north_partition_z_m);
   const LifeRoomId sr = classify_room(world_pos_m_);
   const LifeRoomId dr = classify_room(dst);
   auto push = [this](const std::array<float, 3>& pt) {
     if (dist_xz(nav_waypoints_.empty() ? world_pos_m_ : nav_waypoints_.back(), pt) > 0.15f) nav_waypoints_.push_back(pt);
   };
-  const bool sn = (sr == LifeRoomId::Bedroom || sr == LifeRoomId::Bathroom);
-  const bool dn = (dr == LifeRoomId::Bedroom || dr == LifeRoomId::Bathroom);
-  if (sr == LifeRoomId::Bedroom && dr == LifeRoomId::Bathroom) {
-    push(floor_plan_.bedroom_door_m); push(floor_plan_.central_hall_hub_m); push(floor_plan_.bathroom_door_m);
-  } else if (sr == LifeRoomId::Bathroom && dr == LifeRoomId::Bedroom) {
-    push(floor_plan_.bathroom_door_m); push(floor_plan_.central_hall_hub_m); push(floor_plan_.bedroom_door_m);
-  } else if ((!sn && dr == LifeRoomId::Bedroom) || (sr == LifeRoomId::Bedroom && !dn)) {
-    push(floor_plan_.bedroom_door_m);
-  } else if ((!sn && dr == LifeRoomId::Bathroom) || (sr == LifeRoomId::Bathroom && !dn)) {
-    push(floor_plan_.bathroom_door_m);
+  constexpr std::array<float, 3> kArchWest{9.55f, 0.0f, 3.60f};
+  constexpr std::array<float, 3> kArchEast{10.45f, 0.0f, 3.60f};
+  constexpr std::array<float, 3> kGuestDoorN{13.38f, 0.0f, 4.15f};
+  constexpr std::array<float, 3> kGuestDoorS{13.38f, 0.0f, 4.85f};
+
+  if (src_east != dst_east) {
+    // Crossing Baunatal Union Brandwand party wall via framed Wanddurchbruch archway (z = 2.80..4.40).
+    if (!src_east) {
+      if (sr == LifeRoomId::Bedroom) push(floor_plan_.bedroom_door_m);
+      else if (sr == LifeRoomId::Bathroom) push(floor_plan_.bathroom_door_m);
+      push(kArchWest); push(kArchEast);
+      if (dst_guest) { push(kGuestDoorN); push(kGuestDoorS); }
+    } else {
+      if (src_guest) { push(kGuestDoorS); push(kGuestDoorN); }
+      push(kArchEast); push(kArchWest);
+      if (dr == LifeRoomId::Bedroom) push(floor_plan_.bedroom_door_m);
+      else if (dr == LifeRoomId::Bathroom) push(floor_plan_.bathroom_door_m);
+    }
+  } else if (src_east) {
+    if (src_guest && !dst_guest) { push(kGuestDoorS); push(kGuestDoorN); }
+    else if (!src_guest && dst_guest) { push(kGuestDoorN); push(kGuestDoorS); }
+  } else {
+    const bool sn = (sr == LifeRoomId::Bedroom || sr == LifeRoomId::Bathroom);
+    const bool dn = (dr == LifeRoomId::Bedroom || dr == LifeRoomId::Bathroom);
+    if (sr == LifeRoomId::Bedroom && dr == LifeRoomId::Bathroom) {
+      push(floor_plan_.bedroom_door_m); push(floor_plan_.central_hall_hub_m); push(floor_plan_.bathroom_door_m);
+    } else if (sr == LifeRoomId::Bathroom && dr == LifeRoomId::Bedroom) {
+      push(floor_plan_.bathroom_door_m); push(floor_plan_.central_hall_hub_m); push(floor_plan_.bedroom_door_m);
+    } else if ((!sn && dr == LifeRoomId::Bedroom) || (sr == LifeRoomId::Bedroom && !dn)) {
+      push(floor_plan_.bedroom_door_m);
+    } else if ((!sn && dr == LifeRoomId::Bathroom) || (sr == LifeRoomId::Bathroom && !dn)) {
+      push(floor_plan_.bathroom_door_m);
+    }
   }
   push(dst);
   if (nav_waypoints_.empty()) nav_arrived_ = true;
@@ -1265,6 +1330,13 @@ void AutonomousLifeEngine::clamp_position_to_apartment(std::array<float, 3>& p) 
   p[0] = clampf(p[0], m, floor_plan_.width_x_m - m);
   p[1] = clampf(p[1], 0.0f, floor_plan_.ceiling_height_y_m);
   p[2] = clampf(p[2], m, floor_plan_.depth_z_m - m);
+  // Keep merged Twin Apartment positions outside the open-sky Lichthof setback (x in [9.86..12.60], z > 4.44).
+  if (floor_plan_.width_x_m > 10.5f && p[0] > 9.86f && p[0] < 12.60f + m && p[2] > floor_plan_.north_partition_z_m - m) {
+    const float dz_north = std::fabs(p[2] - (floor_plan_.north_partition_z_m - m));
+    const float dx_east = std::fabs((12.60f + m) - p[0]);
+    if (dz_north <= dx_east) p[2] = floor_plan_.north_partition_z_m - m;
+    else p[0] = std::min(floor_plan_.width_x_m - m, 12.60f + m);
+  }
 }
 
 bs::ClothingPreset AutonomousLifeEngine::resolve_outfit_clothing(LifeOutfitKind outfit) const noexcept {
@@ -1358,7 +1430,9 @@ void AutonomousLifeEngine::emit_action_command_snapshot(float dt_s) noexcept {
       c.jaw_open_deg = 18.0f; c.saliva_stimulation_01 = 0.72f; c.suggested_action_slug = "eat_bite";
       break;
     case SelfCareMicroPhase::WarmupStretchesOnMat: c.suggested_action_slug = "overhead_stretch"; break;
-    case SelfCareMicroPhase::PullUpAndGymBallDrills: c.suggested_action_slug = "pushup"; break;
+    case SelfCareMicroPhase::PullUpAndGymBallDrills:
+      c.suggested_action_slug = (active_fixture_ == LifeFixtureId::GymBall) ? "backbend_bridge" : "pushup";
+      break;
     case SelfCareMicroPhase::VerticalSplitAndCooldown: c.suggested_action_slug = "vertical_split"; break;
     case SelfCareMicroPhase::StoopAndPickUpGarment: c.crouch = true; c.suggested_action_slug = "garment_pick_up_floor"; break;
     case SelfCareMicroPhase::CarryGarmentToHamperOrWardrobe: c.suggested_action_slug = "garment_hold_carry"; break;

@@ -8,14 +8,16 @@
 #include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
+#include "anatomy/envelope_atlas.h"
+#include "anatomy/geriatric_ptosis_physics.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/myology_atlas.h"
 #include "anatomy/organ_atlas.h"
-#include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/visceral_organ_system.h"
 #include "core/body_params.h"
+#include "core/human_genotype.h"
 #include "physiology/adipose_fascia_physiology.h"
 
 namespace {
@@ -457,6 +459,189 @@ int main() {
                find_part(sk_f23, "Adipose_PerinealGenital") == nullptr,
                "CENSORED edition must strictly exclude Adipose_PerinealGenital");
 #endif
+
+      // 7. 90-Year-Old Hannah Senescence Telemetry, Sarcopenia, Breast Ptosis, inv==0 & 22y 0.0000 mm Invariance
+      {
+        HumanGenotype gt_h22 = make_character_genotype_preset(CharacterGenotypePreset::HannahMoeller);
+        gt_h22.age_years = 22.0;
+        BodyGenome h22{};
+        apply_genotype_to_body_genome(h22, gt_h22);
+
+        HumanGenotype gt_h90 = gt_h22;
+        gt_h90.age_years = 90.0;
+        BodyGenome h90{};
+        apply_genotype_to_body_genome(h90, gt_h90);
+
+        const float hs_h = std::clamp(static_cast<float>(h22.height_m) / 1.74f, 0.72f, 1.32f);
+        const auto ph22 = evaluate_adipose_fascia_physiology(h22, {});
+        const auto ph90 = evaluate_adipose_fascia_physiology(h90, {});
+        BS_CHECK(eval_geriatric_ptosis_factor(h22) == 0.0f && eval_geriatric_ptosis_factor(h90) >= 0.90f,
+                 "Geriatric ptosis factor must be exact 0.0 for 22y Hannah and >= 0.90 for 90y Hannah");
+        BS_CHECK(ph90.mammary_ptosis_mm > ph22.mammary_ptosis_mm + 10.0f,
+                 "90y Hannah adipose physiology must predict substantial Cooper ptosis increase vs 22y");
+
+        auto sk_h22 = build_with_muscles(h22, false);
+        auto sk_h90 = build_with_muscles(h90, false);
+        const auto r_h22 = attach_adipose_fascia_to_skeleton(sk_h22, h22, {});
+        const auto r_h90 = attach_adipose_fascia_to_skeleton(sk_h90, h90, {});
+        const auto ah22 = audit_adipose_fascia_anatomy(sk_h22);
+        const auto ah90 = audit_adipose_fascia_anatomy(sk_h90);
+
+        BS_CHECK(ah22.valid && ah90.valid, "Both 22y and 90y Hannah Phase 6A anatomy audits must pass");
+        BS_CHECK(r_h90.total_vertices_added == r_h22.total_vertices_added &&
+                 r_h90.total_triangles_added == r_h22.total_triangles_added,
+                 "22y -> 90y Hannah senescence must preserve exact morph=1, rig=1 vertex and triangle counts");
+        check_phase6a_finite(sk_h22, "Hannah22y");
+        check_phase6a_finite(sk_h90, "Hannah90y");
+
+        // 7A. Sarcopenic limb reduction (90y Hannah vs 22y Hannah)
+        const float d_arm_mm = ah22.upper_arm_mean_outer_radius_mm - ah90.upper_arm_mean_outer_radius_mm;
+        const float d_thigh_mm = ah22.thigh_mean_outer_radius_mm - ah90.thigh_mean_outer_radius_mm;
+        BS_CHECK(d_arm_mm >= 1.5f && d_thigh_mm >= 4.0f,
+                 "90y Hannah must show quantitative sarcopenic upper-arm (>=1.5mm) and thigh (>=4.0mm) radius reduction vs 22y");
+
+        // 7B. Clean manifold inv == 0 inverted-triangle audit helper
+        auto count_inverted_tris = [](const ProceduralBoneMesh& m) -> size_t {
+          size_t inv = 0u;
+          const size_t nv = m.positions.size() / 3u;
+          const size_t nt = m.indices.size() / 3u;
+          if (m.normals.size() != nv * 3u) return nt;
+          for (size_t t = 0u; t < nt; ++t) {
+            const uint32_t i0 = m.indices[t * 3u + 0u];
+            const uint32_t i1 = m.indices[t * 3u + 1u];
+            const uint32_t i2 = m.indices[t * 3u + 2u];
+            if (i0 >= nv || i1 >= nv || i2 >= nv) { ++inv; continue; }
+            const float ax = m.positions[i1 * 3u + 0u] - m.positions[i0 * 3u + 0u];
+            const float ay = m.positions[i1 * 3u + 1u] - m.positions[i0 * 3u + 1u];
+            const float az = m.positions[i1 * 3u + 2u] - m.positions[i0 * 3u + 2u];
+            const float bx = m.positions[i2 * 3u + 0u] - m.positions[i0 * 3u + 0u];
+            const float by = m.positions[i2 * 3u + 1u] - m.positions[i0 * 3u + 1u];
+            const float bz = m.positions[i2 * 3u + 2u] - m.positions[i0 * 3u + 2u];
+            const float nx = ay * bz - az * by;
+            const float ny = az * bx - ax * bz;
+            const float nz = ax * by - ay * bx;
+            const float nl = std::sqrt(std::max(0.0f, nx * nx + ny * ny + nz * nz));
+            if (nl <= 1e-12f) continue;
+            const float vnx = m.normals[i0 * 3u + 0u] + m.normals[i1 * 3u + 0u] + m.normals[i2 * 3u + 0u];
+            const float vny = m.normals[i0 * 3u + 1u] + m.normals[i1 * 3u + 1u] + m.normals[i2 * 3u + 1u];
+            const float vnz = m.normals[i0 * 3u + 2u] + m.normals[i1 * 3u + 2u] + m.normals[i2 * 3u + 2u];
+            if ((nx * vnx + ny * vny + nz * vnz) < 0.0f) ++inv;
+          }
+          return inv;
+        };
+
+        auto measure_breast_apex_and_low_pole_y = [&](const ProceduralBoneMesh& tor, float& out_apex_y, float& out_low_pole_y) {
+          float best_z = -1e9f;
+          float apex_y = 0.0f;
+          float low_y = 1e9f;
+          const size_t nv = tor.positions.size() / 3u;
+          for (size_t i = 0u; i < nv; ++i) {
+            const float x = tor.positions[i * 3u + 0u];
+            const float y = tor.positions[i * 3u + 1u];
+            const float z = tor.positions[i * 3u + 2u];
+            if (x > 0.040f * hs_h && x < 0.155f * hs_h && y > 0.96f * hs_h && y < 1.34f * hs_h) {
+              if (z > best_z) {
+                best_z = z;
+                apex_y = y;
+              }
+            }
+          }
+          for (size_t i = 0u; i < nv; ++i) {
+            const float x = tor.positions[i * 3u + 0u];
+            const float y = tor.positions[i * 3u + 1u];
+            const float z = tor.positions[i * 3u + 2u];
+            if (x > 0.040f * hs_h && x < 0.155f * hs_h && y > 0.96f * hs_h && y < 1.34f * hs_h &&
+                z >= best_z - 0.018f * hs_h) {
+              low_y = std::min(low_y, y);
+            }
+          }
+          out_apex_y = apex_y;
+          out_low_pole_y = (low_y < 1e8f) ? low_y : apex_y;
+        };
+
+        const auto* tor_h22 = find_part(sk_h22, "Adipose_TorsoSubcutaneous");
+        const auto* lmb_h22 = find_part(sk_h22, "Adipose_LimbsGluteal");
+        const auto* tor_h90 = find_part(sk_h90, "Adipose_TorsoSubcutaneous");
+        const auto* lmb_h90 = find_part(sk_h90, "Adipose_LimbsGluteal");
+        BS_CHECK(tor_h22 != nullptr && lmb_h22 != nullptr && tor_h90 != nullptr && lmb_h90 != nullptr,
+                 "Hannah 22y and 90y torso & limb SAT meshes must exist");
+
+        // 7C. Inferior breast ptosis drop (pre-pose standing SAT + full world-gravity Grade-IV pendulum)
+        auto sk_h90_grav = sk_h90;
+        const auto rep_g90 = apply_geriatric_gravity_ptosis_pose_deform(sk_h90_grav, h90);
+        BS_CHECK(rep_g90.applied && rep_g90.non_finite_verts == 0u && rep_g90.breast_verts_deformed >= 40u,
+                 "90y Hannah standing world-gravity ptosis deform must activate cleanly with zero non-finite vertices");
+        check_phase6a_finite(sk_h90_grav, "Hannah90y_GravityPtosis");
+
+        const auto* tor_h90_grav = find_part(sk_h90_grav, "Adipose_TorsoSubcutaneous");
+        float apex_y22 = 0.0f, low_y22 = 0.0f;
+        float apex_y90_pre = 0.0f, low_y90_pre = 0.0f;
+        float apex_y90_grav = 0.0f, low_y90_grav = 0.0f;
+        size_t inv_tor90 = 0u, inv_lmb90 = 0u, inv_tor90_grav = 0u, inv_tor22 = 0u;
+        if (tor_h22 && lmb_h22 && tor_h90 && lmb_h90 && tor_h90_grav) {
+          measure_breast_apex_and_low_pole_y(*tor_h22, apex_y22, low_y22);
+          measure_breast_apex_and_low_pole_y(*tor_h90, apex_y90_pre, low_y90_pre);
+          measure_breast_apex_and_low_pole_y(*tor_h90_grav, apex_y90_grav, low_y90_grav);
+          inv_tor22 = count_inverted_tris(*tor_h22);
+          inv_tor90 = count_inverted_tris(*tor_h90);
+          inv_lmb90 = count_inverted_tris(*lmb_h90);
+          inv_tor90_grav = count_inverted_tris(*tor_h90_grav);
+        }
+        const float pre_drop_mm = (apex_y22 - apex_y90_pre) * 1000.0f;
+        const float grav_low_drop_mm = (low_y22 - low_y90_grav) * 1000.0f;
+
+        BS_CHECK(pre_drop_mm >= 8.0f,
+                 "90y Hannah pre-pose torso SAT must exhibit measurable inferior breast relaxation (>= 8 mm vs 22y)");
+        BS_CHECK(grav_low_drop_mm >= 55.0f,
+                 "90y Hannah gravity-draped inferior breast pole must drop significantly (>= 55 mm vs 22y)");
+        BS_CHECK(inv_tor22 == 0u && inv_tor90 == 0u && inv_lmb90 == 0u && inv_tor90_grav == 0u,
+                 "90y Hannah senescence & gravity-ptosis SAT manifolds must have clean inv == 0 inverted triangles");
+
+        // 7D. Exact 0.0000 mm invariance for 22y Hannah across all geriatric sculpt & gravity passes
+        auto sk_h22_inv = sk_h22;
+        ProceduralBoneMesh* tor22_mut = nullptr;
+        ProceduralBoneMesh* fas22_mut = nullptr;
+        ProceduralBoneMesh* per22_mut = nullptr;
+        for (auto& pt : sk_h22_inv.parts) {
+          if (pt.name == "Adipose_TorsoSubcutaneous") tor22_mut = &pt;
+          else if (pt.name == "Fascia_DeepInvesting") fas22_mut = &pt;
+          else if (pt.name == "Adipose_PerinealGenital") per22_mut = &pt;
+        }
+        BS_CHECK(tor22_mut != nullptr && fas22_mut != nullptr, "22y Hannah SAT & deep fascia must exist for invariance check");
+        float max_h22_drift_mm = 0.0f;
+        if (tor22_mut && fas22_mut) {
+          const std::vector<float> tor_snap = tor22_mut->positions;
+          const std::vector<float> fas_snap = fas22_mut->positions;
+          const auto g_st22 = apply_geriatric_grade4_standing_sculpt(*tor22_mut, fas22_mut, h22, hs_h);
+          BS_CHECK(!g_st22.applied && g_st22.ptosis_factor_01 == 0.0f &&
+                   g_st22.torso_verts_sculpted == 0u && g_st22.fascia_verts_conformed == 0u,
+                   "apply_geriatric_grade4_standing_sculpt must be exact no-op for 22y Hannah");
+          const auto g_po22 = apply_geriatric_gravity_ptosis_pose_deform(sk_h22_inv, h22);
+          BS_CHECK(!g_po22.applied && g_po22.ptosis_factor_01 == 0.0f &&
+                   g_po22.breast_verts_deformed == 0u && g_po22.batwing_verts_deformed == 0u,
+                   "apply_geriatric_gravity_ptosis_pose_deform must be exact no-op for 22y Hannah");
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+          const size_t per22_mod = apply_geriatric_perineal_involution(*tor22_mut, fas22_mut, per22_mut, h22, hs_h);
+          BS_CHECK(per22_mod == 0u, "apply_geriatric_perineal_involution must be exact no-op for 22y Hannah");
+#else
+          (void)per22_mut;
+#endif
+          for (size_t i = 0u; i < tor_snap.size(); ++i) {
+            max_h22_drift_mm = std::max(max_h22_drift_mm, std::fabs(tor22_mut->positions[i] - tor_snap[i]) * 1000.0f);
+          }
+          for (size_t i = 0u; i < fas_snap.size(); ++i) {
+            max_h22_drift_mm = std::max(max_h22_drift_mm, std::fabs(fas22_mut->positions[i] - fas_snap[i]) * 1000.0f);
+          }
+          BS_CHECK(tor22_mut->positions == tor_snap && fas22_mut->positions == fas_snap && max_h22_drift_mm == 0.0f,
+                   "22y Hannah SAT & deep fascia must retain exact 0.0000 mm invariance");
+        }
+
+        std::printf("[adipose_test] Hannah 90y Senescence Gate: ArmR=%.1f->%.1fmm (-%.1fmm) ThighR=%.1f->%.1fmm (-%.1fmm) | "
+                    "BreastDrop pre=%.1fmm gravPole=%.1fmm | inv(22/90tor/90lmb/90grav)=%zu/%zu/%zu/%zu | 22y_drift=%.4fmm\n",
+                    ah22.upper_arm_mean_outer_radius_mm, ah90.upper_arm_mean_outer_radius_mm, d_arm_mm,
+                    ah22.thigh_mean_outer_radius_mm, ah90.thigh_mean_outer_radius_mm, d_thigh_mm,
+                    pre_drop_mm, grav_low_drop_mm, inv_tor22, inv_tor90, inv_lmb90, inv_tor90_grav, max_h22_drift_mm);
+      }
     }
   }
 

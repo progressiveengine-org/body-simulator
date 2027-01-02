@@ -79,6 +79,8 @@ struct PubicHairGeometryParams {
   bool custom_mask_active = false;           // Enables 16x16 custom mask modulation (or CustomPaintedMask)
   bool auto_age_senescence = true;           // Couples 60..90y hypotrichosis & silvering unless already resolved
   bool graying_override = false;             // True when caller explicitly pins graying_01 against age drift
+  float curl_radius_mm = 0.0f;               // 0=auto from curl_tightness_01 & length; >0=explicit coil radius [1..8.5 mm]
+  float boundary_feather_01 = 0.62f;         // [0.15..1.0] soft organic feathered perimeter width (zero blocky edge)
 };
 
 /// Parametric specification for axillary and regional torso/limb body hair zones.
@@ -111,11 +113,15 @@ struct EyelashGeometryParams {
   float graying_override_01 = -1.0f;  // <0=auto age; [0..1]=explicit graying fraction
 };
 
-/// Parametric hooks for facial peach-fuzz vellus and optional fine body vellus sheen.
+/// Parametric hooks for facial peach-fuzz vellus and fine sunlit body vellus sheen.
 struct BodyVellusGeometryParams {
   float facial_density_scale = 1.0f;    // [0..2] facial peach-fuzz density multiplier
   float facial_length_scale = 1.0f;     // [0.3..2.0] facial peach-fuzz length multiplier
   float body_vellus_density_01 = 0.0f;  // [0..1] fine translucent body vellus sheen on torso & limbs
+  float forearm_vellus_scale = 1.0f;    // [0..2] extensor forearm & wrist sunlit rim fuzz multiplier
+  float lower_back_vellus_scale = 1.0f; // [0..2] lumbar hollow & lower back fine down multiplier
+  float abdomen_vellus_scale = 1.0f;    // [0..2] periumbilical & lower abdominal fine down multiplier
+  float piloerection_01 = 0.0f;         // [0..1] cutis anserina (goosebumps) body hair & vellus lift
 };
 
 /// Complete self-contained parametric body, pubic, axillary & facial-appendage hair parameter bundle.
@@ -198,78 +204,52 @@ inline void apply_pubic_preset_defaults(
     PubicHairShapePreset preset) noexcept {
   p.shape = preset;
   p.custom_mask_active = (preset == PubicHairShapePreset::CustomPaintedMask);
+  p.curl_radius_mm = 0.0f;
   switch (preset) {
     case PubicHairShapePreset::NaturalTriangle:
-      p.density_01 = 0.72f;
-      p.abundance_01 = 0.68f;
-      p.length_mm = 30.0f;
-      p.superior_extent_01 = 0.55f;
-      p.lateral_width_01 = 0.55f;
-      p.labial_inferior_extent_01 = 0.62f;
+      p.density_01 = 0.72f; p.abundance_01 = 0.68f; p.length_mm = 30.0f;
+      p.superior_extent_01 = 0.55f; p.lateral_width_01 = 0.55f; p.labial_inferior_extent_01 = 0.62f;
+      p.boundary_feather_01 = 0.68f;
       break;
     case PubicHairShapePreset::FullNaturalExtended:
-      p.density_01 = 0.86f;
-      p.abundance_01 = 0.84f;
-      p.length_mm = 42.0f;
-      p.superior_extent_01 = 0.82f;
-      p.lateral_width_01 = 0.78f;
-      p.labial_inferior_extent_01 = 0.88f;
+      p.density_01 = 0.86f; p.abundance_01 = 0.84f; p.length_mm = 42.0f;
+      p.superior_extent_01 = 0.82f; p.lateral_width_01 = 0.78f; p.labial_inferior_extent_01 = 0.88f;
+      p.boundary_feather_01 = 0.78f;
       break;
     case PubicHairShapePreset::TrimmedNeat:
-      p.density_01 = 0.66f;
-      p.abundance_01 = 0.52f;
-      p.length_mm = 10.0f;
-      p.superior_extent_01 = 0.45f;
-      p.lateral_width_01 = 0.44f;
-      p.labial_inferior_extent_01 = 0.28f;
+      p.density_01 = 0.66f; p.abundance_01 = 0.52f; p.length_mm = 10.0f;
+      p.superior_extent_01 = 0.45f; p.lateral_width_01 = 0.44f; p.labial_inferior_extent_01 = 0.28f;
+      p.boundary_feather_01 = 0.44f;
       break;
     case PubicHairShapePreset::LandingStrip:
-      p.density_01 = 0.74f;
-      p.abundance_01 = 0.58f;
-      p.length_mm = 14.0f;
-      p.superior_extent_01 = 0.52f;
-      p.lateral_width_01 = 0.50f;
-      p.labial_inferior_extent_01 = 0.12f;
+      p.density_01 = 0.74f; p.abundance_01 = 0.58f; p.length_mm = 14.0f;
+      p.superior_extent_01 = 0.52f; p.lateral_width_01 = 0.50f; p.labial_inferior_extent_01 = 0.12f;
+      p.boundary_feather_01 = 0.38f;
       break;
     case PubicHairShapePreset::InvertedTriangle:
-      p.density_01 = 0.68f;
-      p.abundance_01 = 0.56f;
-      p.length_mm = 16.0f;
-      p.superior_extent_01 = 0.44f;
-      p.lateral_width_01 = 0.42f;
-      p.labial_inferior_extent_01 = 0.14f;
+      p.density_01 = 0.68f; p.abundance_01 = 0.56f; p.length_mm = 16.0f;
+      p.superior_extent_01 = 0.44f; p.lateral_width_01 = 0.42f; p.labial_inferior_extent_01 = 0.14f;
+      p.boundary_feather_01 = 0.46f;
       break;
     case PubicHairShapePreset::BrazilianMinimal:
-      p.density_01 = 0.62f;
-      p.abundance_01 = 0.48f;
-      p.length_mm = 12.0f;
-      p.superior_extent_01 = 0.36f;
-      p.lateral_width_01 = 0.32f;
-      p.labial_inferior_extent_01 = 0.0f;
+      p.density_01 = 0.62f; p.abundance_01 = 0.48f; p.length_mm = 12.0f;
+      p.superior_extent_01 = 0.36f; p.lateral_width_01 = 0.32f; p.labial_inferior_extent_01 = 0.0f;
+      p.boundary_feather_01 = 0.42f;
       break;
     case PubicHairShapePreset::BareShaved:
-      p.density_01 = 0.0f;
-      p.abundance_01 = 0.0f;
-      p.length_mm = 0.0f;
+      p.density_01 = 0.0f; p.abundance_01 = 0.0f; p.length_mm = 0.0f;
+      p.boundary_feather_01 = 0.0f;
       break;
     case PubicHairShapePreset::SparseSenescent:
-      p.density_01 = 0.25f;
-      p.abundance_01 = 0.28f;
-      p.coarseness_um = 62.0f;
-      p.curl_tightness_01 = 0.50f;
-      p.length_mm = 20.0f;
-      p.superior_extent_01 = 0.44f;
-      p.lateral_width_01 = 0.46f;
-      p.labial_inferior_extent_01 = 0.50f;
-      p.graying_01 = 0.94f;
+      p.density_01 = 0.24f; p.abundance_01 = 0.26f; p.coarseness_um = 60.0f;
+      p.curl_tightness_01 = 0.48f; p.length_mm = 19.0f;
+      p.superior_extent_01 = 0.44f; p.lateral_width_01 = 0.46f; p.labial_inferior_extent_01 = 0.48f;
+      p.graying_01 = 0.95f; p.boundary_feather_01 = 0.86f;
       break;
     case PubicHairShapePreset::CustomPaintedMask:
-      p.density_01 = 0.78f;
-      p.abundance_01 = 0.66f;
-      p.length_mm = 24.0f;
-      p.superior_extent_01 = 0.65f;
-      p.lateral_width_01 = 0.65f;
-      p.labial_inferior_extent_01 = 0.70f;
+      p.density_01 = 0.78f; p.abundance_01 = 0.66f; p.length_mm = 24.0f;
+      p.superior_extent_01 = 0.65f; p.lateral_width_01 = 0.65f; p.labial_inferior_extent_01 = 0.70f;
+      p.boundary_feather_01 = 0.62f;
       break;
   }
 }
@@ -283,25 +263,45 @@ inline void resolve_pubic_age_senescence(
   if (!p.auto_age_senescence) return;
   const float age_f = hair_detail::clampf(age_years, 18.0f, 95.0f);
   const float ger_pub = hair_detail::smoothstep01(60.0f, 90.0f, age_f);
+  const float ger_sil = (age_f >= 65.0f) ? hair_detail::smoothstep01(65.0f, 88.0f, age_f) : 0.0f;
   if (ger_pub > 1e-4f) {
-    if (!is_male && age_f >= 78.0f && p.shape == PubicHairShapePreset::NaturalTriangle) {
+    if (!is_male && age_f >= 76.0f && p.shape == PubicHairShapePreset::NaturalTriangle) {
       p.shape = PubicHairShapePreset::SparseSenescent;
     }
-    const float dens_keep = 1.0f - (is_male ? 0.45f : 0.64f) * ger_pub;
-    const float abund_keep = 1.0f - (is_male ? 0.38f : 0.58f) * ger_pub;
-    const float coarse_keep = 1.0f - (is_male ? 0.18f : 0.30f) * ger_pub;
-    const float len_keep = 1.0f - (is_male ? 0.18f : 0.32f) * ger_pub;
+    const float dens_keep = 1.0f - (is_male ? 0.46f : 0.68f) * ger_pub;
+    const float abund_keep = 1.0f - (is_male ? 0.40f : 0.60f) * ger_pub;
+    const float coarse_keep = 1.0f - (is_male ? 0.20f : 0.32f) * ger_pub;
+    const float len_keep = 1.0f - (is_male ? 0.20f : 0.34f) * ger_pub;
     p.density_01 = hair_detail::clamp01(p.density_01 * dens_keep);
     p.abundance_01 = hair_detail::clamp01(p.abundance_01 * abund_keep);
     p.coarseness_um = hair_detail::clampf(p.coarseness_um * coarse_keep, 50.0f, 140.0f);
     p.length_mm = hair_detail::clampf(p.length_mm * len_keep, 0.0f, 75.0f);
-    p.curl_tightness_01 = hair_detail::clamp01(p.curl_tightness_01 * (1.0f - 0.22f * ger_pub));
+    p.curl_tightness_01 = hair_detail::clamp01(p.curl_tightness_01 * (1.0f - 0.24f * ger_pub));
+    p.boundary_feather_01 = hair_detail::clampf(p.boundary_feather_01 + 0.22f * ger_pub, 0.15f, 1.0f);
   }
   if (!p.graying_override) {
-    const float age_gray = hair_detail::clamp01(std::max(base_gray_frac * 0.85f, 0.94f * ger_pub));
+    const float age_gray = hair_detail::clamp01(std::max(base_gray_frac * 0.85f, std::max(0.94f * ger_pub, 0.96f * ger_sil)));
     p.graying_01 = hair_detail::clamp01(std::max(p.graying_01, age_gray));
   }
   p.auto_age_senescence = false;
+}
+
+/// Applies smooth clinical age 65->90y geriatric axillary thinning & silver-white graying.
+inline void resolve_axillary_age_senescence(
+    RegionalHairZoneParams& ax,
+    float age_years,
+    float base_gray_frac,
+    bool is_male) noexcept {
+  const float age_f = hair_detail::clampf(age_years, 18.0f, 95.0f);
+  const float ger = hair_detail::smoothstep01(60.0f, 90.0f, age_f);
+  const float ger_sil = (age_f >= 65.0f) ? hair_detail::smoothstep01(65.0f, 88.0f, age_f) : 0.0f;
+  if (ger > 1e-4f) {
+    ax.density_01 = hair_detail::clamp01(ax.density_01 * (1.0f - (is_male ? 0.58f : 0.86f) * ger));
+    ax.length_mm = hair_detail::clampf(ax.length_mm * (1.0f - 0.28f * ger), 0.0f, 55.0f);
+    ax.coarseness_um = hair_detail::clampf(ax.coarseness_um * (1.0f - 0.24f * ger), 44.0f, 118.0f);
+  }
+  const float ax_gray = hair_detail::clamp01(std::max(base_gray_frac * 0.82f, std::max(0.92f * ger, 0.95f * ger_sil)));
+  ax.graying_01 = hair_detail::clamp01(std::max(ax.graying_01, ax_gray));
 }
 
 /// Default factory synthesizing biologically accurate adult body/pubic/axillary hair parameters
@@ -366,13 +366,13 @@ inline void resolve_pubic_age_senescence(
 #endif
 
   // Axillary parameters (undergo postmenopausal / geriatric involution smoothly across 60..90y)
-  const float ax_inv = 1.0f - (is_male ? 0.58f : 0.88f) * ger_pub;
-  out.axillary.density_01 = hair_detail::clamp01((is_male ? 0.66f : 0.34f) * foll_sc * ax_inv);
-  out.axillary.length_mm = (is_male ? 22.0f : 15.0f) * (1.0f - 0.25f * ger_pub);
-  out.axillary.coarseness_um = hair_detail::clampf(gp.hair_shaft_diameter_um * 1.12f * (1.0f - 0.22f * ger_pub), 48.0f, 118.0f);
+  out.axillary.density_01 = hair_detail::clamp01((is_male ? 0.66f : 0.34f) * foll_sc);
+  out.axillary.length_mm = is_male ? 22.0f : 15.0f;
+  out.axillary.coarseness_um = hair_detail::clampf(gp.hair_shaft_diameter_um * 1.12f, 48.0f, 118.0f);
   out.axillary.curl_01 = hair_detail::clamp01(pubic_curl * 0.78f);
-  out.axillary.graying_01 = hair_detail::clamp01(std::max(base_gray * 0.82f, 0.92f * ger_pub));
+  out.axillary.graying_01 = 0.0f;
   out.axillary.melanin_shift = 0.14f;
+  resolve_axillary_age_senescence(out.axillary, age_f, base_gray, is_male);
 
   // Regional limb & torso hair: neutral bare default on adult females (responsive to sliders),
   // subtle androgen-coupled baseline on adult males modulated by EDAR/beard density & age.
@@ -409,10 +409,12 @@ inline void resolve_pubic_age_senescence(
   out.back_lumbar.graying_01 = reg_gray;
   out.back_lumbar.melanin_shift = 0.04f;
 
-  // Eyebrows, eyelashes & facial vellus default to exact identity multipliers (100% hero benchmark invariant).
+  // Eyebrows & eyelashes default to exact identity multipliers; adult body vellus enables
+  // subtle ultra-fine translucent sunlit rim peach-fuzz on forearms, lower back & abdomen!
   out.eyebrows = EyebrowGeometryParams{};
   out.eyelashes = EyelashGeometryParams{};
   out.vellus = BodyVellusGeometryParams{};
+  out.vellus.body_vellus_density_01 = hair_detail::clamp01(0.46f * (1.0f - 0.34f * ger_pub));
   out.enabled = true;
   return out;
 }
@@ -468,7 +470,7 @@ namespace hair_detail {
 inline constexpr size_t kMaxPubicCurveSegments = 6400u;
 inline constexpr size_t kMaxAxillaryCurveSegments = 1600u;
 inline constexpr size_t kMaxRegionalCurveSegments = 4800u;
-inline constexpr size_t kMaxBodyVellusCurveSegments = 1500u;
+inline constexpr size_t kMaxBodyVellusCurveSegments = 2400u;
 
 /// Maps `melanin_shift` [-1..+1] onto Chiang/Marschner AO bands while strictly avoiding the eyelash band (ao <= 0.175).
 inline void eval_melanin_shifted_ao(
@@ -753,7 +755,14 @@ struct PubicSkinHeightField {
   return clampf(0.55f * n1 + 0.30f * n2 + 0.15f * n3, -1.0f, 1.0f);
 }
 
-/// Bilinear interpolation of the 16x16 interactive mouse-painted density mask (`u_01`, `v_01` in [0..1]).
+/// High-frequency follicular-unit perimeter scatter perturbation in [-1..+1] (zero stamped edge).
+[[nodiscard]] inline float pubic_micro_follicle_noise(float u_lat, float v_vert) noexcept {
+  const float m1 = std::sin(u_lat * 41.3f + v_vert * 37.9f + 1.15f);
+  const float m2 = std::cos(u_lat * 59.7f - v_vert * 48.2f + 2.40f);
+  return clampf(0.58f * m1 + 0.42f * m2, -1.0f, 1.0f);
+}
+
+/// C1 Hermite-filtered bilinear interpolation of the 16x16 interactive mouse-painted density mask.
 /// Row 0 = superior (`v_01 = 0`), Row 15 = inferior (`v_01 = 1`); Col 0 = -X (`u_01 = 0`), Col 15 = +X (`u_01 = 1`).
 [[nodiscard]] inline float sample_pubic_custom_mask_bilinear(
     const std::array<uint8_t, 256u>& mask,
@@ -765,8 +774,11 @@ struct PubicSkinHeightField {
   const int y0 = std::clamp(static_cast<int>(std::floor(fy)), 0, 15);
   const int x1 = std::min(15, x0 + 1);
   const int y1 = std::min(15, y0 + 1);
-  const float tx = fx - static_cast<float>(x0);
-  const float ty = fy - static_cast<float>(y0);
+  const float tx_raw = fx - static_cast<float>(x0);
+  const float ty_raw = fy - static_cast<float>(y0);
+  // C1 Hermite smooth interpolation removes 16x16 grid staircasing along painted edges.
+  const float tx = tx_raw * tx_raw * (3.0f - 2.0f * tx_raw);
+  const float ty = ty_raw * ty_raw * (3.0f - 2.0f * ty_raw);
 
   const float m00 = static_cast<float>(mask[static_cast<size_t>(y0 * 16 + x0)]) / 255.0f;
   const float m10 = static_cast<float>(mask[static_cast<size_t>(y0 * 16 + x1)]) / 255.0f;
@@ -832,37 +844,54 @@ struct PubicSkinHeightField {
   return true;
 }
 
-/// Smooth analytical Pubic Hair Shape SDF / Density Field in canonical mons-to-perineum UV `(u_lat, v_vert)`.
-/// Supports all 9 presets (`NaturalTriangle` .. `CustomPaintedMask`) with feathered organic perimeters,
-/// zero harsh geometric stamping, and bilinear 16x16 custom mouse-painted mask interpolation.
-[[nodiscard]] inline float eval_pubic_zone_density(
+/// Detailed regional evaluation of the adult pubic density & feathered outer boundary field.
+struct PubicZoneEvaluation {
+  float density_01 = 0.0f;
+  float edge_feather_01 = 0.0f;     // 0=feathered outer transition skirt, 1=full dense core
+  float zone_linea_alba_01 = 0.0f;  // Superior hypogastric / linea alba transition weight
+  float zone_inguinal_01 = 0.0f;    // Lateral inguinal crease transition weight
+  float zone_labial_01 = 0.0f;      // Inferior outer labia majora weight
+};
+
+/// Multi-zone analytical Pubic Hair Shape SDF / Density Field in canonical mons-to-perineum UV.
+/// Evaluates all 9 presets with smooth organic feathered perimeters (zero blocky/stamped edge!)
+/// and C1 Hermite-filtered 16x16 custom mouse-painted mask modulation.
+[[nodiscard]] inline PubicZoneEvaluation eval_pubic_zone_profile(
     const PubicHairGeometryParams& p,
     float u_lat,
     float v_vert,
     bool is_male) noexcept {
-  if (p.shape == PubicHairShapePreset::BareShaved) return 0.0f;
+  PubicZoneEvaluation out{};
+  if (p.shape == PubicHairShapePreset::BareShaved) return out;
   const float dens = clamp01(p.density_01);
-  if (dens <= 0.005f || p.length_mm <= 0.35f) return 0.0f;
+  if (dens <= 0.005f || p.length_mm <= 0.35f) return out;
 
   const float abund = clamp01(p.abundance_01);
+  const float feather = clampf(p.boundary_feather_01, 0.15f, 1.0f);
   const float lat_sc = 0.45f + 1.10f * clamp01(p.lateral_width_01);
   const float sup_top = 0.68f + 0.56f * clamp01(p.superior_extent_01);
   const float inf_bot = 0.46f - 0.48f * clamp01(p.labial_inferior_extent_01);
   const float au = std::fabs(u_lat);
   const float edge_n = pubic_organic_edge_noise(u_lat, v_vert);
+  const float micro_n = pubic_micro_follicle_noise(u_lat, v_vert);
+  const float edge_jit = 0.72f * edge_n + 0.28f * micro_n;
 
-  auto eval_triangle = [&](float w_mul, float sup_mul, float bot_floor, float feather_in, float feather_out) noexcept -> float {
-    const float v_hi = sup_top * sup_mul * (0.985f - 0.055f * au * au) + 0.032f * edge_n;
-    const float v_lo = std::min(v_hi - 0.16f, std::max(bot_floor, inf_bot)) + 0.022f * edge_n;
+  auto eval_triangle = [&](float w_mul, float sup_mul, float bot_floor, float f_in, float f_out) noexcept -> float {
+    const float fe_in = clampf(f_in - 0.12f * feather, 0.46f, 0.88f);
+    const float fe_out = clampf(f_out + 0.14f * feather, 1.06f, 1.38f);
+    const float v_hi = sup_top * sup_mul * (0.985f - 0.055f * au * au) + (0.028f + 0.018f * feather) * edge_jit;
+    const float v_lo = std::min(v_hi - 0.16f, std::max(bot_floor, inf_bot)) + 0.024f * edge_jit;
     const float vt = clamp01((v_vert - v_lo) / std::max(0.16f, v_hi - v_lo));
-    // Softly rounded upper inguinal corners prevent artificial razor-sharp polygon tips.
-    const float corner_round = 1.0f - 0.14f * smoothstep01(0.84f, 1.04f, vt);
-    const float hw = (0.24f + 0.70f * std::pow(vt, 0.72f)) * lat_sc * w_mul * corner_round + 0.038f * edge_n;
-    const float w_lat = 1.0f - smoothstep01(hw * feather_in, hw * feather_out, au);
-    const float w_sup = 1.0f - smoothstep01(v_hi - 0.14f, v_hi + 0.06f, v_vert);
-    const float w_inf = smoothstep01(v_lo - 0.06f, v_lo + 0.16f, v_vert);
-    const float core_fill = (0.80f + 0.20f * std::exp(-au * au * 1.9f)) *
+    const float corner_round = 1.0f - 0.15f * smoothstep01(0.82f, 1.04f, vt);
+    const float hw = (0.24f + 0.70f * std::pow(vt, 0.72f)) * lat_sc * w_mul * corner_round +
+                     (0.032f + 0.020f * feather) * edge_jit;
+    const float w_lat = 1.0f - smoothstep01(hw * fe_in, hw * fe_out, au);
+    const float sup_band = 0.11f + 0.09f * feather;
+    const float w_sup = 1.0f - smoothstep01(v_hi - sup_band, v_hi + 0.05f + 0.05f * feather, v_vert);
+    const float w_inf = smoothstep01(v_lo - 0.05f - 0.04f * feather, v_lo + 0.15f, v_vert);
+    const float core_fill = (0.78f + 0.22f * std::exp(-au * au * 1.9f)) *
                             (0.68f + 0.32f * smoothstep01(0.14f, 0.62f, v_vert));
+    out.zone_inguinal_01 = smoothstep01(hw * 0.64f, hw * fe_out, au) * w_sup * w_inf;
     return clamp01(w_lat * w_sup * w_inf * core_fill);
   };
 
@@ -874,65 +903,64 @@ struct PubicSkinHeightField {
 
     case PubicHairShapePreset::FullNaturalExtended: {
       const float base_tri = eval_triangle(1.18f, 1.06f, -0.05f, 0.70f, 1.24f);
-      // Subtle organic linea alba upward wispy taper (richer on males, delicate on females).
       const float trail_top = sup_top * 1.06f + (is_male ? 0.42f : 0.26f);
       const float trail_t = clamp01((v_vert - sup_top * 0.80f) / std::max(0.12f, trail_top - sup_top * 0.80f));
-      const float trail_hw = (0.28f * (1.0f - 0.68f * trail_t) + 0.05f) * lat_sc + 0.024f * edge_n;
-      const float trail_w = (1.0f - smoothstep01(trail_hw * 0.60f, trail_hw * 1.25f, au)) *
-                            smoothstep01(sup_top * 0.72f, sup_top * 0.94f, v_vert) *
-                            (1.0f - smoothstep01(trail_top - 0.16f, trail_top + 0.06f, v_vert)) *
+      const float trail_hw = (0.28f * (1.0f - 0.68f * trail_t) + 0.05f) * lat_sc + 0.026f * edge_jit;
+      const float trail_w = (1.0f - smoothstep01(trail_hw * 0.56f, trail_hw * 1.30f, au)) *
+                            smoothstep01(sup_top * 0.70f, sup_top * 0.94f, v_vert) *
+                            (1.0f - smoothstep01(trail_top - 0.18f, trail_top + 0.07f, v_vert)) *
                             (is_male ? 0.76f : 0.46f);
+      out.zone_linea_alba_01 = trail_w;
       shape_w = std::max(base_tri, trail_w);
       break;
     }
 
     case PubicHairShapePreset::TrimmedNeat:
-      shape_w = eval_triangle(0.76f, 0.88f, 0.28f, 0.84f, 1.07f);
+      shape_w = eval_triangle(0.76f, 0.88f, 0.28f, 0.80f, 1.10f);
       break;
 
     case PubicHairShapePreset::LandingStrip: {
-      // Narrow central vertical strip (~18-24 mm total width) with soft rounded ends & clean lateral falloff.
+      // Narrow vertical strip (~18-24 mm total width) with organic micro-feathered follicle edges.
       const float w_ref = is_male ? 0.072f : 0.066f;
       const float half_w_m = 0.0105f * (0.76f + 0.48f * clamp01(p.lateral_width_01));
-      const float hw = (half_w_m / w_ref) + 0.010f * edge_n;
-      const float v_hi = std::max(0.56f, sup_top * 0.92f);
-      const float v_lo = std::min(v_hi - 0.18f, std::max(0.36f, inf_bot + 0.14f));
+      const float hw = (half_w_m / w_ref) + (0.011f + 0.008f * feather) * edge_jit;
+      const float v_hi = std::max(0.56f, sup_top * 0.92f) + 0.016f * edge_jit;
+      const float v_lo = std::min(v_hi - 0.18f, std::max(0.36f, inf_bot + 0.14f)) + 0.014f * edge_jit;
       const float vc = 0.5f * (v_lo + v_hi);
       const float vh = std::max(0.10f, 0.5f * (v_hi - v_lo));
-      const float qx = std::max(0.0f, au - hw * 0.78f);
-      const float qy = std::max(0.0f, std::fabs(v_vert - vc) - vh * 0.78f);
-      const float r_corner = std::min(hw * 0.28f, vh * 0.22f);
+      const float qx = std::max(0.0f, au - hw * 0.74f);
+      const float qy = std::max(0.0f, std::fabs(v_vert - vc) - vh * 0.76f);
+      const float r_corner = std::min(hw * 0.34f, vh * 0.24f);
       const float dist = std::sqrt(qx * qx + qy * qy) - r_corner;
-      const float w_box = 1.0f - smoothstep01(-0.020f, 0.055f, dist);
-      const float w_lat_clean = 1.0f - smoothstep01(hw * 0.82f, hw * 1.14f, au);
+      const float w_box = 1.0f - smoothstep01(-0.025f - 0.015f * feather, 0.055f + 0.040f * feather, dist);
+      const float w_lat_clean = 1.0f - smoothstep01(hw * (0.76f - 0.08f * feather), hw * (1.16f + 0.12f * feather), au);
       shape_w = clamp01(std::min(w_box, w_lat_clean));
       break;
     }
 
     case PubicHairShapePreset::InvertedTriangle:
-      shape_w = eval_triangle(0.58f, 0.84f, 0.34f, 0.82f, 1.08f);
+      shape_w = eval_triangle(0.58f, 0.84f, 0.34f, 0.78f, 1.12f);
       break;
 
     case PubicHairShapePreset::BrazilianMinimal: {
-      // Petite compact mons patch (~34 mm wide, ~38 mm tall), completely bare on labia majora.
-      const float v_lo = 0.46f;
-      const float v_hi = std::max(0.76f, sup_top * 0.82f);
+      const float v_lo = 0.46f + 0.016f * edge_jit;
+      const float v_hi = std::max(0.76f, sup_top * 0.82f) + 0.018f * edge_jit;
       const float vt = clamp01((v_vert - v_lo) / std::max(0.14f, v_hi - v_lo));
-      const float hw = (0.08f + 0.28f * std::pow(vt, 0.65f)) * (0.70f + 0.60f * clamp01(p.lateral_width_01)) + 0.015f * edge_n;
-      const float w_lat = 1.0f - smoothstep01(hw * 0.78f, hw * 1.10f, au);
-      const float w_sup = 1.0f - smoothstep01(v_hi - 0.08f, v_hi + 0.04f, v_vert);
-      const float w_inf = smoothstep01(v_lo - 0.04f, v_lo + 0.09f, v_vert);
+      const float hw = (0.08f + 0.28f * std::pow(vt, 0.65f)) * (0.70f + 0.60f * clamp01(p.lateral_width_01)) +
+                       (0.016f + 0.010f * feather) * edge_jit;
+      const float w_lat = 1.0f - smoothstep01(hw * (0.72f - 0.08f * feather), hw * (1.14f + 0.12f * feather), au);
+      const float w_sup = 1.0f - smoothstep01(v_hi - 0.09f - 0.04f * feather, v_hi + 0.05f + 0.03f * feather, v_vert);
+      const float w_inf = smoothstep01(v_lo - 0.05f - 0.03f * feather, v_lo + 0.10f, v_vert);
       shape_w = clamp01(w_lat * w_sup * w_inf);
       break;
     }
 
     case PubicHairShapePreset::BareShaved:
-      return 0.0f;
+      return out;
 
     case PubicHairShapePreset::SparseSenescent: {
-      // Clinical 78-95y pubic hypotrichosis: sparse retracted central mons & wispy outer labial margins (~15-25%).
-      const float base = eval_triangle(0.84f, 0.88f, 0.06f, 0.58f, 1.18f);
-      const float patchy = 0.62f + 0.38f * smoothstep01(-0.35f, 0.55f, pubic_organic_edge_noise(u_lat * 1.6f + 0.4f, v_vert * 1.8f - 0.3f));
+      const float base = eval_triangle(0.84f, 0.88f, 0.06f, 0.52f, 1.24f);
+      const float patchy = 0.58f + 0.42f * smoothstep01(-0.35f, 0.55f, pubic_organic_edge_noise(u_lat * 1.6f + 0.4f, v_vert * 1.8f - 0.3f));
       shape_w = clamp01(base * patchy);
       break;
     }
@@ -942,20 +970,32 @@ struct PubicSkinHeightField {
       break;
   }
 
-  // Bilinear 16x16 interactive mouse-painted density mask (standalone or modulating any preset).
+  // C1 Hermite-filtered 16x16 interactive mouse-painted density mask with organic edge breakup.
   if (p.shape == PubicHairShapePreset::CustomPaintedMask || p.custom_mask_active) {
     const float u_span = std::max(0.45f, lat_sc * 1.05f);
     const float v_span = std::max(0.55f, sup_top * 1.06f);
-    const float u_01 = 0.5f * (u_lat / u_span + 1.0f);
-    const float v_01 = 1.0f - (v_vert / v_span);
-    const float win_u = (1.0f - smoothstep01(0.94f, 1.06f, std::fabs(u_lat) / u_span));
-    const float win_v = smoothstep01(-0.06f, 0.06f, v_vert / v_span) *
-                        (1.0f - smoothstep01(0.94f, 1.06f, v_vert / v_span));
+    const float u_01 = 0.5f * (u_lat / u_span + 1.0f) + 0.012f * feather * edge_jit;
+    const float v_01 = 1.0f - (v_vert / v_span) + 0.012f * feather * edge_jit;
+    const float win_u = 1.0f - smoothstep01(0.90f, 1.06f, std::fabs(u_lat) / u_span);
+    const float win_v = smoothstep01(-0.06f, 0.08f, v_vert / v_span) *
+                        (1.0f - smoothstep01(0.90f, 1.06f, v_vert / v_span));
     const float mask_val = sample_pubic_custom_mask_bilinear(p.custom_mask, u_01, v_01) * win_u * win_v;
     shape_w = (p.shape == PubicHairShapePreset::CustomPaintedMask) ? mask_val : (shape_w * mask_val);
   }
 
-  return clamp01(shape_w * dens * (0.48f + 0.52f * abund));
+  out.zone_labial_01 = (!is_male) ? (1.0f - smoothstep01(0.24f, 0.48f, v_vert)) : 0.0f;
+  out.edge_feather_01 = smoothstep01(0.05f, 0.62f, shape_w);
+  out.density_01 = clamp01(shape_w * dens * (0.48f + 0.52f * abund));
+  return out;
+}
+
+/// Smooth analytical Pubic Hair Shape SDF / Density Field in canonical mons-to-perineum UV `(u_lat, v_vert)`.
+[[nodiscard]] inline float eval_pubic_zone_density(
+    const PubicHairGeometryParams& p,
+    float u_lat,
+    float v_vert,
+    bool is_male) noexcept {
+  return eval_pubic_zone_profile(p, u_lat, v_vert, is_male).density_01;
 }
 
 /// Output descriptor for one synthesized 3D coiled terminal pubic strand.
@@ -982,7 +1022,9 @@ inline CoiledStrandOutput build_coiled_terminal_strand(
     float v_vert,
     float zone_d,
     uint32_t seed,
-    std::vector<V3>& out_spine) {
+    std::vector<V3>& out_spine,
+    float edge_feather_01 = 1.0f,
+    float piloerection_01 = 0.0f) {
   out_spine.clear();
   CoiledStrandOutput info{};
   const float hs = frame.h_scale;
@@ -991,6 +1033,8 @@ inline CoiledStrandOutput build_coiled_terminal_strand(
 
   const float sx = (r0.x >= frame.x_mid) ? 1.0f : -1.0f;
   const float au = std::fabs(u_lat);
+  const float ef = clamp01(edge_feather_01);
+  const float pilo = clamp01(piloerection_01);
 
   // Tangent-aligned Langer-line emergence flow (ZERO outward porcupine sticks!).
   V3 raw_flow{};
@@ -1017,24 +1061,28 @@ inline CoiledStrandOutput build_coiled_terminal_strand(
   const V3 t_flow = norm3(t_proj);
   const V3 t_side = norm3(cross3(rn, t_flow));
 
-  // Perimeter length & shaft taper so hairline boundary feathers softly like real follicles.
-  const float periph_sc = 0.56f + 0.44f * smoothstep01(0.06f, 0.52f, zone_d);
+  // Perimeter length, shaft coarseness & loft feather smoothly so outer boundary blends organically into skin.
+  const float periph_sc = (0.46f + 0.54f * ef) * (0.72f + 0.28f * smoothstep01(0.06f, 0.52f, zone_d));
   const float len_mm_eff = clampf(p.length_mm, 0.5f, 75.0f) * periph_sc * (0.72f + 0.52f * rand01(seed + 3u));
   const float len_m = len_mm_eff * 0.001f * hs;
   const float curl = clamp01(p.curl_tightness_01);
   const float abund = clamp01(p.abundance_01);
 
-  // Curly strands exhibit natural axial shortening and 3D elliptical helical ringlets.
+  // Curly strands exhibit natural axial shortening and 3D elliptical helical ringlets (honoring explicit curl_radius_mm).
   const float shrink = 1.0f - 0.42f * curl * smoothstep01(6.0f, 26.0f, len_mm_eff);
   const float axial_span = len_m * shrink;
   const float len_turn_fac = clampf(len_mm_eff / 26.0f, 0.18f, 2.20f);
-  const float turns = (0.26f + 1.68f * curl) * len_turn_fac * (0.78f + 0.44f * rand01(seed + 4u));
-  const float curl_rad = std::min(0.0068f * hs, len_m * (0.045f + 0.135f * curl) * (0.65f + 0.70f * rand01(seed + 5u)));
+  const float auto_rad = std::min(0.0068f * hs, len_m * (0.045f + 0.135f * curl) * (0.65f + 0.70f * rand01(seed + 5u)));
+  const float curl_rad = (p.curl_radius_mm > 0.05f)
+                             ? (clampf(p.curl_radius_mm, 1.0f, 8.5f) * 0.001f * (0.78f + 0.44f * rand01(seed + 5u)) * hs)
+                             : auto_rad;
+  const float rad_turn_mod = (p.curl_radius_mm > 0.05f) ? clampf(3.8f / std::max(1.0f, p.curl_radius_mm), 0.55f, 2.10f) : 1.0f;
+  const float turns = (0.26f + 1.68f * curl) * len_turn_fac * rad_turn_mod * (0.78f + 0.44f * rand01(seed + 4u));
   const float hand = (rand01(seed + 6u) < 0.5f) ? 1.0f : -1.0f;
   const float ph0 = rand01(seed + 7u) * 2.0f * kPi;
   const float kink_ph = rand01(seed + 8u) * 2.0f * kPi;
-  const float loft_max = (0.00075f + 0.0038f * abund * (0.45f + 0.55f * curl)) *
-                         smoothstep01(2.0f, 28.0f, len_mm_eff) * hs;
+  const float loft_max = (0.00070f + 0.0038f * abund * (0.45f + 0.55f * curl) + 0.0012f * pilo) *
+                         (0.50f + 0.50f * ef) * smoothstep01(2.0f, 28.0f, len_mm_eff) * hs;
   const float grav_scale = 0.16f * std::max(0.0f, len_m - 0.020f * hs);
 
   const int n_seg = (len_mm_eff <= 12.0f) ? 4 : ((len_mm_eff <= 34.0f && curl < 0.75f) ? 5 : 6);
@@ -1046,11 +1094,12 @@ inline CoiledStrandOutput build_coiled_terminal_strand(
   for (int k = 1; k <= n_seg; ++k) {
     const float u = static_cast<float>(k) / static_cast<float>(n_seg);
     const float e_curl = smoothstep01(0.0f, 0.28f, u);
-    const float ang = ph0 + hand * (2.0f * kPi * turns * u);
+    const float ang = ph0 + hand * (2.0f * kPi * turns * u + 0.26f * std::sin(u * 3.1f * kPi + kink_ph));
     const float c_lat = (std::cos(ang) - c_ph0 * (1.0f - 0.65f * u)) * e_curl;
     const float c_ax = (std::sin(ang) - s_ph0 * (1.0f - 0.65f * u)) * e_curl * (0.42f + 0.30f * curl);
     const float c_nrm = (0.50f + 0.50f * std::sin(ang + 0.72f + 0.34f * std::sin(ang * 2.0f + kink_ph))) * e_curl;
-    const float arch_env = 0.35f * std::sin(u * kPi) + 0.65f * c_nrm * (0.42f + 0.58f * std::sin(u * kPi * 0.85f));
+    const float arch_env = (0.35f + 0.25f * pilo) * std::sin(u * kPi) +
+                           (0.65f - 0.25f * pilo) * c_nrm * (0.42f + 0.58f * std::sin(u * kPi * 0.85f));
 
     V3 q = r0 + t_flow * (axial_span * u + curl_rad * c_ax) + t_side * (curl_rad * c_lat) +
            rn * (loft_max * arch_env) + V3{0.0f, -grav_scale * u * u, 0.0f};
@@ -1073,12 +1122,12 @@ inline CoiledStrandOutput build_coiled_terminal_strand(
     out_spine.push_back(q);
   }
 
-  // Elliptical flattened shaft cross-section driven directly by `coarseness_um` [50..140 um].
-  const float d_um = clampf(p.coarseness_um, 50.0f, 140.0f) * (0.82f + 0.18f * periph_sc);
-  info.width_aspect = 1.25f + 0.35f * curl;
+  // Elliptical flattened shaft cross-section tapering delicately at the feathered boundary skirt.
+  const float d_um = clampf(p.coarseness_um, 50.0f, 140.0f) * (0.72f + 0.28f * ef);
+  info.width_aspect = 1.24f + 0.38f * curl;
   info.base_radius_m = (d_um * 0.74e-6f) * (0.86f + 0.28f * rand01(seed + 9u)) * hs;
 
-  eval_melanin_shifted_ao(0.24f, 0.50f, p.melanin_shift, info.root_ao, info.tip_ao);
+  eval_melanin_shifted_ao(0.24f + 0.06f * (1.0f - ef), 0.50f + 0.08f * (1.0f - ef), p.melanin_shift, info.root_ao, info.tip_ao);
   const float gray_p = clamp01(p.graying_01);
   info.mat_u8 = (rand01(seed + 10u) < gray_p)
                     ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
@@ -1214,7 +1263,76 @@ inline CoiledStrandOutput build_coiled_terminal_strand(
   return 0.0f;
 }
 
-/// Builds one sleek, tangent-aligned curved axillary tuft strand hugging the axillary fossa.
+/// Evaluates fine translucent body vellus peach-fuzz weight [0..1] and dermatome grain tangent
+/// across forearms/wrists, lower back/lumbar dimples, abdomen, and subtle shoulder/thigh rims.
+[[nodiscard]] inline float eval_body_vellus_zone(
+    const BodyVellusGeometryParams& vp,
+    const V3& pos,
+    const V3& nrm,
+    uint8_t joint_id,
+    float h_scale,
+    V3& out_flow) noexcept {
+  const float hs = std::max(0.5f, h_scale);
+  const float yn = pos.y / hs;
+  const float axn = std::fabs(pos.x) / hs;
+  const float sx = (pos.x >= 0.0f) ? 1.0f : -1.0f;
+  out_flow = V3{0.0f, -1.0f, 0.0f};
+  // Strictly exclude soles/feet, glabrous palms, pelvic/perineal midline, areolae & umbilicus.
+  if (yn < 0.12f || (yn > 0.72f && yn < 0.91f && axn < 0.095f)) return 0.0f;
+  if (joint_id == static_cast<uint8_t>(RigJointId::HandL) ||
+      joint_id == static_cast<uint8_t>(RigJointId::HandR) ||
+      joint_id == static_cast<uint8_t>(RigJointId::FootL) ||
+      joint_id == static_cast<uint8_t>(RigJointId::FootR)) {
+    return 0.0f;
+  }
+
+  // 1. Extensor Forearms & Dorsal Wrists (classic sunlit peach-fuzz rim highlight!).
+  const bool j_fore = (joint_id == static_cast<uint8_t>(RigJointId::ForearmL) ||
+                       joint_id == static_cast<uint8_t>(RigJointId::ForearmR));
+  if (j_fore || (joint_id == 0u && axn > 0.155f && yn > 0.78f && yn < 1.13f)) {
+    const float ext_w = clamp01(0.35f + 0.65f * std::max(smoothstep01(-0.30f, 0.35f, nrm.x * sx),
+                                                         smoothstep01(0.40f, -0.25f, nrm.z)));
+    const float band = smoothstep01(0.79f, 0.87f, yn) * (1.0f - smoothstep01(1.06f, 1.14f, yn));
+    out_flow = V3{-sx * 0.18f, -0.92f, -0.24f};
+    return clamp01(ext_w * band * clampf(vp.forearm_vellus_scale, 0.0f, 2.0f));
+  }
+
+  // 2. Lower Back / Lumbar Dimples & Sacral Hollow.
+  if (yn >= 0.89f && yn <= 1.22f && nrm.z < -0.22f && axn < 0.155f) {
+    const float back_w = smoothstep01(0.22f, 0.58f, -nrm.z);
+    const float lumb_band = smoothstep01(0.89f, 0.96f, yn) * (1.0f - smoothstep01(1.14f, 1.22f, yn)) *
+                            (1.0f - smoothstep01(0.085f, 0.152f, axn));
+    out_flow = V3{-sx * 0.34f, -0.89f, 0.10f};
+    return clamp01(0.92f * back_w * lumb_band * clampf(vp.lower_back_vellus_scale, 0.0f, 2.0f));
+  }
+
+  // 3. Abdomen & Periumbilical / Linea Alba Soft Translucent Down.
+  if (yn >= 0.92f && yn <= 1.17f && nrm.z > 0.25f && axn < 0.135f) {
+    const float du_y = yn - 1.045f;
+    const float umb_keep = smoothstep01(0.014f, 0.026f, std::sqrt(axn * axn + du_y * du_y));
+    const float abd_band = smoothstep01(0.92f, 0.97f, yn) * (1.0f - smoothstep01(1.12f, 1.17f, yn)) *
+                           (1.0f - smoothstep01(0.065f, 0.132f, axn));
+    out_flow = V3{-sx * 0.24f, -0.94f, -0.05f};
+    return clamp01(0.76f * smoothstep01(0.25f, 0.62f, nrm.z) * abd_band * umb_keep *
+                   clampf(vp.abdomen_vellus_scale, 0.0f, 2.0f));
+  }
+
+  // 4. Subtle Shoulder / Upper Arm & Lateral Thigh Rim Sheen (keeps skin clean & uncluttered).
+  const float da_x = axn - 0.095f;
+  const float da_y = yn - 1.245f;
+  if (nrm.z > 0.20f && std::sqrt(da_x * da_x + da_y * da_y) < 0.036f) return 0.0f;
+  if (yn >= 1.26f && yn <= 1.43f && axn > 0.09f) {
+    out_flow = V3{sx * 0.18f, -0.94f, -0.16f};
+    return 0.36f;
+  }
+  if (yn >= 0.20f && yn <= 0.72f && axn > 0.045f) {
+    out_flow = V3{-sx * 0.10f, -0.96f, -0.12f};
+    return 0.32f;
+  }
+  return 0.0f;
+}
+
+/// Builds one sleek, tangent-aligned curved axillary tuft strand with natural vault convergence.
 inline void build_axillary_tuft_strand(
     const BodyTriSample& smp,
     const RegionalHairZoneParams& ax_p,
@@ -1224,12 +1342,16 @@ inline void build_axillary_tuft_strand(
     float& out_radius_m,
     float& out_root_ao,
     float& out_tip_ao,
-    uint8_t& out_mat) {
+    uint8_t& out_mat,
+    float piloerection_01 = 0.0f) {
   out_spine.clear();
   const float hs = std::max(0.5f, h_scale);
   const V3 rn = norm3(smp.nrm);
   const V3 r0 = smp.pos + rn * (0.00018f * hs);
-  const V3 raw_flow{rand_signed(seed + 1u) * 0.30f, -0.92f, rand_signed(seed + 2u) * 0.28f};
+  const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
+  const float y_off = (r0.y / hs) - 1.276f;
+  // Anatomical axillary fossa convergence swirl: superior fibers sweep infero-laterally, inferior converge medially.
+  const V3 raw_flow{sx * (y_off * 3.8f) + rand_signed(seed + 1u) * 0.28f, -0.92f, rand_signed(seed + 2u) * 0.26f};
   V3 t_proj = raw_flow - rn * dot3(raw_flow, rn);
   if (len3(t_proj) < 1e-4f) t_proj = V3{0.0f, -1.0f, 0.0f};
   const V3 t_flow = norm3(t_proj);
@@ -1237,6 +1359,7 @@ inline void build_axillary_tuft_strand(
 
   const float len_m = clampf(ax_p.length_mm, 1.0f, 55.0f) * 0.001f * (0.68f + 0.54f * rand01(seed + 3u)) * hs;
   const float curl = clamp01(ax_p.curl_01);
+  const float pilo = clamp01(piloerection_01);
   const float ph = rand01(seed + 4u) * 2.0f * kPi;
   const float turns = (0.35f + 1.25f * curl) * clampf(ax_p.length_mm / 22.0f, 0.30f, 1.80f);
   const float c_rad = std::min(0.0048f * hs, len_m * (0.06f + 0.12f * curl));
@@ -1248,10 +1371,10 @@ inline void build_axillary_tuft_strand(
     const float u = static_cast<float>(k) / static_cast<float>(kSeg);
     const float env = smoothstep01(0.0f, 0.30f, u);
     const float ang = ph + 2.0f * kPi * turns * u;
-    const float loft = (0.00055f + 0.0018f * curl) * std::sin(u * kPi * 0.90f) * hs;
+    const float loft = (0.00055f + 0.0018f * curl + 0.0014f * pilo) * std::sin(u * kPi * 0.90f) * hs;
     V3 q = r0 + t_flow * (len_m * (1.0f - 0.30f * curl) * u) +
            t_side * ((std::cos(ang) - std::cos(ph)) * c_rad * env) +
-           rn * (loft + 0.00035f * u * hs);
+           rn * (loft + (0.00035f + 0.00085f * pilo) * u * hs);
     if (!std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z)) {
       q = r0 + rn * (0.0003f * hs);
     }
@@ -1264,7 +1387,7 @@ inline void build_axillary_tuft_strand(
                 : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
 }
 
-/// Builds one tangent-aligned regional body hair strand (chest, back, forearm, lower leg, or body vellus).
+/// Builds one tangent-aligned regional body hair strand (chest, back, forearm, lower leg) with piloerection lift.
 inline void build_regional_body_strand(
     const BodyTriSample& smp,
     BodyHairRegion region,
@@ -1275,14 +1398,16 @@ inline void build_regional_body_strand(
     float& out_radius_m,
     float& out_root_ao,
     float& out_tip_ao,
-    uint8_t& out_mat) {
+    uint8_t& out_mat,
+    float piloerection_01 = 0.0f) {
   out_spine.clear();
   const float hs = std::max(0.5f, h_scale);
   const V3 rn = norm3(smp.nrm);
   const V3 r0 = smp.pos + rn * (0.00010f * hs);
   const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
+  const float pilo = clamp01(piloerection_01);
 
-  // Regional Langer-line directional grain (always hugging skin tangentially!).
+  // Regional Langer-line directional grain (always hugging skin tangentially at rest, elevating under piloerection!).
   V3 raw_flow{rand_signed(seed + 1u) * 0.18f, -0.96f, rand_signed(seed + 2u) * 0.12f};
   if (region == BodyHairRegion::ChestAbdomen) {
     raw_flow = V3{-sx * 0.28f + rand_signed(seed + 1u) * 0.22f, -0.88f, -0.08f};
@@ -1300,16 +1425,20 @@ inline void build_regional_body_strand(
   const float curl = clamp01(zp.curl_01);
   const float ph = rand01(seed + 4u) * 2.0f * kPi;
   const float c_amp = std::min(0.0032f * hs, len_m * (0.04f + 0.11f * curl));
+  // Smooth piloerection shaft erection from ~18 deg tangent graze up to ~65 deg goosebump stand.
+  const float el_rad = (18.0f + 46.0f * pilo) * (kPi / 180.0f);
+  const float t_sc = std::cos(el_rad) * (1.0f - 0.18f * curl);
+  const float n_sc = std::sin(el_rad);
 
   constexpr int kSeg = 3;
   out_spine.reserve(static_cast<size_t>(kSeg + 1));
   out_spine.push_back(r0);
   for (int k = 1; k <= kSeg; ++k) {
     const float u = static_cast<float>(k) / static_cast<float>(kSeg);
-    const float loft = (0.00028f + 0.00085f * curl) * std::sin(u * kPi * 0.88f) * hs;
-    V3 q = r0 + t_flow * (len_m * (1.0f - 0.18f * curl) * u) +
+    const float loft = (0.00024f + 0.00080f * curl) * std::sin(u * kPi * 0.88f) * hs;
+    V3 q = r0 + t_flow * (len_m * t_sc * u) +
            t_side * (std::sin(u * (1.6f + 2.2f * curl) * kPi + ph) * c_amp * u) +
-           rn * (loft + 0.00018f * u * hs);
+           rn * (loft + len_m * n_sc * u * (0.35f + 0.65f * pilo));
     if (!std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z)) {
       q = r0 + rn * (0.0002f * hs);
     }

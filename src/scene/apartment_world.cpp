@@ -286,15 +286,14 @@ void append_architectural_shell_details(ApartmentMeshBuilder& mb, const Apartmen
   mb.add_box(1.80f, fy, 0.0f, 5.60f, 0.78f, wt, apartment_mat::kWallPlasterFine, 0.88f, 232u);
   mb.add_box(1.80f, 2.46f, 0.0f, 5.60f, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 232u);
   add_recessed_window_z(mb, 1.80f, 5.60f, 0.78f, 2.46f, 0.0f, wt, 2);
-  // North wall around recessed Apartment Entry Door niche (x = 5.68..6.54, y = fy..dh)
-  mb.add_box(5.60f, fy, 0.0f, 5.68f, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 234u);
-  mb.add_box(5.68f, fy, 0.0f, 6.54f, dh, 0.055f, apartment_mat::kWallPlasterFine, 0.86f, 224u);
-  mb.add_box(5.68f, dh, 0.0f, 6.54f, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 232u);
-  mb.add_box(6.54f, fy, 0.0f, 7.30f, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  // North wall around full-depth West Apartment Entry Door opening (Whg. 3A: x = 5.68..6.54)
+  mb.add_box(5.60f, fy, 0.0f, kWestEntryDoorMinX, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(kWestEntryDoorMinX, dh, 0.0f, kWestEntryDoorMaxX, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 232u);
+  mb.add_box(kWestEntryDoorMaxX, fy, 0.0f, 7.30f, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   mb.add_box(7.30f, fy, 0.0f, 8.80f, 1.05f, wt, apartment_mat::kWallPlasterFine, 0.88f, 232u);
   mb.add_box(7.30f, 2.42f, 0.0f, 8.80f, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 232u);
   add_recessed_window_z(mb, 7.30f, 8.80f, 1.05f, 2.42f, 0.0f, wt, 1);
-  mb.add_box(8.80f, fy, 0.0f, 10.0f, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(8.80f, fy, 0.0f, kPartyWallMinX, cy, wt, apartment_mat::kWallPlasterFine, 0.88f, 234u);
 
   mb.add_box(0.0f, fy, wt, wt, cy, 1.00f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   mb.add_box(0.0f, fy, 1.00f, wt, 0.78f, 3.20f, apartment_mat::kWallPlasterFine, 0.88f, 232u);
@@ -306,11 +305,20 @@ void append_architectural_shell_details(ApartmentMeshBuilder& mb, const Apartmen
   add_recessed_window_x(mb, 5.10f, 6.70f, 0.84f, 2.44f, 0.0f, wt, 1, true);
   mb.add_box(0.0f, fy, 6.70f, wt, cy, 7.50f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
 
-  // East party wall with clean framed Wanddurchbruch opening (`z = 2.80..4.40, y = fy..2.20`)
-  mb.add_box(10.0f - wt, fy, wt, 10.0f, cy, kWanddurchbruchZMin, apartment_mat::kWallPlasterFine, 0.88f, 234u);
-  mb.add_box(10.0f - wt, kWanddurchbruchHeightY, kWanddurchbruchZMin, 10.0f, cy, kWanddurchbruchZMax,
+  // Thickened 28 cm structural masonry party wall (Brandwand, x = 9.86..10.14, z = 0.00..4.58)
+  // with framed Wanddurchbruch opening (`z = 2.80..4.40, y = fy..2.20`) separating Whg. 3A & Whg. 3B
+  mb.add_box(kPartyWallMinX, fy, 0.0f, kPartyWallMaxX, cy, kWanddurchbruchZMin,
+             apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(kPartyWallMinX, kWanddurchbruchHeightY, kWanddurchbruchZMin, kPartyWallMaxX, cy, kWanddurchbruchZMax,
              apartment_mat::kWallPlasterFine, 0.88f, 232u);
-  mb.add_box(10.0f - wt, fy, kWanddurchbruchZMax, 10.0f, cy, 5.40f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  mb.add_box(kPartyWallMinX, fy, kWanddurchbruchZMax, kPartyWallMaxX, cy, 4.58f,
+             apartment_mat::kWallPlasterFine, 0.88f, 234u);
+  // Recessed structural masonry cut-core cap (`y = 2.635..2.655`, hidden beneath closed ceiling `2.74`,
+  // starkly revealed in overhead cutaway when `y > 2.66` ceiling faces are stripped!)
+  mb.add_box(kPartyWallMinX + 0.024f, 2.635f, 0.04f, kPartyWallMaxX - 0.024f, 2.655f, 4.54f,
+             apartment_mat::kLimestoneTile, 0.48f, 224u);
+  // East Bathroom-to-Lichthof exterior wall (`x = 9.86..10.00, z = 4.58..7.50`) with clerestory window
+  mb.add_box(10.0f - wt, fy, 4.58f, 10.0f, cy, 5.40f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   mb.add_box(10.0f - wt, fy, 5.40f, 10.0f, 1.72f, 6.60f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   mb.add_box(10.0f - wt, 2.42f, 5.40f, 10.0f, cy, 6.60f, apartment_mat::kWallPlasterFine, 0.88f, 234u);
   add_recessed_window_x(mb, 5.40f, 6.60f, 1.72f, 2.42f, 10.0f - wt, 10.0f, 1, false);
@@ -392,12 +400,8 @@ void append_architectural_shell_details(ApartmentMeshBuilder& mb, const Apartmen
   add_casing(kBedDoorMinX, kBedDoorMaxX);
   add_casing(kBathDoorMinX, kBathDoorMaxX);
 
-  // Paneled Apartment Entry Door cleanly set inside recessed North wall niche (x = 5.68..6.54)
-  mb.add_box(5.64f, fy, wt, 5.68f, dh + 0.038f, wt + 0.022f, apartment_mat::kWallPlasterFine, 0.96f, 236u);
-  mb.add_box(6.54f, fy, wt, 6.58f, dh + 0.038f, wt + 0.022f, apartment_mat::kWallPlasterFine, 0.96f, 236u);
-  mb.add_box(5.64f, dh, wt, 6.58f, dh + 0.040f, wt + 0.022f, apartment_mat::kWallPlasterFine, 0.96f, 236u);
-  add_shaker_door_leaf(mb, {5.68f, fy, 0.112f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
-                       0.86f, kApartmentDoorHeightM - 0.01f, apartment_mat::kTurnedOakWood);
+  // Heavy German oak security West Apartment Front Entrance Door (Whg. 3A: x = 5.68..6.54)
+  guest_wardrobe::append_security_entry_door_z(mb, kWestEntryDoorMinX, kWestEntryDoorMaxX, true);
 
   // Articulated 3-panel shaker Bathroom Door swinging inward from west jamb (x = 5.65)
   const float ang = sanitize_float(state.bathroom_door_open_01, 0.0f, 1.0f, 1.0f) * 1.61f;
@@ -660,6 +664,7 @@ bs::anatomy::ProceduralBoneMesh build_floor_and_walls_mesh(const ApartmentDynami
   ApartmentMeshBuilder mb;
   mb.init("APT:ARCH_SHELL", "Apt_FloorAndWalls", MatKind::DentalCeramicCrown, 320.0f);
   append_architectural_shell_details(mb, state);
+  guest_wardrobe::merge_bone_mesh_into(mb.mesh, twin::build_shared_stairwell_mesh(false));
   return std::move(mb.mesh);
 }
 
@@ -934,18 +939,22 @@ std::vector<WalkObstacle2D> build_apartment_walk_obstacles(float bathroom_door_o
       {"Bathroom_ShowerGlass", 8.72f, 6.36f, 8.78f, 7.36f, 2.12f, false, true},
       {"Bathroom_SpaStool", 9.38f, 5.45f, 9.72f, 5.79f, 0.48f, false, true},
       {"Bathroom_TowelBar", 5.46f, 5.94f, 5.60f, 6.56f, 1.62f, false, true},
-      {"Wall_PartyEast_North", 9.86f, 0.14f, 10.00f, kWanddurchbruchZMin + 0.036f, kApartmentCeilingY, true, true},
-      {"Wall_PartyEast_South", 9.86f, kWanddurchbruchZMax - 0.036f, 10.00f, 7.36f, kApartmentCeilingY, true, true},
-      {"Wall_TwinLichthof_North", 10.00f, 4.44f, kTwinLichthofMaxX + 0.14f, 4.58f, kApartmentCeilingY, true, true},
+      {"Wall_PartyEast_North", kPartyWallMinX, 0.14f, kPartyWallMaxX, kWanddurchbruchZMin + 0.045f, kApartmentCeilingY, true, true},
+      {"Wall_PartyEast_South", kPartyWallMinX, kWanddurchbruchZMax - 0.045f, kPartyWallMaxX, 4.58f, kApartmentCeilingY, true, true},
+      {"Wall_PartyEast_BathLichthof", kPartyWallMinX, 4.58f, 10.00f, 7.36f, kApartmentCeilingY, true, true},
+      {"Wall_TwinLichthof_North", kPartyWallMaxX, 4.44f, kTwinLichthofMaxX + 0.14f, 4.58f, kApartmentCeilingY, true, true},
       {"Wall_TwinLichthof_Void", 10.00f, 4.58f, kTwinLichthofMaxX + 0.14f, 7.50f, kApartmentCeilingY, true, true},
       {"Wall_TwinPartition_West", kTwinLichthofMaxX, 4.44f, kTwinSouthDoorMinX, 4.56f, kApartmentCeilingY, true, true},
       {"Wall_TwinPartition_East", kTwinSouthDoorMaxX, 4.44f, kTwinApartmentMaxX - 0.14f, 4.56f, kApartmentCeilingY, true, true},
+      {"Twin_EntryShoeBench", kPartyWallMaxX, 0.20f, 10.48f, 1.22f, 0.48f, false, true},
+      {"Twin_EntryFlurScreen", 11.56f, 0.18f, 11.66f, 1.12f, kApartmentCeilingY, false, true},
+      {"Twin_ArchiveBookcaseWest", kPartyWallMaxX, 1.60f, 10.48f, 2.56f, 2.38f, false, true},
       {"Twin_StudyDesk", 12.18f, 0.43f, 15.22f, 1.22f, 0.76f, false, true},
       {"Twin_StudyChair", 13.38f, 1.32f, 13.92f, 1.82f, 0.80f, false, true},
       {"Twin_BookcaseEast", 16.66f, 0.22f, 17.06f, 4.28f, 2.52f, false, true},
-      {"Twin_ReadingChair", 10.72f, 0.68f, 11.58f, 1.54f, 0.82f, false, true},
-      {"Twin_SideTable", 11.66f, 0.56f, 12.10f, 1.00f, 0.53f, false, true},
-      {"Twin_FloorLamp", 10.34f, 0.44f, 10.70f, 0.80f, 1.72f, false, true},
+      {"Twin_ReadingChair", 11.62f, 2.02f, 12.50f, 2.90f, 0.82f, false, true},
+      {"Twin_SideTable", 12.42f, 1.94f, 12.86f, 2.38f, 0.53f, false, true},
+      {"Twin_FloorLamp", 11.40f, 1.90f, 11.72f, 2.22f, 1.72f, false, true},
       {"Twin_PantryShelving", 14.12f, 4.56f, 16.28f, 5.06f, 2.18f, false, true},
       {"Twin_LinenChest", 13.02f, 6.66f, 14.58f, 7.26f, 0.78f, false, true},
       {"Twin_YogaRack", 16.48f, 6.70f, 17.06f, 7.34f, 1.40f, false, true},
@@ -1235,6 +1244,10 @@ std::vector<bs::anatomy::ProceduralBoneMesh> build_apartment_world_meshes(
   return meshes;
 }
 
+bs::anatomy::ProceduralBoneMesh build_shared_stairwell_mesh(bool cutaway_ceiling) {
+  return twin::build_shared_stairwell_mesh(cutaway_ceiling);
+}
+
 ApartmentWorld build_apartment_world(const ApartmentDynamicState& initial_state) {
   ApartmentWorld w{};
   w.state = initial_state;
@@ -1245,6 +1258,7 @@ ApartmentWorld build_apartment_world(const ApartmentDynamicState& initial_state)
   w.obstacles = build_apartment_walk_obstacles(w.state.bathroom_door_open_01);
   w.smart_objects = build_apartment_smart_objects();
   w.meshes = build_apartment_world_meshes(w.state, &w.materials);
+  w.stairwell_mesh = build_shared_stairwell_mesh(false);
   return w;
 }
 

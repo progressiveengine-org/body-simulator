@@ -427,15 +427,10 @@ void UrinaryFlowEngine::sanitize_and_calibrate() {
       config_.meatus_major_axis_hint = posture_sol_.meatus_major_axis_hint;
     }
     config_.floor_y_m = posture_sol_.target_floor_y_m;
-    anat_.p_muo_base_cmh2o = std::max(2.0f, anat_.p_muo_base_cmh2o + posture_sol_.p_muo_posture_delta_cmh2o);
-    if (config_.coanda_geometry_coupling_01 < 0.0f) {
-      anat_.coanda_coupling_01 = posture_sol_.ballistic.coanda_coupling_01;
-    }
-    // Couple physical labial finger-traction opening aperture directly into exit Coanda suppression.
-    if (posture_sol_.finger_traction.active && config_.coanda_geometry_coupling_01 < 0.0f) {
-      const float ap_clear = clamp01((posture_sol_.finger_traction.labial_opening_aperture_mm - 5.2f) / 11.5f);
-      anat_.coanda_coupling_01 = clampf(anat_.coanda_coupling_01 * (1.0f - 0.35f * ap_clear), 0.05f, 0.95f);
-    }
+    // Delegate equilibrium-proven pelvic-floor tone and bilateral labial traction Coanda coupling.
+    apply_posture_equilibrium_to_urodynamics(
+        posture_sol_, config_.coanda_geometry_coupling_01 < 0.0f,
+        anat_.p_muo_base_cmh2o, anat_.coanda_coupling_01);
     live_ballistic_ = posture_sol_.ballistic;
   } else {
     posture_sol_ = UrinaryPostureSolution{};

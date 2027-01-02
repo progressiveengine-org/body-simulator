@@ -208,8 +208,8 @@ inline void append_sculpted_pleated_curtain(ApartmentMeshBuilder& mb,
 
   emit_two_sided_grid_ao(mb, nu, nv, p_front, p_back, ao_front, ao_back, mat_id, u_tag, true);
 
-  // Pinched header brushed-brass curtain rings encircling the rod (`y_rod = y_top + 0.020 m`)
-  // plus short vertical eyelet clips connecting each ring into the linen header tape.
+  // Pinched header brushed-brass curtain rings encircling the rod (`y_rod = y_top + 0.020 m`),
+  // small brass eyelet collars & short vertical pinch clasps joining each ring into the linen header.
   const float y_rod = std::min(kApartmentInteriorCeilingY - 0.025f, y_top + 0.020f);
   const int n_rings = eff_pleats + 1;
   for (int r = 0; r < n_rings; ++r) {
@@ -218,17 +218,80 @@ inline void append_sculpted_pleated_curtain(ApartmentMeshBuilder& mb,
     const float rz_p = z0 + dz * u;
     // Ring axis aligns with `dir` (`uy_axis = dir`), ring plane spans `(nrm_xz, +Y)`.
     mb.add_oval_ring_oriented({rx_p, y_rod, rz_p}, nrm_xz, dir, {0.0f, 1.0f, 0.0f},
-                              0.0f, -0.0026f, 0.0026f, 0.0175f, 0.0175f, 0.0135f, 0.0135f, 16,
+                              0.0f, -0.0028f, 0.0028f, 0.0180f, 0.0180f, 0.0136f, 0.0136f, 18,
                               kBrushedChromeBrass, 0.24f);
-    // Short satin-brass pinch clip joining bottom of ring cleanly into curtain header.
-    mb.add_tapered_tube_path({{rx_p, y_rod - 0.015f, rz_p}, {rx_p, y_top - 0.008f, rz_p}},
-                             {0.0028f, 0.0034f}, 8, kBrushedChromeBrass, 0.24f, 238u);
+    // Tiny brass swivel eyelet ring + pinch clip joining bottom of ring cleanly into curtain header.
+    mb.add_ellipsoid({rx_p, y_rod - 0.0165f, rz_p}, 0.0038f, 0.0038f, 0.0038f, 4, 8,
+                     kBrushedChromeBrass, 0.24f, 244u);
+    mb.add_tapered_tube_path({{rx_p, y_rod - 0.017f, rz_p}, {rx_p, y_top - 0.009f, rz_p}},
+                             {0.0028f, 0.0038f}, 8, kBrushedChromeBrass, 0.24f, 238u);
   }
 }
 
 // ============================================================================
-// 2. Upgraded European Panel Radiator (TRV, Dual Supply Pipes, Top Grille Ribs)
+// 2. Upgraded European Panel Radiator + German Schuko Duplex Wall Outlet
 // ============================================================================
+
+/// Watertight German Gira/Jung Alpine-White recessed duplex Schuko wall power socket (`152 x 81 mm`).
+inline void append_german_wall_socket_outlet_z(ApartmentMeshBuilder& mb,
+                                               float cx, float cy,
+                                               float z_wall, bool faces_pos_z) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_z ? 1.0f : -1.0f;
+  const float z_f0 = std::min(z_wall, z_wall + dir * 0.0095f);
+  const float z_f1 = std::max(z_wall, z_wall + dir * 0.0095f);
+  const float z_face = z_wall + dir * 0.0095f;
+  const float z_in0 = std::min(z_wall + dir * 0.0045f, z_face + dir * 0.0022f);
+  const float z_in1 = std::max(z_wall + dir * 0.0045f, z_face + dir * 0.0022f);
+
+  // Beveled double-gang alpine-white porcelain cover frame (`152 x 81 mm`).
+  mb.add_rounded_panel_z(cx - 0.076f, cy - 0.0405f, z_f0, cx + 0.076f, cy + 0.0405f, z_f1,
+                         0.0055f, 0.0020f, 2, kGlazedPorcelain, 0.94f, 244u);
+  // Subtle dark shadow reveal border around twin inner socket inserts.
+  mb.add_box(cx - 0.064f, cy - 0.029f, std::min(z_face, z_face + dir * 0.0010f),
+             cx + 0.064f, cy + 0.029f, std::max(z_face, z_face + dir * 0.0010f),
+             kDarkAnodizedMetal, 0.28f, 212u);
+
+  const F3 ax_u{0.0f, 0.0f, dir};
+  const F3 ax_r{1.0f, 0.0f, 0.0f};
+  const F3 ax_f{0.0f, faces_pos_z ? -1.0f : 1.0f, 0.0f};
+  for (float ox : {-0.0355f, 0.0355f}) {
+    const float sx = cx + ox;
+    // Inner square alpine-white surround + raised Schuko circular cup rim.
+    mb.add_rounded_panel_z(sx - 0.0275f, cy - 0.0275f, z_in0, sx + 0.0275f, cy + 0.0275f, z_in1,
+                           0.0035f, 0.0012f, 2, kGlazedPorcelain, 0.96f, 246u);
+    mb.add_oval_ring_oriented({sx, cy, z_face + dir * 0.0020f}, ax_r, ax_u, ax_f,
+                              0.0f, -0.0020f, 0.0022f, 0.0215f, 0.0215f, 0.0172f, 0.0172f, 18,
+                              kGlazedPorcelain, 0.92f);
+    // Dark recessed Schuko socket well + twin contact pin bores + brushed-brass ground clips.
+    const float zw0 = std::min(z_face + dir * 0.0016f, z_face + dir * 0.0032f);
+    const float zw1 = std::max(z_face + dir * 0.0016f, z_face + dir * 0.0032f);
+    mb.add_box(sx - 0.0105f, cy - 0.0026f, zw0, sx - 0.0062f, cy + 0.0026f, zw1, kDarkAnodizedMetal, 0.24f, 196u);
+    mb.add_box(sx + 0.0062f, cy - 0.0026f, zw0, sx + 0.0105f, cy + 0.0026f, zw1, kDarkAnodizedMetal, 0.24f, 196u);
+    const float zg0 = std::min(z_face + dir * 0.0016f, z_face + dir * 0.0044f);
+    const float zg1 = std::max(z_face + dir * 0.0016f, z_face + dir * 0.0044f);
+    for (float sy_g : {-0.0175f, 0.0175f}) {
+      mb.add_box(sx - 0.0024f, cy + sy_g - 0.0020f, zg0, sx + 0.0024f, cy + sy_g + 0.0020f, zg1,
+                 kBrushedChromeBrass, 0.24f, 244u);
+    }
+  }
+}
+
+/// Watertight German Gira/Jung Alpine-White recessed light switch rocker plate (`81 x 81 mm`).
+inline void append_german_light_switch_z(ApartmentMeshBuilder& mb,
+                                         float cx, float cy,
+                                         float z_wall, bool faces_pos_z) {
+  using namespace apartment_mat;
+  const float dir = faces_pos_z ? 1.0f : -1.0f;
+  const float z_f0 = std::min(z_wall, z_wall + dir * 0.0095f);
+  const float z_f1 = std::max(z_wall, z_wall + dir * 0.0095f);
+  const float z_r0 = std::min(z_wall + dir * 0.0085f, z_wall + dir * 0.0145f);
+  const float z_r1 = std::max(z_wall + dir * 0.0085f, z_wall + dir * 0.0145f);
+  mb.add_rounded_panel_z(cx - 0.0405f, cy - 0.0405f, z_f0, cx + 0.0405f, cy + 0.0405f, z_f1,
+                         0.0055f, 0.0020f, 2, kGlazedPorcelain, 0.94f, 244u);
+  mb.add_rounded_panel_z(cx - 0.0275f, cy - 0.0275f, z_r0, cx + 0.0275f, cy + 0.0275f, z_r1,
+                         0.0032f, 0.0016f, 2, kGlazedPorcelain, 0.96f, 248u);
+}
 
 inline void append_upgraded_panel_radiator_z(ApartmentMeshBuilder& mb,
                                              float x0, float x1,
@@ -365,6 +428,13 @@ inline void append_upgraded_panel_radiator_z(ApartmentMeshBuilder& mb,
                           kBrushedChromeBrass, 0.78f, 244u);
   mb.add_vertical_frustum(px_sup, zm, y_trv - 0.026f, y_trv - 0.012f, 0.0132f, 0.0132f, 6,
                           kBrushedChromeBrass, 0.24f, 244u);
+
+  // Authentic German baseboard duplex Schuko power outlet flush on the same wall (`y = 0.30 m`),
+  // placed strictly clear of curtains, radiator valve, bed, hamper & walk lanes (10 mm projection!).
+  const float x_sock = (x1 < 3.0f || x1 > 15.0f) ? (x1 + 0.20f) : (x0 - 0.22f);
+  if (x_sock > 0.40f && x_sock < kTwinApartmentMaxX - 0.40f) {
+    append_german_wall_socket_outlet_z(mb, x_sock, 0.30f, z_wall, faces_pos_z);
+  }
 }
 
 // ============================================================================
@@ -447,7 +517,7 @@ inline void append_beveled_mat_aperture_x(ApartmentMeshBuilder& mb,
 }
 
 // ============================================================================
-// 4. Ceramic Morning Coffee Mug with Concave Coffee Meniscus & Crema Halo
+// 4. Artisan Stoneware Coffee Mug with Raw Clay Foot, Meniscus & Crema Halo
 // ============================================================================
 
 inline void append_coffee_mug_with_meniscus(ApartmentMeshBuilder& mb,
@@ -457,52 +527,63 @@ inline void append_coffee_mug_with_meniscus(ApartmentMeshBuilder& mb,
   using namespace apartment_mat;
   float ym = y0;
   if (with_coaster) {
+    // Turned oiled-oak coaster with subtle raised perimeter drip lip.
     mb.add_elliptical_lathe_closed(
         cx, cz,
-        {{y0, 0.0f, 0.0f}, {y0, 0.050f, 0.050f}, {y0 + 0.0055f, 0.052f, 0.052f},
-         {y0 + 0.0070f, 0.049f, 0.049f}, {y0 + 0.0070f, 0.0f, 0.0f}},
-        22, kTurnedOakWood, 0.42f, 232u);
-    ym = y0 + 0.0070f;
+        {{y0, 0.0f, 0.0f}, {y0, 0.049f, 0.049f}, {y0 + 0.0045f, 0.052f, 0.052f},
+         {y0 + 0.0082f, 0.0515f, 0.0515f}, {y0 + 0.0082f, 0.0465f, 0.0465f},
+         {y0 + 0.0065f, 0.0445f, 0.0445f}, {y0 + 0.0065f, 0.0f, 0.0f}},
+        24, kTurnedOakWood, 0.42f, 232u);
+    ym = y0 + 0.0065f;
   }
 
-  // Sculpted stoneware/porcelain mug with rounded lip & deep interior cavity.
+  // Warm unglazed stoneware clay foot ring (`4.5 mm`) characteristic of handmade Nordic mugs.
   mb.add_elliptical_lathe_closed(
       cx, cz,
-      {{ym, 0.0f, 0.0f}, {ym, 0.0355f, 0.0355f}, {ym + 0.044f, 0.0410f, 0.0410f},
-       {ym + 0.086f, 0.0398f, 0.0398f}, {ym + 0.090f, 0.0375f, 0.0375f},
-       {ym + 0.088f, 0.0342f, 0.0342f}, {ym + 0.012f, 0.0318f, 0.0318f},
-       {ym + 0.012f, 0.0f, 0.0f}},
-      22, kGlazedPorcelain, u_porcelain, 244u);
+      {{ym, 0.0f, 0.0f}, {ym, 0.0342f, 0.0342f}, {ym + 0.0052f, 0.0365f, 0.0365f},
+       {ym + 0.0052f, 0.0f, 0.0f}},
+      26, kTerracottaPot, 0.54f, 228u);
 
-  // Curved ergonomic handle.
+  // Sculpted wheel-thrown glazed stoneware mug with tactile glaze ribs, rounded lip & deep interior cavity.
+  const float mug_u = std::min(u_porcelain, 0.87f);
+  mb.add_elliptical_lathe_closed(
+      cx, cz,
+      {{ym + 0.0045f, 0.0f, 0.0f}, {ym + 0.0045f, 0.0362f, 0.0362f},
+       {ym + 0.022f, 0.0398f, 0.0398f}, {ym + 0.044f, 0.0414f, 0.0414f},
+       {ym + 0.066f, 0.0406f, 0.0406f}, {ym + 0.085f, 0.0398f, 0.0398f},
+       {ym + 0.0905f, 0.0378f, 0.0378f}, {ym + 0.0885f, 0.0342f, 0.0342f},
+       {ym + 0.012f, 0.0318f, 0.0318f}, {ym + 0.012f, 0.0f, 0.0f}},
+      26, kGlazedPorcelain, mug_u, 244u);
+
+  // Curved ergonomic handle with subtle upper thumb-rest saddle.
   const float dx = std::cos(handle_yaw_rad);
   const float dz = std::sin(handle_yaw_rad);
   mb.add_tapered_tube_path(
-      {{cx + 0.0375f * dx, ym + 0.072f, cz + 0.0375f * dz},
-       {cx + 0.0575f * dx, ym + 0.068f, cz + 0.0575f * dz},
-       {cx + 0.0615f * dx, ym + 0.048f, cz + 0.0615f * dz},
-       {cx + 0.0565f * dx, ym + 0.028f, cz + 0.0565f * dz},
-       {cx + 0.0370f * dx, ym + 0.022f, cz + 0.0370f * dz}},
-      {0.0056f, 0.0052f, 0.0050f, 0.0052f, 0.0056f},
-      10, kGlazedPorcelain, u_porcelain, 238u);
+      {{cx + 0.0372f * dx, ym + 0.074f, cz + 0.0372f * dz},
+       {cx + 0.0565f * dx, ym + 0.072f, cz + 0.0565f * dz},
+       {cx + 0.0620f * dx, ym + 0.050f, cz + 0.0620f * dz},
+       {cx + 0.0565f * dx, ym + 0.029f, cz + 0.0565f * dz},
+       {cx + 0.0368f * dx, ym + 0.022f, cz + 0.0368f * dz}},
+      {0.0060f, 0.0054f, 0.0049f, 0.0052f, 0.0058f},
+      10, kGlazedPorcelain, mug_u, 238u);
 
-  // Warm glossy coffee meniscus curving smoothly up at the ceramic wall + golden crema collar.
+  // Warm glossy coffee meniscus curving smoothly up at the ceramic wall + golden espresso crema collar.
   const float y_c_bot = ym + 0.062f;
   const float y_c_mid = ym + 0.0715f;
-  const float y_c_rim = ym + 0.0736f;
+  const float y_c_rim = ym + 0.0738f;
   mb.add_elliptical_lathe_closed(
       cx, cz,
       {{y_c_bot, 0.0f, 0.0f}, {y_c_bot, 0.0332f, 0.0332f},
-       {y_c_rim, 0.0335f, 0.0335f}, {y_c_mid + 0.0005f, 0.0275f, 0.0275f},
+       {y_c_rim, 0.0335f, 0.0335f}, {y_c_mid + 0.0005f, 0.0272f, 0.0272f},
        {y_c_mid, 0.0140f, 0.0140f}, {y_c_mid, 0.0f, 0.0f}},
-      22, kDarkAnodizedMetal, 0.88f, 246u);
-  mb.add_oval_ring_oriented({cx, y_c_rim - 0.0006f, cz},
+      24, kDarkAnodizedMetal, 0.88f, 246u);
+  mb.add_oval_ring_oriented({cx, y_c_rim - 0.0005f, cz},
                             {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
-                            0.0f, -0.0012f, 0.0012f, 0.0334f, 0.0334f, 0.0255f, 0.0255f, 20,
-                            kTurnedOakWood, 0.22f);
+                            0.0f, -0.0013f, 0.0013f, 0.0334f, 0.0334f, 0.0245f, 0.0245f, 22,
+                            kTurnedOakWood, 0.34f);
 }
 
-/// Concave warm tea/coffee liquid meniscus tucked inside a porcelain teacup.
+/// Concave warm tea/coffee liquid meniscus tucked inside a porcelain teacup + brushed-brass saucer teaspoon.
 inline void append_teacup_liquid_meniscus(ApartmentMeshBuilder& mb, float cx, float cup_y0, float cz) {
   using namespace apartment_mat;
   const float y_bot = cup_y0 + 0.036f;
@@ -512,7 +593,13 @@ inline void append_teacup_liquid_meniscus(ApartmentMeshBuilder& mb, float cx, fl
       cx, cz,
       {{y_bot, 0.0f, 0.0f}, {y_bot, 0.0285f, 0.0285f}, {y_rim, 0.0305f, 0.0305f},
        {y_mid + 0.0004f, 0.0245f, 0.0245f}, {y_mid, 0.0110f, 0.0110f}, {y_mid, 0.0f, 0.0f}},
-      18, kTurnedOakWood, 0.22f, 242u);
+      20, kTurnedOakWood, 0.24f, 242u);
+  // Delicate brushed-brass espresso/teaspoon resting tangentially on the porcelain saucer rim.
+  const float sy = cup_y0 + 0.0045f;
+  mb.add_tapered_tube_path({{cx - 0.034f, sy, cz + 0.034f}, {cx + 0.012f, sy + 0.0015f, cz + 0.044f}},
+                           {0.0024f, 0.0016f}, 6, kBrushedChromeBrass, 0.24f, 246u);
+  mb.add_ellipsoid({cx + 0.022f, sy + 0.0025f, cz + 0.042f}, 0.0115f, 0.0028f, 0.0068f,
+                   5, 10, kBrushedChromeBrass, 0.24f, 248u);
 }
 
 // ============================================================================
@@ -615,7 +702,27 @@ inline void append_open_hardcover_book_with_pen(ApartmentMeshBuilder& mb,
     emit_two_sided_grid_ao(mb, w, h, pt, pb, ao_t, ao_b, kWallPlasterFine, 0.97f, false);
   }
 
-  // Optional architectural ink diagram & terracotta color wash inset on left curved page crown.
+  // Silk cloth spine headbands (`Kapitalband`) at top & bottom of stitched book spine.
+  for (float sgn_z : {-1.0f, 1.0f}) {
+    mb.add_oriented_box({cx, y0, cz}, rx, uy, fz,
+                        -0.007f, board_t, sgn_z * pd - ((sgn_z > 0.0f) ? 0.003f : 0.001f),
+                        0.007f, board_t + base_page_t * 0.72f, sgn_z * pd + ((sgn_z > 0.0f) ? 0.001f : 0.003f),
+                        kTerracottaPot, 0.50f, 236u);
+  }
+  // Stepped individual page-block signature ridges along left & right outer fore-edges.
+  for (float sgn_x : {-1.0f, 1.0f}) {
+    for (int st = 0; st < 2; ++st) {
+      const float step_y = board_t + 0.0020f + static_cast<float>(st) * (base_page_t * 0.42f);
+      const float x_a = sgn_x * (pw - 0.0015f);
+      const float x_b = sgn_x * (pw + 0.0014f);
+      mb.add_oriented_box({cx, y0, cz}, rx, uy, fz,
+                          std::min(x_a, x_b), step_y, -pd * 0.98f,
+                          std::max(x_a, x_b), step_y + 0.0014f, pd * 0.98f,
+                          kWallPlasterFine, 0.88f, 224u);
+    }
+  }
+
+  // Optional architectural ink diagram & terracotta wash inset on left curved page crown + ruled notes on right.
   if (with_arch_sketch) {
     const float crown_y = board_t + base_page_t * 0.80f + page_arch_h * 0.88f;
     mb.add_oriented_box({cx, y0, cz}, rx, uy, fz,
@@ -641,7 +748,7 @@ inline void append_open_hardcover_book_with_pen(ApartmentMeshBuilder& mb,
       {0.0022f, 0.0022f, 0.0022f, 0.0018f},
       6, kTerracottaPot, 0.48f, 236u);
 
-  // Finely turned satin-brass fountain pen resting diagonally across the right corner.
+  // Finely turned satin-brass fountain pen resting diagonally across the right spread.
   if (with_pen) {
     const float pen_len = std::clamp(0.68f * depth_z, 0.115f, 0.145f);
     const float py_top = board_t + base_page_t + page_arch_h * 0.52f + 0.009f;
@@ -649,18 +756,72 @@ inline void append_open_hardcover_book_with_pen(ApartmentMeshBuilder& mb,
     const F3 p_mid  = xf(pw * 0.62f, py_top + 0.001f, 0.18f * pen_len);
     const F3 p_grip = xf(pw * 0.66f, py_top - 0.001f, 0.36f * pen_len);
     const F3 p_nib  = xf(pw * 0.69f, py_top - 0.002f, 0.50f * pen_len);
-    // Satin brass barrel + matte-black grip section + tapered brass nib + pocket clip.
-    mb.add_tapered_tube_path({p_tail, p_mid}, {0.0044f, 0.0052f}, 10, kBrushedChromeBrass, 0.24f, 246u);
+    // Satin brass barrel + brass center band + matte-black grip section + tapered brass nib + pocket clip.
+    mb.add_tapered_tube_path({p_tail, p_mid}, {0.0044f, 0.0053f}, 10, kBrushedChromeBrass, 0.24f, 246u);
+    mb.add_ellipsoid(p_mid, 0.0058f, 0.0058f, 0.0058f, 4, 8, kBrushedChromeBrass, 0.22f, 248u);
     mb.add_tapered_tube_path({p_mid, p_grip}, {0.0048f, 0.0038f}, 10, kDarkAnodizedMetal, 0.28f, 234u);
     mb.add_tapered_tube_path({p_grip, p_nib}, {0.0036f, 0.0017f}, 8, kBrushedChromeBrass, 0.24f, 248u);
     const F3 clip0 = add3(p_tail, mul3(uy, 0.0058f));
     const F3 clip1 = add3(add3(mul3(p_tail, 0.55f), mul3(p_mid, 0.45f)), mul3(uy, 0.0062f));
     mb.add_tapered_tube_path({clip0, clip1}, {0.0018f, 0.0017f}, 6, kBrushedChromeBrass, 0.24f, 246u);
   }
+
+  // On larger open sketchbooks (dining & study desk), tuck folded slim satin-brass reading glasses
+  // cleanly within the book's own footprint on the upper-left corner (zero external collisions).
+  if (width_x >= 0.20f) {
+    const float gy_gl = board_t + base_page_t + page_arch_h * 0.72f + 0.009f;
+    const F3 gl_l = xf(-pw * 0.56f, gy_gl, pd * 0.48f);
+    const F3 gl_r = xf(-pw * 0.18f, gy_gl, pd * 0.42f);
+    mb.add_oval_ring_oriented(gl_l, rx, uy, fz, 0.0f, -0.0020f, 0.0020f, 0.0175f, 0.0135f, 0.0148f, 0.0108f,
+                              16, kBrushedChromeBrass, 0.24f);
+    mb.add_oval_ring_oriented(gl_r, rx, uy, fz, 0.0f, -0.0020f, 0.0020f, 0.0175f, 0.0135f, 0.0148f, 0.0108f,
+                              16, kBrushedChromeBrass, 0.24f);
+    mb.add_tapered_tube_path({xf(-pw * 0.41f, gy_gl, pd * 0.45f), xf(-pw * 0.33f, gy_gl, pd * 0.44f)},
+                             {0.0018f, 0.0018f}, 6, kBrushedChromeBrass, 0.24f, 246u);
+    mb.add_tapered_tube_path({xf(-pw * 0.71f, gy_gl, pd * 0.46f), xf(-pw * 0.22f, gy_gl + 0.004f, pd * 0.58f)},
+                             {0.0017f, 0.0016f}, 6, kBrushedChromeBrass, 0.24f, 244u);
+  }
+
+  // On Hannah's bedroom South nightstand (`cx < 1.0 && cz > 6.5`), add a curated 3-book bedside stack
+  // with varied terracotta/blush/slate cloth spines & gilt bands in the clear rear corner (`0.295..0.435, 6.90..6.99`).
+  if (cx < 1.0f && cz > 6.5f && y0 > 0.50f && y0 < 0.60f) {
+    struct SpineBook { float w, d, h, yaw; uint8_t mat; float u; };
+    const std::array<SpineBook, 3> stack{{
+        {0.138f, 0.092f, 0.016f,  0.04f, kPebbledGymVinyl, 0.20f},
+        {0.128f, 0.086f, 0.014f, -0.07f, kTerracottaPot,   0.52f},
+        {0.118f, 0.080f, 0.013f,  0.09f, kLinenFabric,     0.64f},
+    }};
+    float sy_cur = y0;
+    for (const auto& bk : stack) {
+      const float bc = std::cos(bk.yaw), bs = std::sin(bk.yaw);
+      const F3 brx{bc, 0.0f, -bs}, bfz{bs, 0.0f, bc};
+      const F3 orig{0.365f, sy_cur, 6.945f};
+      // Cloth-bound hardcover boards + crisp spine + cream page block + subtle gilt spine accent band.
+      mb.add_oriented_box(orig, brx, uy, bfz, -0.5f * bk.w, 0.0f, -0.5f * bk.d,
+                          0.5f * bk.w, 0.0026f, 0.5f * bk.d, bk.mat, bk.u, 232u);
+      mb.add_oriented_box(orig, brx, uy, bfz, -0.5f * bk.w, bk.h - 0.0026f, -0.5f * bk.d,
+                          0.5f * bk.w, bk.h, 0.5f * bk.d, bk.mat, bk.u, 240u);
+      mb.add_oriented_box(orig, brx, uy, bfz, -0.5f * bk.w, 0.0024f, -0.5f * bk.d,
+                          -0.5f * bk.w + 0.005f, bk.h - 0.0024f, 0.5f * bk.d, bk.mat, bk.u, 236u);
+      mb.add_oriented_box(orig, brx, uy, bfz, -0.5f * bk.w + 0.0045f, 0.0026f, -0.5f * bk.d + 0.003f,
+                          0.5f * bk.w - 0.003f, bk.h - 0.0026f, 0.5f * bk.d - 0.003f,
+                          kWallPlasterFine, 0.94f, 244u);
+      mb.add_oriented_box(orig, brx, uy, bfz, -0.5f * bk.w - 0.0008f, 0.0032f, -0.012f,
+                          -0.5f * bk.w + 0.0012f, bk.h - 0.0032f, 0.012f,
+                          kBrushedChromeBrass, 0.24f, 246u);
+      sy_cur += bk.h;
+    }
+    // Satin-brass rotary reading-lamp dimmer switch knob seated neatly beside the bedside lamp base.
+    mb.add_elliptical_lathe_closed(
+        0.506f, 7.110f,
+        {{y0, 0.0f, 0.0f}, {y0, 0.0125f, 0.0125f}, {y0 + 0.010f, 0.0115f, 0.0115f},
+         {y0 + 0.018f, 0.0085f, 0.0085f}, {y0 + 0.018f, 0.0f, 0.0f}},
+        14, kBrushedChromeBrass, 0.24f, 246u);
+  }
 }
 
 // ============================================================================
-// 6. Plush Folded Soft Knitted Throw Blanket over Sofa Armrest
+// 6. Plush Double-Folded Cable-Knit Throw Blanket over Sofa Armrest
 // ============================================================================
 
 inline void append_knitted_armrest_throw(ApartmentMeshBuilder& mb,
@@ -670,30 +831,31 @@ inline void append_knitted_armrest_throw(ApartmentMeshBuilder& mb,
                                          float drop_outer, float drop_inner,
                                          float u_tag = 0.78f) {
   using namespace apartment_mat;
-  constexpr int kNu = 18;
-  constexpr int kNv = 28;
+  constexpr int kNu = 24;
+  constexpr int kNv = 34;
   const int w = kNu + 1;
   const int h = kNv + 1;
 
   auto eval_throw = [&](float u, float v, float extra_y, float extra_z_out) -> F3 {
     const float x = x0 + (x1 - x0) * u;
-    const float knit_ripple = (0.0075f * std::sin(u * 4.0f * kPi + 0.35f) +
-                               0.0035f * std::cos(u * 7.0f * kPi - 0.5f)) * std::sin(v * kPi);
-    const float hem_scallop = 0.009f * std::sin(u * 3.0f * kPi + 0.4f);
+    const float cable_rib = 0.0034f * std::sin(u * 10.0f * kPi + 0.45f * std::sin(v * 6.0f * kPi));
+    const float knit_ripple = (0.0080f * std::sin(u * 4.0f * kPi + 0.35f) +
+                               0.0038f * std::cos(u * 7.0f * kPi - 0.5f)) * std::sin(v * kPi);
+    const float hem_scallop = 0.010f * std::sin(u * 3.0f * kPi + 0.4f);
     float y = y_arm_top + 0.015f;
     float z = 0.5f * (z_inner + z_outer);
     if (v < 0.24f) {
       const float s = v / 0.24f;
-      z = z_inner - 0.012f + 0.018f * s * s - 0.004f * knit_ripple;
+      z = z_inner - 0.012f + 0.018f * s * s - 0.004f * knit_ripple - cable_rib * 0.5f;
       y = (y_arm_top - drop_inner) + (drop_inner + 0.015f) * s;
     } else if (v <= 0.56f) {
       const float s = (v - 0.24f) / 0.32f;
       z = (z_inner + 0.006f) + (z_outer - z_inner) * s;
-      y = y_arm_top + 0.015f + 0.016f * std::sin(s * kPi) + 0.0035f * std::sin(u * 3.0f * kPi);
+      y = y_arm_top + 0.015f + 0.016f * std::sin(s * kPi) + 0.0035f * std::sin(u * 3.0f * kPi) + cable_rib;
     } else {
       const float s = (v - 0.56f) / 0.44f;
       const float flare = std::sin(std::min(1.0f, s * 1.30f) * kHalfPi);
-      z = (z_outer + 0.006f) + (0.022f + extra_z_out) * flare + knit_ripple;
+      z = (z_outer + 0.006f) + (0.022f + extra_z_out) * flare + knit_ripple + cable_rib;
       y = (y_arm_top + 0.015f) - (drop_outer + hem_scallop * s) * s;
     }
     return {x, y + extra_y, z};
@@ -702,13 +864,17 @@ inline void append_knitted_armrest_throw(ApartmentMeshBuilder& mb,
   std::vector<F3> pt(static_cast<size_t>(w * h));
   std::vector<F3> pb(static_cast<size_t>(w * h));
   std::vector<uint8_t> ao_t(static_cast<size_t>(w * h), 240u);
-  std::vector<uint8_t> ao_b(static_cast<size_t>(w * h), 224u);
+  std::vector<uint8_t> ao_b(static_cast<size_t>(w * h), 222u);
 
   for (int iv = 0; iv <= kNv; ++iv) {
     const float v = static_cast<float>(iv) / static_cast<float>(kNv);
     for (int iu = 0; iu <= kNu; ++iu) {
       const float u = static_cast<float>(iu) / static_cast<float>(kNu);
-      pt[static_cast<size_t>(iv * w + iu)] = eval_throw(u, v, 0.0f, 0.0f);
+      const size_t idx = static_cast<size_t>(iv * w + iu);
+      pt[idx] = eval_throw(u, v, 0.0f, 0.0f);
+      // Subtle cable-knit trough cavity AO emphasizing sculptural chunky wool ribs.
+      const float rib_shade = std::sin(u * 10.0f * kPi + 0.45f * std::sin(v * 6.0f * kPi));
+      ao_t[idx] = static_cast<uint8_t>(std::clamp(236 + static_cast<int>(10.0f * rib_shade), 220, 248));
     }
   }
   for (int iv = 0; iv <= kNv; ++iv) {
@@ -719,15 +885,15 @@ inline void append_knitted_armrest_throw(ApartmentMeshBuilder& mb,
       const F3 dv = sub3(pt[static_cast<size_t>(std::min(kNv, iv + 1) * w + iu)],
                          pt[static_cast<size_t>(std::max(0, iv - 1) * w + iu)]);
       const F3 n_out = norm3(cross3(dv, du), {0.0f, 1.0f, 0.0f});
-      pb[idx] = sub3(pt[idx], mul3(n_out, 0.014f));
+      pb[idx] = sub3(pt[idx], mul3(n_out, 0.015f));
     }
   }
   emit_two_sided_grid_ao(mb, w, h, pt, pb, ao_t, ao_b, kWovenRugTowel, u_tag, false);
 
   // Sculpted upper folded-back blanket cuff resting casually across the top & outer shoulder.
   {
-    constexpr int kCu = 14;
-    constexpr int kCv = 14;
+    constexpr int kCu = 18;
+    constexpr int kCv = 16;
     const int cw = kCu + 1;
     const int ch = kCv + 1;
     std::vector<F3> ct(static_cast<size_t>(cw * ch));
@@ -740,8 +906,8 @@ inline void append_knitted_armrest_throw(ApartmentMeshBuilder& mb,
       for (int iu = 0; iu <= kCu; ++iu) {
         const float su = static_cast<float>(iu) / static_cast<float>(kCu);
         const float u = 0.08f + 0.84f * su;
-        const F3 base = eval_throw(u, v, 0.016f, 0.014f);
-        ct[static_cast<size_t>(iv * cw + iu)] = {base[0], base[1] + 0.004f * std::sin(sv * kPi), base[2]};
+        const F3 base = eval_throw(u, v, 0.017f, 0.015f);
+        ct[static_cast<size_t>(iv * cw + iu)] = {base[0], base[1] + 0.0045f * std::sin(sv * kPi), base[2]};
       }
     }
     for (int iv = 0; iv <= kCv; ++iv) {
@@ -752,21 +918,22 @@ inline void append_knitted_armrest_throw(ApartmentMeshBuilder& mb,
         const F3 dv = sub3(ct[static_cast<size_t>(std::min(kCv, iv + 1) * cw + iu)],
                            ct[static_cast<size_t>(std::max(0, iv - 1) * cw + iu)]);
         const F3 n_out = norm3(cross3(dv, du), {0.0f, 1.0f, 0.0f});
-        cb[idx] = sub3(ct[idx], mul3(n_out, 0.011f));
+        cb[idx] = sub3(ct[idx], mul3(n_out, 0.012f));
       }
     }
     emit_two_sided_grid_ao(mb, cw, ch, ct, cb, cao_t, cao_b, kWovenRugTowel, u_tag, false);
   }
 
-  // Nine knotted soft yarn fringe tassels along the outer bottom hem.
-  for (int t = 0; t < 9; ++t) {
-    const float u = 0.06f + 0.88f * (static_cast<float>(t) / 8.0f);
+  // Thirteen knotted twisted-yarn fringe tassels along the outer bottom hem with organic sway.
+  for (int t = 0; t < 13; ++t) {
+    const float u = 0.04f + 0.92f * (static_cast<float>(t) / 12.0f);
     const F3 hem_pt = eval_throw(u, 1.0f, 0.0f, 0.0f);
-    const float sway = ((t % 2 == 0) ? 1.0f : -1.0f) * 0.005f;
+    const float sway = ((t % 2 == 0) ? 1.0f : -1.0f) * (0.004f + 0.003f * static_cast<float>(t % 3));
+    const float drop_len = 0.044f + 0.010f * static_cast<float>((t * 2) % 3);
     const F3 t0{hem_pt[0], hem_pt[1] + 0.006f, hem_pt[2] - 0.006f};
-    const F3 t1{hem_pt[0] + sway, std::max(kApartmentFloorSurfaceY + 0.03f, hem_pt[1] - 0.046f), hem_pt[2] - 0.004f};
-    mb.add_tapered_tube_path({t0, t1}, {0.0042f, 0.0028f}, 6, kWovenRugTowel, u_tag, 234u);
-    mb.add_ellipsoid(t0, 0.0058f, 0.0058f, 0.0058f, 4, 8, kWovenRugTowel, u_tag, 236u);
+    const F3 t1{hem_pt[0] + sway, std::max(kApartmentFloorSurfaceY + 0.03f, hem_pt[1] - drop_len), hem_pt[2] - 0.004f};
+    mb.add_tapered_tube_path({t0, t1}, {0.0044f, 0.0026f}, 6, kWovenRugTowel, u_tag, 234u);
+    mb.add_ellipsoid(t0, 0.0060f, 0.0060f, 0.0060f, 4, 8, kWovenRugTowel, u_tag, 238u);
   }
 }
 

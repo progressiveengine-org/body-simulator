@@ -16,6 +16,7 @@
 #include "core/parallel_for.h"
 
 #include <atomic>
+#include <bit>
 
 namespace bs::anatomy {
 
@@ -188,9 +189,32 @@ struct ClothEdgeConstraint {
 
 struct ClothHingeConstraint {
   uint32_t a = 0u, b = 0u, c = 0u, d = 0u;
-  float rest_dihedral = 0.0f, bend_compliance = 0.01f;
+  float rest_dihedral = 0.0f, init_rest_dihedral = 0.0f, bend_compliance = 0.01f;
   bool is_interfaced_seam = false, is_fold_flex_zone = false;
 };
+
+/// Calibrated weave-class buckling threshold, J-curve lock, elastic recovery & hysteresis damping.
+struct WeaveMechanicsSpec {
+  float buckle_thr = 0.014f;       // Compressive strain onset for Euler/bias-shear buckling softening
+  float buckle_soft_gain = 1.8f;   // Post-buckling compression compliance gain
+  float j_curve_gain = 2.4f;       // Progressive yarn-jamming stiffening prior to hard strain limit
+  float elastic_recovery = 0.78f;  // [0..1] cyclic crease recovery back toward rest dihedral
+  float bend_hyst_damp = 0.14f;    // Kawabata flexural hysteresis & rate damping ratio
+};
+
+inline WeaveMechanicsSpec eval_weave_mechanics(FabricWeaveClass wc) noexcept {
+  switch (wc) {
+    case FabricWeaveClass::StretchLycraSwim: return {0.024f, 1.3f, 3.2f, 0.95f, 0.08f};
+    case FabricWeaveClass::ChunkyRibbedKnit: return {0.018f, 1.6f, 2.2f, 0.86f, 0.16f};
+    case FabricWeaveClass::LightCottonScrub: return {0.012f, 2.4f, 2.5f, 0.76f, 0.14f};
+    case FabricWeaveClass::RawDenimTwill:    return {0.011f, 2.8f, 3.0f, 0.56f, 0.22f};
+    case FabricWeaveClass::HeavyWoolCoat:    return {0.019f, 1.5f, 2.6f, 0.80f, 0.26f};
+    case FabricWeaveClass::DistressedLeather:return {0.014f, 1.4f, 3.2f, 0.46f, 0.24f};
+    case FabricWeaveClass::CanvasApron:      return {0.013f, 1.7f, 2.8f, 0.72f, 0.20f};
+    case FabricWeaveClass::TechnicalShell:   return {0.010f, 2.2f, 2.8f, 0.82f, 0.14f};
+  }
+  return {0.014f, 1.8f, 2.4f, 0.78f, 0.14f};
+}
 
 struct LayerSimParams {
   bool is_lower = false, is_outer = false;
@@ -752,7 +776,13 @@ void simulate_single_garment_layer(
     return 0.0f;
   };
 
-  for (const auto& [k, adj] : edge_map) {
+  std::vector<uint64_t> sorted_ekeys;
+  sorted_ekeys.reserve(edge_map.size());
+  for (const auto& [k, adj] : edge_map) { (void)adj; sorted_ekeys.push_back(k); }
+  std::sort(sorted_ekeys.begin(), sorted_ekeys.end());
+
+  for (const uint64_t k : sorted_ekeys) {
+    const EdgeAdj& adj = edge_map[k];
     const uint32_t a = static_cast<uint32_t>(k >> 32);
     const uint32_t b = static_cast<uint32_t>(k & 0xFFFFFFFFu);
     const V3 ev = p_init[b] - p_init[a];
@@ -878,10 +908,52 @@ void simulate_single_garment_layer(
       const float th_rest = compute_dihedral_angle(p_init[a], p_init[b], p_init[adj.c], p_init[adj.d]) * 0.94f;
       float b_comp = anisotropic_bending_compliance(lp.prof, c_warp, c_weft, bias_w);
       if (is_placket_seam) b_comp *= 0.30f; else if (is_seam_edge) b_comp *= 0.45f;
-      hinges.push_back({a, b, adj.c, adj.d, th_rest, b_comp, is_seam_edge, in_flex_edge});
+      hinges.push_back({a, b, adj.c, adj.d, th_rest, th_rest, b_comp, is_seam_edge, in_flex_edge});
     }
   }
   rep.total_edges += edges.size(); rep.total_hinges += hinges.size();
+
+  // Deterministic 64-color bitmask greedy graph coloring for race-free, bit-exact parallel XPBD!
+  constexpr size_t kMaxColors = 64u;
+  std::array<std::vector<uint32_t>, kMaxColors> edge_colors{};
+  std::vector<uint32_t> edge_overflow;
+  size_t num_edge_colors = 0u;
+  {
+    std::vector<uint64_t> vmask(nv, 0ull);
+    for (uint32_t ei = 0u; ei < static_cast<uint32_t>(edges.size()); ++ei) {
+      const auto& ec = edges[ei];
+      const uint64_t avail = ~(vmask[ec.a] | vmask[ec.b]);
+      if (avail != 0ull) {
+        const size_t c = static_cast<size_t>(std::countr_zero(avail));
+        const uint64_t bit = 1ull << c;
+        vmask[ec.a] |= bit; vmask[ec.b] |= bit;
+        edge_colors[c].push_back(ei);
+        num_edge_colors = std::max(num_edge_colors, c + 1u);
+      } else {
+        edge_overflow.push_back(ei);
+      }
+    }
+  }
+  std::array<std::vector<uint32_t>, kMaxColors> hinge_colors{};
+  std::vector<uint32_t> hinge_overflow;
+  size_t num_hinge_colors = 0u;
+  {
+    std::vector<uint64_t> hmask(nv, 0ull);
+    for (uint32_t hi = 0u; hi < static_cast<uint32_t>(hinges.size()); ++hi) {
+      const auto& hc = hinges[hi];
+      const uint64_t avail = ~(hmask[hc.a] | hmask[hc.b] | hmask[hc.c] | hmask[hc.d]);
+      if (avail != 0ull) {
+        const size_t c = static_cast<size_t>(std::countr_zero(avail));
+        const uint64_t bit = 1ull << c;
+        hmask[hc.a] |= bit; hmask[hc.b] |= bit; hmask[hc.c] |= bit; hmask[hc.d] |= bit;
+        hinge_colors[c].push_back(hi);
+        num_hinge_colors = std::max(num_hinge_colors, c + 1u);
+      } else {
+        hinge_overflow.push_back(hi);
+      }
+    }
+  }
+  const WeaveMechanicsSpec wspec = eval_weave_mechanics(lp.prof.weave_class);
 
   const int substeps = std::clamp(opt.substeps, 4, 48), iters = std::clamp(opt.constraint_iters, 1, 4);
   const float dt = std::clamp(opt.dt_s, 0.004f, 0.022f), inv_dt2 = 1.0f / std::max(1e-7f, dt * dt);
@@ -893,7 +965,72 @@ void simulate_single_garment_layer(
   const float strain_lim_s = std::clamp(lp.prof.strain_limit_01, 0.04f, 0.32f);
   const float strain_lim_c = std::clamp(lp.prof.strain_limit_01 * 2.2f + 0.20f, 0.24f, 0.55f);
 
-  std::atomic<size_t> a_belt{0u}, a_boot{0u}, a_sub_c{0u}, a_int_c{0u}, a_nonfin{0u};
+  std::atomic<size_t> a_belt{0u}, a_boot{0u}, a_sub_c{0u}, a_int_c{0u}, a_nonfin{0u}, a_plastic{0u};
+  auto project_edge = [&](const ClothEdgeConstraint& ec) noexcept {
+    const float wa = inv_m[ec.a], wb = inv_m[ec.b], wsum = wa + wb;
+    if (wsum <= 0.0f) return;
+    const V3 diff = p[ec.b] - p[ec.a]; const float d = len3(diff);
+    if (d < 1e-7f) return;
+    const float C = d - ec.rest_len;
+    const float inv_l0 = 1.0f / std::max(1e-6f, ec.rest_len);
+    float comp = (C > 0.0f) ? ec.compliance_stretch : ec.compliance_compress;
+    if (C > 0.0f) {
+      const float e_tens = C * inv_l0;
+      const float r_lim = std::min(1.0f, e_tens / std::max(0.02f, strain_lim_s));
+      comp /= (1.0f + wspec.j_curve_gain * (r_lim * r_lim * r_lim));
+      if (d > ec.rest_len * (1.0f + strain_lim_s) + 0.0008f * h_scale) comp *= 0.05f;
+    } else {
+      const float e_comp = (-C) * inv_l0;
+      const float eff_bthr = wspec.buckle_thr * (1.0f - 0.35f * ec.bias_weight);
+      if (e_comp > eff_bthr) {
+        const float b_sm = smoothstep01(eff_bthr, eff_bthr * 3.5f, e_comp);
+        comp *= (1.0f + wspec.buckle_soft_gain * (1.0f + 0.45f * ec.bias_weight) * b_sm);
+      }
+      if (d < ec.rest_len * (1.0f - strain_lim_c)) comp *= 0.12f;
+    }
+    const float inv_d = 1.0f / d;
+    const float alpha_c = comp * inv_dt2;
+    const float damp_r = 0.06f * lp.prof.rayleigh_damping;
+    const float v_rel = dot3((p[ec.b] - p_prev[ec.b]) - (p[ec.a] - p_prev[ec.a]), diff) * inv_d;
+    const float dl = -(C + damp_r * v_rel) / (wsum * (1.0f + damp_r) + alpha_c);
+    const V3 corr = diff * (dl * inv_d);
+    p[ec.a] = p[ec.a] - corr * wa; p[ec.b] = p[ec.b] + corr * wb;
+  };
+  auto project_hinge = [&](ClothHingeConstraint& hc, int it, int step, size_t& local_plastic) noexcept {
+    const float wc = inv_m[hc.c], wd = inv_m[hc.d], wsum = wc + wd;
+    if (wsum <= 0.0f) return;
+    float dth = compute_dihedral_angle(p[hc.a], p[hc.b], p[hc.c], p[hc.d]) - hc.rest_dihedral;
+    if (dth > kPi) dth -= 2.0f * kPi; else if (dth < -kPi) dth += 2.0f * kPi;
+    if (std::fabs(dth) < 1e-4f) return;
+    if (opt.enable_crease_plasticity && it == iters - 1 && lp.prof.crease_plasticity_01 > 0.02f) {
+      if (std::fabs(dth) > lp.prof.plastic_yield_rad) {
+        const float sgn = (dth >= 0.0f) ? 1.0f : -1.0f;
+        hc.rest_dihedral = std::clamp(hc.rest_dihedral + sgn * (std::fabs(dth) - lp.prof.plastic_yield_rad) *
+                                          lp.prof.crease_plasticity_01 * 0.14f, -0.52f, 0.52f);
+        if (step == substeps - 1) ++local_plastic;
+      } else if (std::fabs(dth) < lp.prof.plastic_yield_rad * 0.65f &&
+                 std::fabs(hc.rest_dihedral - hc.init_rest_dihedral) > 1e-4f) {
+        // Elastic recovery relaxes non-yielding creases smoothly back toward fabric rest angle
+        hc.rest_dihedral += (hc.init_rest_dihedral - hc.rest_dihedral) * (0.04f * wspec.elastic_recovery);
+      }
+    }
+    const V3 n1 = norm3(cross3(p[hc.b] - p[hc.a], p[hc.c] - p[hc.a]));
+    const V3 n2 = norm3(cross3(p[hc.d] - p[hc.a], p[hc.b] - p[hc.a]));
+    const float raw_el = len3(p[hc.b] - p[hc.a]);
+    const float edge_l = is_onepiece_swim ? std::max(0.0003f, raw_el) : std::max(0.002f, raw_el);
+    const float bend_eff = hc.bend_compliance * (hc.is_fold_flex_zone ? 1.12f : 1.0f) * inv_dt2;
+    const float hyst_sc = 1.0f / (1.0f + wspec.bend_hyst_damp);
+    float mag = std::clamp(dth * 0.13f * hyst_sc * edge_l / (wsum + bend_eff), -0.0042f, 0.0042f);
+    if (is_onepiece_swim) {
+      const float stab = 0.14f * raw_el / std::max(1e-4f, std::max(wc, wd));
+      mag = std::clamp(mag, -stab, stab);
+    }
+    const V3 dc = n1 * (mag * wc), dd = n2 * (mag * wd);
+    p[hc.c] = p[hc.c] + dc; p[hc.d] = p[hc.d] + dd;
+    const float wa = inv_m[hc.a], wb = inv_m[hc.b], wab = wa + wb;
+    if (wab > 1e-7f) { const V3 react = (dc + dd) * -0.5f; p[hc.a] = p[hc.a] + react * (wa / wab); p[hc.b] = p[hc.b] + react * (wb / wab); }
+  };
+
   for (int step = 0; step < substeps; ++step) {
     // 1. Predict under world gravity + subtle non-symmetric buckling seed inside joint flex zones
     bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
@@ -921,48 +1058,28 @@ void simulate_single_garment_layer(
       }
     }, 256u);
 
-    // 2. Gauss-Seidel XPBD Constraint Projection (Orthotropic Stretch + Yarn Lock + Anisotropic Dihedral Bend)
+    // 2. Deterministic Graph-Colored Parallel Gauss-Seidel XPBD (Orthotropic Stretch + Buckling + Dihedral Bend)
     for (int it = 0; it < iters; ++it) {
-      for (const auto& ec : edges) {
-        const float wa = inv_m[ec.a], wb = inv_m[ec.b], wsum = wa + wb;
-        if (wsum <= 0.0f) continue;
-        const V3 diff = p[ec.b] - p[ec.a]; const float d = len3(diff);
-        if (d < 1e-7f) continue;
-        const float C = d - ec.rest_len;
-        float comp = (C > 0.0f) ? ec.compliance_stretch : ec.compliance_compress;
-        if (d > ec.rest_len * (1.0f + strain_lim_s) + 0.0008f * h_scale) comp *= 0.05f;
-        else if (d < ec.rest_len * (1.0f - strain_lim_c)) comp *= 0.12f;
-        const V3 corr = diff * ((-C / (wsum + comp * inv_dt2)) / d);
-        p[ec.a] = p[ec.a] - corr * wa; p[ec.b] = p[ec.b] + corr * wb;
+      for (size_t c = 0u; c < num_edge_colors; ++c) {
+        const auto& bucket = edge_colors[c];
+        bs::parallel_for_range(0u, bucket.size(), [&](size_t b, size_t e) {
+          for (size_t k = b; k < e; ++k) project_edge(edges[bucket[k]]);
+        }, 512u);
       }
-      for (auto& hc : hinges) {
-        const float wc = inv_m[hc.c], wd = inv_m[hc.d], wsum = wc + wd;
-        if (wsum <= 0.0f) continue;
-        float dth = compute_dihedral_angle(p[hc.a], p[hc.b], p[hc.c], p[hc.d]) - hc.rest_dihedral;
-        if (dth > kPi) dth -= 2.0f * kPi; else if (dth < -kPi) dth += 2.0f * kPi;
-        if (std::fabs(dth) < 1e-4f) continue;
-        if (opt.enable_crease_plasticity && it == iters - 1 && lp.prof.crease_plasticity_01 > 0.02f &&
-            std::fabs(dth) > lp.prof.plastic_yield_rad) {
-          const float sgn = (dth >= 0.0f) ? 1.0f : -1.0f;
-          hc.rest_dihedral = std::clamp(hc.rest_dihedral + sgn * (std::fabs(dth) - lp.prof.plastic_yield_rad) *
-                                            lp.prof.crease_plasticity_01 * 0.14f, -0.52f, 0.52f);
-          if (step == substeps - 1) ++rep.plastic_creases_formed;
-        }
-        const V3 n1 = norm3(cross3(p[hc.b] - p[hc.a], p[hc.c] - p[hc.a]));
-        const V3 n2 = norm3(cross3(p[hc.d] - p[hc.a], p[hc.b] - p[hc.a]));
-        const float raw_el = len3(p[hc.b] - p[hc.a]);
-        const float edge_l = is_onepiece_swim ? std::max(0.0003f, raw_el) : std::max(0.002f, raw_el);
-        float mag = std::clamp(dth * 0.13f * edge_l / (wsum + hc.bend_compliance * (hc.is_fold_flex_zone ? 1.12f : 1.0f) * inv_dt2),
-                               -0.0042f, 0.0042f);
-        if (is_onepiece_swim) {
-          // Guard sub-millimeter subdivided anatomical patches (e.g. breast areola rings) from Gauss-Seidel hinge blowup.
-          const float stab = 0.14f * raw_el / std::max(1e-4f, std::max(wc, wd));
-          mag = std::clamp(mag, -stab, stab);
-        }
-        const V3 dc = n1 * (mag * wc), dd = n2 * (mag * wd);
-        p[hc.c] = p[hc.c] + dc; p[hc.d] = p[hc.d] + dd;
-        const float wa = inv_m[hc.a], wb = inv_m[hc.b], wab = wa + wb;
-        if (wab > 1e-7f) { const V3 react = (dc + dd) * -0.5f; p[hc.a] = p[hc.a] + react * (wa / wab); p[hc.b] = p[hc.b] + react * (wb / wab); }
+      for (uint32_t ei : edge_overflow) project_edge(edges[ei]);
+
+      for (size_t c = 0u; c < num_hinge_colors; ++c) {
+        const auto& bucket = hinge_colors[c];
+        bs::parallel_for_range(0u, bucket.size(), [&](size_t b, size_t e) {
+          size_t lpl = 0u;
+          for (size_t k = b; k < e; ++k) project_hinge(hinges[bucket[k]], it, step, lpl);
+          if (lpl) a_plastic.fetch_add(lpl, std::memory_order_relaxed);
+        }, 384u);
+      }
+      if (!hinge_overflow.empty()) {
+        size_t lpl = 0u;
+        for (uint32_t hi : hinge_overflow) project_hinge(hinges[hi], it, step, lpl);
+        if (lpl) a_plastic.fetch_add(lpl, std::memory_order_relaxed);
       }
     }
 
@@ -995,13 +1112,20 @@ void simulate_single_garment_layer(
       if (lint) a_int_c.fetch_add(lint, std::memory_order_relaxed);
     }, 64u);
 
-    // 3b. Post-contact hard yarn-lock edge-strain clamp (prevents contact ejection from tearing any edge > 1.38x!)
-    for (const auto& ec : edges) {
+    // 3b. Deterministic parallel post-contact hard yarn-lock edge-strain clamp (zero edge tearing > 1.38x!)
+    auto clamp_edge = [&](const ClothEdgeConstraint& ec) noexcept {
       const float wa = inv_m[ec.a], wb = inv_m[ec.b], wsum = wa + wb;
-      if (wsum <= 0.0f) continue;
+      if (wsum <= 0.0f) return;
       const V3 diff = p[ec.b] - p[ec.a]; const float d = len3(diff), d_lim = ec.rest_len * 1.38f + 0.0012f * h_scale;
       if (d > d_lim) { const float pull = (d - d_lim) / (d * wsum); p[ec.a] = p[ec.a] + diff * (pull * wa); p[ec.b] = p[ec.b] - diff * (pull * wb); }
+    };
+    for (size_t c = 0u; c < num_edge_colors; ++c) {
+      const auto& bucket = edge_colors[c];
+      bs::parallel_for_range(0u, bucket.size(), [&](size_t b, size_t e) {
+        for (size_t k = b; k < e; ++k) clamp_edge(edges[bucket[k]]);
+      }, 512u);
     }
+    for (uint32_t ei : edge_overflow) clamp_edge(edges[ei]);
 
     // 4. 3D Spatial-Hash Cloth Self-Collision (every 2 substeps; skip one-piece swimwear folded binding ribbons!)
     if (opt.enable_self_collision && !is_onepiece_swim && (step & 1) == 1) {
@@ -1033,6 +1157,7 @@ void simulate_single_garment_layer(
   rep.boot_stacks_resolved += a_boot.load(std::memory_order_relaxed);
   rep.substrate_contacts_resolved += a_sub_c.load(std::memory_order_relaxed);
   rep.interlayer_rest_contacts += a_int_c.load(std::memory_order_relaxed);
+  rep.plastic_creases_formed += a_plastic.load(std::memory_order_relaxed);
   rep.non_finite_verts += a_nonfin.load(std::memory_order_relaxed);
   for (size_t i = 0u; i < nv; ++i) if (part.vert_is_shell[i]) { mesh.positions[i * 3u] = p[i].x; mesh.positions[i * 3u + 1u] = p[i].y; mesh.positions[i * 3u + 2u] = p[i].z; }
   apply_curvature_guided_fairing(mesh, part.vert_is_shell, v_region, inv_m, p_init, n_init, collider, lp, step_disp_cap, h_scale, rep, is_onepiece_swim);

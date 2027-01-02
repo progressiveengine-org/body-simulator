@@ -330,13 +330,23 @@ ClothSoilingOpticsSample evaluate_soiled_cloth_optics(
   const float halo = clamp01(rim * (1.0f - std::exp(-st.total_dry_mass_ug_cm2() / 55.0f)) * dry_vis);
   out.coffee_ring_halo_01 = halo;
   if (halo > 1e-5f) {
-    const std::array<float, 3> rt = (darkness > 0.45f) ? std::array<float, 3>{0.88f, 0.87f, 0.83f}
-                                                       : std::array<float, 3>{0.74f, 0.70f, 0.61f};
-    rgb = lerp_rgb(rgb, rt, halo * 0.22f);
+    // Only pigmented chromophores produce a warm tan-brown coffee-ring; clear mucin/sweat leaves a soft pale-ivory edge.
+    const float pig_rim = clamp01(c_uri + c_bld + c_fec + 0.55f * c_seb + c_dst);
+    const std::array<float, 3> rt = (darkness > 0.45f)
+                                        ? std::array<float, 3>{0.88f, 0.87f, 0.83f}
+                                        : lerp_rgb({0.91f, 0.90f, 0.87f}, {0.74f, 0.70f, 0.61f}, pig_rim);
+    rgb = lerp_rgb(rgb, rt, halo * lerpf(0.14f, 0.22f, (darkness > 0.45f) ? 1.0f : pig_rim));
   }
   if (wet > 1e-5f) {
-    const float wd = lerpf(1.0f, 0.58f, std::pow(wet, 0.75f));
+    // Index-matched wet white cotton lowers diffuse reflectance moderately and transmits warm peach-rose skin tone.
+    const float white_w = smoothstep01(0.75f, 0.90f, 1.0f - darkness);
+    const float clear_w = clamp01(1.0f - std::max(c_bld, c_fec) - 0.55f * c_uri);
+    const float wd = lerpf(1.0f, lerpf(0.58f, 0.73f, white_w * clear_w), std::pow(wet, 0.75f));
     for (float& c : rgb) c = clamp01(c * wd);
+    const float skin_tx = 0.36f * white_w * clear_w * std::pow(wet, 1.15f);
+    if (skin_tx > 1e-5f) {
+      rgb = lerp_rgb(rgb, {0.84f, 0.65f, 0.58f}, skin_tx);
+    }
     rough = lerpf(rough, chem.wet_roughness_min, smoothstep01(0.12f, 0.92f, wet));
   } else {
     for (float& c : rgb) c = clamp01(c);
@@ -1230,12 +1240,12 @@ void ClothResidueSoilingSystem::refresh_optics_and_mechanics() {
 bool ClothResidueSoilingSystem::apply_soiling_to_mesh(bs::anatomy::ProceduralBoneMesh& m) const {
   if (nv_ == 0u || m.positions.size() != nv_ * 3u) return false;
   m.vertex_ao.resize(nv_);
+  const float white_w = smoothstep01(0.75f, 0.90f, 1.0f - chemistry_.dye_darkness_01());
   bool any_opt = false;
   std::vector<float> vis_uv(nv_, 0.0f), tint_a(nv_, 0.0f);
   std::vector<uint8_t> has_t(nv_, 0u);
   double tv_sum = 0.0, tw_sum = 0.0;
   for (size_t i = 0u; i < nv_; ++i) {
-    m.vertex_ao[i] = to_u8((static_cast<float>(base_vertex_ao_[i]) / 255.0f) * clampf(albedo_luma_scale_[i], 0.18f, 1.35f));
     const float wet = clamp01(wetness_01_[i]);
     const float rim = clamp01(coffee_ring_rim_01_[i]);
     const float stv = clamp01(stain_visibility_01_[i]);
@@ -1251,27 +1261,33 @@ bool ClothResidueSoilingSystem::apply_soiling_to_mesh(bs::anatomy::ProceduralBon
                                             dissolved_mass_ug_d_[base + ch_idx(ClothResidueChannel::MucinProteinFilm)]) * inv_a);
     const float m_org = static_cast<float>((dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::FecalOrganicSoil)] +
                                             dry_mass_ug_d_[base + ch_idx(ClothResidueChannel::DustFloorChalk)]) * inv_a);
-    const float rim_eff = rim * (1.0f - 0.65f * wet) * (1.0f - std::exp(-(m_muc + m_uri + m_seb + m_bld + m_org) / 40.0f));
+    const float b_cov = 1.0f - std::exp(-m_bld / 45.0f);
+    // Exclude baseline trace daily-wear sebum (< 28 ug/cm^2) so clear watery/mucin wetting never trips dark olive-brown `uv.y < 0`.
+    const float seb_exc = std::max(0.0f, m_seb - 28.0f);
+    const float pig_cov = 1.0f - std::exp(-(m_uri * 1.15f + seb_exc * 0.48f + m_org * 1.35f) / 115.0f);
+    float ao_sc = clampf(albedo_luma_scale_[i], 0.18f, 1.35f);
+    if (white_w > 0.0f && wet > 0.05f && b_cov < 0.12f && pig_cov < 0.10f) {
+      // Prevent GPU double-darkening when vertex_uv.x already drives translucent wet-white-cotton KM shading.
+      ao_sc = lerpf(ao_sc, std::max(ao_sc, 0.86f), white_w * clamp01(wet * 2.0f));
+    }
+    m.vertex_ao[i] = to_u8((static_cast<float>(base_vertex_ao_[i]) / 255.0f) * ao_sc);
+    const float rim_eff = rim * (1.0f - 0.65f * wet) * (1.0f - std::exp(-(m_muc + m_uri + seb_exc + m_bld + m_org) / 40.0f));
     const float dry_eff = clamp01(stv * 0.72f + rim_eff * 0.56f);
     const float eff = clamp01(std::max(wet, dry_eff));
     vis_uv[i] = eff;
     if (eff > 1e-3f) {
       any_opt = true;
       float tc = 0.0f;
-      const float b_cov = 1.0f - std::exp(-m_bld / 45.0f);
-      // Only pigmented chromophores (urochrome, oxidized sebum, fecal/dirt soil) map to amber/soil tint (`uv.y < 0`);
-      // clear watery / mucin-hydrogel wetting stays at `uv.y = 0.0` (translucent KM damp cotton with warm skin bleed).
-      const float pig_cov = 1.0f - std::exp(-(m_uri * 1.15f + m_seb * 0.55f + m_org * 1.35f) / 115.0f);
       const float muc_dry = (1.0f - std::exp(-m_muc / 260.0f)) * clamp01(1.0f - 1.25f * wet);
       if (b_cov > 0.12f && b_cov >= pig_cov * 0.75f) {
         tc = clampf(0.35f + 0.65f * b_cov, 0.25f, 1.0f);
-      } else if (pig_cov > 0.06f) {
-        const float dry_w = clamp01(1.0f - 0.80f * std::pow(wet, 0.75f));
+      } else if (pig_cov > 0.10f) {
+        const float dry_w = clamp01(1.0f - 0.82f * std::pow(wet, 0.75f));
         const float warm_t = clamp01(pig_cov * (0.20f + 0.80f * dry_w) + rim_eff * pig_cov * 0.42f);
-        tc = (warm_t > 0.04f) ? -clampf(warm_t * 0.82f, 0.04f, 0.90f) : 0.0f;
+        tc = (warm_t > 0.05f) ? -clampf(warm_t * 0.82f, 0.04f, 0.90f) : 0.0f;
       } else {
-        const float ivory_t = clamp01(muc_dry * (0.03f + 0.05f * rim));
-        tc = (ivory_t > 0.01f) ? -clampf(ivory_t, 0.01f, 0.08f) : 0.0f;
+        const float ivory_t = clamp01(muc_dry * (0.02f + 0.03f * rim));
+        tc = (ivory_t > 0.015f) ? -clampf(ivory_t, 0.01f, 0.05f) : 0.0f;
       }
       tint_a[i] = tc;
       has_t[i] = 1u;
@@ -1297,19 +1313,26 @@ bool ClothResidueSoilingSystem::apply_soiling_to_mesh(bs::anatomy::ProceduralBon
       has_t.swap(has_b);
     }
     const float dom_t = (tw_sum > 1e-9) ? static_cast<float>(tv_sum / tw_sum) : 0.0f;
-    m.vertex_uv.resize(nv_ * 2u);
-    for (size_t i = 0u; i < nv_; ++i) {
-      float v_opt = vis_uv[i];
-      if (v_opt < 0.08f) {
+    // Two-pass organic capillary wicking feathering halo around the wet boundary (no harsh outer ring).
+    std::vector<float> v_cur = vis_uv, v_nxt(nv_, 0.0f);
+    for (int fp = 0; fp < 2; ++fp) {
+      v_nxt = v_cur;
+      const float bw = (fp == 0) ? 0.34f : 0.24f;
+      for (size_t i = 0u; i < nv_; ++i) {
+        if (v_cur[i] >= 0.22f) continue;
         float nbs = 0.0f;
         uint32_t nbc = 0u;
         for (uint32_t sl = adj_offsets_[i]; sl < adj_offsets_[i + 1u]; ++sl) {
-          const float vn = vis_uv[adj_neighbors_[sl]];
-          if (vn > 0.08f) { nbs += vn; ++nbc; }
+          const float vn = v_cur[adj_neighbors_[sl]];
+          if (vn > 0.06f) { nbs += vn; ++nbc; }
         }
-        if (nbc > 0u) v_opt = std::max(v_opt, clamp01(0.24f * (nbs / static_cast<float>(nbc))));
+        if (nbc > 0u) v_nxt[i] = std::max(v_cur[i], clamp01(bw * (nbs / static_cast<float>(nbc))));
       }
-      m.vertex_uv[i * 2u + 0u] = 2.0f + v_opt;
+      v_cur.swap(v_nxt);
+    }
+    m.vertex_uv.resize(nv_ * 2u);
+    for (size_t i = 0u; i < nv_; ++i) {
+      m.vertex_uv[i * 2u + 0u] = 2.0f + v_cur[i];
       m.vertex_uv[i * 2u + 1u] = (has_t[i] != 0u) ? tint_a[i] : dom_t;
     }
   }

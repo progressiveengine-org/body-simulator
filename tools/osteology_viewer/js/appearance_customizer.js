@@ -78,6 +78,15 @@
     { name: "Midnight", hex: "#1b2438" },
   ];
 
+  const OUTFIT_PRESETS = [
+    { id: "white_swimsuit",   code: 0, label: "White Swimsuit",   sub: "Lycra Satin",         cli: "hannah_white_swimsuit",   adultOnly: false },
+    { id: "white_underwear",  code: 1, label: "White Underwear",  sub: "Cotton Bra+Panties",  cli: "hannah_white_underwear",  adultOnly: false },
+    { id: "sonnenfest_denim", code: 3, label: "Sonnenfest Denim", sub: "Tank + Indigo Twill", cli: "hannah_sonnenfest_denim", adultOnly: false },
+    { id: "white_panties",    code: 2, label: "White Panties",    sub: "Cotton Briefs",       cli: "hannah_white_panties",    adultOnly: true  },
+    { id: "nude",             code: 4, label: "Nude",             sub: "Bare Skin (FULL)",    cli: "none",                    adultOnly: true  },
+  ];
+  const OUTFIT_MAP = new Map(OUTFIT_PRESETS.map(o => [o.id, o]));
+
   const ui = {
     mounted: false,
     builtEdition: null,
@@ -140,7 +149,99 @@
     if (!state.appearanceControls) {
       state.appearanceControls = createDefaultAppearanceControls();
     }
+    if (!state.appearanceControls.outfitId || !OUTFIT_MAP.has(state.appearanceControls.outfitId)) {
+      state.appearanceControls.outfitId = "white_swimsuit";
+    }
     return state.appearanceControls;
+  }
+
+  function resolveEffectiveOutfit() {
+    const ap = getAp();
+    const meta = OUTFIT_MAP.get(ap.outfitId) || OUTFIT_PRESETS[0];
+    if (isCensored() && meta.adultOnly) return OUTFIT_PRESETS[0];
+    return meta;
+  }
+
+  function ensureAppearanceExtraCss() {
+    if (typeof document === "undefined" || document.getElementById("ap-w12-extra-css")) return;
+    const s = document.createElement("style");
+    s.id = "ap-w12-extra-css";
+    s.textContent =
+      ".ap-age-box{margin:7px 0 6px;padding:6px 7px;border-radius:7px;background:rgba(15,24,38,0.68);border:1px solid rgba(82,183,255,0.22)}" +
+      ".ap-age-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:3.5px;margin-top:5px}" +
+      ".ap-age-chip{background:#121d2e;color:#c2d7f2;border:1px solid #283f5e;border-radius:5px;padding:3px 2px;font-size:9.3px;font-weight:600;cursor:pointer;text-align:center}" +
+      ".ap-age-chip:hover{border-color:#52b7ff;color:#fff}.ap-age-chip.active{background:#173d5c;border-color:#52b7ff;color:#eef8ff}" +
+      ".ap-outfit-grid{display:grid;grid-template-columns:1fr 1fr;gap:4.5px;margin-top:4px}" +
+      ".ap-outfit-btn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;background:#111b2b;color:#dce8f8;border:1px solid #283d5b;border-radius:6px;padding:5px 7px;font-size:10px;font-weight:700;cursor:pointer;text-align:left}" +
+      ".ap-outfit-btn small{font-size:8.6px;font-weight:500;color:#8ea6c7}.ap-outfit-btn:hover:not(.locked){border-color:#52b7ff;color:#fff}" +
+      ".ap-outfit-btn.active{background:linear-gradient(135deg,#163e5c,#174738);border-color:#45d483;color:#effff6}.ap-outfit-btn.active small{color:#a8f3cb}" +
+      ".ap-outfit-btn.span2{grid-column:span 2;flex-direction:row;align-items:center;justify-content:space-between}" +
+      ".ap-outfit-btn.locked{opacity:0.46;border-style:dashed;cursor:not-allowed}";
+    document.head.appendChild(s);
+  }
+
+  function applyOutfitPreset(outfitId, opts) {
+    const ap = getAp();
+    const meta = OUTFIT_MAP.get(outfitId);
+    if (!meta) return false;
+    if (isCensored() && meta.adultOnly) {
+      if (!opts || !opts.silent) {
+        showToast(`Switch Edition to FULL (18-95y) to unlock ${meta.label}`, true);
+      }
+      return false;
+    }
+    ap.outfitId = meta.id;
+    const isNude = (meta.id === "nude");
+    if (!opts || !opts.skipLayerSync) {
+      state.showSkin = true;
+      state.showHair = true;
+      state.showClothing = !isNude;
+      const syncBtn = (id, on) => {
+        const b = document.getElementById(id);
+        if (b && b.classList) b.classList.toggle("active", Boolean(on));
+      };
+      syncBtn("btn-skin", state.showSkin);
+      syncBtn("btn-hair", state.showHair);
+      syncBtn("btn-clothing", state.showClothing);
+      if (typeof window !== "undefined" && window.bsRealtimeActionController && window.bsRealtimeActionController.garment) {
+        const g = window.bsRealtimeActionController.garment;
+        g.enabled = state.showClothing;
+        if (state.showClothing && g.state !== "worn") {
+          g.state = "worn";
+          g.progress = 0.0;
+        }
+        const gv = document.getElementById("btn-rt-garment");
+        if (gv) gv.textContent = state.showClothing ? "Suit: On" : "Suit: Off";
+      }
+      if (typeof window !== "undefined" && typeof window.bsSyncQuickLayerPill === "function") {
+        window.bsSyncQuickLayerPill();
+      }
+    }
+    syncAllInputsFromState();
+    updateCliPreview();
+    if (!opts || !opts.silent) {
+      showToast(`Outfit: ${meta.label} (${meta.sub})`);
+    }
+    return true;
+  }
+
+  function setLiveAgeYears(ageYears, syncTraits) {
+    const age = clamp(Math.round(Number(ageYears) || 22), 18, 95);
+    state.ageYears = age;
+    const agSl = document.getElementById("age-slider");
+    const agVal = document.getElementById("age-val");
+    if (agSl) agSl.value = String(age);
+    if (agVal) agVal.textContent = `${age} y`;
+    if (typeof updateContainmentPill === "function") updateContainmentPill();
+    if (syncTraits) {
+      applyAgeSyncToCurrent(true);
+    } else {
+      syncAllInputsFromState();
+      schedulePubicDraw();
+      scheduleScalpDraw();
+      updateCliPreview();
+    }
+    return age;
   }
 
   function isCensored() {
@@ -956,8 +1057,10 @@
 
   function applyCharacterAppearancePreset(presetKey) {
     const prevEdition = getAp().editionMode;
+    const prevOutfit = getAp().outfitId || "white_swimsuit";
     const fresh = createDefaultAppearanceControls();
     fresh.editionMode = prevEdition;
+    fresh.outfitId = prevOutfit;
     fresh.presetId = presetKey;
     fresh.modified = (presetKey !== "neutral");
 
@@ -1048,6 +1151,7 @@
 
     const dst = getAp();
     dst.editionMode = fresh.editionMode;
+    dst.outfitId = fresh.outfitId;
     dst.presetId = fresh.presetId;
     dst.modified = fresh.modified;
     const savedMask = dst.pubicHair.customMask;
@@ -1079,10 +1183,11 @@
     scheduleScalpDraw();
     updateNailPreview();
     updateCliPreview();
-    showToast(`Applied preset: ${presetKey.replace("_", " ")}`);
+    const niceLabel = presetKey === "hannah_22" ? "22y Hannah" : (presetKey === "hannah_90" ? "90y Elderly" : presetKey.replace("_", " "));
+    showToast(`Applied preset: ${niceLabel}`);
   }
 
-  function applyAgeSyncToCurrent() {
+  function applyAgeSyncToCurrent(silent) {
     const ap = getAp();
     const age = clamp(state.ageYears || 23, 18, 95);
     const ger = smoothstep(55, 90, age);
@@ -1092,9 +1197,11 @@
     ap.pubicHair.abundance01 = clamp((isMale ? 0.78 : 0.68) * (1.0 - (isMale ? 0.38 : 0.66) * ger), 0.12, 1.0);
     ap.pubicHair.coarsenessUm = clamp((isMale ? 100 : 90) - 20 * ger, 50, 140);
     if (ger > 0.65 && !ap.pubicHair.customMaskActive) {
-      stampPubicPresetToMask("SparseSenescent", false, true);
+      stampPubicPresetToMask("SparseSenescent", false, !silent);
+    } else if (ger < 0.25 && !ap.pubicHair.customMaskActive && ap.pubicHair.shapePreset === "SparseSenescent") {
+      stampPubicPresetToMask("NaturalTriangle", false, !silent);
     }
-    ap.scalpHair.density01 = clamp(0.80 - 0.32 * ger, 0.30, 1.0);
+    ap.scalpHair.density01 = clamp(0.84 - 0.34 * ger, 0.30, 1.0);
     ap.scalpHair.coarsenessUm = clamp(72 - 14 * ger, 45, 115);
     ap.scalpHair.hairlineHeightMm = clamp((isMale ? 14.0 : 6.5) * ger, -15, 20);
     ap.skinDetails.wrinkleDepthScale = clamp(0.65 + 1.25 * smoothstep(28, 90, age), 0.2, 2.0);
@@ -1105,7 +1212,7 @@
     schedulePubicDraw();
     scheduleScalpDraw();
     updateCliPreview();
-    showToast(`Synced hair & skin aging to ${Math.round(age)}y`);
+    if (!silent) showToast(`Synced hair & skin aging to ${Math.round(age)}y`);
   }
 
   // =========================================================================
@@ -1126,6 +1233,7 @@
     return {
       schema_version: "1.0",
       edition_mode: ap.editionMode,
+      outfit_preset: resolveEffectiveOutfit().id,
       pubic_hair: cen ? {
         shape_preset: "bare_shaved",
         density_01: 0.0,
@@ -1298,6 +1406,11 @@
     if (!raw || typeof raw !== "object") return false;
     const ap = getAp();
     pushUndoSnapshot();
+
+    const outfitRaw = raw.outfit_preset || raw.outfitPreset;
+    if (typeof outfitRaw === "string" && OUTFIT_MAP.has(outfitRaw)) {
+      applyOutfitPreset(outfitRaw, { silent: true });
+    }
 
     const pSrc = raw.pubic_hair || raw.pubicHair;
     if (pSrc && typeof pSrc === "object") {
@@ -1478,12 +1591,14 @@
       ? state.genotypePresetId
       : "canonical_female_23";
 
+    const outfitMeta = resolveEffectiveOutfit();
     const parts = [
       "./build/bs_studio_render",
       "--target FullSkeleton206",
       `--character ${charSlug}`,
       `--sex ${sexSlug}`,
       `--age ${ageInt}`,
+      `--outfit ${outfitMeta.cli}`,
       "--skin full --face full --hair full --extremities full",
       `--freckles ${sk.freckleDensity01.toFixed(2)}`,
       `--ear-flare ${(20.0 + fm.earProtrusionDeg).toFixed(1)}`,
@@ -1631,6 +1746,28 @@
     document.querySelectorAll("#tab-appearance .ap-preset-btn").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.cpreset === ap.presetId);
     });
+    // Sync live age slider & quick age chips
+    const ageInt = Math.round(clamp(state.ageYears || 22, 18, 95));
+    const apAgeSl = document.getElementById("ap-age-sl");
+    const apAgeVal = document.getElementById("ap-age-sl-v");
+    if (apAgeSl) apAgeSl.value = String(ageInt);
+    if (apAgeVal) apAgeVal.textContent = `${ageInt} y`;
+    document.querySelectorAll("#tab-appearance .ap-age-chip").forEach(ch => {
+      const targetAge = parseInt(ch.dataset.agejump || "0", 10);
+      ch.classList.toggle("active", Math.abs(ageInt - targetAge) <= 1);
+    });
+    // Sync outfit switcher buttons & badge
+    const effOutfit = resolveEffectiveOutfit();
+    const cen = isCensored();
+    document.querySelectorAll("#tab-appearance .ap-outfit-btn").forEach(btn => {
+      const oid = btn.dataset.outfit;
+      const meta = OUTFIT_MAP.get(oid);
+      const locked = Boolean(cen && meta && meta.adultOnly);
+      btn.classList.toggle("active", !locked && oid === effOutfit.id);
+      btn.classList.toggle("locked", locked);
+    });
+    const outfitBadge = document.getElementById("ap-outfit-badge");
+    if (outfitBadge) outfitBadge.textContent = effOutfit.label;
     // Sync skin button hint
     const skinHint = document.getElementById("ap-btn-show-skin");
     if (skinHint) {
@@ -1737,6 +1874,7 @@
   function buildAppearanceTabDom() {
     const el = document.getElementById("tab-appearance");
     if (!el) return;
+    ensureAppearanceExtraCss();
     const ap = getAp();
     const ph = ap.pubicHair;
     const bh = ap.regionalBodyHair;
@@ -1840,16 +1978,38 @@
         </div>
         <h3><span>Appearance &amp; Hair Studio</span><button class="mini-btn" id="ap-btn-age-sync" title="Sync hair graying &amp; skin aging to current Age slider">Sync Age</button></h3>
         <div class="ap-preset-grid">
-          <button class="ap-preset-btn${ap.presetId === "hannah_22" ? " active" : ""}" data-cpreset="hannah_22">Hannah 22y<small>Blonde / Freckles</small></button>
-          <button class="ap-preset-btn${ap.presetId === "hannah_90" ? " active" : ""}" data-cpreset="hannah_90">Hannah 90y<small>Silver / Sparse</small></button>
+          <button class="ap-preset-btn${ap.presetId === "hannah_22" ? " active" : ""}" data-cpreset="hannah_22">22y Hannah<small>Blonde / Freckles</small></button>
+          <button class="ap-preset-btn${ap.presetId === "hannah_90" ? " active" : ""}" data-cpreset="hannah_90">90y Elderly<small>Silver / Sparse</small></button>
           <button class="ap-preset-btn${ap.presetId === "kira_21" ? " active" : ""}" data-cpreset="kira_21">Kira 21y<small>Espresso / Wavy</small></button>
           <button class="ap-preset-btn${ap.presetId === "lukas_22" ? " active" : ""}" data-cpreset="lukas_22">Lukas 22y<small>Male / Full Hair</small></button>
           <button class="ap-preset-btn${ap.presetId === "neutral" ? " active" : ""}" data-cpreset="neutral">Reset Neutral<small>23y Baseline</small></button>
           <button class="mini-btn${state.showSkin ? " active" : ""}" id="ap-btn-show-skin" style="height:100%;font-size:9.5px">${state.showSkin ? "3D Skin: ON" : "Enable 3D Skin"}</button>
         </div>
+        <div class="ap-age-box">
+          ${sliderRowHtml("ap-age-sl", "Live Age", 18, 95, 1, Math.round(clamp(state.ageYears || 22, 18, 95)), `${Math.round(clamp(state.ageYears || 22, 18, 95))} y`)}
+          <div class="ap-age-chips">
+            <button class="ap-age-chip" data-agejump="22" data-agepreset="hannah_22" title="22y Hannah preset">22y Hannah</button>
+            <button class="ap-age-chip" data-agejump="40" title="Set age to 40y with smooth aging sync">40y Adult</button>
+            <button class="ap-age-chip" data-agejump="65" title="Set age to 65y with smooth aging sync">65y Mature</button>
+            <button class="ap-age-chip" data-agejump="90" data-agepreset="hannah_90" title="90y Elderly senescent preset">90y Elderly</button>
+          </div>
+        </div>
         <div class="ap-sync-row">
           <label><input type="checkbox" id="ap-live-sync"${ap.liveShaderSync ? " checked" : ""} /> Live 3D Shader Sync</label>
           <span style="font-size:9.5px;color:var(--muted)">Adults 18-95y</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3><span>Live Outfit Switcher</span><span id="ap-outfit-badge" style="font-size:9.2px;color:var(--accent)">${resolveEffectiveOutfit().label}</span></h3>
+        <div class="ap-outfit-grid">
+          ${OUTFIT_PRESETS.map((o, idx) => {
+            const locked = cen && o.adultOnly;
+            const active = !locked && resolveEffectiveOutfit().id === o.id;
+            const spanCls = (idx === OUTFIT_PRESETS.length - 1 && OUTFIT_PRESETS.length % 2 === 1) ? " span2" : "";
+            const subTxt = locked ? "Unlock in FULL" : o.sub;
+            return `<button class="ap-outfit-btn${active ? " active" : ""}${locked ? " locked" : ""}${spanCls}" data-outfit="${o.id}" title="${o.label} - ${subTxt}"><span>${o.label}</span><small>${subTxt}</small></button>`;
+          }).join("")}
         </div>
       </div>
 
@@ -2144,8 +2304,14 @@
         const nextEd = btn.dataset.ed;
         if (getAp().editionMode === nextEd) return;
         getAp().editionMode = nextEd;
+        if (nextEd === "CENSORED") {
+          const curO = OUTFIT_MAP.get(getAp().outfitId);
+          if (curO && curO.adultOnly) {
+            applyOutfitPreset("white_swimsuit", { silent: true });
+          }
+        }
         buildAppearanceTabDom();
-        showToast(nextEd === "CENSORED" ? "Switched to CENSORED mode (adult-only controls locked)" : "Switched to FULL edition (18-95y controls unlocked)");
+        showToast(nextEd === "CENSORED" ? "Switched to CENSORED mode (adult-only controls & outfits locked)" : "Switched to FULL edition (18-95y controls & outfits unlocked)");
       });
     });
 
@@ -2154,7 +2320,34 @@
       btn.addEventListener("click", () => applyCharacterAppearancePreset(btn.dataset.cpreset));
     });
     const ageSyncBtn = el.querySelector("#ap-btn-age-sync");
-    if (ageSyncBtn) ageSyncBtn.addEventListener("click", applyAgeSyncToCurrent);
+    if (ageSyncBtn) ageSyncBtn.addEventListener("click", () => applyAgeSyncToCurrent(false));
+
+    // Live Age Slider & Quick Age Jump Chips
+    const apAgeSl = el.querySelector("#ap-age-sl");
+    if (apAgeSl) {
+      apAgeSl.addEventListener("input", () => {
+        setLiveAgeYears(parseFloat(apAgeSl.value), true);
+      });
+    }
+    el.querySelectorAll(".ap-age-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        const preset = chip.dataset.agepreset;
+        if (preset) {
+          applyCharacterAppearancePreset(preset);
+        } else {
+          const yr = parseInt(chip.dataset.agejump || "22", 10);
+          setLiveAgeYears(yr, true);
+          showToast(`Age set to ${yr}y (live skin & hair aging synced)`);
+        }
+      });
+    });
+
+    // Live Outfit Switcher Buttons
+    el.querySelectorAll(".ap-outfit-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        applyOutfitPreset(btn.dataset.outfit);
+      });
+    });
 
     const skinBtn = el.querySelector("#ap-btn-show-skin");
     if (skinBtn) {
@@ -2657,7 +2850,17 @@
     evalViewerGenotypeSkin = function appearanceWrappedEvalSkin(sexOverride = null) {
       const base = origEvalSkin(sexOverride);
       const ap = state.appearanceControls;
-      if (!ap || !ap.liveShaderSync || !ap.modified) return base;
+      if (!ap) return base;
+
+      // Always forward active outfit mode in uDiseaseFace.w (0=Swimsuit, 1=Underwear, 2=Panties, 3=Denim, 4=Nude)
+      const effOutfit = resolveEffectiveOutfit();
+      const outfitCode = effOutfit ? effOutfit.code : 0;
+      const baseDF = Array.isArray(base.diseaseFace) ? base.diseaseFace : [0, 0, 0, 0];
+      const diseaseFaceOut = [baseDF[0], baseDF[1], baseDF[2], outfitCode];
+
+      if (!ap.liveShaderSync || !ap.modified) {
+        return { ...base, diseaseFace: diseaseFaceOut };
+      }
 
       const sk = ap.skinDetails;
       const sc = ap.scalpHair;
@@ -2668,7 +2871,7 @@
       const sebum = clamp(0.10 + sk.skinOilinessSheen01 * 0.78, 0.08, 0.90);
       const elast = clamp(base.surface[3] * sk.wrinkleDepthScale, 0.0, 1.0);
 
-      // Modulate Marschner hair albedo & roughness from Scalp Hair controls
+      // Modulate Marschner hair albedo, roughness, density & length from Scalp Hair controls
       const dyeB = clamp(sc.dyeBlend01, 0.0, 1.0);
       const bleach = clamp(sc.tipSunBleach01, 0.0, 1.0) * 0.22;
       const hr = clamp(base.hairColor[0] * (1.0 - dyeB) + (sc.dyeRgb[0] * sc.dyeRgb[0] * 0.52) * dyeB + bleach * 0.18, 0.01, 0.62);
@@ -2676,13 +2879,19 @@
       const hb = clamp(base.hairColor[2] * (1.0 - dyeB) + (sc.dyeRgb[2] * sc.dyeRgb[2] * 0.38) * dyeB + bleach * 0.09, 0.005, 0.44);
       const curlIdx = Math.max(0, CURL_CLASSES.indexOf(sc.curlClass));
       const rough = clamp(0.22 + (curlIdx / 11.0) * 0.18 + sc.frizzFlyaways01 * 0.10, 0.18, 0.55);
+      // Pack live scalp hair density (0..100) + length (0.5..58+ cm -> 0..100) into uHairParams.w
+      const densInt = Math.round(clamp(sc.density01, 0.0, 1.0) * 100.0);
+      const lenNorm = sc.lengthCm >= 56.0 ? 0.98 : clamp((sc.lengthCm - 0.5) / 55.5, 0.0, 0.93);
+      const lenInt = Math.round(lenNorm * 100.0);
+      const packedHairW = 100.5 + densInt + lenInt * 1000.0;
 
       return {
         ...base,
         pigment: [effEum, base.pigment[1], base.pigment[2], base.pigment[3]],
         surface: [freck, sebum, base.surface[2], elast],
+        diseaseFace: diseaseFaceOut,
         hairColor: [hr, hg, hb, base.hairColor[3]],
-        hairParams: [base.hairParams[0], base.hairParams[1], rough, base.hairParams[3]],
+        hairParams: [base.hairParams[0], base.hairParams[1], rough, packedHairW],
       };
     };
   }
@@ -2705,6 +2914,17 @@
   bindGlobal("sex-slider", "input");
   bindGlobal("age-slider", "input");
   bindGlobal("btn-skin", "click");
+  const clothBtnGlobal = document.getElementById("btn-clothing");
+  if (clothBtnGlobal) {
+    clothBtnGlobal.addEventListener("click", () => {
+      setTimeout(() => {
+        const ap = getAp();
+        if (!state.showClothing && !isCensored()) ap.outfitId = "nude";
+        else if (state.showClothing && ap.outfitId === "nude") ap.outfitId = "white_swimsuit";
+        refreshIfActive();
+      }, 0);
+    });
+  }
 
   if (typeof canvas !== "undefined" && canvas) {
     window.addEventListener("mouseup", e => {
@@ -2739,8 +2959,15 @@
       },
       setEditionMode: mode => {
         getAp().editionMode = (mode === "CENSORED") ? "CENSORED" : "FULL";
+        if (getAp().editionMode === "CENSORED") {
+          const curO = OUTFIT_MAP.get(getAp().outfitId);
+          if (curO && curO.adultOnly) applyOutfitPreset("white_swimsuit", { silent: true });
+        }
         if (ui.mounted) buildAppearanceTabDom();
       },
+      setOutfit: (outfitId, opts) => applyOutfitPreset(outfitId, opts),
+      getOutfits: () => OUTFIT_PRESETS.map(o => ({ ...o })),
+      setAge: (ageYears, syncTraits = true) => setLiveAgeYears(ageYears, syncTraits),
       exportJsonObject: exportAppearanceJsonObject,
       importJsonObject: importAppearanceJsonObject,
       buildCliCommand: buildStudioRenderCli,

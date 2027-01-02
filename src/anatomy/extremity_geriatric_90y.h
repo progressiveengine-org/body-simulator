@@ -128,14 +128,14 @@ inline float apply_geriatric_90y_extremities(
         const float mcp_hd = std::exp(-g_sqr((uy - 0.90f) / 0.075f)) * tend_max;
         // Subtle aged ulnar-styloid bony prominence & thinned dorsal subcutaneous pad (strictly cuff-guarded via w_cuff!)
         const float ulnar_st = std::exp(-g_sqr((uy - 0.22f) / 0.095f)) * std::exp(-g_sqr((uz - 0.18f) / 0.11f));
-        const float disp = (0.00195f * tend_max - 0.00245f * gutter - 0.00265f * fdi_hollow +
-                            0.00155f * vein_r + 0.00155f * mcp_hd + 0.00095f * ulnar_st +
-                            0.00046f * mcp_cr - 0.00042f) * dors_w * body_y * w_cuff * sen_90 * h_scale;
+        const float disp = (0.00270f * tend_max - 0.00340f * gutter - 0.00365f * fdi_hollow +
+                            0.00220f * vein_r + 0.00220f * mcp_hd + 0.00145f * ulnar_st +
+                            0.00062f * mcp_cr - 0.00065f) * dors_w * body_y * w_cuff * sen_90 * h_scale;
         const Vec3 q = g_add(pts[i], g_mul(nrm[i], disp));
         if (g_finite(q)) pts[i] = q;
       }
       if (palm_w > 0.02f && body_y > 0.02f) {
-        const Vec3 q = g_add(pts[i], g_mul(nrm[i], -0.00135f * palm_w * body_y * w_cuff * sen_90 * h_scale));
+        const Vec3 q = g_add(pts[i], g_mul(nrm[i], -0.00190f * palm_w * body_y * w_cuff * sen_90 * h_scale));
         if (g_finite(q)) pts[i] = q;
       }
     } else {
@@ -159,18 +159,18 @@ inline float apply_geriatric_90y_extremities(
         }
         const float im_h = (1.0f - g_clamp01(ft_max)) * g_smooth01(0.10f, 0.22f, ux) * (1.0f - g_smooth01(0.80f, 0.92f, ux));
         const float dv_arch = std::exp(-g_sqr((uz - (0.58f + 0.07f * std::sin(ux * 7.8f + (is_left ? 0.40f : 1.65f)))) / 0.042f));
-        d_nrm += (0.00145f * ft_max - 0.00180f * im_h + 0.00085f * dv_arch) * dors_w * mid_z;
+        d_nrm += (0.00210f * ft_max - 0.00255f * im_h + 0.00125f * dv_arch) * dors_w * mid_z;
       }
       const float mal_m = std::exp(-g_sqr((uy_m - 0.073f) / 0.013f)) * std::exp(-g_sqr((uz - 0.27f) / 0.070f)) * med_n;
       const float mal_l = std::exp(-g_sqr((uy_m - 0.064f) / 0.013f)) * std::exp(-g_sqr((uz - 0.20f) / 0.070f)) * lat_n;
       const float retro = g_smooth01(0.030f, 0.050f, uy_m) * (1.0f - g_smooth01(0.078f, 0.098f, uy_m)) * (1.0f - g_smooth01(0.10f, 0.22f, uz));
       const float ach_c = std::exp(-g_sqr((ux - 0.48f) / 0.11f)) * retro * post_n;
       const float kager = (std::exp(-g_sqr((ux - 0.20f) / 0.10f)) + std::exp(-g_sqr((ux - 0.78f) / 0.10f))) * retro;
-      d_nrm += 0.00175f * mal_m + 0.00195f * mal_l + 0.00110f * ach_c - 0.00165f * kager;
+      d_nrm += 0.00245f * mal_m + 0.00270f * mal_l + 0.00165f * ach_c - 0.00240f * kager;
       if (plant_w > 0.02f) {
         const float heel_pad = (1.0f - g_smooth01(0.14f, 0.28f, uz)) * (1.0f - g_smooth01(0.018f, 0.038f, uy_m));
         const float fore_pad = g_smooth01(0.58f, 0.72f, uz) * (1.0f - g_smooth01(0.84f, 0.94f, uz)) * (1.0f - g_smooth01(0.016f, 0.036f, uy_m));
-        d_nrm -= (0.00185f * heel_pad + 0.00165f * fore_pad) * plant_w;
+        d_nrm -= (0.00240f * heel_pad + 0.00215f * fore_pad) * plant_w;
       }
       if (std::fabs(d_nrm) > 1e-6f) {
         Vec3 q = g_add(pts[i], g_mul(nrm[i], d_nrm * w_cuff * sen_90 * h_scale));
@@ -236,14 +236,14 @@ inline float apply_geriatric_90y_extremities(
         const float dip_j = (d >= 2u) ? std::exp(-g_sqr((u - 0.75f) / 0.064f)) : 0.0f;
         const float shaft_w = g_smooth01(0.10f, 0.22f, u) * (1.0f - g_smooth01(0.84f, 0.96f, u)) *
                               (1.0f - g_clamp01(0.95f * pip_j + 0.95f * dip_j));
-        const float rs = 1.0f + (-0.175f * shaft_w + (0.045f * mcp_j + 0.115f * pip_j + 0.105f * dip_j) * oa_asym) * sen_90;
+        const float rs = 1.0f + (-0.220f * shaft_w + (0.060f * mcp_j + 0.155f * pip_j + 0.142f * dip_j) * oa_asym) * sen_90;
         Vec3 q = pts[i];
         q.x = cx + (q.x - cx) * rs;
-        q.z = cz + (q.z - cz) * (rs + (0.035f * pip_j + 0.042f * dip_j) * oa_asym * sen_90);
+        q.z = cz + (q.z - cz) * (rs + (0.048f * pip_j + 0.056f * dip_j) * oa_asym * sen_90);
         const float dors_f = g_smooth01(0.20f, 0.75f, nrm[i].x * sx);
         const float j_cr = (pip_j + 0.85f * dip_j) * dors_f *
                            std::pow(g_clamp01(0.5f + 0.5f * std::sin(u * 135.0f + static_cast<float>(d))), 1.4f);
-        q = g_add(q, g_mul(nrm[i], 0.00042f * j_cr * sen_90 * h_scale));
+        q = g_add(q, g_mul(nrm[i], 0.00056f * j_cr * sen_90 * h_scale));
         if (g_finite(q)) pts[i] = q;
       }
 
@@ -268,8 +268,8 @@ inline float apply_geriatric_90y_extremities(
             if (g_finite(q)) pts[i] = q;
           }
         };
-        flex_joint(2u, 6.2f, 0.0020f, 0.014f);
-        flex_joint(3u, 4.4f, 0.0015f, 0.010f);
+        flex_joint(2u, 7.4f, 0.0020f, 0.014f);
+        flex_joint(3u, 5.4f, 0.0015f, 0.010f);
       }
     }
   }

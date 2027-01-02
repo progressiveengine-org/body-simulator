@@ -66,6 +66,73 @@ constexpr float kMaxAdultAge = 95.0f;
   return clampf(liters * 1000.0f, 2800.0f, 7500.0f);
 }
 
+/// Synthesizes endogenous conscious hygiene, grooming & somatic comfort drives from Loops 11-19.
+struct ConsciousHygieneComfortDrives {
+  bool active_wash_cleansing = false;  // Hand washing / showering clearing skin sweat & surface pathogens
+  float pruritus_restlessness_01 = 0.0f;  // Xerotic/sunburn itch & fasting/nausea restlessness drive
+  float ocular_dryness_boost_01 = 0.0f;   // Dry-air, dehydration, hypoglycemic & febrile eye-rub cue
+  float neck_cold_stiff_boost_01 = 0.0f;  // Cold chills, DOMS, ear fullness & chronic-stress stretch cue
+  float hand_nail_groom_cue_01 = 0.0f;    // Palmar friction/blister & cold-hand rubbing/flexing cue
+  float hair_sweat_adhere_01 = 0.0f;      // Forehead sweat causing stray hair grooming cue
+  float garment_intimate_cue_01 = 0.0f;   // Hygiene/comfort strap/garment check cue (FULL-guarded cycle)
+  float lip_dry_rate_mult = 1.0f;         // Mouth-breathing / fever / dehydration lip-drying multiplier
+};
+
+[[nodiscard]] inline ConsciousHygieneComfortDrives evaluate_hygiene_comfort_drives(
+    const ExtendedSelfRegulationState& st, const ExtendedSelfRegulationInput& in, float age_u) noexcept {
+  ConsciousHygieneComfortDrives d{};
+  const float rh = clampf(in.ambient_humidity_01, 0.05f, 1.0f);
+  const float hyd = clampf(in.hydration_01, 0.0f, 1.0f);
+  const float soap = clampf(in.soap_strip_01, 0.0f, 1.0f);
+  const float stress = clampf(in.chronic_stress_01, 0.0f, 1.0f);
+
+  // Hand washing / showering with soap clears surface sweat/sebum while excessive dry washing triggers pruritus.
+  d.active_wash_cleansing = (soap >= 0.30f);
+  const float xerotic_itch = (1.0f - smoothstepf(0.32f, 0.64f, st.dermal.lipid_barrier_01)) * (0.65f + 0.35f * (1.0f - rh));
+  const float sunburn_itch = smoothstepf(0.35f, 0.85f, st.dermal.uv_erythema_sunburn_01);
+  const float metabolic_restless = 0.35f * smoothstepf(0.76f, 0.96f, st.metabolic.ghrelin_01) +
+                                   0.45f * smoothstepf(0.35f, 0.80f, st.enteric.nausea_01);
+  d.pruritus_restlessness_01 = clampf(0.65f * xerotic_itch + 0.55f * sunburn_itch + metabolic_restless, 0.0f, 1.0f);
+
+  // Eye blinking / rubbing cue from dry air + dehydration + neuroglycopenic or febrile eye strain.
+  const float dry_air_eye = (1.0f - smoothstepf(0.08f, 0.28f, rh)) * (1.0f - smoothstepf(0.20f, 0.50f, hyd));
+  const float fatigue_eye = 0.72f * smoothstepf(0.25f, 0.75f, st.metabolic.hypoglycemic_weakness_01) +
+                            0.68f * smoothstepf(37.8f, 38.9f, st.immune.core_temp_c);
+  d.ocular_dryness_boost_01 = clampf(0.70f * dry_air_eye + fatigue_eye, 0.0f, 0.90f);
+
+  // Stiff neck, rubbing cold hands, DOMS stretching & Eustachian jaw-stretch clearing cues.
+  const float doms_stiff = 0.78f * smoothstepf(0.06f, 0.22f, st.acid_base.doms_01);
+  const float cold_tense = 0.78f * smoothstepf(0.25f, 0.75f, st.immune.fever_chills_shivering_01) +
+                           0.75f * (1.0f - smoothstepf(35.4f, 36.3f, st.immune.core_temp_c));
+  const float ear_jaw_cue = 0.72f * smoothstepf(0.35f, 0.78f, st.vestibular.ear_fullness_01);
+  const float stress_neck = 0.68f * smoothstepf(0.62f, 0.92f, stress);
+  d.neck_cold_stiff_boost_01 = clampf(std::max({doms_stiff, cold_tense, ear_jaw_cue, stress_neck}), 0.0f, 0.90f);
+
+  // Hand/nail friction care & cold-hand tremor rubbing cue.
+  d.hand_nail_groom_cue_01 = clampf(
+      0.65f * smoothstepf(0.42f, 0.85f, clampf(in.palm_friction_01, 0.0f, 1.0f)) +
+      0.55f * smoothstepf(0.32f, 0.78f, st.dermal.palm_blister_risk_01) +
+      0.50f * smoothstepf(0.22f, 0.75f, st.metabolic.hypoglycemic_tremor_01), 0.0f, 0.90f);
+
+  // Forehead sweat + stray hair adhesion cue & oral/mouth-breathing lip dryness multiplier.
+  d.hair_sweat_adhere_01 = clampf(0.35f * smoothstepf(0.45f, 0.90f, st.micro_behavior.forehead_sweat_accum_01), 0.0f, 0.45f);
+  d.lip_dry_rate_mult = 1.0f + 0.55f * (1.0f - smoothstepf(0.15f, 0.55f, hyd)) +
+                        0.45f * smoothstepf(0.30f, 0.85f, st.acid_base.epoc_ventilation_drive_01) +
+                        0.40f * smoothstepf(37.6f, 39.0f, st.immune.core_temp_c) + 0.25f * age_u +
+                        0.30f * smoothstepf(0.15f, 0.65f, st.enteric.mucosal_acid_stress_01);
+
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+  // FULL edition: menstrual/ovulatory hygiene vigilance gently prompts garment/comfort check during activity/exertion.
+  if (st.endocrine_cycle.reproductive_outputs_enabled) {
+    const float active_move = smoothstepf(1.8f, 4.5f, clampf(in.metabolic_met, 0.85f, 20.0f));
+    const float mens_cue = smoothstepf(10.0f, 24.0f, st.endocrine_cycle.menstrual_flow_rate_ml_day);
+    const float spin_cue = smoothstepf(0.60f, 0.92f, st.endocrine_cycle.ovulatory_cervical_spinnbarkeit_boost_01);
+    d.garment_intimate_cue_01 = clampf((0.55f * mens_cue + 0.30f * spin_cue) * active_move, 0.0f, 0.65f);
+  }
+#endif
+  return d;
+}
+
 }  // namespace
 
 const char* wound_healing_phase_name(WoundHealingPhase phase) noexcept {
@@ -442,7 +509,19 @@ const ExtendedSelfRegulationState& ExtendedSelfRegulationEngine::step(
     step_msk_calcium_substep(sub_dt, in);
   }
 
-  // Loop 20: Conscious micro-behaviors & emotional self-regulation (coupled to fever sweat & sound)
+  // Conscious hand/skin washing (`soap_strip_01`) clears surface microbial contamination when no systemic drive persists.
+  const float soap_wash = clampf(in.soap_strip_01, 0.0f, 1.0f);
+  if (clean_dt > 0.0f && soap_wash >= 0.25f && pathogen <= 0.05f && state_.immune.pathogen_burden_01 > 0.0f) {
+    state_.immune.pathogen_burden_01 =
+        exp_approach(state_.immune.pathogen_burden_01, 0.0f, clean_dt, 1800.0f / (0.5f + soap_wash));
+  }
+  // Conscious hydration supports basal/oral salivary flow and post-meal mucosal recovery.
+  if (hydration < 0.50f) {
+    const float dry_saliva = 0.72f + 0.56f * hydration;
+    state_.enteric.effective_saliva_ml_min = clampf(state_.enteric.effective_saliva_ml_min * dry_saliva, 0.18f, 2.20f);
+  }
+
+  // Loop 20: Conscious micro-behaviors & emotional self-regulation (coupled to Loops 11-19)
   step_micro_behavior(clean_dt, in);
 
   state_.simulation_time_s += static_cast<double>(clean_dt);
@@ -872,7 +951,7 @@ void ExtendedSelfRegulationEngine::step_vestibular_acoustic(
   v.stapedius_attenuation_db = 18.0f * v.stapedius_contraction_01;
   v.cochlear_effective_db = std::max(0.0f, sound - v.stapedius_attenuation_db);
 
-  // 3. Eustachian Tube Barometric Pressure Equalization (Swallow / Ear-Pop Reflex)
+  // 3. Eustachian Tube Barometric Pressure Equalization (Swallow / Valsalva / Ear-Pop Reflex)
   const float eff_ambient_kpa = clampf(in.ambient_pressure_kpa + in.delta_pressure_kpa, 40.0f, 200.0f);
   const float delta_kpa = v.middle_ear_pressure_kpa - eff_ambient_kpa;
   const float abs_delta = std::fabs(delta_kpa);
@@ -880,21 +959,19 @@ void ExtendedSelfRegulationEngine::step_vestibular_acoustic(
 
   if (abs_delta >= pop_thresh || (in.voluntary_swallow_or_valsalva && abs_delta >= 0.6f)) {
     eustachian_reflex_accum_s_ += dt_s;
-    const float latency_s = in.voluntary_swallow_or_valsalva
-                                ? 0.0f
-                                : (abs_delta >= 6.0f ? 0.35f : 1.50f);
+    const float latency_s = in.voluntary_swallow_or_valsalva ? 0.0f : (abs_delta >= 6.0f ? 0.35f : 1.50f);
     if (eustachian_reflex_accum_s_ >= latency_s) {
       v.eustachian_pop_trigger = true;
       ++v.eustachian_pop_count;
+      // Hydration & younger tubal compliance improve voluntary Eustachian pressure equalization.
+      const float tubal_eff = clampf(0.88f + 0.08f * clampf(in.hydration_01, 0.0f, 1.0f) - 0.05f * age_u, 0.80f, 0.96f);
       v.middle_ear_pressure_kpa =
-          v.middle_ear_pressure_kpa + (eff_ambient_kpa - v.middle_ear_pressure_kpa) * 0.92f;
+          v.middle_ear_pressure_kpa + (eff_ambient_kpa - v.middle_ear_pressure_kpa) * tubal_eff;
       eustachian_reflex_accum_s_ = 0.0f;
     }
   } else {
     eustachian_reflex_accum_s_ = 0.0f;
-    if (dt_s > 0.0f) {
-      v.middle_ear_pressure_kpa = exp_approach(v.middle_ear_pressure_kpa, eff_ambient_kpa, dt_s, 1800.0f);
-    }
+    if (dt_s > 0.0f) v.middle_ear_pressure_kpa = exp_approach(v.middle_ear_pressure_kpa, eff_ambient_kpa, dt_s, 1800.0f);
   }
   v.tympanic_pressure_delta_kpa = v.middle_ear_pressure_kpa - eff_ambient_kpa;
   v.ear_fullness_01 = clampf(std::fabs(v.tympanic_pressure_delta_kpa) / 10.0f, 0.0f, 1.0f);
@@ -1016,9 +1093,10 @@ void ExtendedSelfRegulationEngine::step_dermal_substep(
   d.sole_blister_risk_01 = clampf(
       sole_f / (1.0f + 1.50f * std::max(0.0f, d.sole_callus_mm - 0.85f)), 0.0f, 1.0f);
 
-  // 3. Epidermal ceramide / lipid barrier repair & TEWL
+  // 3. Epidermal ceramide / lipid barrier repair & TEWL (topical SPF emulsion mildly buffers dry-air TEWL)
   const float rh = clampf(in.ambient_humidity_01, 0.05f, 1.0f);
-  const float dry_stress = clampf((0.35f - rh) / 0.30f, 0.0f, 1.0f);
+  const float spf_emollient = smoothstepf(10.0f, 50.0f, clampf(in.sunscreen_spf, 1.0f, 100.0f));
+  const float dry_stress = clampf((0.35f - rh) / 0.30f, 0.0f, 1.0f) * (1.0f - 0.28f * spf_emollient);
   const float soap = clampf(in.soap_strip_01, 0.0f, 1.0f);
   const float strip_rate = (0.35f * soap + 0.08f * dry_stress) / 3600.0f;
 
@@ -1027,7 +1105,7 @@ void ExtendedSelfRegulationEngine::step_dermal_substep(
   const float total_rate = std::max(1e-8f, repair_rate + strip_rate);
   const float barrier_eq = clampf((0.95f * repair_rate) / total_rate, 0.25f, 0.96f);
   d.lipid_barrier_01 = exp_approach(d.lipid_barrier_01, barrier_eq, dt_s, 1.0f / total_rate);
-  d.tewl_g_m2_h = clampf(5.5f + 18.0f * (1.0f - d.lipid_barrier_01) + 4.5f * dry_stress, 4.0f, 32.0f);
+  d.tewl_g_m2_h = clampf((5.5f + 18.0f * (1.0f - d.lipid_barrier_01) + 4.5f * dry_stress) * (1.0f - 0.14f * spf_emollient), 4.0f, 32.0f);
 }
 
 void ExtendedSelfRegulationEngine::step_msk_calcium_substep(
@@ -1200,20 +1278,18 @@ void ExtendedSelfRegulationEngine::step_micro_behavior(
     float dt_s,
     const ExtendedSelfRegulationInput& in) noexcept {
   auto& mb = state_.micro_behavior;
+  const float age_u = clampf((config_.age_years - kMinAdultAge) / (kMaxAdultAge - kMinAdultAge), 0.0f, 1.0f);
+  const float hyd = clampf(in.hydration_01, 0.0f, 1.0f);
+  const ConsciousHygieneComfortDrives comfort = evaluate_hygiene_comfort_drives(state_, in, age_u);
 
-  // Decrement timers and per-behavior cooldowns
   if (dt_s > 0.0f) {
     mb.active_behavior_timer_s = std::max(0.0f, mb.active_behavior_timer_s - dt_s);
-    for (float& cd : behavior_cooldown_s_) {
-      cd = std::max(0.0f, cd - dt_s);
-    }
+    for (float& cd : behavior_cooldown_s_) cd = std::max(0.0f, cd - dt_s);
   }
 
   auto fire_behavior = [&](MicroBehaviorKind kind, float intensity, float duration_s, float cooldown_s) {
     const auto idx = static_cast<size_t>(kind);
-    if (idx >= kMicroBehaviorKindCount) {
-      return;
-    }
+    if (idx >= kMicroBehaviorKindCount) return;
     mb.triggered_this_step[idx] = true;
     ++mb.trigger_counts[idx];
     behavior_cooldown_s_[idx] = cooldown_s;
@@ -1222,33 +1298,34 @@ void ExtendedSelfRegulationEngine::step_micro_behavior(
     mb.active_behavior_timer_s = duration_s;
   };
 
-  // 1. Update dynamic internal sensory accumulators
+  // 1. Update dynamic internal hygiene, moisture & somatic tension accumulators
   const float rh = clampf(in.ambient_humidity_01, 0.05f, 1.0f);
   if (in.lip_moisture_override_01 >= 0.0f) {
     mb.lip_moisture_01 = clampf(in.lip_moisture_override_01, 0.0f, 1.0f);
   } else if (dt_s > 0.0f) {
-    const float dry_eq = clampf(0.20f + 0.65f * rh, 0.15f, 0.85f);
-    mb.lip_moisture_01 = exp_approach(mb.lip_moisture_01, dry_eq, dt_s, 2400.0f);
+    const float dry_eq = clampf(0.18f + 0.56f * rh + 0.14f * hyd, 0.12f, 0.88f);
+    mb.lip_moisture_01 = exp_approach(mb.lip_moisture_01, dry_eq, dt_s, 2400.0f / comfort.lip_dry_rate_mult);
   }
 
   if (in.forehead_sweat_override_01 >= 0.0f) {
     mb.forehead_sweat_accum_01 = clampf(in.forehead_sweat_override_01, 0.0f, 1.0f);
   } else if (dt_s > 0.0f) {
     const float ex_sweat = clampf((in.metabolic_met - 4.0f) / 9.0f, 0.0f, 1.0f);
-    const float sweat_target = clampf(
-        std::max(state_.immune.fever_breaking_sweat_01, ex_sweat), 0.0f, 1.0f);
-    const float tau_sw = (sweat_target > mb.forehead_sweat_accum_01) ? 90.0f : 300.0f;
+    const float stress_sweat = 0.25f * smoothstepf(0.55f, 0.95f, clampf(in.chronic_stress_01, 0.0f, 1.0f));
+    const float sweat_target = comfort.active_wash_cleansing
+        ? 0.0f : clampf(std::max({state_.immune.fever_breaking_sweat_01, ex_sweat, stress_sweat}), 0.0f, 1.0f);
+    const float tau_sw = comfort.active_wash_cleansing ? 15.0f : ((sweat_target > mb.forehead_sweat_accum_01) ? 90.0f : 300.0f);
     mb.forehead_sweat_accum_01 = exp_approach(mb.forehead_sweat_accum_01, sweat_target, dt_s, tau_sw);
   }
 
-  const float neck_load = clampf(in.static_neck_load_01, 0.0f, 1.0f);
+  const float neck_load = std::max(clampf(in.static_neck_load_01, 0.0f, 1.0f), comfort.neck_cold_stiff_boost_01);
   if (dt_s > 0.0f) {
-    const float tau_neck = (neck_load > mb.neck_tension_accum_01) ? 25.0f : 120.0f;
-    mb.neck_tension_accum_01 = exp_approach(mb.neck_tension_accum_01, neck_load, dt_s, tau_neck);
+    mb.neck_tension_accum_01 = exp_approach(
+        mb.neck_tension_accum_01, neck_load, dt_s, (neck_load > mb.neck_tension_accum_01) ? 25.0f : 120.0f);
   }
   const float effective_neck = std::max(neck_load, mb.neck_tension_accum_01);
 
-  // 2. Startle flinch & rapid prefrontal CognitiveReappraisal calming
+  // 2. Startle flinch & rapid prefrontal CognitiveReappraisal calming (startle + social blush)
   const float sound = clampf(in.sound_db, 0.0f, 145.0f);
   const bool acoustic_startle = ((sound - prev_sound_db_) > 32.0f) && (sound > 88.0f);
   const float startle_cue = std::max(
@@ -1265,90 +1342,87 @@ void ExtendedSelfRegulationEngine::step_micro_behavior(
     mb.cognitive_reappraisal_01 = exp_approach(mb.cognitive_reappraisal_01, 0.15f, dt_s, 0.5f);
   } else if (dt_s > 0.0f) {
     if (mb.startle_arousal_01 > 0.12f) {
-      // Prefrontal cognitive reappraisal engages after acute flinch and accelerates calming
       mb.cognitive_reappraisal_01 = exp_approach(mb.cognitive_reappraisal_01, 0.90f, dt_s, 1.2f);
       if (!flinch_locked_initial &&
           behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::CognitiveReappraisal)] <= 0.0f) {
-        fire_behavior(
-            MicroBehaviorKind::CognitiveReappraisal, mb.cognitive_reappraisal_01, 2.5f, 6.0f);
+        fire_behavior(MicroBehaviorKind::CognitiveReappraisal, mb.cognitive_reappraisal_01, 2.5f, 6.0f);
       }
-      const float calm_tau = 4.2f / (0.4f + mb.cognitive_reappraisal_01);
-      mb.startle_arousal_01 = exp_approach(mb.startle_arousal_01, 0.0f, dt_s, calm_tau);
+      mb.startle_arousal_01 = exp_approach(mb.startle_arousal_01, 0.0f, dt_s, 4.2f / (0.4f + mb.cognitive_reappraisal_01));
     } else {
       mb.startle_arousal_01 = exp_approach(mb.startle_arousal_01, 0.0f, dt_s, 3.0f);
       mb.cognitive_reappraisal_01 = exp_approach(mb.cognitive_reappraisal_01, 0.0f, dt_s, 4.0f);
     }
   }
 
-  // 3. Social / emotional embarrassment -> SocialFacialBlush + gradual composure recovery
+  // 3. Social / emotional embarrassment -> SocialFacialBlush + prefrontal composure recovery
   const float emb_cue = clampf(in.social_embarrassment_01, 0.0f, 1.0f);
   if (dt_s > 0.0f) {
-    const float tau_blush = (emb_cue > mb.social_blush_01) ? 2.0f : 20.0f;
-    mb.social_blush_01 = exp_approach(mb.social_blush_01, emb_cue, dt_s, tau_blush);
+    const float blush_decay_tau = 20.0f / (1.0f + 0.35f * mb.cognitive_reappraisal_01);
+    mb.social_blush_01 = exp_approach(mb.social_blush_01, emb_cue, dt_s, (emb_cue > mb.social_blush_01) ? 2.0f : blush_decay_tau);
   } else if (emb_cue > mb.social_blush_01) {
     mb.social_blush_01 = emb_cue;
   }
   if (emb_cue > 0.35f &&
       behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::SocialFacialBlush)] <= 0.0f) {
-    fire_behavior(
-        MicroBehaviorKind::SocialFacialBlush, std::max(emb_cue, mb.social_blush_01), 3.0f, 10.0f);
+    fire_behavior(MicroBehaviorKind::SocialFacialBlush, std::max(emb_cue, mb.social_blush_01), 3.0f, 10.0f);
   }
 
-  mb.emotional_composure_01 = clampf(
-      1.0f - std::max(mb.startle_arousal_01, 0.85f * mb.social_blush_01), 0.0f, 1.0f);
+  mb.emotional_composure_01 = clampf(1.0f - std::max(mb.startle_arousal_01, 0.85f * mb.social_blush_01), 0.0f, 1.0f);
 
-  // 4. Micro-grooming, postural relief, and restlessness behaviors (priority ordered)
-  const bool flinch_locked =
-      (mb.active_behavior == MicroBehaviorKind::StartleFlinch) && (mb.active_behavior_timer_s > 0.0f);
+  // 4. Conscious grooming, hygiene, somatic comfort & restlessness behaviors (priority ordered)
+  const float eff_strap = std::max(clampf(in.slipped_strap_01, 0.0f, 1.0f), comfort.garment_intimate_cue_01);
+  const float eff_hair = clampf(in.stray_hair_face_01 + ((in.stray_hair_face_01 > 0.15f) ? comfort.hair_sweat_adhere_01 : 0.0f), 0.0f, 1.0f);
+  const float eff_eye = std::max(clampf(in.eye_fatigue_01, 0.0f, 1.0f), comfort.ocular_dryness_boost_01);
+  const float eff_restless = std::max(clampf(in.boredom_or_urge_01, 0.0f, 1.0f), comfort.pruritus_restlessness_01);
+  const float eff_hand_neck = std::max(effective_neck, comfort.hand_nail_groom_cue_01);
+  const bool flinch_locked = (mb.active_behavior == MicroBehaviorKind::StartleFlinch) && (mb.active_behavior_timer_s > 0.0f);
+
   if (!flinch_locked) {
     if (mb.forehead_sweat_accum_01 > 0.45f &&
         behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::WipeForeheadSweat)] <= 0.0f) {
       fire_behavior(MicroBehaviorKind::WipeForeheadSweat, mb.forehead_sweat_accum_01, 1.8f, 12.0f);
-      if (in.forehead_sweat_override_01 < 0.0f) {
-        mb.forehead_sweat_accum_01 *= 0.20f;
-      }
-    } else if (in.slipped_strap_01 > 0.45f &&
+      if (in.forehead_sweat_override_01 < 0.0f) mb.forehead_sweat_accum_01 *= 0.20f;
+    } else if (eff_strap > 0.45f &&
                behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::AdjustGarmentStrap)] <= 0.0f) {
-      fire_behavior(MicroBehaviorKind::AdjustGarmentStrap, in.slipped_strap_01, 1.5f, 10.0f);
-    } else if (in.stray_hair_face_01 > 0.45f &&
+      fire_behavior(MicroBehaviorKind::AdjustGarmentStrap, eff_strap, 1.5f, 10.0f);
+    } else if (eff_hair > 0.45f &&
                behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::TuckHairBehindEar)] <= 0.0f) {
-      fire_behavior(MicroBehaviorKind::TuckHairBehindEar, in.stray_hair_face_01, 1.6f, 10.0f);
+      fire_behavior(MicroBehaviorKind::TuckHairBehindEar, eff_hair, 1.6f, 10.0f);
     } else if (mb.lip_moisture_01 < 0.35f &&
                behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::LipLickMoisten)] <= 0.0f) {
       const float dryness = clampf((0.35f - mb.lip_moisture_01) / 0.35f, 0.25f, 1.0f);
       fire_behavior(MicroBehaviorKind::LipLickMoisten, dryness, 1.4f, 8.0f);
       if (in.lip_moisture_override_01 < 0.0f) {
-        mb.lip_moisture_01 = std::min(0.82f, mb.lip_moisture_01 + 0.38f);
+        mb.lip_moisture_01 = std::min(0.82f, mb.lip_moisture_01 + 0.26f + 0.16f * hyd);
       }
-    } else if (in.eye_fatigue_01 > 0.55f &&
+    } else if (eff_eye > 0.55f &&
                behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::RubTiredEyes)] <= 0.0f) {
-      fire_behavior(MicroBehaviorKind::RubTiredEyes, in.eye_fatigue_01, 2.2f, 18.0f);
-    } else if (effective_neck > 0.55f) {
-      const bool can_roll =
-          behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::RollNeckAndShoulders)] <= 0.0f;
-      const bool can_crack =
-          behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::CrackKnuckles)] <= 0.0f;
-      if (knuckle_crack_toggle_ < 0.5f && can_roll) {
-        fire_behavior(MicroBehaviorKind::RollNeckAndShoulders, effective_neck, 2.8f, 20.0f);
+      fire_behavior(MicroBehaviorKind::RubTiredEyes, eff_eye, 2.2f, 18.0f);
+      mb.emotional_composure_01 = clampf(mb.emotional_composure_01 + 0.03f, 0.0f, 1.0f);
+    } else if (eff_hand_neck > 0.55f) {
+      const bool can_roll = behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::RollNeckAndShoulders)] <= 0.0f;
+      const bool can_crack = behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::CrackKnuckles)] <= 0.0f;
+      const bool prefer_hand = (comfort.hand_nail_groom_cue_01 > effective_neck + 0.10f);
+      if (!prefer_hand && knuckle_crack_toggle_ < 0.5f && can_roll) {
+        fire_behavior(MicroBehaviorKind::RollNeckAndShoulders, eff_hand_neck, 2.8f, 20.0f);
         mb.neck_tension_accum_01 *= 0.45f;
+        if (dt_s <= 60.0f) state_.acid_base.doms_01 *= 0.985f;  // Mild acute myofascial stretch relief
+        state_.vestibular.ear_fullness_01 *= 0.85f;  // Jaw/neck stretch eases mild Eustachian tension
         knuckle_crack_toggle_ = 1.0f;
       } else if (can_crack) {
-        fire_behavior(MicroBehaviorKind::CrackKnuckles, effective_neck, 1.8f, 25.0f);
+        fire_behavior(MicroBehaviorKind::CrackKnuckles, eff_hand_neck, 1.8f, 25.0f);
         mb.neck_tension_accum_01 *= 0.65f;
         knuckle_crack_toggle_ = 0.0f;
       }
-    } else if (in.boredom_or_urge_01 > 0.50f &&
+    } else if (eff_restless > 0.50f &&
                behavior_cooldown_s_[static_cast<size_t>(MicroBehaviorKind::FidgetFootTap)] <= 0.0f) {
-      fire_behavior(MicroBehaviorKind::FidgetFootTap, in.boredom_or_urge_01, 3.0f, 6.0f);
+      fire_behavior(MicroBehaviorKind::FidgetFootTap, eff_restless, 3.0f, 6.0f);
     }
   }
 
-  // Update foot-tap rhythm and idle fallback when active gesture finishes
-  if (in.boredom_or_urge_01 > 0.50f) {
-    mb.fidget_tempo_hz = 2.2f + 1.3f * clampf(in.boredom_or_urge_01, 0.0f, 1.0f);
-  } else {
-    mb.fidget_tempo_hz = 0.0f;
-  }
+  // Update foot-tap rhythm (calmer pacing in elderly 90y adults) and idle fallback
+  const float age_tempo_scale = 1.0f - 0.18f * age_u;
+  mb.fidget_tempo_hz = (eff_restless > 0.50f) ? ((2.2f + 1.3f * eff_restless) * age_tempo_scale) : 0.0f;
 
   if (mb.active_behavior_timer_s <= 0.0f) {
     if (mb.startle_arousal_01 > 0.15f && mb.cognitive_reappraisal_01 > 0.25f) {
@@ -1357,9 +1431,9 @@ void ExtendedSelfRegulationEngine::step_micro_behavior(
     } else if (mb.social_blush_01 > 0.25f) {
       mb.active_behavior = MicroBehaviorKind::SocialFacialBlush;
       mb.active_behavior_intensity_01 = mb.social_blush_01;
-    } else if (in.boredom_or_urge_01 > 0.50f) {
+    } else if (eff_restless > 0.50f) {
       mb.active_behavior = MicroBehaviorKind::FidgetFootTap;
-      mb.active_behavior_intensity_01 = clampf(in.boredom_or_urge_01, 0.0f, 1.0f);
+      mb.active_behavior_intensity_01 = eff_restless;
     } else {
       mb.active_behavior = MicroBehaviorKind::None;
       mb.active_behavior_intensity_01 = 0.0f;

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton_cranium22.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <unordered_map>
+#include <limits>
 
 namespace bs::anatomy {
 
@@ -37,28 +38,64 @@ HeadFrame compute_head_frame(const ProceduralBoneMesh& hd) {
   HeadFrame f{};
   const size_t nv = hd.positions.size() / 3u;
   if (nv == 0u) return f;
+
+  // Deterministic fixed-chunk parallel min/max reduction (1T == 8T bit-exact).
+  const size_t n_chunks = std::max<size_t>(1u, std::min<size_t>(32u, (nv + 4095u) / 4096u));
+  const size_t chunk_sz = (nv + n_chunks - 1u) / n_chunks;
+  std::vector<Vec3> c_mn(n_chunks, {1e9f, 1e9f, 1e9f});
+  std::vector<Vec3> c_mx(n_chunks, {-1e9f, -1e9f, -1e9f});
+  bs::parallel_for(0u, n_chunks, [&](size_t ci) {
+    const size_t vb = ci * chunk_sz;
+    const size_t ve = std::min(nv, vb + chunk_sz);
+    Vec3 lmn{1e9f, 1e9f, 1e9f}, lmx{-1e9f, -1e9f, -1e9f};
+    for (size_t i = vb; i < ve; ++i) {
+      const float x = hd.positions[i * 3u + 0u];
+      const float y = hd.positions[i * 3u + 1u];
+      const float z = hd.positions[i * 3u + 2u];
+      lmn.x = std::min(lmn.x, x); lmx.x = std::max(lmx.x, x);
+      lmn.y = std::min(lmn.y, y); lmx.y = std::max(lmx.y, y);
+      lmn.z = std::min(lmn.z, z); lmx.z = std::max(lmx.z, z);
+    }
+    c_mn[ci] = lmn;
+    c_mx[ci] = lmx;
+  }, 1u);
+
   Vec3 mn{1e9f, 1e9f, 1e9f}, mx{-1e9f, -1e9f, -1e9f};
-  for (size_t i = 0; i < nv; ++i) {
-    mn.x = std::min(mn.x, hd.positions[i * 3u]);
-    mx.x = std::max(mx.x, hd.positions[i * 3u]);
-    mn.y = std::min(mn.y, hd.positions[i * 3u + 1u]);
-    mx.y = std::max(mx.y, hd.positions[i * 3u + 1u]);
-    mn.z = std::min(mn.z, hd.positions[i * 3u + 2u]);
-    mx.z = std::max(mx.z, hd.positions[i * 3u + 2u]);
+  for (size_t ci = 0u; ci < n_chunks; ++ci) {
+    mn.x = std::min(mn.x, c_mn[ci].x); mx.x = std::max(mx.x, c_mx[ci].x);
+    mn.y = std::min(mn.y, c_mn[ci].y); mx.y = std::max(mx.y, c_mx[ci].y);
+    mn.z = std::min(mn.z, c_mn[ci].z); mx.z = std::max(mx.z, c_mx[ci].z);
   }
   f.ctr = (mn + mx) * 0.5f;
   // Anchor coronal midline X directly to the live anterior nasal bridge peak (uy in [0.34, 0.44]) so
   // internal nasal-septal bones (Vomer, Ethmoid, Lacrimal_L/R, Conchae) NEVER drift toward an orbit!
   const float y_span = std::max(0.08f, mx.y - mn.y);
+  const float init_ctr_x = f.ctr.x;
+  std::vector<float> c_nz(n_chunks, -1e9f);
+  std::vector<float> c_nx(n_chunks, init_ctr_x);
+  bs::parallel_for(0u, n_chunks, [&](size_t ci) {
+    const size_t vb = ci * chunk_sz;
+    const size_t ve = std::min(nv, vb + chunk_sz);
+    float lz = -1e9f, lx = init_ctr_x;
+    for (size_t i = vb; i < ve; ++i) {
+      const float x = hd.positions[i * 3u + 0u];
+      const float y = hd.positions[i * 3u + 1u];
+      const float z = hd.positions[i * 3u + 2u];
+      const float uy = (y - mn.y) / y_span;
+      if (uy >= 0.34f && uy <= 0.44f && std::fabs(x - init_ctr_x) < 0.028f && z > lz) {
+        lz = z;
+        lx = x;
+      }
+    }
+    c_nz[ci] = lz;
+    c_nx[ci] = lx;
+  }, 1u);
+
   float nose_z = -1e9f, nose_x = f.ctr.x;
-  for (size_t i = 0; i < nv; ++i) {
-    const float x = hd.positions[i * 3u + 0u];
-    const float y = hd.positions[i * 3u + 1u];
-    const float z = hd.positions[i * 3u + 2u];
-    const float uy = (y - mn.y) / y_span;
-    if (uy >= 0.34f && uy <= 0.44f && std::fabs(x - f.ctr.x) < 0.028f && z > nose_z) {
-      nose_z = z;
-      nose_x = x;
+  for (size_t ci = 0u; ci < n_chunks; ++ci) {
+    if (c_nz[ci] > nose_z) {
+      nose_z = c_nz[ci];
+      nose_x = c_nx[ci];
     }
   }
   if (nose_z > -1e8f) {
@@ -172,8 +209,68 @@ std::pair<CranialBoneId, float> classify_head_vertex(float ux, float uy, float u
 
 void recompute_mesh_normals(ProceduralBoneMesh& m, uint8_t default_ao = 230u) {
   const size_t nv = m.positions.size() / 3u;
-  m.normals.assign(nv * 3u, 0.0f);
+  const size_t nt = m.indices.size() / 3u;
   if (m.vertex_ao.size() != nv) m.vertex_ao.assign(nv, default_ao);
+  if (nv >= 2048u && nt >= 2048u) {
+    // Deterministic parallel face-normal + ascending-triangle CSR gather (1T == 8T bit-exact).
+    m.normals.resize(nv * 3u);
+    std::vector<Vec3> face_norms(nt);
+    bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+      for (size_t t = tb; t < te; ++t) {
+        const uint32_t i0 = m.indices[t * 3u + 0u];
+        const uint32_t i1 = m.indices[t * 3u + 1u];
+        const uint32_t i2 = m.indices[t * 3u + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) {
+          face_norms[t] = {0.0f, 0.0f, 0.0f};
+          continue;
+        }
+        const Vec3 a{m.positions[i0 * 3u], m.positions[i0 * 3u + 1u], m.positions[i0 * 3u + 2u]};
+        const Vec3 b{m.positions[i1 * 3u], m.positions[i1 * 3u + 1u], m.positions[i1 * 3u + 2u]};
+        const Vec3 c{m.positions[i2 * 3u], m.positions[i2 * 3u + 1u], m.positions[i2 * 3u + 2u]};
+        face_norms[t] = cross(b - a, c - a);
+      }
+    }, 1024u);
+
+    std::vector<uint32_t> off(nv + 1u, 0u);
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t i0 = m.indices[t * 3u + 0u];
+      const uint32_t i1 = m.indices[t * 3u + 1u];
+      const uint32_t i2 = m.indices[t * 3u + 2u];
+      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+      ++off[i0 + 1u];
+      ++off[i1 + 1u];
+      ++off[i2 + 1u];
+    }
+    for (size_t i = 0u; i < nv; ++i) off[i + 1u] += off[i];
+    std::vector<uint32_t> v2t(off[nv]);
+    std::vector<uint32_t> cursor = off;
+    for (size_t t = 0u; t < nt; ++t) {
+      const uint32_t i0 = m.indices[t * 3u + 0u];
+      const uint32_t i1 = m.indices[t * 3u + 1u];
+      const uint32_t i2 = m.indices[t * 3u + 2u];
+      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+      const uint32_t tid = static_cast<uint32_t>(t);
+      v2t[cursor[i0]++] = tid;
+      v2t[cursor[i1]++] = tid;
+      v2t[cursor[i2]++] = tid;
+    }
+
+    bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+      for (size_t i = vb; i < ve; ++i) {
+        Vec3 acc{};
+        for (uint32_t k = off[i]; k < off[i + 1u]; ++k) {
+          acc = acc + face_norms[v2t[k]];
+        }
+        const Vec3 n = normalize(acc);
+        m.normals[i * 3u + 0u] = n.x;
+        m.normals[i * 3u + 1u] = n.y;
+        m.normals[i * 3u + 2u] = n.z;
+      }
+    }, 512u);
+    return;
+  }
+
+  m.normals.assign(nv * 3u, 0.0f);
   for (size_t t = 0; t + 2 < m.indices.size(); t += 3u) {
     const uint32_t i0 = m.indices[t], i1 = m.indices[t + 1u], i2 = m.indices[t + 2u];
     if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
@@ -514,11 +611,60 @@ ProceduralBoneMesh build_anatomical_inferior_concha(const HeadFrame& hf, bool is
   return m;
 }
 
-/// Extracts all CT Head triangles belonging to a specific CranialBoneId (preserving 100% CT morphing!).
-ProceduralBoneMesh extract_ct_head_subset(
-    const ProceduralBoneMesh& ct_head, const HeadFrame& hf,
+std::vector<CranialBoneId> classify_all_head_vertices(
+    const ProceduralBoneMesh& ref_m, const HeadFrame& ref_hf) {
+  const size_t nv = ref_m.positions.size() / 3u;
+  std::vector<CranialBoneId> vcls(nv);
+  bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      const float ux = (ref_m.positions[i * 3u + 0u] - ref_hf.ctr.x) / ref_hf.half.x;
+      const float uy = (ref_m.positions[i * 3u + 1u] - ref_hf.ctr.y) / ref_hf.half.y;
+      const float uz = (ref_m.positions[i * 3u + 2u] - ref_hf.ctr.z) / ref_hf.half.z;
+      vcls[i] = classify_head_vertex(ux, uy, uz).first;
+    }
+  }, 1024u);
+  return vcls;
+}
+
+/// Fused single-pass parallel classification + suture AO computation (avoids copying the 5.5 MB CT Head mesh
+/// and halves trigonometric suture evaluation when `ct_head` is its own mask reference!).
+void compute_suture_ao_and_classify(
+    const ProceduralBoneMesh& ct_head, const HeadFrame& hf, const BodyGenome& genome,
+    std::vector<uint8_t>& out_ao, std::vector<CranialBoneId>* out_vcls_if_same) {
+  const size_t nv = ct_head.positions.size() / 3u;
+  if (ct_head.vertex_ao.size() == nv) out_ao = ct_head.vertex_ao;
+  else out_ao.assign(nv, 228u);
+  if (out_vcls_if_same) out_vcls_if_same->resize(nv);
+  if (nv == 0u) return;
+
+  const float suture_vis = static_cast<float>(1.0 - 0.72 * std::clamp((genome.age_years - 25.0) / 62.0, 0.0, 1.0));
+  const bool apply_ao = (suture_vis > 0.05f);
+  if (!apply_ao && !out_vcls_if_same) return;
+
+  bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      const float ux = (ct_head.positions[i * 3u + 0u] - hf.ctr.x) / hf.half.x;
+      const float uy = (ct_head.positions[i * 3u + 1u] - hf.ctr.y) / hf.half.y;
+      const float uz = (ct_head.positions[i * 3u + 2u] - hf.ctr.z) / hf.half.z;
+      const auto [cid, d] = classify_head_vertex(ux, uy, uz);
+      if (out_vcls_if_same) (*out_vcls_if_same)[i] = cid;
+      if (apply_ao && d < 0.011f) {
+        const float g = (1.0f - d / 0.011f);
+        const float darken = 1.0f - 0.07f * suture_vis * g * g;
+        out_ao[i] = static_cast<uint8_t>(std::clamp(static_cast<float>(out_ao[i]) * darken, 72.0f, 255.0f));
+      }
+    }
+  }, 2048u);
+}
+
+/// Extracts all CT Head triangles belonging to a specific CranialBoneId (preserving 100% CT morphing!)
+/// using precomputed per-vertex classification, suture AO array, and optional pre-bucketed candidate triangles.
+ProceduralBoneMesh extract_ct_head_subset_classified(
+    const ProceduralBoneMesh& ct_head,
+    const std::vector<uint8_t>& head_ao,
+    const std::vector<CranialBoneId>& vcls,
     CranialBoneId want_id, const char* name, const char* fma_id,
-    const ProceduralBoneMesh* mask_ref = nullptr) {
+    const std::vector<size_t>* pre_cand_tris = nullptr) {
   ProceduralBoneMesh out;
   out.fma_id = fma_id;
   out.name = name;
@@ -528,54 +674,105 @@ ProceduralBoneMesh extract_ct_head_subset(
 
   const size_t nv = ct_head.positions.size() / 3u;
   if (nv == 0u) return out;
-  const ProceduralBoneMesh& ref_m = (mask_ref && mask_ref->positions.size() == ct_head.positions.size()) ? *mask_ref : ct_head;
-  const HeadFrame ref_hf = (&ref_m == &ct_head) ? hf : compute_head_frame(ref_m);
-  std::vector<CranialBoneId> vcls(nv);
-  for (size_t i = 0; i < nv; ++i) {
-    const float ux = (ref_m.positions[i * 3u + 0u] - ref_hf.ctr.x) / ref_hf.half.x;
-    const float uy = (ref_m.positions[i * 3u + 1u] - ref_hf.ctr.y) / ref_hf.half.y;
-    const float uz = (ref_m.positions[i * 3u + 2u] - ref_hf.ctr.z) / ref_hf.half.z;
-    vcls[i] = classify_head_vertex(ux, uy, uz).first;
-  }
 
   // Collect candidate triangles strictly from `mask_ref` -> prune tiny detached shards (< 8% of largest island)
   // while guaranteeing 100% FIXED TOPOLOGY (`morph=1`) across Female / Male / Ages 18-95!
-  std::vector<size_t> cand_tris;
-  cand_tris.reserve(ct_head.indices.size() / 18u);
-  for (size_t t = 0; t + 2 < ct_head.indices.size(); t += 3u) {
-    const uint32_t i0 = ct_head.indices[t], i1 = ct_head.indices[t + 1u], i2 = ct_head.indices[t + 2u];
-    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-    int hits = (vcls[i0] == want_id) + (vcls[i1] == want_id) + (vcls[i2] == want_id);
-    if (hits >= 2) cand_tris.push_back(t);
+  std::vector<size_t> local_cand_tris;
+  if (!pre_cand_tris) {
+    const size_t nt = ct_head.indices.size() / 3u;
+    if (nt >= 16384u) {
+      const size_t n_chunks = std::min<size_t>(32u, (nt + 4095u) / 4096u);
+      const size_t chunk_sz = (nt + n_chunks - 1u) / n_chunks;
+      std::vector<std::vector<size_t>> c_tris(n_chunks);
+      bs::parallel_for(0u, n_chunks, [&](size_t ci) {
+        const size_t tb = ci * chunk_sz;
+        const size_t te = std::min(nt, tb + chunk_sz);
+        auto& dst = c_tris[ci];
+        dst.reserve((te - tb) / 6u);
+        for (size_t t = tb; t < te; ++t) {
+          const size_t idx0 = t * 3u;
+          const uint32_t i0 = ct_head.indices[idx0 + 0u];
+          const uint32_t i1 = ct_head.indices[idx0 + 1u];
+          const uint32_t i2 = ct_head.indices[idx0 + 2u];
+          if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+          const int hits = (vcls[i0] == want_id) + (vcls[i1] == want_id) + (vcls[i2] == want_id);
+          if (hits >= 2) dst.push_back(idx0);
+        }
+      }, 1u);
+      size_t total_cand = 0u;
+      for (const auto& ct : c_tris) total_cand += ct.size();
+      local_cand_tris.reserve(total_cand);
+      for (const auto& ct : c_tris) {
+        local_cand_tris.insert(local_cand_tris.end(), ct.begin(), ct.end());
+      }
+    } else {
+      local_cand_tris.reserve(ct_head.indices.size() / 18u);
+      for (size_t t = 0u; t + 2u < ct_head.indices.size(); t += 3u) {
+        const uint32_t i0 = ct_head.indices[t], i1 = ct_head.indices[t + 1u], i2 = ct_head.indices[t + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+        const int hits = (vcls[i0] == want_id) + (vcls[i1] == want_id) + (vcls[i2] == want_id);
+        if (hits >= 2) local_cand_tris.push_back(t);
+      }
+    }
   }
+  const std::vector<size_t>& cand_tris = pre_cand_tris ? *pre_cand_tris : local_cand_tris;
   const size_t n_cand = cand_tris.size();
   std::vector<uint8_t> keep_cand(n_cand, 1u);
+  constexpr uint32_t kInvalid = std::numeric_limits<uint32_t>::max();
+
   if (n_cand > 64u) {
-    std::unordered_map<uint32_t, std::vector<size_t>> v2t;
-    v2t.reserve(n_cand);
-    for (size_t ci = 0; ci < n_cand; ++ci) {
+    // Compact CSR vertex-to-candidate-triangle adjacency (zero hash maps / per-vertex heap allocations).
+    std::vector<uint32_t> v_local(nv, kInvalid);
+    std::vector<uint32_t> cand_lv(n_cand * 3u);
+    std::vector<uint32_t> v_deg;
+    v_deg.reserve(n_cand);
+    uint32_t n_local = 0u;
+    for (size_t ci = 0u; ci < n_cand; ++ci) {
       const size_t t = cand_tris[ci];
-      v2t[ct_head.indices[t]].push_back(ci);
-      v2t[ct_head.indices[t + 1u]].push_back(ci);
-      v2t[ct_head.indices[t + 2u]].push_back(ci);
+      for (size_t k = 0u; k < 3u; ++k) {
+        const uint32_t orig = ct_head.indices[t + k];
+        uint32_t lid = v_local[orig];
+        if (lid == kInvalid) {
+          lid = n_local++;
+          v_local[orig] = lid;
+          v_deg.push_back(0u);
+        }
+        ++v_deg[lid];
+        cand_lv[ci * 3u + k] = lid;
+      }
     }
+    std::vector<uint32_t> v_off(static_cast<size_t>(n_local) + 1u, 0u);
+    for (uint32_t li = 0u; li < n_local; ++li) v_off[li + 1u] = v_off[li] + v_deg[li];
+    std::vector<uint32_t> v_tris(v_off[n_local]);
+    std::vector<uint32_t> cursor = v_off;
+    for (size_t ci = 0u; ci < n_cand; ++ci) {
+      const uint32_t c32 = static_cast<uint32_t>(ci);
+      v_tris[cursor[cand_lv[ci * 3u + 0u]]++] = c32;
+      v_tris[cursor[cand_lv[ci * 3u + 1u]]++] = c32;
+      v_tris[cursor[cand_lv[ci * 3u + 2u]]++] = c32;
+    }
+
     std::vector<int> comp_id(n_cand, -1);
     std::vector<size_t> comp_sz;
-    std::vector<size_t> q;
+    std::vector<uint32_t> q;
     q.reserve(n_cand);
-    for (size_t ci = 0; ci < n_cand; ++ci) {
+    for (size_t ci = 0u; ci < n_cand; ++ci) {
       if (comp_id[ci] >= 0) continue;
       const int cid = static_cast<int>(comp_sz.size());
       q.clear();
-      q.push_back(ci);
+      q.push_back(static_cast<uint32_t>(ci));
       comp_id[ci] = cid;
       size_t head_q = 0u;
       while (head_q < q.size()) {
         const size_t cur = q[head_q++];
-        const size_t t = cand_tris[cur];
-        for (uint32_t v : {ct_head.indices[t], ct_head.indices[t + 1u], ct_head.indices[t + 2u]}) {
-          for (size_t nxt : v2t[v]) {
-            if (comp_id[nxt] < 0) { comp_id[nxt] = cid; q.push_back(nxt); }
+        for (size_t k = 0u; k < 3u; ++k) {
+          const uint32_t lid = cand_lv[cur * 3u + k];
+          for (uint32_t e = v_off[lid]; e < v_off[lid + 1u]; ++e) {
+            const uint32_t nxt = v_tris[e];
+            if (comp_id[nxt] < 0) {
+              comp_id[nxt] = cid;
+              q.push_back(nxt);
+            }
           }
         }
       }
@@ -584,56 +781,79 @@ ProceduralBoneMesh extract_ct_head_subset(
     size_t max_sz = 0u;
     for (size_t s : comp_sz) max_sz = std::max(max_sz, s);
     const size_t min_keep = std::max<size_t>(48u, max_sz / 12u);
-    for (size_t ci = 0; ci < n_cand; ++ci) {
+    for (size_t ci = 0u; ci < n_cand; ++ci) {
       if (comp_sz[static_cast<size_t>(comp_id[ci])] < min_keep) keep_cand[ci] = 0u;
     }
   }
 
   // Iteratively prune protruding 1-triangle sawtooth "ears" (triangles with >= 2 open boundary edges)
   // strictly on the canonical `mask_ref` triangle list -> removes zigzag boundary teeth while keeping morph=1!
-  for (int pass = 0; pass < 3; ++pass) {
-    std::unordered_map<uint64_t, int> edge_cnt;
-    edge_cnt.reserve(n_cand * 2u);
+  if (n_cand > 0u) {
     auto ekey = [](uint32_t a, uint32_t b) -> uint64_t {
       const uint32_t lo = std::min(a, b), hi = std::max(a, b);
       return (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
     };
-    for (size_t ci = 0; ci < n_cand; ++ci) {
+    struct EdgeRef {
+      uint64_t key;
+      uint32_t tri_slot;
+    };
+    std::vector<EdgeRef> erefs;
+    erefs.reserve(n_cand * 3u);
+    for (size_t ci = 0u; ci < n_cand; ++ci) {
       if (!keep_cand[ci]) continue;
       const size_t t = cand_tris[ci];
       const uint32_t a = ct_head.indices[t], b = ct_head.indices[t + 1u], c = ct_head.indices[t + 2u];
-      ++edge_cnt[ekey(a, b)]; ++edge_cnt[ekey(b, c)]; ++edge_cnt[ekey(c, a)];
+      const uint32_t base_slot = static_cast<uint32_t>(ci * 3u);
+      erefs.push_back({ekey(a, b), base_slot + 0u});
+      erefs.push_back({ekey(b, c), base_slot + 1u});
+      erefs.push_back({ekey(c, a), base_slot + 2u});
     }
-    bool removed_any = false;
-    for (size_t ci = 0; ci < n_cand; ++ci) {
-      if (!keep_cand[ci]) continue;
-      const size_t t = cand_tris[ci];
-      const uint32_t a = ct_head.indices[t], b = ct_head.indices[t + 1u], c = ct_head.indices[t + 2u];
-      const int b_edges = (edge_cnt[ekey(a, b)] == 1 ? 1 : 0) +
-                          (edge_cnt[ekey(b, c)] == 1 ? 1 : 0) +
-                          (edge_cnt[ekey(c, a)] == 1 ? 1 : 0);
-      if (b_edges >= 2) {
+    std::sort(erefs.begin(), erefs.end(), [](const EdgeRef& x, const EdgeRef& y) { return x.key < y.key; });
+    std::vector<uint32_t> tri_edge_id(n_cand * 3u, 0u);
+    std::vector<int> edge_cnt;
+    edge_cnt.reserve(erefs.size() / 2u + 16u);
+    for (size_t i = 0u; i < erefs.size(); ) {
+      size_t j = i + 1u;
+      while (j < erefs.size() && erefs[j].key == erefs[i].key) ++j;
+      const uint32_t eid = static_cast<uint32_t>(edge_cnt.size());
+      edge_cnt.push_back(static_cast<int>(j - i));
+      for (size_t k = i; k < j; ++k) tri_edge_id[erefs[k].tri_slot] = eid;
+      i = j;
+    }
+    std::vector<size_t> pass_remove;
+    pass_remove.reserve(n_cand / 8u + 16u);
+    for (int pass = 0; pass < 3; ++pass) {
+      pass_remove.clear();
+      for (size_t ci = 0u; ci < n_cand; ++ci) {
+        if (!keep_cand[ci]) continue;
+        const int b_edges = (edge_cnt[tri_edge_id[ci * 3u + 0u]] == 1 ? 1 : 0) +
+                            (edge_cnt[tri_edge_id[ci * 3u + 1u]] == 1 ? 1 : 0) +
+                            (edge_cnt[tri_edge_id[ci * 3u + 2u]] == 1 ? 1 : 0);
+        if (b_edges >= 2) pass_remove.push_back(ci);
+      }
+      if (pass_remove.empty()) break;
+      for (size_t ci : pass_remove) {
         keep_cand[ci] = 0u;
-        removed_any = true;
+        --edge_cnt[tri_edge_id[ci * 3u + 0u]];
+        --edge_cnt[tri_edge_id[ci * 3u + 1u]];
+        --edge_cnt[tri_edge_id[ci * 3u + 2u]];
       }
     }
-    if (!removed_any) break;
   }
 
-  std::unordered_map<uint32_t, uint32_t> remap;
-  remap.reserve(nv / 6u);
-  const bool has_ao = (ct_head.vertex_ao.size() == nv);
+  std::vector<uint32_t> remap(nv, kInvalid);
+  const bool has_ao = (head_ao.size() == nv);
   const bool has_norm = (ct_head.normals.size() == nv * 3u);
-  for (size_t ci = 0; ci < n_cand; ++ci) {
+  out.indices.reserve(n_cand * 3u);
+  for (size_t ci = 0u; ci < n_cand; ++ci) {
     if (!keep_cand[ci]) continue;
     const size_t t = cand_tris[ci];
     const uint32_t i0 = ct_head.indices[t], i1 = ct_head.indices[t + 1u], i2 = ct_head.indices[t + 2u];
     for (uint32_t orig : {i0, i1, i2}) {
-      auto it = remap.find(orig);
-      uint32_t nid = 0u;
-      if (it == remap.end()) {
+      uint32_t nid = remap[orig];
+      if (nid == kInvalid) {
         nid = static_cast<uint32_t>(out.positions.size() / 3u);
-        remap.emplace(orig, nid);
+        remap[orig] = nid;
         out.positions.push_back(ct_head.positions[orig * 3u + 0u]);
         out.positions.push_back(ct_head.positions[orig * 3u + 1u]);
         out.positions.push_back(ct_head.positions[orig * 3u + 2u]);
@@ -642,9 +862,7 @@ ProceduralBoneMesh extract_ct_head_subset(
           out.normals.push_back(ct_head.normals[orig * 3u + 1u]);
           out.normals.push_back(ct_head.normals[orig * 3u + 2u]);
         }
-        out.vertex_ao.push_back(has_ao ? ct_head.vertex_ao[orig] : 228u);
-      } else {
-        nid = it->second;
+        out.vertex_ao.push_back(has_ao ? head_ao[orig] : 228u);
       }
       out.indices.push_back(nid);
     }
@@ -656,87 +874,147 @@ ProceduralBoneMesh extract_ct_head_subset(
   // while keeping 100% identical vertex/triangle counts (`morph=1`) across Female / Male / Ages 18-95!
   const size_t out_nv = out.positions.size() / 3u;
   if (out_nv > 64u && !out.indices.empty()) {
-    std::unordered_map<uint64_t, int> b_edge_cnt;
-    b_edge_cnt.reserve(out.indices.size());
     auto ekey = [](uint32_t a, uint32_t b) -> uint64_t {
       const uint32_t lo = std::min(a, b), hi = std::max(a, b);
       return (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
     };
-    for (size_t t = 0; t + 2 < out.indices.size(); t += 3u) {
+    std::vector<uint64_t> b_edges;
+    b_edges.reserve(out.indices.size());
+    for (size_t t = 0u; t + 2u < out.indices.size(); t += 3u) {
       const uint32_t a = out.indices[t], b = out.indices[t + 1u], c = out.indices[t + 2u];
-      ++b_edge_cnt[ekey(a, b)]; ++b_edge_cnt[ekey(b, c)]; ++b_edge_cnt[ekey(c, a)];
+      b_edges.push_back(ekey(a, b));
+      b_edges.push_back(ekey(b, c));
+      b_edges.push_back(ekey(c, a));
     }
-    std::vector<std::vector<uint32_t>> b_adj(out_nv);
+    std::sort(b_edges.begin(), b_edges.end());
+
+    std::vector<std::array<uint32_t, 2>> b_pair(out_nv, {0u, 0u});
+    std::vector<uint8_t> b_deg(out_nv, 0u);
     std::vector<uint8_t> is_bndry(out_nv, 0u);
-    for (const auto& [k, cnt] : b_edge_cnt) {
-      if (cnt != 1) continue;
-      const uint32_t u = static_cast<uint32_t>(k >> 32);
-      const uint32_t v = static_cast<uint32_t>(k & 0xffffffffu);
-      b_adj[u].push_back(v);
-      b_adj[v].push_back(u);
-      is_bndry[u] = 1u;
-      is_bndry[v] = 1u;
+    for (size_t i = 0u; i < b_edges.size(); ) {
+      size_t j = i + 1u;
+      while (j < b_edges.size() && b_edges[j] == b_edges[i]) ++j;
+      if (j - i == 1u) {
+        const uint64_t k = b_edges[i];
+        const uint32_t u = static_cast<uint32_t>(k >> 32);
+        const uint32_t v = static_cast<uint32_t>(k & 0xffffffffu);
+        if (b_deg[u] < 2u) b_pair[u][b_deg[u]] = v;
+        if (b_deg[u] < 255u) ++b_deg[u];
+        if (b_deg[v] < 2u) b_pair[v][b_deg[v]] = u;
+        if (b_deg[v] < 255u) ++b_deg[v];
+        is_bndry[u] = 1u;
+        is_bndry[v] = 1u;
+      }
+      i = j;
     }
+
     // 1-ring interior neighbors of boundary vertices (to prevent pinched slivers next to faired edges)
-    std::vector<std::vector<uint32_t>> ring1_adj(out_nv);
     std::vector<uint8_t> is_ring1(out_nv, 0u);
-    for (size_t t = 0; t + 2 < out.indices.size(); t += 3u) {
+    std::vector<uint32_t> r1_off(out_nv + 1u, 0u);
+    for (size_t t = 0u; t + 2u < out.indices.size(); t += 3u) {
       const uint32_t vs[3] = {out.indices[t], out.indices[t + 1u], out.indices[t + 2u]};
-      const bool touches_b = is_bndry[vs[0]] || is_bndry[vs[1]] || is_bndry[vs[2]];
-      if (!touches_b) continue;
+      if (!(is_bndry[vs[0]] || is_bndry[vs[1]] || is_bndry[vs[2]])) continue;
       for (int k = 0; k < 3; ++k) {
         if (!is_bndry[vs[k]]) {
           is_ring1[vs[k]] = 1u;
-          ring1_adj[vs[k]].push_back(vs[(k + 1) % 3]);
-          ring1_adj[vs[k]].push_back(vs[(k + 2) % 3]);
+          r1_off[vs[k] + 1u] += 2u;
         }
       }
     }
-    std::vector<float> tmp_pos = out.positions;
-    // 10 iterations of tangential boundary curve smoothing + gentle 1-ring equilibration
-    for (int it = 0; it < 10; ++it) {
-      tmp_pos = out.positions;
-      for (size_t v = 0; v < out_nv; ++v) {
-        if (is_bndry[v] && b_adj[v].size() == 2u) {
-          const uint32_t p = b_adj[v][0], q = b_adj[v][1];
-          const Vec3 pv{out.positions[v * 3u], out.positions[v * 3u + 1u], out.positions[v * 3u + 2u]};
-          const Vec3 mid{
-              0.5f * (out.positions[p * 3u] + out.positions[q * 3u]),
-              0.5f * (out.positions[p * 3u + 1u] + out.positions[q * 3u + 1u]),
-              0.5f * (out.positions[p * 3u + 2u] + out.positions[q * 3u + 2u]),
-          };
-          const Vec3 n{out.normals[v * 3u], out.normals[v * 3u + 1u], out.normals[v * 3u + 2u]};
-          Vec3 d = mid - pv;
-          // Project out surface-normal component so boundary stays strictly on the CT cortical surface!
-          const float dn = d.x * n.x + d.y * n.y + d.z * n.z;
-          d = d - n * dn;
-          tmp_pos[v * 3u + 0u] = pv.x + d.x * 0.48f;
-          tmp_pos[v * 3u + 1u] = pv.y + d.y * 0.48f;
-          tmp_pos[v * 3u + 2u] = pv.z + d.z * 0.48f;
-        } else if (is_ring1[v] && !ring1_adj[v].empty() && (it % 2 == 1)) {
-          Vec3 avg{};
-          for (uint32_t nb : ring1_adj[v]) {
-            avg.x += out.positions[nb * 3u + 0u];
-            avg.y += out.positions[nb * 3u + 1u];
-            avg.z += out.positions[nb * 3u + 2u];
-          }
-          const float inv_n = 1.0f / static_cast<float>(ring1_adj[v].size());
-          avg = avg * inv_n;
-          const Vec3 pv{out.positions[v * 3u], out.positions[v * 3u + 1u], out.positions[v * 3u + 2u]};
-          const Vec3 n{out.normals[v * 3u], out.normals[v * 3u + 1u], out.normals[v * 3u + 2u]};
-          Vec3 d = avg - pv;
-          const float dn = d.x * n.x + d.y * n.y + d.z * n.z;
-          d = d - n * dn;
-          tmp_pos[v * 3u + 0u] = pv.x + d.x * 0.24f;
-          tmp_pos[v * 3u + 1u] = pv.y + d.y * 0.24f;
-          tmp_pos[v * 3u + 2u] = pv.z + d.z * 0.24f;
+    for (size_t v = 0u; v < out_nv; ++v) r1_off[v + 1u] += r1_off[v];
+    std::vector<uint32_t> r1_adj(r1_off[out_nv]);
+    std::vector<uint32_t> r1_cur = r1_off;
+    for (size_t t = 0u; t + 2u < out.indices.size(); t += 3u) {
+      const uint32_t vs[3] = {out.indices[t], out.indices[t + 1u], out.indices[t + 2u]};
+      if (!(is_bndry[vs[0]] || is_bndry[vs[1]] || is_bndry[vs[2]])) continue;
+      for (int k = 0; k < 3; ++k) {
+        if (!is_bndry[vs[k]]) {
+          r1_adj[r1_cur[vs[k]]++] = vs[(k + 1) % 3];
+          r1_adj[r1_cur[vs[k]]++] = vs[(k + 2) % 3];
         }
       }
+    }
+
+    std::vector<float> tmp_pos(out.positions.size());
+    // 10 iterations of parallel tangential boundary curve smoothing + gentle 1-ring equilibration (1T == 8T bit-exact).
+    for (int it = 0; it < 10; ++it) {
+      const bool relax_ring1 = (it % 2 == 1);
+      bs::parallel_for_range(0u, out_nv, [&](size_t vb, size_t ve) {
+        for (size_t v = vb; v < ve; ++v) {
+          if (is_bndry[v] && b_deg[v] == 2u) {
+            const uint32_t p = b_pair[v][0], q = b_pair[v][1];
+            const Vec3 pv{out.positions[v * 3u], out.positions[v * 3u + 1u], out.positions[v * 3u + 2u]};
+            const Vec3 mid{
+                0.5f * (out.positions[p * 3u] + out.positions[q * 3u]),
+                0.5f * (out.positions[p * 3u + 1u] + out.positions[q * 3u + 1u]),
+                0.5f * (out.positions[p * 3u + 2u] + out.positions[q * 3u + 2u]),
+            };
+            const Vec3 n{out.normals[v * 3u], out.normals[v * 3u + 1u], out.normals[v * 3u + 2u]};
+            Vec3 d = mid - pv;
+            // Project out surface-normal component so boundary stays strictly on the CT cortical surface!
+            const float dn = d.x * n.x + d.y * n.y + d.z * n.z;
+            d = d - n * dn;
+            tmp_pos[v * 3u + 0u] = pv.x + d.x * 0.48f;
+            tmp_pos[v * 3u + 1u] = pv.y + d.y * 0.48f;
+            tmp_pos[v * 3u + 2u] = pv.z + d.z * 0.48f;
+          } else if (relax_ring1 && is_ring1[v] && r1_off[v] < r1_off[v + 1u]) {
+            Vec3 avg{};
+            const uint32_t rb = r1_off[v], re = r1_off[v + 1u];
+            for (uint32_t k = rb; k < re; ++k) {
+              const uint32_t nb = r1_adj[k];
+              avg.x += out.positions[nb * 3u + 0u];
+              avg.y += out.positions[nb * 3u + 1u];
+              avg.z += out.positions[nb * 3u + 2u];
+            }
+            const float inv_n = 1.0f / static_cast<float>(re - rb);
+            avg = avg * inv_n;
+            const Vec3 pv{out.positions[v * 3u], out.positions[v * 3u + 1u], out.positions[v * 3u + 2u]};
+            const Vec3 n{out.normals[v * 3u], out.normals[v * 3u + 1u], out.normals[v * 3u + 2u]};
+            Vec3 d = avg - pv;
+            const float dn = d.x * n.x + d.y * n.y + d.z * n.z;
+            d = d - n * dn;
+            tmp_pos[v * 3u + 0u] = pv.x + d.x * 0.24f;
+            tmp_pos[v * 3u + 1u] = pv.y + d.y * 0.24f;
+            tmp_pos[v * 3u + 2u] = pv.z + d.z * 0.24f;
+          } else {
+            tmp_pos[v * 3u + 0u] = out.positions[v * 3u + 0u];
+            tmp_pos[v * 3u + 1u] = out.positions[v * 3u + 1u];
+            tmp_pos[v * 3u + 2u] = out.positions[v * 3u + 2u];
+          }
+        }
+      }, 512u);
       out.positions.swap(tmp_pos);
     }
     recompute_mesh_normals(out, 228u);
   }
   return out;
+}
+
+ProceduralBoneMesh extract_ct_head_subset(
+    const ProceduralBoneMesh& ct_head, const HeadFrame& hf, const BodyGenome& genome,
+    CranialBoneId want_id, const char* name, const char* fma_id,
+    const ProceduralBoneMesh* mask_ref = nullptr) {
+  const size_t nv = ct_head.positions.size() / 3u;
+  if (nv == 0u) {
+    ProceduralBoneMesh empty;
+    empty.fma_id = fma_id;
+    empty.name = name;
+    empty.material = BoneMaterialKind::CorticalBone;
+    empty.hounsfield_units = ct_head.hounsfield_units;
+    empty.represented_bone_count = 1u;
+    return empty;
+  }
+  const ProceduralBoneMesh& ref_m =
+      (mask_ref && mask_ref->positions.size() == ct_head.positions.size()) ? *mask_ref : ct_head;
+  const bool same_ref = (&ref_m == &ct_head);
+  std::vector<uint8_t> head_ao;
+  std::vector<CranialBoneId> vcls;
+  compute_suture_ao_and_classify(ct_head, hf, genome, head_ao, same_ref ? &vcls : nullptr);
+  if (!same_ref) {
+    const HeadFrame ref_hf = compute_head_frame(ref_m);
+    vcls = classify_all_head_vertices(ref_m, ref_hf);
+  }
+  return extract_ct_head_subset_classified(ct_head, head_ao, vcls, want_id, name, fma_id, nullptr);
 }
 
 }  // namespace
@@ -754,27 +1032,25 @@ void apply_cranial_suture_ao(ProceduralBoneMesh& ct_head, const BodyGenome& geno
 
   // Keep vertex AO patina ultra-subtle on the unified Head mesh so the sub-pixel fractal
   // suture shader renders razor-sharp 0.4-0.7 mm interdigitating grooves with ZERO blurry halo!
-  for (size_t i = 0; i < nv; ++i) {
-    const float ux = (ct_head.positions[i * 3u + 0u] - hf.ctr.x) / hf.half.x;
-    const float uy = (ct_head.positions[i * 3u + 1u] - hf.ctr.y) / hf.half.y;
-    const float uz = (ct_head.positions[i * 3u + 2u] - hf.ctr.z) / hf.half.z;
-    const float d = classify_head_vertex(ux, uy, uz).second;
-    if (d < 0.011f) {
-      const float g = (1.0f - d / 0.011f);
-      const float darken = 1.0f - 0.07f * suture_vis * g * g;
-      ct_head.vertex_ao[i] = static_cast<uint8_t>(std::clamp(static_cast<float>(ct_head.vertex_ao[i]) * darken, 72.0f, 255.0f));
+  bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      const float ux = (ct_head.positions[i * 3u + 0u] - hf.ctr.x) / hf.half.x;
+      const float uy = (ct_head.positions[i * 3u + 1u] - hf.ctr.y) / hf.half.y;
+      const float uz = (ct_head.positions[i * 3u + 2u] - hf.ctr.z) / hf.half.z;
+      const float d = classify_head_vertex(ux, uy, uz).second;
+      if (d < 0.011f) {
+        const float g = (1.0f - d / 0.011f);
+        const float darken = 1.0f - 0.07f * suture_vis * g * g;
+        ct_head.vertex_ao[i] = static_cast<uint8_t>(
+            std::clamp(static_cast<float>(ct_head.vertex_ao[i]) * darken, 72.0f, 255.0f));
+      }
     }
-  }
+  }, 1024u);
 }
 
 std::vector<ProceduralBoneMesh> decompose_ct_head_into_21_bones(
     const ProceduralBoneMesh& ct_head, const BodyGenome& genome) {
-  ProceduralBoneMesh head_suture = ct_head;
-  apply_cranial_suture_ao(head_suture, genome);
-  const auto hf = compute_head_frame(head_suture);
-
-  std::vector<ProceduralBoneMesh> out;
-  out.reserve(21u);
+  const auto hf = compute_head_frame(ct_head);
 
   // 12 surface-dominant CT skull bones extracted directly from the 192,145-tri real clinical CT Head!
   struct CtSubSpec {
@@ -782,7 +1058,7 @@ std::vector<ProceduralBoneMesh> decompose_ct_head_into_21_bones(
     const char* name;
     const char* fma;
   };
-  static constexpr CtSubSpec kCtSubs[] = {
+  static constexpr CtSubSpec kCtSubs[12] = {
       {CranialBoneId::Frontal,    "FrontalBone",  "FMA:52734"},
       {CranialBoneId::ParietalL,  "Parietal_L",   "FMA:9613"},
       {CranialBoneId::ParietalR,  "Parietal_R",   "FMA:9613"},
@@ -796,21 +1072,77 @@ std::vector<ProceduralBoneMesh> decompose_ct_head_into_21_bones(
       {CranialBoneId::NasalL,     "Nasal_L",      "FMA:52743"},
       {CranialBoneId::NasalR,     "Nasal_R",      "FMA:52743"},
   };
-  for (const auto& s : kCtSubs) {
-    out.push_back(extract_ct_head_subset(head_suture, hf, s.id, s.name, s.fma));
+
+  // Fused single-pass parallel vertex classification + suture AO + deterministic chunked triangle bucketing.
+  std::vector<uint8_t> head_ao;
+  std::vector<CranialBoneId> vcls;
+  compute_suture_ao_and_classify(ct_head, hf, genome, head_ao, &vcls);
+  const size_t nv = ct_head.positions.size() / 3u;
+  const size_t nt = ct_head.indices.size() / 3u;
+
+  std::array<int, 22> id_to_slot{};
+  id_to_slot.fill(-1);
+  for (int s = 0; s < 12; ++s) {
+    id_to_slot[static_cast<size_t>(kCtSubs[s].id)] = s;
   }
 
-  // 9 deep internal cranial-base & paper-thin facial bones completed watertight in C++26
-  // directly anchored to the live CT Head frame!
-  out.push_back(build_anatomical_sphenoid(hf));
-  out.push_back(build_anatomical_ethmoid(hf));
-  out.push_back(build_anatomical_vomer(hf));
-  out.push_back(build_anatomical_palatine(hf, true));
-  out.push_back(build_anatomical_palatine(hf, false));
-  out.push_back(build_anatomical_lacrimal(hf, true));
-  out.push_back(build_anatomical_lacrimal(hf, false));
-  out.push_back(build_anatomical_inferior_concha(hf, true));
-  out.push_back(build_anatomical_inferior_concha(hf, false));
+  std::array<std::vector<size_t>, 12> bucket_tris;
+  if (nv > 0u && nt > 0u) {
+    const size_t n_chunks = std::max<size_t>(1u, std::min<size_t>(32u, (nt + 4095u) / 4096u));
+    const size_t chunk_sz = (nt + n_chunks - 1u) / n_chunks;
+    std::vector<std::array<std::vector<size_t>, 12>> chunk_buckets(n_chunks);
+    bs::parallel_for(0u, n_chunks, [&](size_t ci) {
+      const size_t tb = ci * chunk_sz;
+      const size_t te = std::min(nt, tb + chunk_sz);
+      auto& cb = chunk_buckets[ci];
+      for (size_t t = tb; t < te; ++t) {
+        const size_t idx0 = t * 3u;
+        const uint32_t i0 = ct_head.indices[idx0 + 0u];
+        const uint32_t i1 = ct_head.indices[idx0 + 1u];
+        const uint32_t i2 = ct_head.indices[idx0 + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+        const CranialBoneId c0 = vcls[i0], c1 = vcls[i1], c2 = vcls[i2];
+        CranialBoneId maj = static_cast<CranialBoneId>(0u);
+        if (c0 == c1 || c0 == c2) maj = c0;
+        else if (c1 == c2) maj = c1;
+        else continue;
+        const int slot = id_to_slot[static_cast<size_t>(maj)];
+        if (slot >= 0) cb[static_cast<size_t>(slot)].push_back(idx0);
+      }
+    }, 1u);
+
+    for (size_t s = 0u; s < 12u; ++s) {
+      size_t total_s = 0u;
+      for (size_t ci = 0u; ci < n_chunks; ++ci) total_s += chunk_buckets[ci][s].size();
+      bucket_tris[s].reserve(total_s);
+      for (size_t ci = 0u; ci < n_chunks; ++ci) {
+        const auto& src = chunk_buckets[ci][s];
+        bucket_tris[s].insert(bucket_tris[s].end(), src.begin(), src.end());
+      }
+    }
+  }
+
+  // Parallel extraction of all 21 cranial & facial bones with fixed deterministic output ordering (1T == 8T bit-exact).
+  std::vector<ProceduralBoneMesh> out(21u);
+  bs::parallel_for(0u, 21u, [&](size_t idx) {
+    if (idx < 12u) {
+      const auto& s = kCtSubs[idx];
+      out[idx] = extract_ct_head_subset_classified(ct_head, head_ao, vcls, s.id, s.name, s.fma, &bucket_tris[idx]);
+      return;
+    }
+    switch (idx) {
+      case 12u: out[idx] = build_anatomical_sphenoid(hf); break;
+      case 13u: out[idx] = build_anatomical_ethmoid(hf); break;
+      case 14u: out[idx] = build_anatomical_vomer(hf); break;
+      case 15u: out[idx] = build_anatomical_palatine(hf, true); break;
+      case 16u: out[idx] = build_anatomical_palatine(hf, false); break;
+      case 17u: out[idx] = build_anatomical_lacrimal(hf, true); break;
+      case 18u: out[idx] = build_anatomical_lacrimal(hf, false); break;
+      case 19u: out[idx] = build_anatomical_inferior_concha(hf, true); break;
+      case 20u: out[idx] = build_anatomical_inferior_concha(hf, false); break;
+      default: break;
+    }
+  }, 1u);
 
   return out;
 }
@@ -818,34 +1150,9 @@ std::vector<ProceduralBoneMesh> decompose_ct_head_into_21_bones(
 ProceduralBoneMesh extract_isolated_cranial_bone(
     const ProceduralBoneMesh& ct_head, BoneIsolationTarget target, const BodyGenome& genome,
     const ProceduralBoneMesh* mask_ref_head) {
-  ProceduralBoneMesh head_suture = ct_head;
-  apply_cranial_suture_ao(head_suture, genome);
-  const auto hf = compute_head_frame(head_suture);
+  const auto hf = compute_head_frame(ct_head);
 
   switch (target) {
-    case BoneIsolationTarget::FrontalBone:
-      return extract_ct_head_subset(head_suture, hf, CranialBoneId::Frontal, "FrontalBone", "FMA:52734", mask_ref_head);
-    case BoneIsolationTarget::ParietalRight:
-      return extract_ct_head_subset(head_suture, hf, CranialBoneId::ParietalR, "Parietal_R", "FMA:9613", mask_ref_head);
-    case BoneIsolationTarget::TemporalRight:
-      return extract_ct_head_subset(head_suture, hf, CranialBoneId::TemporalR, "Temporal_R", "FMA:52737", mask_ref_head);
-    case BoneIsolationTarget::OccipitalBone:
-      return extract_ct_head_subset(head_suture, hf, CranialBoneId::Occipital, "OccipitalBone", "FMA:52735", mask_ref_head);
-    case BoneIsolationTarget::MaxillaRight:
-      return extract_ct_head_subset(head_suture, hf, CranialBoneId::MaxillaR, "Maxilla_R", "FMA:9711", mask_ref_head);
-    case BoneIsolationTarget::ZygomaticRight:
-      return extract_ct_head_subset(head_suture, hf, CranialBoneId::ZygomaticR, "Zygomatic_R", "FMA:52747", mask_ref_head);
-    case BoneIsolationTarget::NasalBones: {
-      auto nl = extract_ct_head_subset(head_suture, hf, CranialBoneId::NasalL, "NasalBones", "FMA:52743", mask_ref_head);
-      auto nr = extract_ct_head_subset(head_suture, hf, CranialBoneId::NasalR, "Nasal_R", "FMA:52743", mask_ref_head);
-      const uint32_t vb = static_cast<uint32_t>(nl.positions.size() / 3u);
-      nl.positions.insert(nl.positions.end(), nr.positions.begin(), nr.positions.end());
-      nl.normals.insert(nl.normals.end(), nr.normals.begin(), nr.normals.end());
-      nl.vertex_ao.insert(nl.vertex_ao.end(), nr.vertex_ao.begin(), nr.vertex_ao.end());
-      for (uint32_t idx : nr.indices) nl.indices.push_back(vb + idx);
-      nl.represented_bone_count = 2u;
-      return nl;
-    }
     case BoneIsolationTarget::SphenoidBone:
       return build_anatomical_sphenoid(hf);
     case BoneIsolationTarget::EthmoidBone:
@@ -858,8 +1165,56 @@ ProceduralBoneMesh extract_isolated_cranial_bone(
       return build_anatomical_lacrimal(hf, false);
     case BoneIsolationTarget::InferiorNasalConchaRight:
       return build_anatomical_inferior_concha(hf, false);
-    default:
+    case BoneIsolationTarget::FrontalBone:
+      return extract_ct_head_subset(ct_head, hf, genome, CranialBoneId::Frontal, "FrontalBone", "FMA:52734", mask_ref_head);
+    case BoneIsolationTarget::ParietalRight:
+      return extract_ct_head_subset(ct_head, hf, genome, CranialBoneId::ParietalR, "Parietal_R", "FMA:9613", mask_ref_head);
+    case BoneIsolationTarget::TemporalRight:
+      return extract_ct_head_subset(ct_head, hf, genome, CranialBoneId::TemporalR, "Temporal_R", "FMA:52737", mask_ref_head);
+    case BoneIsolationTarget::OccipitalBone:
+      return extract_ct_head_subset(ct_head, hf, genome, CranialBoneId::Occipital, "OccipitalBone", "FMA:52735", mask_ref_head);
+    case BoneIsolationTarget::MaxillaRight:
+      return extract_ct_head_subset(ct_head, hf, genome, CranialBoneId::MaxillaR, "Maxilla_R", "FMA:9711", mask_ref_head);
+    case BoneIsolationTarget::ZygomaticRight:
+      return extract_ct_head_subset(ct_head, hf, genome, CranialBoneId::ZygomaticR, "Zygomatic_R", "FMA:52747", mask_ref_head);
+    case BoneIsolationTarget::NasalBones: {
+      const ProceduralBoneMesh& ref_m =
+          (mask_ref_head && mask_ref_head->positions.size() == ct_head.positions.size())
+              ? *mask_ref_head
+              : ct_head;
+      const bool same_ref = (&ref_m == &ct_head);
+      std::vector<uint8_t> head_ao;
+      std::vector<CranialBoneId> vcls;
+      compute_suture_ao_and_classify(ct_head, hf, genome, head_ao, same_ref ? &vcls : nullptr);
+      if (!same_ref) {
+        const HeadFrame ref_hf = compute_head_frame(ref_m);
+        vcls = classify_all_head_vertices(ref_m, ref_hf);
+      }
+      std::array<ProceduralBoneMesh, 2> nasals;
+      bs::parallel_for(0u, 2u, [&](size_t s) {
+        if (s == 0u) {
+          nasals[0] = extract_ct_head_subset_classified(
+              ct_head, head_ao, vcls, CranialBoneId::NasalL, "NasalBones", "FMA:52743");
+        } else {
+          nasals[1] = extract_ct_head_subset_classified(
+              ct_head, head_ao, vcls, CranialBoneId::NasalR, "Nasal_R", "FMA:52743");
+        }
+      }, 1u);
+      auto& nl = nasals[0];
+      const auto& nr = nasals[1];
+      const uint32_t vb = static_cast<uint32_t>(nl.positions.size() / 3u);
+      nl.positions.insert(nl.positions.end(), nr.positions.begin(), nr.positions.end());
+      nl.normals.insert(nl.normals.end(), nr.normals.begin(), nr.normals.end());
+      nl.vertex_ao.insert(nl.vertex_ao.end(), nr.vertex_ao.begin(), nr.vertex_ao.end());
+      for (uint32_t idx : nr.indices) nl.indices.push_back(vb + idx);
+      nl.represented_bone_count = 2u;
+      return nl;
+    }
+    default: {
+      ProceduralBoneMesh head_suture = ct_head;
+      apply_cranial_suture_ao(head_suture, genome);
       return head_suture;
+    }
   }
 }
 

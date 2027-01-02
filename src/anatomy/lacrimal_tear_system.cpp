@@ -358,6 +358,81 @@ void emit_wet_capillary_trail(
   recompute_normals_range(dst, v0, i0);
 }
 
+/// Emits a concave quarter-round lower-lid liquid tear meniscus arc clinging directly to the live
+/// anterior eyeball globe (`r_globe`), widening smoothly into the medial lacrimal lake (`Lacus lacrimalis`)
+/// with specular-catching curved water normals (IOR 1.337, height scaled from live `meniscus_height_mm`).
+void emit_concave_tear_meniscus(
+    ProceduralBoneMesh& dst,
+    const V3& globe_c,
+    float s_side,
+    float r_globe,
+    float st_scale,
+    float meniscus_height_mm,
+    float pool_w,
+    uint8_t mat_u8) {
+  constexpr int kMU = 28;
+  constexpr int kMV = 10;
+  const uint32_t v0 = static_cast<uint32_t>(dst.positions.size() / 3u);
+  const float h_base_m = clampf(meniscus_height_mm * 0.001f, 0.00028f, 0.00165f) * (st_scale / 1.095f);
+  const float d_base_m = h_base_m * (0.82f + 0.16f * pool_w);
+  const uint8_t ao_core = static_cast<uint8_t>(std::clamp(static_cast<int>(182 + 68 * pool_w), 160, 250));
+  const uint8_t ao_edge = static_cast<uint8_t>(std::clamp(static_cast<int>(110 + 55 * pool_w), 96, 190));
+
+  for (int iu = 0; iu <= kMU; ++iu) {
+    const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial canthus -> 1 lateral canthus
+    const float x_off = s_side * (-0.0094f + 0.0188f * u) * st_scale;
+    const float arc = std::max(0.0f, std::sin(u * kPi));
+    const float end_t = std::pow(arc, 1.20f);
+    const float med_pool = 1.0f + (0.48f + 0.24f * pool_w) * std::pow(1.0f - u, 2.0f) * smoothstep01(0.01f, 0.18f, u);
+    const float med_rise = 0.00138f * std::pow(1.0f - u, 2.0f);
+    const float lat_rise = 0.00175f * std::pow(u, 1.95f);
+    const float y_off = (-0.00465f - 0.00080f * arc + med_rise + lat_rise) * st_scale;
+    const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
+    const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_off * y_off));
+    const float h_cur = h_base_m * end_t * med_pool;
+    const float d_cur = d_base_m * end_t * med_pool;
+    const float lat_rad = std::clamp(x_off / std::max(1e-5f, r_globe), -0.78f, 0.78f);
+
+    for (int iv = 0; iv < kMV; ++iv) {
+      const float v_ang = static_cast<float>(iv) / static_cast<float>(kMV);
+      float dy_m = 0.0f;
+      float dz_m = 0.0f;
+      V3 n_m{0.0f, 0.34f, 0.94f};
+      uint8_t ao_v = ao_core;
+      if (v_ang <= 0.70f) {
+        const float tv = v_ang / 0.70f;  // 0 sclera wetting lip -> 1 front lid-margin crest
+        const float th_c = tv * 0.5f * kPi;
+        dy_m = h_cur * (1.0f - std::sin(th_c));
+        dz_m = d_cur * (1.0f - std::cos(th_c)) + 0.00018f * end_t * st_scale;
+        n_m = norm3({lat_rad * 0.22f, 0.18f + 0.30f * tv, 0.97f - 0.10f * tv});
+        ao_v = (tv < 0.15f) ? ao_edge : ao_core;
+      } else {
+        const float tb = (v_ang - 0.70f) / 0.30f;
+        dy_m = h_cur * tb * 0.18f;
+        dz_m = d_cur * (1.0f - tb) + 0.00014f * end_t * st_scale;
+        n_m = norm3({lat_rad * 0.18f, 0.32f, 0.93f});
+        ao_v = ao_edge;
+      }
+      push_lac_v(dst, globe_c + V3{x_off, y_off + dy_m, z_scl + dz_m}, n_m, mat_u8, ao_v, u, 0.72f);
+    }
+  }
+  for (int iu = 0; iu < kMU; ++iu) {
+    for (int iv = 0; iv < kMV; ++iv) {
+      const uint32_t a0 = v0 + static_cast<uint32_t>(iu * kMV + iv);
+      const uint32_t a1 = v0 + static_cast<uint32_t>(iu * kMV + (iv + 1) % kMV);
+      const uint32_t b0 = v0 + static_cast<uint32_t>((iu + 1) * kMV + iv);
+      const uint32_t b1 = v0 + static_cast<uint32_t>((iu + 1) * kMV + (iv + 1) % kMV);
+      if (s_side > 0.0f) {
+        push_tri(dst, a0, a1, b1);
+        push_tri(dst, a0, b1, b0);
+      } else {
+        push_tri(dst, a0, b0, b1);
+        push_tri(dst, a0, b1, a1);
+      }
+    }
+  }
+}
+
 }  // namespace
 
 bool parse_tear_trigger_preset(std::string_view slug, TearTriggerKind& out_trigger) noexcept {
@@ -388,7 +463,8 @@ TearPhysiologyState evaluate_tear_physiology(
       p.secretion_ul_per_min = 1.35f - 0.55f * age_dry;
       p.tear_breakup_time_s = 13.5f - 4.5f * age_dry;
       p.osmolarity_mosm_l = 300.0f + 12.0f * age_dry;
-      p.meniscus_height_mm = 0.34f - 0.11f * age_dry;
+      // Clinical adult lower tear meniscus height: ~0.38 mm (0.3-0.5 mm glistening arc) tapering to 0.24 mm in 90y
+      p.meniscus_height_mm = 0.38f - 0.14f * age_dry;
       p.welling_01 = 0.12f;
       break;
     case TearTriggerKind::Welling:
@@ -479,33 +555,63 @@ LacrimalBuildResult attach_lacrimal_tears_to_skeleton(
   });
 
   const float h_scale = clampf(static_cast<float>(genome.height_m) / 1.74f, 0.78f, 1.30f);
+  const float st_scale = h_scale * 1.095f;
+  float r_globe_live = 0.01245f * st_scale;
 
-  // Locate live bilateral eye centers (from live FaceAtlas landmarks, `Eyes_GullstrandGlobes`, or `Head`)
+  // Locate live bilateral eye landmarks & exact anterior Gullstrand globe centers so the dynamic
+  // tear meniscus and medial caruncle moisture bead align 1:1 with `Eyes_GullstrandGlobes` (zero bury!).
   V3 eye_l{ 0.0315f * h_scale, 0.692f * h_scale, 0.088f * h_scale};
   V3 eye_r{-0.0315f * h_scale, 0.692f * h_scale, 0.088f * h_scale};
   V3 nose_tip{0.0f, 0.648f * h_scale, 0.118f * h_scale};
+  V3 globe_l = eye_l + V3{ 0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
+  V3 globe_r = eye_r + V3{-0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
+
+  bool found_live_globes = false;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Eyes_GullstrandGlobes" && !p.positions.empty()) {
+      const size_t nv = p.positions.size() / 3u;
+      const bool has_vm = (p.vertex_material.size() == nv);
+      V3 sl{}, sr{};
+      size_t cl = 0u, cr = 0u;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (has_vm && p.vertex_material[i] != static_cast<uint8_t>(BoneMaterialKind::ScleraCornea)) continue;
+        const V3 q{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+        if (q.x >= 0.0f) { sl = sl + q; ++cl; } else { sr = sr + q; ++cr; }
+      }
+      if (cl > 24u && cr > 24u) {
+        globe_l = sl * (1.0f / static_cast<float>(cl));
+        globe_r = sr * (1.0f / static_cast<float>(cr));
+        double rad_sum = 0.0;
+        size_t rad_cnt = 0u;
+        for (size_t i = 0u; i < nv; ++i) {
+          if (has_vm && p.vertex_material[i] != static_cast<uint8_t>(BoneMaterialKind::ScleraCornea)) continue;
+          const V3 q{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          const V3 gc = (q.x >= 0.0f) ? globe_l : globe_r;
+          rad_sum += static_cast<double>(len3(q - gc));
+          ++rad_cnt;
+        }
+        if (rad_cnt > 24u) {
+          r_globe_live = clampf(static_cast<float>(rad_sum / static_cast<double>(rad_cnt)),
+                                0.0095f * h_scale, 0.0165f * h_scale);
+        }
+        found_live_globes = true;
+      }
+      break;
+    }
+  }
 
   if (opt.has_live_face_landmarks) {
     eye_l = to_v3(opt.live_face_landmarks.eye_l);
     eye_r = to_v3(opt.live_face_landmarks.eye_r);
     nose_tip = to_v3(opt.live_face_landmarks.nose_tip);
-  } else {
-    for (const auto& p : skel.parts) {
-      if (p.name == "Eyes_GullstrandGlobes" && !p.positions.empty()) {
-        V3 sl{}, sr{};
-        size_t cl = 0u, cr = 0u;
-        for (size_t i = 0; i + 2u < p.positions.size(); i += 3u) {
-          const V3 q{p.positions[i], p.positions[i + 1u], p.positions[i + 2u]};
-          if (q.x >= 0.0f) { sl = sl + q; ++cl; } else { sr = sr + q; ++cr; }
-        }
-        if (cl > 10u && cr > 10u) {
-          eye_l = sl * (1.0f / static_cast<float>(cl));
-          eye_r = sr * (1.0f / static_cast<float>(cr));
-          nose_tip = {0.0f, 0.5f * (eye_l.y + eye_r.y) - 0.044f * h_scale, 0.5f * (eye_l.z + eye_r.z) + 0.028f * h_scale};
-        }
-        break;
-      }
+    if (!found_live_globes) {
+      globe_l = eye_l + V3{ 0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
+      globe_r = eye_r + V3{-0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
     }
+  } else if (found_live_globes) {
+    eye_l = globe_l - V3{ 0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
+    eye_r = globe_r - V3{-0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
+    nose_tip = {0.0f, 0.5f * (eye_l.y + eye_r.y) - 0.044f * h_scale, 0.5f * (eye_l.z + eye_r.z) + 0.028f * h_scale};
   }
   const V3 eye_mid = (eye_l + eye_r) * 0.5f;
 
@@ -620,34 +726,29 @@ LacrimalBuildResult attach_lacrimal_tears_to_skeleton(
     for (int si = 0; si < 2; ++si) {
       const float s = (si == 0) ? 1.0f : -1.0f;  // +1 Left, -1 Right
       const V3 ec = (si == 0) ? eye_l : eye_r;
+      const V3 gc = (si == 0) ? globe_l : globe_r;
       const float ov = (si == 0) ? res.physio.overflow_l_01 : res.physio.overflow_r_01;
       const float well = res.physio.welling_01;
 
-      // 2A. Dynamic Swelling Lower-Lid & Medial-Canthus Tear Lake (`Lacus lacrimalis`)!
-      //     Expands vertically & anteriorly right along the lower lid rim when eyes brim with tears!
+      // 2A. Concave Glistening Lower-Lid Tear Meniscus & Medial Caruncle Moisture Pool (`Lacus lacrimalis`)!
+      //     Seated 1:1 onto the live anterior eyeball globe (`gc`, `r_globe_live`) and scaled by `meniscus_height_mm`!
       if (well > 0.18f || ov > 0.04f) {
         const float pool_w = std::max(well, ov);
-        constexpr int kMU = 18;
-        std::vector<V3> lake_sp;
-        std::vector<float> lake_r;
-        lake_sp.reserve(kMU + 1);
-        lake_r.reserve(kMU + 1);
-        for (int iu = 0; iu <= kMU; ++iu) {
-          const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial canthus -> 1 lateral canthus
-          const float arc = std::sin(u * kPi);
-          const float med_pool = std::exp(-std::pow((u - 0.18f) / 0.22f, 2.0f));
-          const float x_off = s * (-0.0108f + 0.0222f * u) * h_scale;
-          const float y_off = (-0.0020f - 0.0033f * arc + 0.0005f * pool_w * med_pool) * h_scale;
-          const float z_off = (0.0094f + 0.0036f * arc + 0.00075f * pool_w * (arc + 0.6f * med_pool)) * h_scale;
-          lake_sp.push_back(ec + V3{x_off, y_off, z_off});
-          const float mr = (0.00048f + (0.00072f * arc + 0.00065f * med_pool) * pool_w) * h_scale;
-          lake_r.push_back(mr);
-        }
-        emit_smooth_tube(tears, lake_sp, lake_r, 8, m_tear, static_cast<uint8_t>(std::clamp(static_cast<int>(165 + 75 * pool_w), 140, 248)), 0.72f);
+        emit_concave_tear_meniscus(
+            tears, gc, s, r_globe_live, st_scale, res.physio.meniscus_height_mm, pool_w, m_tear);
+
+        // Medial caruncle moisture bead pooled directly in the medial canthal recess (`Lacus lacrimalis`)
+        const V3 car_bead_p = gc + V3{-s * 0.00955f * st_scale, -0.00162f * st_scale, 0.00805f * st_scale};
+        const V3 car_bead_n = norm3({s * 0.18f, 0.28f, 0.94f});
+        const float br_med = (0.00058f + 0.00034f * pool_w) * st_scale;
+        emit_sessile_teardrop(
+            tears, car_bead_p, car_bead_n, {s * 0.25f, -0.97f, 0.0f},
+            br_med, br_med * 1.15f, br_med * 1.10f, br_med * 0.52f, m_tear);
+        ++res.droplets_emitted;
 
         // Brimming spillover bead perched right on the lower lid edge when tearing is active!
         if (ov > 0.12f) {
-          const V3 brim_raw = ec + V3{-s * 0.0038f * h_scale, -0.0056f * h_scale, 0.0136f * h_scale};
+          const V3 brim_raw = gc + V3{-s * 0.0038f * st_scale, -0.0056f * st_scale, r_globe_live * 0.96f};
           V3 bp = brim_raw, bn{0.0f, 0.0f, 1.0f};
           if (!proj.empty()) proj.project(brim_raw, bp, bn);
           emit_sessile_teardrop(

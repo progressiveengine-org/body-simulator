@@ -79,8 +79,12 @@ constexpr FloatField<PubicHairSpec> kPubicFloatFields[] = {
     {"labial_inferior_extent_01", "labial_extent",   &PubicHairSpec::labial_inferior_extent_01, 0.0f,  1.0f, false},
     {"center_offset_x_mm",        "offset_x_mm",     &PubicHairSpec::center_offset_x_mm,      -15.0f, 15.0f, false},
     {"vertical_offset_mm",        "offset_y_mm",     &PubicHairSpec::vertical_offset_mm,      -20.0f, 20.0f, false},
-    {"graying_01",                "graying",         &PubicHairSpec::graying_01,                0.0f,  1.0f, true},
-    {"melanin_shift",             "melanin",         &PubicHairSpec::melanin_shift,            -0.5f,  0.5f, false},
+    {"graying_01",                   "graying",          &PubicHairSpec::graying_01,                   0.0f,  1.0f, true},
+    {"melanin_shift",                "melanin",          &PubicHairSpec::melanin_shift,               -0.5f,  0.5f, false},
+    {"edge_feathering_01",           "edge_feathering",  &PubicHairSpec::edge_feathering_01,           0.0f,  1.0f, false},
+    {"inguinal_thigh_spread_01",     "inguinal_spread",  &PubicHairSpec::inguinal_thigh_spread_01,     0.0f,  1.0f, false},
+    {"perianal_posterior_extent_01", "perianal_extent",  &PubicHairSpec::perianal_posterior_extent_01, 0.0f,  1.0f, false},
+    {"stubble_regrowth_01",          "stubble_regrowth", &PubicHairSpec::stubble_regrowth_01,          0.0f,  1.0f, false},
 };
 
 constexpr FloatField<AxillaryHairSpec> kAxillaryFloatFields[] = {
@@ -123,8 +127,10 @@ constexpr FloatField<ScalpHairAppearanceSpec> kScalpFloatFields[] = {
     {"part_position",      "part",           &ScalpHairAppearanceSpec::part_position,      -1.0f,   1.0f, false},
     {"hairline_height_mm", "hairline_mm",    &ScalpHairAppearanceSpec::hairline_height_mm,-15.0f,  20.0f, false},
     {"frizz_flyaways_01",  "frizz_flyaways", &ScalpHairAppearanceSpec::frizz_flyaways_01,   0.0f,   1.0f, false},
-    {"tip_sun_bleach_01",  "tip_sun_bleach", &ScalpHairAppearanceSpec::tip_sun_bleach_01,   0.0f,   1.0f, false},
-    {"dye_blend_01",       "dye_blend",      &ScalpHairAppearanceSpec::dye_blend_01,        0.0f,   1.0f, false},
+    {"tip_sun_bleach_01",   "tip_sun_bleach",   &ScalpHairAppearanceSpec::tip_sun_bleach_01,   0.0f,   1.0f, false},
+    {"dye_blend_01",        "dye_blend",        &ScalpHairAppearanceSpec::dye_blend_01,        0.0f,   1.0f, false},
+    {"graying_override_01", "graying_override", &ScalpHairAppearanceSpec::graying_override_01, 0.0f,   1.0f, true},
+    {"crown_thinning_01",   "crown_thinning",   &ScalpHairAppearanceSpec::crown_thinning_01,   0.0f,   1.0f, false},
 };
 
 constexpr FloatField<SkinMicroAppearanceSpec> kSkinFloatFields[] = {
@@ -137,8 +143,11 @@ constexpr FloatField<SkinMicroAppearanceSpec> kSkinFloatFields[] = {
     {"cellulite_01",           "cellulite",           &SkinMicroAppearanceSpec::cellulite_01,           0.0f, 1.0f, false},
     {"tan_intensity_01",       "tan_intensity",       &SkinMicroAppearanceSpec::tan_intensity_01,       0.0f, 1.0f, false},
     {"wrinkle_depth_scale",    "wrinkle_scale",       &SkinMicroAppearanceSpec::wrinkle_depth_scale,    0.2f, 2.0f, false},
-    {"pore_size_scale",        "pore_scale",          &SkinMicroAppearanceSpec::pore_size_scale,        0.5f, 1.8f, false},
-    {"scar_intensity_01",      "scar_intensity",      &SkinMicroAppearanceSpec::scar_intensity_01,      0.0f, 1.0f, false},
+    {"pore_size_scale",         "pore_scale",          &SkinMicroAppearanceSpec::pore_size_scale,         0.5f,  1.8f, false},
+    {"scar_intensity_01",       "scar_intensity",      &SkinMicroAppearanceSpec::scar_intensity_01,       0.0f,  1.0f, false},
+    {"melanin_offset",          "melanin_offset",      &SkinMicroAppearanceSpec::melanin_offset,         -0.35f, 0.35f, false},
+    {"photoaging_elastosis_01", "photoaging_elastosis",&SkinMicroAppearanceSpec::photoaging_elastosis_01, 0.0f,  1.0f, false},
+    {"sebum_tzone_bias_01",     "sebum_tzone_bias",    &SkinMicroAppearanceSpec::sebum_tzone_bias_01,     0.0f,  1.0f, false},
 };
 
 constexpr FloatField<NailAppearanceSpec> kNailFloatFields[] = {
@@ -186,6 +195,20 @@ inline bool validate_rgb01(const std::array<float, 3>& rgb) noexcept {
   return in_range(rgb[0], 0.0f, 1.0f) && in_range(rgb[1], 0.0f, 1.0f) && in_range(rgb[2], 0.0f, 1.0f);
 }
 
+template <typename T, size_t N>
+inline void clamp_float_table(T& obj, const T& defaults, const FloatField<T> (&fields)[N]) noexcept {
+  for (const auto& f : fields) {
+    float& v = obj.*(f.ptr);
+    if (!std::isfinite(v)) { v = defaults.*(f.ptr); continue; }
+    if (f.allow_auto_neg1 && v < 0.0f) { v = -1.0f; continue; }
+    v = clampf(v, f.lo, f.hi);
+  }
+}
+
+inline void clamp_rgb01(std::array<float, 3>& rgb, const std::array<float, 3>& def) noexcept {
+  for (size_t i = 0u; i < 3u; ++i) rgb[i] = std::isfinite(rgb[i]) ? clamp01(rgb[i]) : def[i];
+}
+
 // ================================================================================================
 // Analytical Pubic Hair SDF & Bilinear Mask Sampler
 // ================================================================================================
@@ -201,6 +224,8 @@ inline float eval_pubic_preset_sdf(
   const float sup = clamp01(spec.superior_extent_01);
   const float lat = clamp01(spec.lateral_width_01);
   const float inf = clamp01(spec.labial_inferior_extent_01);
+  const float es = 0.35f + 1.30f * clamp01(spec.edge_feathering_01);  // 1.0 at default 0.50
+  const float ing = clamp01(spec.inguinal_thigh_spread_01);
   const float au = std::fabs(u);
 
   switch (preset) {
@@ -209,9 +234,16 @@ inline float eval_pubic_preset_sdf(
       const float v_top = 0.56f + 0.28f * sup - 0.04f * (u * u);
       const float t = clamp01((v - v_bot) / std::max(0.05f, v_top - v_bot));
       const float w = (0.12f + 0.36f * std::pow(t, 0.72f)) * (0.45f + 0.90f * lat);
-      const float mv = smoothstep01(v_bot - 0.06f, v_bot + 0.06f, v) *
-                       (1.0f - smoothstep01(v_top - 0.07f, v_top + 0.06f, v));
-      return clamp01(mv * (1.0f - smoothstep01(w - 0.09f, w + 0.08f, au)));
+      const float mv = smoothstep01(v_bot - 0.06f * es, v_bot + 0.06f * es, v) *
+                       (1.0f - smoothstep01(v_top - 0.07f * es, v_top + 0.06f * es, v));
+      const float m_tri = mv * (1.0f - smoothstep01(w - 0.09f * es, w + 0.08f * es, au));
+      const float ing_w = (0.20f + 0.62f * ing) * (0.65f + 0.35f * lat);
+      const float m_ing = (ing > 0.22f)
+                              ? (0.55f * (ing - 0.20f) / 0.80f *
+                                 smoothstep01(0.06f, 0.18f, v) * (1.0f - smoothstep01(0.38f, 0.52f, v)) *
+                                 (1.0f - smoothstep01(ing_w - 0.10f * es, ing_w + 0.08f * es, au)))
+                              : 0.0f;
+      return clamp01(std::max(m_tri, m_ing));
     }
     case PubicHairShapePreset::FullNaturalExtended: {
       const float v_bot = 0.24f * (1.0f - inf);
@@ -849,6 +881,10 @@ AppearanceControlsSpec make_default_appearance_controls(
     p.vertical_offset_mm = 0.0f;
     p.graying_01 = clamp01(std::max(pheno.hair_graying_fraction_01 * 0.85f, 0.94f * ger_late));
     p.melanin_shift = clampf((0.45f - pheno.hair_eumelanin_01) * 0.45f, 0.0f, 0.22f);
+    p.edge_feathering_01 = clamp01((is_male ? 0.80f : 0.65f) + 0.15f * ger_late);
+    p.inguinal_thigh_spread_01 = clamp01((is_male ? 0.58f : 0.24f) * pub_inv * clampf(ancestry_mul, 0.55f, 1.30f));
+    p.perianal_posterior_extent_01 = clamp01((is_male ? 0.62f : 0.30f) * pub_inv * clampf(ancestry_mul, 0.55f, 1.25f));
+    p.stubble_regrowth_01 = 0.0f;
     p.custom_mask.fill(0u);
     p.custom_mask_active = false;
   }
@@ -931,6 +967,8 @@ AppearanceControlsSpec make_default_appearance_controls(
     s.tip_sun_bleach_01 = clamp01(gt.markings.uv_tan_01 * (1.0f - 0.65f * pheno.hair_eumelanin_01));
     s.dye_blend_01 = 0.0f;
     s.dye_rgb = {0.25f, 0.16f, 0.10f};
+    s.graying_override_01 = -1.0f;
+    s.crown_thinning_01 = clamp01(is_male ? (0.58f * smoothstep01(38.0f, 84.0f, age)) : (0.28f * ger_late));
   }
 
   // 4. Skin Micro-Appearance
@@ -948,6 +986,9 @@ AppearanceControlsSpec make_default_appearance_controls(
     sk.wrinkle_depth_scale = clampf(0.55f + 1.15f * smoothstep01(25.0f, 88.0f, age), 0.2f, 2.0f);
     sk.pore_size_scale = clampf((is_male ? 1.06f : 0.90f) + 0.24f * ger_mid, 0.5f, 1.8f);
     sk.scar_intensity_01 = clamp01(std::max(gt.markings.eyebrow_scar_01, gt.markings.cheek_burn_scar_01));
+    sk.melanin_offset = 0.0f;
+    sk.photoaging_elastosis_01 = clamp01(0.75f * ger_mid * (0.45f + 0.55f * gt.markings.uv_tan_01));
+    sk.sebum_tzone_bias_01 = clamp01((is_male ? 0.56f : 0.48f) - 0.18f * ger_mid);
   }
 
   // 5. Nails
@@ -1044,20 +1085,43 @@ std::string_view validate_appearance_controls(const AppearanceControlsSpec& spec
   return {};
 }
 
+void clamp_appearance_controls(AppearanceControlsSpec& spec) noexcept {
+  const AppearanceControlsSpec def{};
+  if (static_cast<uint8_t>(spec.pubic_hair.shape_preset) > static_cast<uint8_t>(PubicHairShapePreset::CustomPaintedMask)) {
+    spec.pubic_hair.shape_preset = PubicHairShapePreset::NaturalTriangle;
+  }
+  clamp_float_table(spec.pubic_hair, def.pubic_hair, kPubicFloatFields);
+  clamp_float_table(spec.body_hair.axillary, def.body_hair.axillary, kAxillaryFloatFields);
+  clamp_float_table(spec.body_hair.forearms_hands, def.body_hair.forearms_hands, kZoneFloatFields);
+  clamp_float_table(spec.body_hair.lower_legs_thighs, def.body_hair.lower_legs_thighs, kZoneFloatFields);
+  clamp_float_table(spec.body_hair.chest_abdomen, def.body_hair.chest_abdomen, kZoneFloatFields);
+  clamp_float_table(spec.body_hair.back_lumbar, def.body_hair.back_lumbar, kZoneFloatFields);
+  clamp_float_table(spec.body_hair.eyebrows, def.body_hair.eyebrows, kEyebrowFloatFields);
+  clamp_float_table(spec.body_hair.eyelashes, def.body_hair.eyelashes, kEyelashFloatFields);
+  spec.body_hair.facial_vellus_01 = std::isfinite(spec.body_hair.facial_vellus_01) ? clamp01(spec.body_hair.facial_vellus_01) : def.body_hair.facial_vellus_01;
+  if (static_cast<uint8_t>(spec.scalp_hair.curl_class) > static_cast<uint8_t>(HairCurlClass::Type4C)) spec.scalp_hair.curl_class = HairCurlClass::Type1B;
+  if (static_cast<uint8_t>(spec.scalp_hair.hairline_shape) > static_cast<uint8_t>(HairlineShape::RecededM)) spec.scalp_hair.hairline_shape = HairlineShape::Oval;
+  clamp_float_table(spec.scalp_hair, def.scalp_hair, kScalpFloatFields);
+  clamp_rgb01(spec.scalp_hair.dye_rgb, def.scalp_hair.dye_rgb);
+  clamp_float_table(spec.skin_micro, def.skin_micro, kSkinFloatFields);
+  if (static_cast<uint8_t>(spec.nails.nail_shape) > static_cast<uint8_t>(NailShape::Almond)) spec.nails.nail_shape = NailShape::Natural;
+  clamp_float_table(spec.nails, def.nails, kNailFloatFields);
+  clamp_rgb01(spec.nails.polish_rgb, def.nails.polish_rgb);
+  clamp_float_table(spec.mammary_detail, def.mammary_detail, kMammaryFloatFields);
+  clamp_float_table(spec.face_micro, def.face_micro, kFaceFloatFields);
+  enforce_edition_appearance_controls(spec);
+}
+
 void enforce_edition_appearance_controls(AppearanceControlsSpec& spec) noexcept {
   if (is_censored_edition()) {
     auto& p = spec.pubic_hair;
     p.shape_preset = PubicHairShapePreset::BareShaved;
-    p.density_01 = 0.0f;
-    p.abundance_01 = 0.0f;
-    p.length_mm = 0.0f;
-    p.superior_extent_01 = 0.0f;
-    p.lateral_width_01 = 0.0f;
-    p.labial_inferior_extent_01 = 0.0f;
-    p.center_offset_x_mm = 0.0f;
-    p.vertical_offset_mm = 0.0f;
-    p.graying_01 = -1.0f;
-    p.melanin_shift = 0.0f;
+    p.density_01 = 0.0f; p.abundance_01 = 0.0f; p.length_mm = 0.0f;
+    p.superior_extent_01 = 0.0f; p.lateral_width_01 = 0.0f; p.labial_inferior_extent_01 = 0.0f;
+    p.center_offset_x_mm = 0.0f; p.vertical_offset_mm = 0.0f;
+    p.graying_01 = -1.0f; p.melanin_shift = 0.0f;
+    p.edge_feathering_01 = 0.0f; p.inguinal_thigh_spread_01 = 0.0f;
+    p.perianal_posterior_extent_01 = 0.0f; p.stubble_regrowth_01 = 0.0f;
     p.custom_mask.fill(0u);
     p.custom_mask_active = false;
 

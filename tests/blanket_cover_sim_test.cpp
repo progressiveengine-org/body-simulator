@@ -6,10 +6,12 @@
  * Verifies in both BS_EDITION_FULL=1 and BS_EDITION_FULL=0:
  *   1. Exact 1:1 German Bettdecke metric scale (~1.55..1.65 m x 2.05 m),
  *   2. Monotonic upward cuff pull from u = 0.0 (lower thighs/knees) -> 0.5 -> 1.0 (clavicles),
- *   3. Authentic physical body-tenting relief (+12..36 cm above mattress) & soft edge drape,
+ *   3. Authentic gravitational body-conforming drape (bust -> waist dip -> hips -> inter-leg valley
+ *      -> lateral mattress waterfall, body-tenting relief cleanly in +18..33 cm, <= 36 cm ceiling),
  *   4. Strict ZERO skin poke-through across all animation frames (`skin_poke_count == 0`),
  *   5. ZERO NaNs/Infs, bounded woven-linen strain (`< 4.0%`), watertight manifold mesh (`open_edges == 0`),
- *   6. Accurate 2-bone arm IK + cuff grip tracking (`<= 8.0 mm`) with elbows clear of mattress,
+ *   6. Relaxed natural supine bed pose (subtle ~6-8 deg head turn, elbows resting down on mattress,
+ *      flat open palm-down hands over cuff, 2-bone arm IK + cuff grip tracking `<= 5.0 mm`),
  *   7. Clean static bedroom duvet/throw swap, soft pillow indentation, and supine hair bed-clearance.
  */
 #include <algorithm>
@@ -202,11 +204,13 @@ int main() {
 
     std::printf(
         "[u=%.2f] cuff=(%.3f,%.3f)m fold=%.1fcm baf=[%.1f..%.1f(avg=%.1f)]mm tent=+%.3fm edge_y=%.3fm | "
-        "poke=(s:%zu h:%zu m:%zu p:%zu) clr=%.2fmm | strain=%.2f%% | open=%zu nonman=%zu nan=%zu | "
-        "ik=(%.2f,%.2f)mm grip=(%.2f,%.2f)mm hcuff=(%.2f,%.2f)mm el_y=(%.3f,%.3f)m el_lat=(%.3f,%.3f)m | tris=%zu\n",
+        "drape=(waist:%.1f leg:%.1f lat:%.1f foot:%.1f)cm | poke=(s:%zu h:%zu m:%zu p:%zu) clr=%.2fmm | "
+        "strain=%.2f%% | open=%zu nonman=%zu nan=%zu | ik=(%.2f,%.2f)mm grip=(%.2f,%.2f)mm "
+        "hcuff=(%.2f,%.2f)mm el_y=(%.3f,%.3f)m el_lat=(%.3f,%.3f)m | tris=%zu\n",
         u, a.cuff_center_x_m, a.cuff_center_y_m, a.cuff_fold_width_cm,
         a.min_baffle_thick_mm, a.max_baffle_thick_mm, a.mean_baffle_thick_mm,
         a.max_body_tent_relief_m, a.min_side_edge_y_m,
+        a.waist_dip_cm, a.inter_leg_dip_cm, a.lateral_mattress_h_cm, a.foot_slope_drop_cm,
         a.skin_poke_count, a.hand_poke_count, a.mattress_poke_count, a.pillow_poke_count,
         a.min_skin_clearance_mm, a.max_edge_strain_pct,
         a.open_edges, a.non_manifold_edges, a.non_finite_count,
@@ -244,8 +248,8 @@ int main() {
                 "elbows rest softly above mattress without floating high");
     expect_true(pose.left_elbow_lat_m <= 0.30f && pose.right_elbow_lat_m <= 0.30f,
                 "elbows stay naturally tucked beside ribs (zero wide chicken-wing flare)");
-    expect_true(a.max_body_tent_relief_m >= 0.12f && a.max_body_tent_relief_m <= 0.36f,
-                "real physical body-tenting relief (+12..36 cm above mattress)");
+    expect_true(a.max_body_tent_relief_m >= 0.18f && a.max_body_tent_relief_m <= 0.335f,
+                "real physical body-tenting relief cleanly in +18..33.5 cm (well below 0.36 m ceiling)");
     expect_true(a.min_side_edge_y_m <= bed.mattress_top_y + 0.06f,
                 "duvet side/foot edges drape smoothly onto/beside mattress");
     expect_true(a.hair_below_bed_count == 0u, "supine hair stays above mattress and clear of headboard");
@@ -266,6 +270,35 @@ int main() {
   expect_true(pull_stroke >= 0.32f, "total duvet pull stroke >= 0.32 m from knees/thighs to upper chest");
   expect_true(x_u1 >= pose_final.clavicle_world_m[0] - 0.02f && x_u1 <= pose_final.clavicle_world_m[0] + 0.22f,
               "final u=1.0 cuff rests cozily across upper chest below collarbones");
+
+  // 4a. Verify gravitational duvet conformance & relaxed natural bed posture at settled u = 1.0
+  const BlanketCoverAudit& a_final = audits.back();
+  std::printf(
+      "[CONFORMANCE & POSE u=1.0] tent=+%.3fm | waist_dip=%.2fcm leg_dip=%.2fcm lat_h=%.2fcm foot_drop=%.2fcm | "
+      "head_yaw=%.1fdeg el_y=(%.3f,%.3f)m el_lat=(%.3f,%.3f)m hand_vspan=%.1fcm\n",
+      a_final.max_body_tent_relief_m, a_final.waist_dip_cm, a_final.inter_leg_dip_cm,
+      a_final.lateral_mattress_h_cm, a_final.foot_slope_drop_cm,
+      pose_final.head_yaw_deg, pose_final.left_elbow_y_m, pose_final.right_elbow_y_m,
+      pose_final.left_elbow_lat_m, pose_final.right_elbow_lat_m, pose_final.hand_vert_span_cm);
+  expect_true(a_final.max_body_tent_relief_m >= 0.18f && a_final.max_body_tent_relief_m <= 0.330f,
+              "settled u=1.0 body-tenting relief cleanly within [0.18..0.33] m");
+  expect_true(a_final.waist_dip_cm >= 2.0f,
+              "settled duvet conforms into organic waist/abdomen valley (>= 2.0 cm dip)");
+  expect_true(a_final.inter_leg_dip_cm >= 2.5f,
+              "settled duvet sags into distinct inter-leg valley between thighs/knees (>= 2.5 cm dip)");
+  expect_true(a_final.lateral_mattress_h_cm <= 8.5f,
+              "settled duvet flanks waterfall softly onto mattress plane (<= 8.5 cm top height)");
+  expect_true(a_final.foot_slope_drop_cm >= 6.0f,
+              "settled duvet slopes naturally down shins toward ankles (>= 6.0 cm drop)");
+  expect_true(pose_final.head_yaw_deg >= 4.0f && pose_final.head_yaw_deg <= 11.0f,
+              "subtle natural relaxed head turn in [4..11] deg");
+  expect_true(pose_final.left_elbow_y_m <= bed.mattress_top_y + 0.105f &&
+              pose_final.right_elbow_y_m <= bed.mattress_top_y + 0.105f,
+              "settled u=1.0 elbows rest low near mattress without floating high");
+  expect_true(pose_final.left_elbow_lat_m <= 0.285f && pose_final.right_elbow_lat_m <= 0.285f,
+              "settled u=1.0 elbows stay naturally tucked beside torso");
+  expect_true(pose_final.hand_vert_span_cm >= 2.5f && pose_final.hand_vert_span_cm <= 8.5f,
+              "settled u=1.0 hands rest flat palm-down over cuff (zero vertical fist/chop)");
 
   // 4b. Verify coarse 6-frame animation stepping (du = 0.20) auto-substeps cleanly with 0 pokes & strain < 3.0%
   {

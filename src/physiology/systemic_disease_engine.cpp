@@ -282,6 +282,19 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   const SystemicVascularState sy = evaluate_systemic_hemodynamics(genome);
   const GiPhysiologyState gi = evaluate_gi_physiology(genome);
 
+  // Geriatric physiological reserve index (homeostenosis for age > 65y; strictly 0.0 for <= 65y!)
+  // and euhydration/dehydration hemorheology + orthostatic coupling (strictly 0.0 at hydration_fraction == 1.0!).
+  const float geri_01 = clamp01f((age - 65.0f) / 30.0f);
+  const float max_hr_age = std::max(115.0f, 208.0f - 0.7f * age);
+  const float chrono_gain = 1.0f - 0.26f * geri_01;
+  const float hyd = clampf(static_cast<float>(genome.metabolic.hydration_fraction), 0.50f, 1.25f);
+  const float dehyd_01 = clamp01f((0.96f - hyd) / 0.36f);
+  const bool upright_pose =
+      (genome.initial_pose == PosePreset::Standing || genome.initial_pose == PosePreset::Sitting);
+  const float ortho_w = upright_pose ? 1.0f : 0.15f;
+  // Whole-blood relative viscosity (Quemada / hematocrit hemoconcentration relation; 1.0 when euhydrated!)
+  const float rel_blood_viscosity = 1.0f + 0.38f * dehyd_01 + 0.24f * dehyd_01 * dehyd_01;
+
   p.heart_rate_bpm = cs.heart_rate_bpm;
   p.systolic_bp_mmhg = cs.systolic_bp_mmhg;
   p.diastolic_bp_mmhg = cs.diastolic_bp_mmhg;
@@ -289,13 +302,15 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   p.lv_ejection_fraction_pct = cs.ejection_fraction_pct;
   p.lv_mass_g = cs.lv_mass_g;
   p.lv_edv_ml = cs.lv_edv_ml;
-  p.left_atrial_pressure_mmhg = 8.0f;
-  p.bnp_pg_ml = clampf(18.0f + 0.45f * std::max(0.0f, age - 20.0f), 10.0f, 60.0f);
+  // Mild age-dependent diastolic filling stiffness (8.0 mmHg <= 65y -> ~9.8 mmHg at 90y)
+  p.left_atrial_pressure_mmhg = 8.0f + 2.2f * geri_01;
+  p.bnp_pg_ml = clampf(18.0f + 0.45f * std::max(0.0f, age - 20.0f) + 12.0f * geri_01, 10.0f, 75.0f);
   p.pulse_wave_velocity_mps = sy.carotid_femoral_pwv_mps;
   p.ankle_brachial_index = sy.ankle_brachial_index;
-  p.coronary_flow_reserve = 4.0f;
-  p.aortic_valve_area_cm2 = 3.0f;
-  p.mean_pulmonary_artery_pressure_mmhg = 14.0f;
+  p.coronary_flow_reserve = 4.0f - 0.35f * geri_01;
+  // Mild senescent aortic valve sclerosis (3.0 cm^2 <= 65y -> ~2.77 cm^2 at 90y; non-stenotic!)
+  p.aortic_valve_area_cm2 = 3.0f - 0.28f * geri_01;
+  p.mean_pulmonary_artery_pressure_mmhg = 14.0f + 1.8f * geri_01;
 
   p.tlc_l = rs.tlc_l;
   p.fvc_l = rs.fvc_l;
@@ -468,12 +483,28 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     sbp -= 30.0f * mass_pe;
     dbp -= 16.0f * mass_pe;
   }
-  hr += 40.0f * s_hyr - 15.0f * s_hyp + 22.0f * s_ida + 16.0f * s_b12 + 18.0f * s_af + 32.0f * s_pe +
-        48.0f * s_sep + 28.0f * s_ami + 22.0f * s_cap + 18.0f * s_pah + 14.0f * s_add;
+  hr += (40.0f * s_hyr - 15.0f * s_hyp + 22.0f * s_ida + 16.0f * s_b12 + 18.0f * s_af + 32.0f * s_pe +
+         48.0f * s_sep + 28.0f * s_ami + 22.0f * s_cap + 18.0f * s_pah + 14.0f * s_add) * chrono_gain;
+  // Dehydration -> blood viscosity elevation & upright orthostatic baroreflex HR/BP response (0.0 when euhydrated!)
+  const float vol_dep_01 = clamp01f(
+      dehyd_01 + 0.28f * std::max(0.0f, s_t1 - 0.45f) + 0.22f * s_add + 0.16f * std::max(0.0f, s_ibd - 0.50f));
+  if (dehyd_01 > 0.0f) {
+    sbp -= 16.0f * dehyd_01 * ortho_w * (1.0f + 0.35f * geri_01);
+    dbp -= 6.0f * dehyd_01 * ortho_w * (1.0f + 0.25f * geri_01);
+    hr += 26.0f * dehyd_01 * ortho_w * chrono_gain;
+  }
   float pwv = p.pulse_wave_velocity_mps;
   pwv += (1.2f + 4.5f * s_htn) * (s_htn > 0.0f ? 1.0f : 0.0f) + 1.0f * s_t2 + 1.5f * s_ckd +
-         0.8f * s_cad + 0.9f * s_osa + 0.6f * s_mbd;
+         0.8f * s_cad + 0.9f * s_osa + 0.6f * s_mbd + 0.95f * (rel_blood_viscosity - 1.0f);
   p.pulse_wave_velocity_mps = pwv;
+
+  // Hypertension & arterial stiffness -> reflected-wave systolic augmentation & cardiac afterload coupling!
+  const float pwv_excess = std::max(0.0f, pwv - sy.carotid_femoral_pwv_mps);
+  if (pwv_excess > 0.0f) {
+    sbp += 4.5f * clamp01f(pwv_excess / 7.5f);
+  }
+  const float afterload_idx =
+      clamp01f(0.62f * clamp01f((sbp - 128.0f) / 92.0f) + 0.38f * clamp01f(pwv_excess / 8.0f));
 
   // ---- 3. Left heart: remodeling, EF, filling pressures -------------------------------------
   float ef = ef0, edv = edv0, lvm = lvm0, lap = p.left_atrial_pressure_mmhg;
@@ -541,9 +572,21 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     p.aortic_root_scale = clampf(p.ascending_aorta_diam_mm / std::max(24.0f, a0), 1.0f, 2.2f);
   }
 
+  // Ventricular-arterial afterload coupling (arterial stiffness/HTN -> LV wall stress & filling pressure)
+  if (afterload_idx > 0.0f) {
+    lvm *= 1.0f + 0.07f * clamp01f(pwv_excess / 8.0f);
+    lap += 3.0f * afterload_idx * (1.0f + 0.25f * geri_01);
+    bnp += 22.0f * afterload_idx * afterload_idx;
+    if (afterload_idx > 0.50f) ef -= 3.0f * (afterload_idx - 0.50f) / 0.50f;
+  }
+  // Dehydration / volume depletion reduces venous return preload (`EDV`) in upright posture!
+  if (vol_dep_01 > 0.0f) {
+    edv *= 1.0f - 0.16f * vol_dep_01 * ortho_w;
+  }
+
   ef = clampf(ef, 8.0f, 80.0f);
   edv = clampf(edv, 60.0f, 400.0f);
-  hr = clampf(hr, 35.0f, 190.0f);
+  hr = clampf(hr, 35.0f, max_hr_age);
   sbp = clampf(sbp, 60.0f, 260.0f);
   dbp = clampf(dbp, 30.0f, 150.0f);
   p.lv_ejection_fraction_pct = ef;
@@ -559,8 +602,12 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     const float sv = edv * ef / 100.0f;
     float co = co0 * (sv / sv0) * (hr / hr0);
     co *= 1.0f - 0.15f * s_af;
-    co *= 1.0f + 0.15f * s_ida + 0.12f * s_b12 + 0.25f * s_hyr - 0.12f * s_hyp;
+    co *= 1.0f + (0.15f * s_ida + 0.12f * s_b12 + 0.25f * s_hyr) * (1.0f - 0.20f * geri_01) - 0.12f * s_hyp;
     if (s_pe > 0.5f) co *= 1.0f - 0.35f * (s_pe - 0.5f) / 0.5f;
+    if (dehyd_01 > 0.0f) co /= (1.0f + 0.20f * (rel_blood_viscosity - 1.0f));
+    if (geri_01 > 0.0f && co < co0 * 0.95f) {
+      co *= 1.0f - 0.10f * geri_01 * clamp01f((co0 - co) / std::max(1.0f, co0 * 0.45f));
+    }
     p.cardiac_output_l_min = clampf(co, 1.2f, 16.0f);
   }
   p.atrial_fibrillation = (s_af > 0.0f);
@@ -568,11 +615,16 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   // ---- 4. Coronary, peripheral arterial, valve ---------------------------------------------
   if (s_cad > 0.0f) {
     p.coronary_stenosis_pct = 15.0f + 75.0f * s_cad;
-    p.coronary_flow_reserve = 4.0f * (1.0f - 0.78f * s_cad);
+    p.coronary_flow_reserve = p.coronary_flow_reserve * (1.0f - 0.78f * s_cad);
+  }
+  if (afterload_idx > 0.0f || p.lv_wall_scale > 1.001f) {
+    p.coronary_flow_reserve = clampf(
+        p.coronary_flow_reserve / (1.0f + 0.25f * std::max(0.0f, p.lv_wall_scale - 1.0f) + 0.14f * afterload_idx),
+        0.35f, 4.5f);
   }
   if (s_pad > 0.0f) p.ankle_brachial_index = abi0 * (1.0f - 0.62f * s_pad);
   if (s_as > 0.0f) {
-    p.aortic_valve_area_cm2 = 3.0f - 2.4f * s_as;
+    p.aortic_valve_area_cm2 = std::max(0.40f, p.aortic_valve_area_cm2 - (p.aortic_valve_area_cm2 - 0.60f) * s_as);
   }
   {
     const float sv = edv * ef / 100.0f;
@@ -725,7 +777,7 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   p.alt_u_l = alt;
   p.ast_u_l = ast;
   p.bilirubin_mg_dl = bili;
-  p.albumin_g_l = clampf(alb, 10.0f, 55.0f);
+  p.albumin_g_l = clampf(alb * (1.0f + 0.10f * dehyd_01), 10.0f, 58.0f);
   p.inr = inr;
   p.platelets_g_l = clampf(plt, 15.0f, 750.0f);
   p.hvpg_mmhg = hvpg;
@@ -750,11 +802,29 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   if (s_cir > 0.7f) surv *= 1.0f - 0.55f * (s_cir - 0.7f) / 0.3f;
   surv = clampf(surv, 0.03f, 1.0f);
   const float loss = 1.0f - surv;
-  p.serum_creatinine_mg_dl = clampf(scr0 / surv, 0.3f, 15.0f);
+  // Cardiorenal-vascular hemodynamic GFR filtration coupling:
+  // arterial stiffness / hypertensive barotrauma + hypoperfusion + venous congestion + pre-renal dehydration!
+  const float map_cur = dbp + (sbp - dbp) / 3.0f;
+  const float pp_cur = sbp - dbp;
+  const float co_ratio = p.cardiac_output_l_min / co0;
+  const float geri_renal_amp = 1.0f + 0.22f * geri_01;
+  const float baro_hit = clamp01f(
+      0.09f * clamp01f(pwv_excess / 7.5f) +
+      0.08f * clamp01f((pp_cur - 54.0f) / 55.0f) * clamp01f((map_cur - 102.0f) / 45.0f));
+  const float low_map_hit = clamp01f((72.0f - map_cur) / 32.0f) * 0.30f;
+  const float low_co_hit = clamp01f((0.82f - co_ratio) / 0.45f) * 0.20f;
+  const float cong_hit = clamp01f((lap - 18.0f) / 22.0f) * 0.14f;
+  const float prerenal_dehyd = 1.0f - 0.24f * dehyd_01 * geri_renal_amp;
+  const float hemodyn_gfr = clampf(
+      (1.0f - baro_hit * geri_renal_amp) * (1.0f - low_map_hit * geri_renal_amp) *
+          (1.0f - low_co_hit * geri_renal_amp) * (1.0f - cong_hit) * prerenal_dehyd,
+      0.22f, 1.0f);
+  const float eff_filt = clampf(surv * hemodyn_gfr, 0.03f, 1.0f);
+  p.serum_creatinine_mg_dl = clampf(scr0 / eff_filt, 0.3f, 15.0f);
   p.functional_nephrons_millions = rn.functional_nephrons_millions * surv;
-  p.kidney_length_cm = kidney0 * (1.0f - 0.30f * loss * (1.0f - 0.85f * s_sep));  // acute septic AKI does not shrink kidneys
+  p.kidney_length_cm = kidney0 * (1.0f - 0.30f * loss * (1.0f - 0.85f * s_sep));  // acute AKI/dehydration does not shrink kidneys
   p.kidney_length_scale = p.kidney_length_cm / kidney0;
-  p.potassium_mmol_l = clampf(4.2f + 1.9f * std::max(0.0f, loss - 0.6f) / 0.4f + 1.6f * s_add - 0.75f * s_csh, 2.5f, 7.8f);
+  p.potassium_mmol_l = clampf(4.2f + 1.9f * std::max(0.0f, (1.0f - eff_filt) - 0.6f) / 0.4f + 1.6f * s_add - 0.75f * s_csh, 2.5f, 7.8f);
   p.egfr_ckd_epi_2021 = ckd_epi_2021_egfr(p.serum_creatinine_mg_dl, age, !male);
   if (s_bph > 0.0f) {
     const float pv0 = std::max(18.0f, p.prostate_volume_ml);
@@ -796,7 +866,9 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   {
     float hbv = hb0 - 6.0f * s_ida - 5.6f * s_b12 - 2.6f * s_ibd - 2.0f * s_ra - 2.4f * s_cel - 2.8f * s_sle -
                 4.5f * std::max(0.0f, loss - 0.6f) / 0.4f + 1.5f * s_osa;
-    p.hemoglobin_g_dl = clampf(hbv, 4.5f, 20.0f);
+    // Dehydration plasma contraction raises measured Hb/hematocrit (hemoconcentration; 0% when euhydrated!)
+    hbv *= (1.0f + 0.11f * dehyd_01);
+    p.hemoglobin_g_dl = clampf(hbv, 4.5f, 20.5f);
     p.mcv_fl = clampf(89.0f - 25.0f * s_ida + 34.0f * s_b12 - 4.0f * s_ibd - 10.0f * s_cel, 58.0f, 132.0f);
     p.ferritin_ug_l = clampf(p.ferritin_ug_l * (1.0f - 0.95f * s_ida) * (1.0f - 0.45f * s_ibd) * (1.0f - 0.65f * s_cel) +
                                  180.0f * s_sep + 90.0f * s_ra + 110.0f * s_sle,
@@ -804,12 +876,34 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     p.vitamin_b12_pg_ml = clampf(480.0f * (1.0f - 0.82f * s_b12) * (1.0f - 0.25f * s_ibd) * (1.0f - 0.35f * s_cel), 60.0f, 900.0f);
     if (s_sle > 0.0f) p.platelets_g_l = clampf(p.platelets_g_l * (1.0f - 0.45f * s_sle), 15.0f, 750.0f);
   }
+  if (dehyd_01 > 0.0f) {
+    p.serum_sodium_mmol_l = clampf(p.serum_sodium_mmol_l + 8.0f * dehyd_01, 118.0f, 160.0f);
+  }
+
+  // Systemic O2 delivery (DO2) & anemia/hypoxia -> compensatory chronotropy, anaerobic lactate & perfusion coupling
+  const float sao2_01 = clampf(1.0f / (1.0f + std::pow(27.0f / std::max(18.0f, p.pao2_mmhg), 2.7f)), 0.45f, 0.995f);
+  const float sao2_0  = clampf(1.0f / (1.0f + std::pow(27.0f / std::max(18.0f, rs.pao2_arterial_mmhg), 2.7f)), 0.45f, 0.995f);
+  {
+    const float uncomp_anemia = clamp01f((hb0 - p.hemoglobin_g_dl - 6.0f * s_ida - 5.6f * s_b12 - 0.8f) / 6.0f);
+    const float hypox_drive = clamp01f((0.93f - sao2_01) / 0.23f);
+    const float hr_comp_add = (14.0f * uncomp_anemia + 16.0f * hypox_drive) * chrono_gain;
+    if (hr_comp_add > 1e-4f) {
+      p.heart_rate_bpm = clampf(p.heart_rate_bpm + hr_comp_add, 35.0f, max_hr_age);
+      p.cardiac_output_l_min = clampf(
+          p.cardiac_output_l_min * (1.0f + (0.10f * uncomp_anemia + 0.08f * hypox_drive) * (1.0f - 0.25f * geri_01)),
+          1.2f, 16.0f);
+    }
+  }
+  const float do2_cur = p.cardiac_output_l_min * (13.4f * p.hemoglobin_g_dl * sao2_01 + 0.03f * p.pao2_mmhg);
+  const float do2_ref = std::max(200.0f, co0 * (13.4f * hb0 * sao2_0 + 0.03f * rs.pao2_arterial_mmhg));
+  const float do2_deficit_01 = clamp01f((0.92f - do2_cur / do2_ref) / 0.55f);
 
   // Systemic inflammation, adrenal/electrolyte, urate, sensory & dermatologic biomarkers
   p.crp_mg_l = 1.2f + 240.0f * safe_pow(s_sep, 1.15f) + 75.0f * s_ra + 68.0f * s_ibd + 22.0f * s_pe +
                135.0f * s_cap + 65.0f * s_chl + 85.0f * s_gou + 42.0f * s_sle + 26.0f * s_pso + 24.0f * s_brx;
   p.esr_mm_hr = clampf(p.esr_mm_hr + 82.0f * s_ra + 48.0f * s_ibd + 55.0f * s_sep + 68.0f * s_sle + 40.0f * s_cap + 35.0f * s_gou, 2.0f, 130.0f);
-  p.lactate_mmol_l = 1.0f + 7.5f * safe_pow(s_sep, 1.3f) + 1.8f * std::max(0.0f, s_pe - 0.65f) / 0.35f + 2.4f * s_ami;
+  p.lactate_mmol_l = 1.0f + 7.5f * safe_pow(s_sep, 1.3f) + 1.8f * std::max(0.0f, s_pe - 0.65f) / 0.35f +
+                     2.4f * s_ami + 2.2f * safe_pow(do2_deficit_01, 1.35f);
   p.procalcitonin_ng_ml = 0.05f + 44.0f * safe_pow(s_sep, 1.6f) + 8.5f * safe_pow(s_cap, 1.4f);
   if (s_csh > 0.0f) p.morning_cortisol_ug_dl = 13.5f + 12.0f + 24.0f * s_csh;
   if (s_add > 0.0f) {
@@ -844,6 +938,9 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     p.mmse_score = clampf(28.0f - 24.0f * safe_pow(s_alz, 1.05f), 0.0f, 30.0f);
     p.cdr_stage = (s_alz < 0.35f) ? 1 : (s_alz < 0.72f) ? 2 : 3;
     p.hippocampal_volume_scale = clampf(1.0f - 0.28f * s_alz, 0.68f, 1.0f);
+  }
+  if (do2_deficit_01 > 0.0f) {
+    p.cerebral_perfusion_pct = clampf(p.cerebral_perfusion_pct - 12.0f * do2_deficit_01, 42.0f, 100.0f);
   }
   if (s_ra > 0.0f) {
     p.das28_score = clampf(2.4f + 5.4f * s_ra, 1.6f, 8.5f);
@@ -964,13 +1061,24 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     vis.psoriasis_plaque_01 = clamp01f(std::max(p.pasi_score / 40.0f, s_pso * 0.95f));
     // Bilirubin > 1.8 mg/dL drives scleral icterus first, rising to vivid cutaneous jaundice above 4.5 mg/dL
     vis.jaundice_icterus_01 = clamp01f((p.bilirubin_mg_dl - 1.6f) / 6.4f);
-    // Central/acral cyanosis from arterial hypoxemia (PaO2 < 78 mmHg) or severe nocturnal desaturation
+    // Central/acral cyanosis from arterial hypoxemia (PaO2/SpO2) & capillary deoxyhemoglobin concentration,
+    // modulated by hemoglobin availability so severe anemia shifts skin sign toward pallor!
     const float cy_pao2 = clamp01f((78.0f - p.pao2_mmhg) / 28.0f);
     const float cy_spo2 = clamp01f((91.0f - p.nadir_spo2_pct) / 16.0f);
-    vis.cyanosis_01 = clamp01f(std::max({cy_pao2, cy_spo2 * 0.72f, s_ipf * 0.55f, s_copd * 0.45f, s_pah * 0.62f, s_pe * 0.50f}));
-    // Cutaneous & mucosal pallor when hemoglobin falls below adult clinical threshold
+    const float cap_hypoperf_01 = clamp01f(
+        0.50f * clamp01f((0.80f - p.cardiac_output_l_min / co0) / 0.42f) +
+        0.45f * clamp01f((90.0f - p.systolic_bp_mmhg) / 30.0f) +
+        0.28f * dehyd_01 + 0.20f * s_pad);
+    const float deoxy_cap = p.hemoglobin_g_dl * (1.0f - sao2_01) +
+                            1.8f * cap_hypoperf_01 * clamp01f(p.hemoglobin_g_dl / 13.0f);
+    const float cy_deoxy = clamp01f((deoxy_cap - 1.4f) / 3.8f);
+    const float hb_cy_scale = clampf(p.hemoglobin_g_dl / 9.0f, 0.55f, 1.0f);
+    vis.cyanosis_01 = clamp01f(std::max({cy_pao2 * hb_cy_scale, cy_spo2 * 0.72f * hb_cy_scale,
+                                         cy_deoxy * 0.85f, s_ipf * 0.55f, s_copd * 0.45f, s_pah * 0.62f, s_pe * 0.50f}));
+    // Cutaneous & mucosal pallor from reduced hemoglobin AND cutaneous capillary hypoperfusion/vasoconstriction!
     const float hb_norm = male ? 13.8f : 12.6f;
-    vis.pallor_anemia_01 = clamp01f((hb_norm - p.hemoglobin_g_dl) / 5.5f);
+    const float hb_pallor = clamp01f((hb_norm - p.hemoglobin_g_dl) / 5.5f);
+    vis.pallor_anemia_01 = clamp01f(std::max(hb_pallor, hb_pallor * 0.78f + 0.52f * cap_hypoperf_01));
     // Graves' ophthalmopathy (proptosis + Dalrymple upper-lid retraction) driven by hyperthyroidism
     vis.graves_exophthalmos_01 = clamp01f(s_hyr * 0.95f);
     // Cushing's syndrome moon facies, plethora, dorsocervical buffalo hump & violaceous striae

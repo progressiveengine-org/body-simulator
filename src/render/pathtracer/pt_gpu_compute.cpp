@@ -486,30 +486,7 @@ SurfProps eval_env_mat(HitInfo hit) {
   else if (m == 236u) { sp.albedo = mix(vec3(0.40, 0.15, 0.085), vec3(0.60, 0.24, 0.13), n1) * (0.76 + 0.24 * hit.ao); }
   return sp;
 }
-)GLSL"
-#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
-R"GLSL(void apply_gpu_nac_shading(HitInfo hit, inout SurfProps sp) {
-  if (hit.uv.x < 0.006 || hit.uv.x > 0.214 || hit.uv.y < 0.006 || hit.uv.y > 0.214) return;
-  bool sa = (uSkinFlags.w >= 0.5); if ((sa ? clamp01(uSkinFlags.x) : 0.0) > 0.5) return;
-  vec2 p_mm = ((hit.uv - vec2(0.110)) / 0.092) * 32.0; float r_mm = length(p_mm); if (r_mm > 29.0) return;
-  float ang = (r_mm > 1e-4) ? atan(p_mm.y, p_mm.x) : 0.0, ne = fbm3(hit.pos * 120.0 + vec3(1.3, 2.7, -0.9)), ns = vnoise3(hit.pos * 420.0 + vec3(-2.1, 4.3, 1.7)), nf = vnoise3(hit.pos * 960.0 + vec3(5.2, -1.4, 3.8));
-  float re = 18.0 * (1.0 + 0.028 * sin(ang * 3.0 + 0.7) + 0.018 * cos(ang * 5.0 - 1.3) + 0.010 * sin(ang * 9.0 + 2.0)) + (ne - 0.5) * 1.4, ar_m = clamp01((1.0 - ss01(re - 5.2, re + 3.8, r_mm)) + ss01(0.34, 0.78, ne * 0.55 + ns * 0.45) * (1.0 - ss01(re - 2.6, re + 4.8, r_mm)) * ss01(re - 5.8, re - 1.0, r_mm) * 0.22) * (1.0 - ss01(23.5, 28.5, r_mm));
-  float rn = 5.10 * (1.0 + 0.022 * sin(ang * 3.0 - 0.5) + 0.015 * cos(ang * 5.0 + 1.2)), np_m = 1.0 - ss01(rn * 0.72, rn * 1.32, r_mm), sulc = exp(-sq((r_mm - rn * 1.18) / 1.10)), lob = pow(0.5 + 0.5 * cos(ang * 5.0 + 0.6 + (r_mm / rn) * 1.4), 1.8) * ss01(0.5, 1.8, r_mm) * (1.0 - ss01(2.8, 4.1, r_mm));
-  const vec3 kTb[12] = vec3[12](vec3(0.24,12.2,2.10),vec3(0.78,14.5,1.95),vec3(1.31,11.4,2.20),vec3(1.84,15.1,2.00),vec3(2.38,12.8,2.30),vec3(2.94,14.2,1.90),vec3(3.46,11.8,2.15),vec3(3.98,15.4,2.05),vec3(4.52,13.1,2.25),vec3(5.06,11.2,2.00),vec3(5.58,14.6,2.15),vec3(6.02,12.6,1.95));
-  float mw = 0.0; vec2 dm = vec2(0.0); for (int i = 0; i < 12; ++i) { vec2 dp = p_mm - vec2(cos(kTb[i].x), sin(kTb[i].x)) * kTb[i].y; float ir2 = 1.0 / (kTb[i].z * kTb[i].z), d2 = dot(dp, dp) * ir2; if (d2 < 5.5) { float g = exp(-d2 * 1.25); mw = max(mw, g); dm += dp * (ir2 * g * 2.5); } }
-  float nw = clamp01(max(ar_m, np_m)); if (nw <= 1e-4) return;
-  float mt = ss01(0.055, 0.28, sa ? clamp(uSkinPigment.x, 0.014, 0.46) : 0.056), am = ss01(32.0, 82.0, clamp(uCamLensFloor.w, 18.0, 95.0));
-  vec3 af = mix(vec3(0.77, 0.50, 0.52), vec3(0.50, 0.36, 0.33), mt) * mix(vec3(1.0), vec3(0.95, 0.98, 1.0), am * 0.55), nf_c = mix(vec3(0.66, 0.38, 0.40), vec3(0.41, 0.28, 0.26), mt) * mix(vec3(1.0), vec3(0.95, 0.98, 1.0), am * 0.55), mc = mix(mix(af, nf_c, np_m), mix(vec3(1.0), af, 0.72), mw * 0.24) * (1.0 + (ne - 0.5) * 0.07 + (nf - 0.5) * 0.04) * (1.0 - 0.045 * sulc - 0.055 * lob);
-  sp.albedo = clamp(sp.albedo * mix(vec3(1.0), mc, nw), vec3(0.004), vec3(0.95)); sp.roughness = clamp(sp.roughness + 0.062 * ar_m + 0.028 * np_m - 0.022 * mw, 0.24, 0.78); sp.spec_weight = clamp(sp.spec_weight * (1.0 - 0.12 * ar_m + 0.06 * mw), 0.10, 0.85); sp.cc_weight = clamp(sp.cc_weight * (1.0 - 0.22 * ar_m), 0.0, 0.85); sp.sss_mfp *= mix(vec3(1.0), vec3(0.94, 0.80, 0.80), nw);
-  vec3 tu = cross(vec3(0.0, 1.0, 0.0), hit.n_shade), tl = (dot(tu, tu) > 1e-6) ? safe_norm(tu) : vec3(1.0, 0.0, 0.0), bl = safe_norm(cross(hit.n_shade, tl)); float rg = cos(r_mm * 4.8 + (ne - 0.5) * 4.0) * ar_m * (1.0 - 0.65 * np_m) * 0.048;
-  sp.bump_n = safe_norm(sp.bump_n + tl * (dm.x * 0.08 + cos(ang) * rg + (nf - 0.5) * 0.036 * ar_m) + bl * (dm.y * 0.08 + sin(ang) * rg + (ns - 0.5) * 0.036 * ar_m));
-}
-)GLSL"
-#else
-R"GLSL(void apply_gpu_nac_shading(HitInfo hit, inout SurfProps sp) {}
-)GLSL"
-#endif
-R"GLSL(SurfProps eval_surface_props(HitInfo hit, vec3 wo) {
+SurfProps eval_surface_props(HitInfo hit, vec3 wo) {
   if (hit.mat_id >= 220u && hit.mat_id <= 239u) return eval_env_mat(hit);
   SurfProps sp; sp.cls = 0; sp.albedo = vec3(0.62, 0.58, 0.52); sp.emissive = vec3(0); sp.sss_mfp = vec3(0.0024, 0.0010, 0.0006); sp.sheen_tint = vec3(1); sp.scatter_tint = vec3(1);
   sp.roughness = 0.50; sp.ior = 1.42; sp.spec_weight = 0.30; sp.sheen_weight = 0.0; sp.cc_weight = 0.0; sp.cc_rough = 0.12; sp.turbidity = 0.0; sp.g_hg = 0.0; sp.bump_n = hit.n_shade;
@@ -525,7 +502,7 @@ R"GLSL(SurfProps eval_surface_props(HitInfo hit, vec3 wo) {
     return sp;
   }
   if (m == 255u) { sp.albedo = mix(vec3(0.26, 0.25, 0.24), vec3(0.36, 0.35, 0.34), 1.0 - ss01(1.2, 4.8, length(hit.pos.xz))); sp.roughness = 0.78; sp.spec_weight = 0.12; return sp; }
-  if (m == 41u) { eval_skin_mat_gpu(hit, wo, sp); apply_gpu_nac_shading(hit, sp); return sp; }
+  if (m == 41u) { eval_skin_mat_gpu(hit, wo, sp); return sp; }
   {
     float sw_f = (uSkinFlags.w >= 0.5) ? clamp01(uSkinFlags.y) : 0.0;
     BioFluidOptics bf;
@@ -713,6 +690,7 @@ R"GLSL(    sp.cls = 6; vec3 ot, ob; build_onb(hit.n_shade, ot, ob);
 }
 )GLSL";
 
+#include "render/pathtracer/pt_gpu_body_skin.inl"
 #include "render/pathtracer/pt_gpu_apartment.inl"
 
 constexpr const char* kGlslPart4 = R"GLSL(
@@ -938,7 +916,7 @@ void trace_single_path(
       out_nrm = (sp.cls == 1) ? (apt_mode ? hit.n_shade : safe_norm(mix(hit.n_shade, sp.bump_n, snw))) : sp.bump_n;
       out_dep = hit.t; out_mask = (hit.mat_id == 255u || (hit.mat_id >= 220u && hit.mat_id <= 254u)) ? 0.5 : 1.0; out_prot = eye_s ? 1.0 : 0.0;
       g_prim = (hit.mat_id == 244u); m_prim = (hit.mat_id == 245u);
-      out_det = (sp.cls == 3) ? ((hit.mat_id == 206u) ? 0.0 : ((hit.ao < 0.20 || hit.ao > 0.58) ? 1.0 : 0.55)) : ((sp.cls == 1 && !apt_mode) ? clamp01(ss01(0.13, 0.26, bdev) * 0.80) : 0.0);
+      out_det = (sp.cls == 3) ? ((hit.mat_id == 206u) ? 0.0 : ((hit.ao < 0.20 || hit.ao > 0.58) ? 1.0 : 0.55)) : ((sp.cls == 1 && !apt_mode) ? clamp01(ss01((uCamLensFloor.w > 55.0) ? 0.07 : 0.13, 0.26, bdev) * 0.80 + ((uCamLensFloor.w > 55.0) ? 0.25 : 0.0)) : 0.0);
     } else if (g_prim && hit.mat_id != 244u) {
       out_alb = sp.albedo; out_nrm = sp.bump_n; g_prim = false;
     } else if (m_prim && hit.mat_id != 245u) {
@@ -1159,8 +1137,8 @@ bool try_init_display_context(EGLDisplay dpy, CandidateContext& out) {
 
 GLuint compile_compute_program() {
   GLuint sh = glCreateShader(GL_COMPUTE_SHADER); if (sh == 0u) return 0u;
-  const char* parts[8] = {kGlslPart0, biofluid_glsl_eval_snippet(), kGlslPart1, kGlslPart2, kGlslPart3, kGlslApartment, kGlslPart4, kGlslPart5};
-  glShaderSource(sh, 8, parts, nullptr); glCompileShader(sh);
+  const char* parts[9] = {kGlslPart0, biofluid_glsl_eval_snippet(), kGlslPart1, kGlslPart2, kGlslPart3, kGlslBodySkin, kGlslApartment, kGlslPart4, kGlslPart5};
+  glShaderSource(sh, 9, parts, nullptr); glCompileShader(sh);
   GLint ok = 0; glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
   if (!ok) { char log[4096]{}; glGetShaderInfoLog(sh, static_cast<GLsizei>(sizeof(log)), nullptr, log); std::fprintf(stderr, "[PtGpuCompute] Shader compile failed:\n%s\n", log); glDeleteShader(sh); return 0u; }
   GLuint prog = glCreateProgram(); glAttachShader(prog, sh); glLinkProgram(prog); glDeleteShader(sh);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Implementation of Hannah's Apartment Gymnastics & Fitness Apparatus Suite,
- * 18 Procedural Gymnastic & Acrobatic Moves, and Complete 21-Piece / 12-Outfit
+ * 18 Procedural Gymnastic & Acrobatic Moves, and Complete 23-Piece / 14-Outfit
  * Interactive Multi-Slot Wardrobe System (`bs::scene`), aligned cleanly with
  * `ApartmentWorld` (10.0 x 7.5 x 2.80 m) and tagged per-vertex with shared
  * photorealistic material IDs (`gym_mat::*`, 246..254).
@@ -694,7 +694,7 @@ void finalize_pose(GymnasticPoseSample& p, float hs) noexcept {
 }
 
 // ============================================================================
-// Static Metadata, 21-Piece Wardrobe & 12-Outfit Catalogs + Garment Helpers
+// Static Metadata, 23-Piece Wardrobe & 14-Outfit Catalogs + Garment Helpers
 // ============================================================================
 
 constexpr std::array<GymnasticMoveMetadata, kGymnasticMoveCount> kMoveCatalog{{
@@ -1056,17 +1056,19 @@ GymnasticPoseSample evaluate_gymnastic_move_pose(
 
   switch (move) {
     case GymnasticMoveId::BarDeadHang:
-      p.world_pelvis_pos = {bx, by - 1.04f * hs - 0.015f * cyc, bz}; p.root_rot_deg = {2.0f * sw, 0.0f, 1.5f * sw};
-      set_spine(p, -3.0f - 2.0f * cyc, -4.0f, -4.0f); set_arms(p, -12.0f, 24.0f, -162.0f, 8.0f, 10.0f, -5.0f, -12.0f);
+      p.world_pelvis_pos = {bx + 0.008f * sw, by - 1.04f * hs - 0.015f * cyc, bz + 0.006f * sw2};
+      p.root_rot_deg = {2.0f * sw, 0.0f, 1.5f * sw};
+      set_spine(p, -3.0f - 2.0f * cyc, -4.0f - 1.5f * cyc, -4.0f);
+      set_arms(p, -12.0f + 4.0f * cyc, 24.0f - 4.0f * cyc, -162.0f, 8.0f, 10.0f, -5.0f, -12.0f);
       set_legs(p, -4.0f + 2.0f * sw, 0.0f, 2.0f, 14.0f, 34.0f); lock_hands(p, bar_l, bar_r);
-      p.effort.grip_load_n = p.effort.apparatus_load_n = weight_n; break;
+      p.effort.grip_load_n = p.effort.apparatus_load_n = weight_n * (1.0f + 0.03f * cyc); break;
     case GymnasticMoveId::BarStrictPullUp:
       p.world_pelvis_pos = {bx, (by - 1.04f * hs) + 0.44f * hs * cyc, bz - 0.04f * cyc}; p.root_rot_deg = {lerpf(3.0f, -8.0f, cyc), 0.0f, 0.0f};
       set_spine(p, lerpf(-2.0f, 6.0f, cyc), lerpf(-3.0f, -10.0f, cyc), lerpf(-4.0f, -16.0f, cyc));
       set_arms(p, lerpf(-12.0f, 8.0f, cyc), lerpf(24.0f, -6.0f, cyc), lerpf(-160.0f, -34.0f, cyc),
                lerpf(8.0f, 22.0f, cyc), lerpf(10.0f, 48.0f, cyc), lerpf(-8.0f, -132.0f, cyc), lerpf(-10.0f, 18.0f, cyc));
       set_legs(p, lerpf(-4.0f, -16.0f, cyc), 0.0f, 2.0f, lerpf(16.0f, 42.0f, cyc), 38.0f); lock_hands(p, bar_l, bar_r);
-      p.effort.grip_load_n = p.effort.apparatus_load_n = weight_n * (1.0f + 0.24f * std::max(0.0f, sw)); break;
+      p.effort.grip_load_n = p.effort.apparatus_load_n = weight_n * (1.0f + 0.26f * std::max(0.0f, sw) - 0.08f * std::max(0.0f, -sw)); break;
     case GymnasticMoveId::BarHangingLegRaise:
       p.world_pelvis_pos = {bx, by - 1.02f * hs + 0.06f * cyc, bz - 0.06f * cyc}; p.root_rot_deg = {lerpf(2.0f, -30.0f, cyc), 0.0f, 0.0f};
       set_spine(p, lerpf(2.0f, 28.0f, cyc), lerpf(0.0f, 14.0f, cyc), -6.0f);
@@ -1092,8 +1094,8 @@ GymnasticPoseSample evaluate_gymnastic_move_pose(
       lock_feet(p, {bc[0] + 0.16f, 0.0f, bc[2] + 0.62f}, {bc[0] - 0.16f, 0.0f, bc[2] + 0.62f});
       p.effort.apparatus_load_n = weight_n * 0.88f; break;
     case GymnasticMoveId::BallPronePlankRollout: {
-      const float rz = 0.24f * cyc;
-      p.world_pelvis_pos = {bc[0], 0.44f + 0.05f * cyc, bc[2] - 0.52f + rz}; p.root_rot_deg = {78.0f + 6.0f * cyc, 0.0f, 0.0f};
+      const float rz = 0.014f * sw;
+      p.world_pelvis_pos = {bc[0], 0.44f + 0.05f * cyc, bc[2] - 0.52f + 0.16f * cyc}; p.root_rot_deg = {78.0f + 6.0f * cyc, 0.0f, 0.0f};
       set_spine(p, -4.0f, -3.0f, -20.0f); set_arms(p, -10.0f * cyc, 10.0f, lerpf(-92.0f, -134.0f, cyc), -6.0f, 10.0f, lerpf(-84.0f, -38.0f, cyc));
       set_legs(p, -12.0f, 0.0f, 4.0f, 82.0f, 0.0f); lock_hands(p, {bc[0] + 0.14f, btop, bc[2] + rz}, {bc[0] - 0.14f, btop, bc[2] + rz});
       p.effort.grip_load_n = weight_n * 0.46f; p.effort.apparatus_load_n = weight_n * 0.58f; break;
@@ -1223,7 +1225,10 @@ std::array<float, 3> WardrobeSystem::default_location_pos(WardrobeItemId id, Ite
     case ItemLocation::InCloset:
       if (sp.slot == GarmentSlot::Footwear) return {kClosetMinX + 0.30f + 0.42f * static_cast<float>(idx), 0.114f, kClosetZ};
       if (sp.hangs_on_hanger) return {kClosetMinX + 0.12f + 0.112f * static_cast<float>(idx), kClosetRailY - 0.34f, kClosetZ};
-      return {kClosetDivX + 0.115f + 0.185f * static_cast<float>(idx % 3u), 0.554f + 0.50f * static_cast<float>(std::min<uint8_t>(static_cast<uint8_t>(idx / 3u), 2u)) + ((idx >= 9u) ? 0.052f : 0.0f), kClosetZ};
+      // Keep folded WhiteCottonBralette (idx 10) on col 2 above GymWristWraps instead of overlapping tall BathTowel (idx 7, col 1).
+      return {kClosetDivX + 0.115f + 0.185f * static_cast<float>((idx == 10u) ? 2u : (idx % 3u)),
+              0.554f + 0.50f * static_cast<float>(std::min<uint8_t>(static_cast<uint8_t>(idx / 3u), 2u)) + ((idx >= 9u) ? 0.052f : 0.0f),
+              kClosetZ};
     case ItemLocation::WornOnBody: return {3.80f, 1.05f, 2.40f};
     case ItemLocation::OnBed: return {1.05f + 0.22f * std::fmod(fi, 4.0f), 0.58f, 5.65f + 0.22f * std::floor(std::fmod(fi, 8.0f) / 4.0f)};
     case ItemLocation::OnFloor: return {2.55f + 0.24f * std::fmod(fi, 5.0f), 0.025f, 5.45f + 0.22f * std::floor(std::fmod(fi, 10.0f) / 5.0f)};
@@ -1290,11 +1295,20 @@ void WardrobeSystem::apply_exercise_sweat(float duration_s, float sweat_rate_mul
   if (duration_s <= 0.0f || !std::isfinite(duration_s)) return;
   const float mult = clampf(std::isfinite(sweat_rate_multiplier) ? sweat_rate_multiplier : 1.0f, 0.5f, 10.0f);
   for (auto& st : items_) {
-    if (st.location != ItemLocation::WornOnBody) continue;
     const auto& sp = wardrobe_item_spec(st.id);
-    if (sp.slot == GarmentSlot::Footwear) continue;
-    st.wetness_01 = clamp01(st.wetness_01 + (0.00055f * mult * duration_s) / std::max(0.20f, sp.fabric.holding_capacity_l_m2));
-    st.cleanliness_01 = clamp01(st.cleanliness_01 - 0.00038f * mult * duration_s);
+    if (st.location == ItemLocation::WornOnBody) {
+      const float slot_scale = (sp.slot == GarmentSlot::Footwear) ? 0.18f : 1.0f;
+      st.wetness_01 = clamp01(st.wetness_01 + (0.00055f * slot_scale * mult * duration_s) / std::max(0.20f, sp.fabric.holding_capacity_l_m2));
+      st.cleanliness_01 = clamp01(st.cleanliness_01 - 0.00038f * slot_scale * mult * duration_s);
+    } else if (st.wetness_01 > 0.0f) {
+      // Unworn damp garments air-dry smoothly on bed/floor/closet; hampered damp clothes dry slowly and lose freshness.
+      const float dry_tau_s = ((st.location == ItemLocation::InLaundryHamper) ? 7200.0f : 1800.0f) *
+                              std::max(0.30f, sp.fabric.holding_capacity_l_m2);
+      st.wetness_01 = clamp01(st.wetness_01 * std::exp(-duration_s / dry_tau_s));
+      if (st.location == ItemLocation::InLaundryHamper && st.wetness_01 > 0.15f) {
+        st.cleanliness_01 = clamp01(st.cleanliness_01 - 0.00004f * st.wetness_01 * duration_s);
+      }
+    }
   }
 }
 void WardrobeSystem::set_item_condition(WardrobeItemId id, float cleanliness_01, float wetness_01) noexcept {
@@ -1396,9 +1410,12 @@ std::vector<ProceduralBoneMesh> build_wardrobe_closet_meshes(const WardrobeSyste
     } else {
       const float by = std::max(0.022f, p.y);
       const uint8_t vm = (sp.slot == GarmentSlot::TowelWrap || !sp.hangs_on_hanger) ? gym_mat::kFoldedKnitJute : gym_mat::kWovenGarment;
-      append_chamfered_box_aa(gm, {p.x, by, p.z}, {0.135f, 0.020f, 0.105f}, 0.008f, vm, u_tag, 224u);
+      const int damp_ao_drop = static_cast<int>(26.0f * st.wetness_01 + 14.0f * (1.0f - st.cleanliness_01));
+      const uint8_t base_ao = static_cast<uint8_t>(std::clamp(224 - damp_ao_drop, 175, 232));
+      const uint8_t top_ao = static_cast<uint8_t>(std::clamp(232 - damp_ao_drop, 182, 238));
+      append_chamfered_box_aa(gm, {p.x, by, p.z}, {0.135f, 0.020f, 0.105f}, 0.008f, vm, u_tag, base_ao);
       append_chamfered_box(gm, {p.x + 0.018f, by + 0.024f, p.z - 0.008f}, {0.94f, 0, 0.34f}, {0, 1, 0}, {-0.34f, 0, 0.94f},
-                           {0.098f, 0.015f, 0.082f}, 0.006f, vm, u_tag, 232u);
+                           {0.098f, 0.015f, 0.082f}, 0.006f, vm, u_tag, top_ao);
     }
     meshes.push_back(std::move(gm));
   }
@@ -1420,11 +1437,24 @@ GymnasticPoseSample GymnasticsAndWardrobeSystem::step(float dt_s, float body_mas
   const auto& meta = gymnastic_move_metadata(active_move_);
   if (dt_s > 0.0f && std::isfinite(dt_s)) {
     step_pull_up_bar_physics(apparatus_.pull_up_bar, (meta.apparatus == GymApparatusKind::PullUpBar) ? pose.effort.apparatus_load_n : 0.0f, dt_s);
-    step_gym_ball_physics(apparatus_.gym_ball, dt_s, pose.world_pelvis_pos, (meta.apparatus == GymApparatusKind::GymBall) ? pose.effort.apparatus_load_n : 0.0f);
+    const std::array<float, 3> hand_mid{
+        0.5f * (pose.left_hand_world[0] + pose.right_hand_world[0]),
+        0.5f * (pose.left_hand_world[1] + pose.right_hand_world[1]),
+        0.5f * (pose.left_hand_world[2] + pose.right_hand_world[2])};
+    const std::array<float, 3>& ball_contact =
+        (active_move_ == GymnasticMoveId::BallPronePlankRollout) ? hand_mid : pose.world_pelvis_pos;
+    step_gym_ball_physics(apparatus_.gym_ball, dt_s, ball_contact, (meta.apparatus == GymApparatusKind::GymBall) ? pose.effort.apparatus_load_n : 0.0f);
     const bool on_rings = (meta.apparatus == GymApparatusKind::GymRings);
     const std::array<float, 3> rf = on_rings ? std::array<float, 3>{0.0f, -0.5f * pose.effort.apparatus_load_n, 0.0f} : std::array<float, 3>{0.0f, 0.0f, 0.0f};
     step_gym_rings_physics(apparatus_.gym_rings, dt_s, rf, rf, on_rings);
-    step_crash_mat_physics(apparatus_.crash_mat, dt_s, pose.world_pelvis_pos, (meta.apparatus == GymApparatusKind::GymCrashMat) ? pose.effort.apparatus_load_n : 0.0f);
+    const std::array<float, 3>& mat_contact =
+        (pose.left_hand_locked && pose.right_hand_locked && meta.apparatus == GymApparatusKind::GymCrashMat)
+            ? hand_mid : pose.world_pelvis_pos;
+    step_crash_mat_physics(apparatus_.crash_mat, dt_s, mat_contact, (meta.apparatus == GymApparatusKind::GymCrashMat) ? pose.effort.apparatus_load_n : 0.0f);
+    const bool band_stretch = (active_move_ == GymnasticMoveId::BarreHighLegStretch || active_move_ == GymnasticMoveId::SwedishWallBackbend);
+    const float tgt_stretch = band_stretch ? (1.25f + 0.55f * (0.5f - 0.5f * std::cos(kTwoPi * pose.normalized_phase_01))) : 1.0f;
+    apparatus_.resistance_band.stretch_ratio = lerpf(apparatus_.resistance_band.stretch_ratio, tgt_stretch, 1.0f - std::exp(-dt_s / 0.12f));
+    apparatus_.resistance_band.tension_n = evaluate_resistance_band_tension_n(apparatus_.resistance_band.stretch_ratio);
     wardrobe_.apply_exercise_sweat(dt_s, pose.effort.sweat_rate_multiplier);
   }
   return pose;

@@ -3,6 +3,10 @@
  * Phase C1 Cloth XPBD Contact, Belt/Strap Compression, Boot-Top Stacking & Self-Collision Engine.
  */
 #include "anatomy/clothing/cloth_xpbd_internal.h"
+#include "core/parallel_for.h"
+
+#include <atomic>
+#include <utility>
 
 namespace bs::anatomy::cloth_xpbd_detail {
 
@@ -65,33 +69,42 @@ void ClothContactGrid::append_mesh(const ProceduralBoneMesh& mesh, uint8_t layer
   if (nv < 3u || mesh.indices.size() < 3u) return;
   const bool has_j = (mesh.vertex_joint_id.size() == nv);
   const size_t nt = mesh.indices.size() / 3u;
+  std::vector<ColliderTri> local_tris(nt);
+  std::vector<uint8_t> valid(nt, 0u);
+  bs::parallel_for_range(0u, nt, [&](size_t b, size_t e) {
+    for (size_t t = b; t < e; ++t) {
+      const uint32_t ia = mesh.indices[t * 3u];
+      const uint32_t ib = mesh.indices[t * 3u + 1u];
+      const uint32_t ic = mesh.indices[t * 3u + 2u];
+      if (ia >= nv || ib >= nv || ic >= nv) continue;
+      const V3 a{mesh.positions[ia * 3u], mesh.positions[ia * 3u + 1u], mesh.positions[ia * 3u + 2u]};
+      const V3 b_pt{mesh.positions[ib * 3u], mesh.positions[ib * 3u + 1u], mesh.positions[ib * 3u + 2u]};
+      const V3 c{mesh.positions[ic * 3u], mesh.positions[ic * 3u + 1u], mesh.positions[ic * 3u + 2u]};
+      const V3 fn = cross3(b_pt - a, c - a);
+      const float fl = len3(fn);
+      if (fl < 1e-9f) continue;
+      const V3 ctr = (a + b_pt + c) * (1.0f / 3.0f);
+      float r2 = 0.0f;
+      r2 = std::max(r2, len2_3(a - ctr));
+      r2 = std::max(r2, len2_3(b_pt - ctr));
+      r2 = std::max(r2, len2_3(c - ctr));
+      uint8_t reg = 0u;
+      if (has_j) {
+        const uint8_t ra = body_region_from_joint(mesh.vertex_joint_id[ia]);
+        const uint8_t rb = body_region_from_joint(mesh.vertex_joint_id[ib]);
+        const uint8_t rc = body_region_from_joint(mesh.vertex_joint_id[ic]);
+        if (ra == rb || ra == rc) reg = ra;
+        else if (rb == rc) reg = rb;
+        else reg = std::max({ra, rb, rc});
+      }
+      local_tris[t] = {a, b_pt, c, ctr, fn * (1.0f / fl), layer_tag, reg, r2};
+      valid[t] = 1u;
+    }
+  }, 1024u);
+
   tris.reserve(tris.size() + nt);
   for (size_t t = 0u; t < nt; ++t) {
-    const uint32_t ia = mesh.indices[t * 3u];
-    const uint32_t ib = mesh.indices[t * 3u + 1u];
-    const uint32_t ic = mesh.indices[t * 3u + 2u];
-    if (ia >= nv || ib >= nv || ic >= nv) continue;
-    const V3 a{mesh.positions[ia * 3u], mesh.positions[ia * 3u + 1u], mesh.positions[ia * 3u + 2u]};
-    const V3 b{mesh.positions[ib * 3u], mesh.positions[ib * 3u + 1u], mesh.positions[ib * 3u + 2u]};
-    const V3 c{mesh.positions[ic * 3u], mesh.positions[ic * 3u + 1u], mesh.positions[ic * 3u + 2u]};
-    const V3 fn = cross3(b - a, c - a);
-    const float fl = len3(fn);
-    if (fl < 1e-9f) continue;
-    const V3 ctr = (a + b + c) * (1.0f / 3.0f);
-    float r2 = 0.0f;
-    r2 = std::max(r2, len2_3(a - ctr));
-    r2 = std::max(r2, len2_3(b - ctr));
-    r2 = std::max(r2, len2_3(c - ctr));
-    uint8_t reg = 0u;
-    if (has_j) {
-      const uint8_t ra = body_region_from_joint(mesh.vertex_joint_id[ia]);
-      const uint8_t rb = body_region_from_joint(mesh.vertex_joint_id[ib]);
-      const uint8_t rc = body_region_from_joint(mesh.vertex_joint_id[ic]);
-      if (ra == rb || ra == rc) reg = ra;
-      else if (rb == rc) reg = rb;
-      else reg = std::max({ra, rb, rc});
-    }
-    tris.push_back({a, b, c, ctr, fn * (1.0f / fl), layer_tag, reg, r2});
+    if (valid[t] != 0u) tris.push_back(local_tris[t]);
   }
 }
 
@@ -166,7 +179,26 @@ inline LayerQueryResult query_layer_contact(
   }
   if (!res.found) return res;
 
-  const float signed_h = dot3(p - best_q, best_n);
+  // Smooth Baerentzen-Aanaes ridge pseudonormal when near/inside clearance to prevent edge-tie jitter
+  V3 eff_n = best_n;
+  if (dot3(p - best_q, best_n) < clear_m + 0.0012f) {
+    const float tie_r = std::sqrt(std::max(0.0f, best_d2)) + 0.00025f;
+    const float tie_d2 = tie_r * tie_r;
+    const float min_ndot = (target_layer == 0u) ? 0.08f : 0.16f;
+    V3 p_acc{};
+    for (uint32_t k = beg; k < end; ++k) {
+      const ColliderTri& tr = tris[cell_tris[k]];
+      if (tr.layer != target_layer) continue;
+      if (!regions_compatible(cloth_region, tr.region, y_norm)) continue;
+      if (dot3(cloth_n_hint, tr.n) < min_ndot) continue;
+      if (len2_3(p - tr.ctr) > 2.05f * (tie_d2 + tr.aabb_r2)) continue;
+      const V3 q = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
+      if (len2_3(p - q) <= tie_d2) p_acc = p_acc + tr.n;
+    }
+    if (len2_3(p_acc) > 1e-8f) eff_n = norm3(p_acc);
+  }
+
+  const float signed_h = dot3(p - best_q, eff_n);
   if (signed_h >= clear_m) {
     res.found = false;
     return res;
@@ -186,7 +218,7 @@ inline LayerQueryResult query_layer_contact(
   }
   res.pen_m = pen;
   res.q = best_q;
-  res.n = best_n;
+  res.n = eff_n;
   return res;
 }
 
@@ -228,30 +260,37 @@ void ClothContactGrid::finalize_grid(float cell_size_m, float query_margin_m) {
 
   cell_offsets.assign(total_cells + 1u, 0u);
 
-  auto cell_range = [&](const ColliderTri& t, int& x0, int& x1, int& y0, int& y1, int& z0, int& z1) {
-    const float tminx = std::min({t.a.x, t.b.x, t.c.x}) - query_margin;
-    const float tmaxx = std::max({t.a.x, t.b.x, t.c.x}) + query_margin;
-    const float tminy = std::min({t.a.y, t.b.y, t.c.y}) - query_margin;
-    const float tmaxy = std::max({t.a.y, t.b.y, t.c.y}) + query_margin;
-    const float tminz = std::min({t.a.z, t.b.z, t.c.z}) - query_margin;
-    const float tmaxz = std::max({t.a.z, t.b.z, t.c.z}) + query_margin;
-    x0 = std::clamp(static_cast<int>(std::floor((tminx - bmin.x) * inv_cell)), 0, nx - 1);
-    x1 = std::clamp(static_cast<int>(std::floor((tmaxx - bmin.x) * inv_cell)), 0, nx - 1);
-    y0 = std::clamp(static_cast<int>(std::floor((tminy - bmin.y) * inv_cell)), 0, ny - 1);
-    y1 = std::clamp(static_cast<int>(std::floor((tmaxy - bmin.y) * inv_cell)), 0, ny - 1);
-    z0 = std::clamp(static_cast<int>(std::floor((tminz - bmin.z) * inv_cell)), 0, nz - 1);
-    z1 = std::clamp(static_cast<int>(std::floor((tmaxz - bmin.z) * inv_cell)), 0, nz - 1);
-  };
+  struct TriCellBox { int x0 = 0, x1 = 0, y0 = 0, y1 = 0, z0 = 0, z1 = 0; };
+  const size_t n_tris = tris.size();
+  std::vector<TriCellBox> boxes(n_tris);
+  bs::parallel_for_range(0u, n_tris, [&](size_t b, size_t e) {
+    for (size_t ti = b; ti < e; ++ti) {
+      const ColliderTri& t = tris[ti];
+      const float tminx = std::min({t.a.x, t.b.x, t.c.x}) - query_margin;
+      const float tmaxx = std::max({t.a.x, t.b.x, t.c.x}) + query_margin;
+      const float tminy = std::min({t.a.y, t.b.y, t.c.y}) - query_margin;
+      const float tmaxy = std::max({t.a.y, t.b.y, t.c.y}) + query_margin;
+      const float tminz = std::min({t.a.z, t.b.z, t.c.z}) - query_margin;
+      const float tmaxz = std::max({t.a.z, t.b.z, t.c.z}) + query_margin;
+      boxes[ti] = {
+          std::clamp(static_cast<int>(std::floor((tminx - bmin.x) * inv_cell)), 0, nx - 1),
+          std::clamp(static_cast<int>(std::floor((tmaxx - bmin.x) * inv_cell)), 0, nx - 1),
+          std::clamp(static_cast<int>(std::floor((tminy - bmin.y) * inv_cell)), 0, ny - 1),
+          std::clamp(static_cast<int>(std::floor((tmaxy - bmin.y) * inv_cell)), 0, ny - 1),
+          std::clamp(static_cast<int>(std::floor((tminz - bmin.z) * inv_cell)), 0, nz - 1),
+          std::clamp(static_cast<int>(std::floor((tmaxz - bmin.z) * inv_cell)), 0, nz - 1),
+      };
+    }
+  }, 1024u);
 
-  // Pass 1: count triangle references per cell
-  for (const auto& t : tris) {
-    int x0, x1, y0, y1, z0, z1;
-    cell_range(t, x0, x1, y0, y1, z0, z1);
-    for (int iz = z0; iz <= z1; ++iz) {
+  // Pass 1: count triangle references per cell deterministically
+  for (size_t ti = 0u; ti < n_tris; ++ti) {
+    const TriCellBox& bx = boxes[ti];
+    for (int iz = bx.z0; iz <= bx.z1; ++iz) {
       const size_t z_off = static_cast<size_t>(iz) * static_cast<size_t>(ny * nx);
-      for (int iy = y0; iy <= y1; ++iy) {
+      for (int iy = bx.y0; iy <= bx.y1; ++iy) {
         const size_t yz_off = z_off + static_cast<size_t>(iy * nx);
-        for (int ix = x0; ix <= x1; ++ix) {
+        for (int ix = bx.x0; ix <= bx.x1; ++ix) {
           ++cell_offsets[yz_off + static_cast<size_t>(ix) + 1u];
         }
       }
@@ -266,15 +305,14 @@ void ClothContactGrid::finalize_grid(float cell_size_m, float query_margin_m) {
   cell_tris.resize(cell_offsets[total_cells]);
   std::vector<uint32_t> write_cursor = cell_offsets;
 
-  // Pass 2: fill CSR triangle list
-  for (uint32_t ti = 0u; ti < static_cast<uint32_t>(tris.size()); ++ti) {
-    int x0, x1, y0, y1, z0, z1;
-    cell_range(tris[ti], x0, x1, y0, y1, z0, z1);
-    for (int iz = z0; iz <= z1; ++iz) {
+  // Pass 2: fill CSR triangle list in deterministic triangle index order
+  for (uint32_t ti = 0u; ti < static_cast<uint32_t>(n_tris); ++ti) {
+    const TriCellBox& bx = boxes[ti];
+    for (int iz = bx.z0; iz <= bx.z1; ++iz) {
       const size_t z_off = static_cast<size_t>(iz) * static_cast<size_t>(ny * nx);
-      for (int iy = y0; iy <= y1; ++iy) {
+      for (int iy = bx.y0; iy <= bx.y1; ++iy) {
         const size_t yz_off = z_off + static_cast<size_t>(iy * nx);
-        for (int ix = x0; ix <= x1; ++ix) {
+        for (int ix = bx.x0; ix <= bx.x1; ++ix) {
           const size_t ci = yz_off + static_cast<size_t>(ix);
           cell_tris[write_cursor[ci]++] = ti;
         }
@@ -304,10 +342,12 @@ inline void apply_coulomb_tangent_friction(
     // Static stiction: grips sub-millimeter tangential creep (straps, collars, waistbands hold firm!)
     p = p - step_tan * 0.88f;
   } else {
-    // Smooth dynamic Coulomb kinetic sliding: |F_t| = mu_k * |F_n|, C1-continuous decay
+    // C1-continuous Stribeck-Coulomb static-to-kinetic slip decay (no discontinuity at stick_thresh!)
     const float excess = tan_len - stick_thresh;
-    const float kinetic_cap = friction_mu * push_m * 1.25f;
-    const float damp = std::min(0.78f, std::min(kinetic_cap, excess * 0.55f + stick_thresh * 0.25f) / tan_len);
+    const float stribeck = std::exp(-excess / std::max(1.0e-5f, stick_thresh * 0.75f));
+    const float kin_limit = friction_mu * push_m * 1.15f;
+    const float eff_resist = stick_thresh * 0.88f * stribeck + kin_limit * (1.0f - stribeck);
+    const float damp = std::min(0.88f, eff_resist / tan_len);
     p = p - step_tan * damp;
   }
 }
@@ -737,43 +777,98 @@ size_t resolve_cloth_self_collision(
   const float min_sep2 = min_sep_m * min_sep_m;
   const float rest_excl2 = std::pow(std::max(0.011f, min_sep_m * 3.8f), 2.0f);
 
-  std::unordered_map<int64_t, std::vector<uint32_t>> grid;
-  grid.reserve(nv / 2u);
+  // Build deterministic sorted CSR 3D spatial hash (100% hash-order independent, 3x3x3 cell coverage)
+  struct CellVert {
+    int64_t key = 0;
+    uint32_t vi = 0u;
+  };
+  std::vector<CellVert> entries;
+  entries.reserve(nv);
   for (size_t i = 0u; i < nv; ++i) {
     if (!active_mask[i] || inv_m[i] <= 0.0f) continue;
     const int ix = static_cast<int>(std::floor(p[i].x * inv_h));
     const int iy = static_cast<int>(std::floor(p[i].y * inv_h));
     const int iz = static_cast<int>(std::floor(p[i].z * inv_h));
-    grid[grid_cell_key(ix, iy, iz)].push_back(static_cast<uint32_t>(i));
+    entries.push_back({grid_cell_key(ix, iy, iz), static_cast<uint32_t>(i)});
   }
+  const size_t n_act = entries.size();
+  if (n_act < 2u) return 0u;
 
-  size_t resolved = 0u;
-  for (const auto& [ck, bucket] : grid) {
-    (void)ck;
-    const size_t nb = std::min<size_t>(bucket.size(), 18u);
-    for (size_t a_idx = 0u; a_idx < nb; ++a_idx) {
-      const uint32_t ia = bucket[a_idx];
-      for (size_t b_idx = a_idx + 1u; b_idx < nb; ++b_idx) {
-        const uint32_t ib = bucket[b_idx];
-        if (edge_lookup.count(edge_key(ia, ib)) > 0u) continue;
-        if (len2_3(p_rest[ib] - p_rest[ia]) < rest_excl2) continue;
-        const V3 d = p[ib] - p[ia];
-        const float d2 = len2_3(d);
-        if (d2 < min_sep2 && d2 > 1e-10f) {
-          const float dist = std::sqrt(d2);
-          const float wa = inv_m[ia];
-          const float wb = inv_m[ib];
-          const float wsum = wa + wb;
-          if (wsum <= 0.0f) continue;
-          const float push = 0.22f * (min_sep_m - dist) / wsum;
-          const V3 dir = d * (1.0f / dist);
-          p[ia] = p[ia] - dir * (push * wa);
-          p[ib] = p[ib] + dir * (push * wb);
-          ++resolved;
-        }
-      }
+  std::sort(entries.begin(), entries.end(), [](const CellVert& a, const CellVert& b) noexcept {
+    return (a.key != b.key) ? (a.key < b.key) : (a.vi < b.vi);
+  });
+
+  std::vector<int64_t> cell_keys;
+  std::vector<uint32_t> cell_offs;
+  cell_keys.reserve(n_act / 2u + 1u);
+  cell_offs.reserve(n_act / 2u + 2u);
+  for (size_t k = 0u; k < n_act; ++k) {
+    if (k == 0u || entries[k].key != entries[k - 1u].key) {
+      cell_keys.push_back(entries[k].key);
+      cell_offs.push_back(static_cast<uint32_t>(k));
     }
   }
+  cell_offs.push_back(static_cast<uint32_t>(n_act));
+
+  // Deterministic parallel Jacobi self-collision repulsion (read-only `p`, per-vertex write `dp[ia]` -> bit-exact!)
+  std::vector<V3> dp(nv, {0.0f, 0.0f, 0.0f});
+  std::vector<uint32_t> pair_hits(n_act, 0u);
+  const float max_push = min_sep_m * 0.45f;
+
+  bs::parallel_for_range(0u, n_act, [&](size_t b, size_t e) {
+    for (size_t idx = b; idx < e; ++idx) {
+      const uint32_t ia = entries[idx].vi;
+      const V3 pa = p[ia];
+      const float wa = inv_m[ia];
+      const int ix = static_cast<int>(std::floor(pa.x * inv_h));
+      const int iy = static_cast<int>(std::floor(pa.y * inv_h));
+      const int iz = static_cast<int>(std::floor(pa.z * inv_h));
+      V3 acc{};
+      uint32_t local_pairs = 0u;
+      for (int dz = -1; dz <= 1; ++dz) {
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dx = -1; dx <= 1; ++dx) {
+            const int64_t nkey = grid_cell_key(ix + dx, iy + dy, iz + dz);
+            const auto it = std::lower_bound(cell_keys.begin(), cell_keys.end(), nkey);
+            if (it == cell_keys.end() || *it != nkey) continue;
+            const size_t ci = static_cast<size_t>(it - cell_keys.begin());
+            const uint32_t cb = cell_offs[ci];
+            const uint32_t ce = std::min<uint32_t>(cell_offs[ci + 1u], cb + 20u);
+            for (uint32_t c = cb; c < ce; ++c) {
+              const uint32_t ib = entries[c].vi;
+              if (ib == ia) continue;
+              if (edge_lookup.count(edge_key(ia, ib)) > 0u) continue;
+              if (len2_3(p_rest[ib] - p_rest[ia]) < rest_excl2) continue;
+              const V3 d = p[ib] - pa;
+              const float d2 = len2_3(d);
+              if (d2 < min_sep2 && d2 > 1e-10f) {
+                const float dist = std::sqrt(d2);
+                const float wsum = wa + inv_m[ib];
+                if (wsum <= 0.0f) continue;
+                const float push = 0.22f * (min_sep_m - dist) * (wa / wsum);
+                acc = acc - d * (push / dist);
+                if (ia < ib) ++local_pairs;
+              }
+            }
+          }
+        }
+      }
+      const float al = len3(acc);
+      if (al > max_push) acc = acc * (max_push / al);
+      dp[ia] = acc;
+      pair_hits[idx] = local_pairs;
+    }
+  }, 256u);
+
+  bs::parallel_for_range(0u, n_act, [&](size_t b, size_t e) {
+    for (size_t idx = b; idx < e; ++idx) {
+      const uint32_t ia = entries[idx].vi;
+      p[ia] = p[ia] + dp[ia];
+    }
+  }, 512u);
+
+  size_t resolved = 0u;
+  for (uint32_t h : pair_hits) resolved += static_cast<size_t>(h);
   return resolved;
 }
 

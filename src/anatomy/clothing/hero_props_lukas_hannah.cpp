@@ -359,6 +359,19 @@ void emit_hannah_chest_trauma_tools(
     emit_tube(props, dr, 0.0020f * h_scale, 0.0020f * h_scale, 6, true, m_blk, 2u, 0.66f);
   }
 
+  // Subtle double-needle edge topstitching along chest trauma organizer pouch & left utility pocket borders
+  for (float sx_st : {-1.0f, 1.0f}) {
+    const float px_s = cx + sx_st * 0.0365f * h_scale;
+    const float pz_s = z_v + 0.0098f * h_scale;
+    emit_tube(props,
+              {{px_s, cy - 0.045f * h_scale, pz_s}, {px_s, cy + 0.045f * h_scale, pz_s}},
+              0.00095f * h_scale, 0.00095f * h_scale, 5, false, m_vest, 2u, 0.72f, true);
+  }
+  emit_tube(props,
+            {{cx - 0.0365f * h_scale, cy - 0.045f * h_scale, z_v + 0.0098f * h_scale},
+             {cx + 0.0365f * h_scale, cy - 0.045f * h_scale, z_v + 0.0098f * h_scale}},
+            0.00095f * h_scale, 0.00095f * h_scale, 5, false, m_vest, 2u, 0.72f, true);
+
   // 2. Opposite-side sleek lower chest utility pocket on ANATOMICAL RIGHT chest (`-0.094f, 1.235f`, viewer's LEFT!)
   //    plus subtle upper flap welt & bilateral shoulder-yoke black webbing tabs (Ref Photos 2 & 3!)
   const float lz_v = live_z_multi(vest_mesh, nullptr, nullptr, -0.094f, 1.235f, h_scale, 0.007f);
@@ -1008,6 +1021,283 @@ void emit_hannah_hero_props(
   emit_organic_nitrile_gloves(props, base_mesh, -0.084f, 1.005f, h_scale);
 
   res.prop_primitives += 16u;
+}
+
+/// Emits Hannah's realistic soft gathered fabric scrunchie / pleated hair-tie hugging her live
+/// occipital ponytail gather (measured directly from `Hair_Scalp` GearLeather core vertices so it
+/// NEVER floats on 90y geriatric nape-bun builds and NEVER clips the cranium or ponytail strands!).
+void emit_hannah_ponytail_scrunchie(
+    ProceduralBoneMesh& props, const ProceduralSkeleton& skel, float h_scale,
+    ClothingBuildResult& res, uint8_t fabric_mat, float base_ao, float fullness_01) {
+  const ProceduralBoneMesh* scalp = nullptr;
+  const ProceduralBoneMesh* head_m = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Hair_Scalp" && !p.positions.empty()) scalp = &p;
+    else if ((p.name == "Head" || p.name == "Skin_Face") && !p.positions.empty() && !head_m) head_m = &p;
+  }
+  if (!scalp) return;
+  const size_t snv = scalp->positions.size() / 3u;
+  if (snv < 16u || scalp->vertex_material.size() != snv) return;
+
+  const uint8_t kTieMat = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+  std::vector<V3> tie_pts;
+  tie_pts.reserve(384u);
+  V3 tie_sum{};
+  for (size_t i = 0u; i < snv; ++i) {
+    if (scalp->vertex_material[i] != kTieMat) continue;
+    const V3 vp{scalp->positions[i * 3u], scalp->positions[i * 3u + 1u], scalp->positions[i * 3u + 2u]};
+    if (!std::isfinite(vp.x) || !std::isfinite(vp.y) || !std::isfinite(vp.z)) continue;
+    tie_pts.push_back(vp);
+    tie_sum = tie_sum + vp;
+  }
+  if (tie_pts.size() < 16u) return;
+
+  const V3 tie_ctr = tie_sum * (1.0f / static_cast<float>(tie_pts.size()));
+  V3 head_c{0.0f, tie_ctr.y - 0.032f * h_scale, tie_ctr.z + 0.095f * h_scale};
+  if (head_m) {
+    V3 hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
+    for (size_t i = 0u; i + 2u < head_m->positions.size(); i += 3u) {
+      hmn.x = std::min(hmn.x, head_m->positions[i]);      hmx.x = std::max(hmx.x, head_m->positions[i]);
+      hmn.y = std::min(hmn.y, head_m->positions[i + 1u]); hmx.y = std::max(hmx.y, head_m->positions[i + 1u]);
+      hmn.z = std::min(hmn.z, head_m->positions[i + 2u]); hmx.z = std::max(hmx.z, head_m->positions[i + 2u]);
+    }
+    if (hmn.x < 1e8f) head_c = (hmn + hmx) * 0.5f;
+  }
+  const V3 tie_axis = norm3(tie_ctr - head_c);
+  V3 e1 = norm3(cross3({0.0f, 1.0f, 0.0f}, tie_axis));
+  if (e1.x < 0.0f) e1 = e1 * -1.0f;
+  V3 e2 = norm3(cross3(tie_axis, e1));
+  if (e2.y < 0.0f) e2 = e2 * -1.0f;
+
+  float r_cx = 0.0f, r_cy = 0.0f;
+  for (const V3& vp : tie_pts) {
+    const V3 d = vp - tie_ctr;
+    r_cx = std::max(r_cx, std::fabs(dot3(d, e1)));
+    r_cy = std::max(r_cy, std::fabs(dot3(d, e2)));
+  }
+  const float rx_in = std::clamp(r_cx - 0.0004f * h_scale, 0.0170f * h_scale, 0.0255f * h_scale);
+  const float ry_in = std::clamp(r_cy - 0.0004f * h_scale, 0.0160f * h_scale, 0.0245f * h_scale);
+  const float full = clampf(fullness_01, 0.45f, 1.15f);
+  const V3 sc_ctr = tie_ctr + tie_axis * (0.0018f * h_scale);
+
+  // Closed watertight 64x16 gathered fabric scrunchie (asymmetric pinched ruche pleats, flat occipital seat).
+  constexpr int kU = 64, kV = 16;
+  const uint32_t vb = static_cast<uint32_t>(props.positions.size() / 3u);
+  const bool is_dark_mat = (fabric_mat == kTieMat);
+  std::vector<V3> ring_p(static_cast<size_t>(kU * kV));
+  std::vector<float> ring_ao(static_cast<size_t>(kU * kV), base_ao);
+  for (int iu = 0; iu < kU; ++iu) {
+    const float a = (2.0f * kPi * static_cast<float>(iu)) / static_cast<float>(kU);
+    const float ca = std::cos(a), sa = std::sin(a);
+    const float pleat_s = 0.44f * std::sin(11.0f * a + 0.35f) + 0.28f * std::cos(17.0f * a - 0.75f) +
+                          0.16f * std::sin(23.0f * a + 1.40f) + 0.12f * std::cos(7.0f * a - 0.50f);
+    const float p01 = clamp01(0.5f + 0.5f * pleat_s);
+    const float valley = std::pow(1.0f - p01, 1.70f), crest = std::pow(p01, 1.10f);
+    const float ax_u = (0.00095f * std::sin(9.0f * a + 0.6f) + 0.00060f * std::cos(15.0f * a - 0.4f)) * full * h_scale;
+    const V3 rad_d = norm3(e1 * ca + e2 * sa);
+    const float r_bu = std::hypot(rx_in * ca, ry_in * sa);
+    const float tr_rad = (0.0028f + (0.0018f + 0.0024f * crest - 0.0011f * valley) * full) * h_scale;
+    const float tr_ax = (0.0044f + (0.0016f + 0.0019f * crest - 0.0009f * valley) * full) * h_scale;
+    const float maj_r = r_bu + tr_rad * 0.74f;
+    const V3 c_u = sc_ctr + e1 * (ca * maj_r * (rx_in / std::max(1e-5f, r_bu))) +
+                   e2 * (sa * maj_r * (ry_in / std::max(1e-5f, r_bu))) + tie_axis * ax_u;
+    for (int iv = 0; iv < kV; ++iv) {
+      const float b = (2.0f * kPi * static_cast<float>(iv)) / static_cast<float>(kV);
+      const float cb = std::cos(b), sb = std::sin(b), outer_w = clamp01(cb);
+      const float occ_flat = (sb < 0.0f) ? 0.80f : 1.06f;
+      const float tuck = 1.0f - 0.14f * valley * outer_w - 0.07f * std::exp(-std::pow(sb / 0.24f, 2.0f)) * outer_w;
+      const size_t k = static_cast<size_t>(iu * kV + iv);
+      ring_p[k] = c_u + rad_d * (cb * tr_rad * tuck) + tie_axis * (sb * tr_ax * occ_flat * (1.0f + 0.14f * crest * outer_w));
+      const float fold_ao = base_ao + 0.045f * crest * outer_w - 0.105f * valley - 0.045f * clamp01(-cb);
+      ring_ao[k] = is_dark_mat ? clampf(fold_ao, 0.48f, 0.72f) : clampf(fold_ao, 0.70f, 0.94f);
+    }
+  }
+  std::vector<V3> n_acc(ring_p.size(), {0.0f, 0.0f, 0.0f});
+  for (int iu = 0; iu < kU; ++iu) {
+    const int iun = (iu + 1) % kU;
+    for (int iv = 0; iv < kV; ++iv) {
+      const int ivn = (iv + 1) % kV;
+      const uint32_t a0 = static_cast<uint32_t>(iu * kV + iv), a1 = static_cast<uint32_t>(iu * kV + ivn);
+      const uint32_t b0 = static_cast<uint32_t>(iun * kV + iv), b1 = static_cast<uint32_t>(iun * kV + ivn);
+      const V3 f1 = cross3(ring_p[b0] - ring_p[a0], ring_p[b1] - ring_p[a0]);
+      const V3 f2 = cross3(ring_p[b1] - ring_p[a0], ring_p[a1] - ring_p[a0]);
+      n_acc[a0] = n_acc[a0] + f1 + f2; n_acc[b0] = n_acc[b0] + f1; n_acc[b1] = n_acc[b1] + f1 + f2; n_acc[a1] = n_acc[a1] + f2;
+    }
+  }
+  for (size_t k = 0u; k < ring_p.size(); ++k) push_vert(props, ring_p[k], norm3(n_acc[k]), fabric_mat, 4u, ring_ao[k]);
+  for (int iu = 0; iu < kU; ++iu) {
+    const int iun = (iu + 1) % kU;
+    for (int iv = 0; iv < kV; ++iv) {
+      const int ivn = (iv + 1) % kV;
+      const uint32_t a0 = vb + static_cast<uint32_t>(iu * kV + iv), a1 = vb + static_cast<uint32_t>(iu * kV + ivn);
+      const uint32_t b0 = vb + static_cast<uint32_t>(iun * kV + iv), b1 = vb + static_cast<uint32_t>(iun * kV + ivn);
+      props.indices.insert(props.indices.end(), {a0, b0, b1, a0, b1, a1});
+    }
+  }
+  std::vector<V3> gather_seam;
+  gather_seam.reserve(32u);
+  for (int iu = 0; iu < 32; ++iu) {
+    const float a = (2.0f * kPi * static_cast<float>(iu)) / 32.0f;
+    const float ro = (0.0040f + 0.0018f * full * (0.5f + 0.22f * std::sin(11.0f * a + 0.35f) + 0.14f * std::cos(17.0f * a - 0.75f))) * h_scale;
+    gather_seam.push_back(sc_ctr + e1 * (std::cos(a) * (rx_in + ro)) + e2 * (std::sin(a) * (ry_in + ro)) +
+                          tie_axis * (0.0005f * std::sin(9.0f * a) * h_scale));
+  }
+  emit_tube(props, gather_seam, 0.00085f * h_scale, 0.00085f * h_scale, 5, true, fabric_mat, 4u, is_dark_mat ? 0.54f : 0.76f);
+  res.prop_primitives += 2u;
+}
+
+/// Emits photographic sneaker micro-details flush onto Hannah's live low-top / athletic sneakers:
+/// metallic lace eyelets, tied shoelace bow + aglets, 360-deg foxing welt, quarter seams & heel pull-tab.
+void emit_hannah_sneaker_micro_details(
+    ProceduralBoneMesh& props, const ProceduralSkeleton& skel, float h_scale,
+    uint8_t upper_mat, uint8_t lace_mat, bool is_trail_height, ClothingBuildResult& res) {
+  const ProceduralBoneMesh* feet = nullptr;
+  bool has_footwear = false;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Skin_Feet" && !p.positions.empty()) feet = &p;
+    else if (p.name == "Clothing_Footwear" && !p.positions.empty()) has_footwear = true;
+  }
+  if (!has_footwear) return;
+  const uint8_t m_metal = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+  for (int side = 0; side < 2; ++side) {
+    const float sx = (side == 0) ? 1.0f : -1.0f;
+    const uint8_t j_foot = (side == 0) ? 18u : 19u;
+    V3 fmin{1e9f, 1e9f, 1e9f}, fmax{-1e9f, -1e9f, -1e9f};
+    if (feet) {
+      for (size_t i = 0u; i + 2u < feet->positions.size(); i += 3u) {
+        const float x = feet->positions[i];
+        if ((side == 0 && x < 0.0f) || (side == 1 && x >= 0.0f)) continue;
+        fmin.x = std::min(fmin.x, x); fmax.x = std::max(fmax.x, x);
+        fmin.y = std::min(fmin.y, feet->positions[i + 1u]); fmax.y = std::max(fmax.y, feet->positions[i + 1u]);
+        fmin.z = std::min(fmin.z, feet->positions[i + 2u]); fmax.z = std::max(fmax.z, feet->positions[i + 2u]);
+      }
+    }
+    if (fmin.x > 1e8f) {
+      fmin = {sx > 0.0f ? 0.055f * h_scale : -0.145f * h_scale, 0.0f, -0.065f * h_scale};
+      fmax = {sx > 0.0f ? 0.145f * h_scale : -0.055f * h_scale, 0.095f * h_scale, 0.175f * h_scale};
+    }
+    const float cx = 0.5f * (fmin.x + fmax.x), rx = std::max(0.045f * h_scale, 0.5f * (fmax.x - fmin.x) + 0.0068f * h_scale);
+    const float z0 = fmin.z - 0.011f * h_scale, z1 = fmax.z + 0.014f * h_scale;
+    const float y_sole = std::max(0.0f, fmin.y - 0.003f * h_scale) + (is_trail_height ? 0.024f : 0.020f) * h_scale;
+    const float y_cuff = y_sole + (is_trail_height ? 0.072f : 0.058f) * h_scale;
+    std::vector<V3> es_l, es_r;
+    for (int li = 0; li < 5; ++li) {
+      const float t = static_cast<float>(li) / 4.0f;
+      const float ly = y_sole + (0.034f + 0.023f * t) * h_scale, lz = z0 + (0.156f - 0.036f * t) * h_scale;
+      const float lw = rx * (0.43f - 0.05f * t);
+      for (float es : {-1.0f, 1.0f}) {
+        const V3 ep{cx + es * (lw + 0.0022f * h_scale), ly + 0.0018f * h_scale, lz - 0.0012f * h_scale};
+        const V3 en = norm3({es * 0.28f, 0.86f, 0.42f});
+        emit_cylinder(props, ep - en * (0.0005f * h_scale), ep + en * (0.0014f * h_scale),
+                      0.0030f * h_scale, 0.0026f * h_scale, 8, true, m_metal, j_foot, 0.88f);
+        (es < 0.0f ? es_l : es_r).push_back(ep + V3{es * 0.0042f * h_scale, -0.0010f * h_scale, 0.0006f * h_scale});
+      }
+    }
+    emit_tube(props, es_l, 0.0011f * h_scale, 0.0011f * h_scale, 5, false, upper_mat, j_foot, 0.84f, true);
+    emit_tube(props, es_r, 0.0011f * h_scale, 0.0011f * h_scale, 5, false, upper_mat, j_foot, 0.84f, true);
+    const V3 kc{cx, y_sole + 0.0595f * h_scale, z0 + 0.1185f * h_scale};
+    emit_box(props, kc, {1, 0, 0}, {0, 0.84f, 0.54f}, {0, -0.54f, 0.84f},
+             {0.0056f * h_scale, 0.0038f * h_scale, 0.0036f * h_scale}, lace_mat, j_foot, 0.94f);
+    for (float bs : {-1.0f, 1.0f}) {
+      std::vector<V3> bow;
+      for (int k = 0; k <= 10; ++k) {
+        const float u = static_cast<float>(k) / 10.0f, ang = u * kPi;
+        bow.push_back(kc + V3{bs * (0.0035f + 0.0175f * std::sin(ang)) * h_scale,
+                              (0.0042f * std::sin(ang * 1.1f) - 0.0075f * u) * h_scale,
+                              (0.0045f * std::sin(ang) + 0.0030f * (1.0f - std::cos(ang))) * h_scale});
+      }
+      emit_tube(props, bow, 0.0020f * h_scale, 0.0014f * h_scale, 6, false, lace_mat, j_foot, 0.95f, true);
+      const V3 t0 = kc + V3{bs * 0.003f * h_scale, -0.001f * h_scale, 0.001f * h_scale};
+      const V3 t1 = kc + V3{bs * 0.013f * h_scale, -0.011f * h_scale, 0.011f * h_scale};
+      const V3 t2 = kc + V3{bs * 0.020f * h_scale, -0.023f * h_scale, 0.017f * h_scale};
+      emit_tube(props, {t0, t1, t2}, 0.0018f * h_scale, 0.0013f * h_scale, 6, false, lace_mat, j_foot, 0.93f, true);
+      emit_cylinder(props, t2, t2 + norm3(t2 - t1) * (0.0068f * h_scale), 0.0016f * h_scale, 0.0014f * h_scale, 6, true, m_metal, j_foot, 0.90f);
+    }
+    const float zc = 0.5f * (z1 + z0), rz = std::max(0.040f * h_scale, 0.5f * (z1 - z0));
+    std::vector<V3> welt;
+    for (int s = 0; s < 32; ++s) {
+      const float ang = (2.0f * kPi * static_cast<float>(s)) / 32.0f, ca = std::cos(ang), sa = std::sin(ang);
+      const float w = 1.0f - 0.14f * std::exp(-std::pow((sa + 0.08f) / 0.32f, 2.0f));
+      const float rxl = rx * 1.042f * w * (1.0f - 0.20f * smoothstep01(0.40f, 1.0f, sa)) * (1.0f - 0.16f * smoothstep01(0.45f, 1.0f, -sa));
+      welt.push_back({cx + ca * rxl, y_sole + 0.0014f * h_scale, zc + sa * (rz + 0.0010f * h_scale)});
+    }
+    emit_tube(props, welt, 0.0015f * h_scale, 0.0014f * h_scale, 6, true, upper_mat, j_foot, 0.78f);
+    for (float ss : {-1.0f, 1.0f}) {
+      std::vector<V3> qs;
+      for (int k = 0; k <= 7; ++k) {
+        const float u = static_cast<float>(k) / 7.0f, sz = z0 + (0.048f + 0.086f * u) * h_scale;
+        const float sa = std::clamp((sz - zc) / rz, -0.95f, 0.95f), ca = std::sqrt(std::max(0.05f, 1.0f - sa * sa));
+        const float w = 1.0f - 0.14f * std::exp(-std::pow((sa + 0.08f) / 0.32f, 2.0f));
+        qs.push_back({cx + ss * rx * (1.015f - 0.05f * u) * w * ca, y_sole + (0.008f + 0.038f * std::pow(u, 0.82f)) * h_scale, sz});
+      }
+      emit_tube(props, qs, 0.0011f * h_scale, 0.0011f * h_scale, 5, false, upper_mat, j_foot, 0.82f, true);
+    }
+    const float zh = z0 + 0.0045f * h_scale;
+    emit_tube(props, {{cx, y_sole + 0.006f * h_scale, zh - 0.0012f * h_scale}, {cx, y_cuff - 0.004f * h_scale, zh + 0.0010f * h_scale}},
+              0.0018f * h_scale, 0.0014f * h_scale, 6, false, upper_mat, j_foot, 0.84f, true);
+    emit_tube(props, {{cx - 0.0045f * h_scale, y_cuff - 0.006f * h_scale, zh + 0.0015f * h_scale},
+                      {cx - 0.0040f * h_scale, y_cuff + 0.007f * h_scale, zh - 0.0045f * h_scale},
+                      {cx + 0.0040f * h_scale, y_cuff + 0.007f * h_scale, zh - 0.0045f * h_scale},
+                      {cx + 0.0045f * h_scale, y_cuff - 0.006f * h_scale, zh + 0.0015f * h_scale}},
+              0.0018f * h_scale, 0.0013f * h_scale, 6, false, upper_mat, j_foot, 0.86f, true);
+  }
+  res.prop_primitives += 16u;
+}
+
+/// Emits live-wrist-fitted Hannah accessories: contoured GPS smartwatch w/ sapphire dial or woven Sonnenfest bracelet.
+void emit_hannah_wrist_and_casual_accessories(
+    ProceduralBoneMesh& props, const SkinSubstrate& sub, float h_scale, bool is_sonnenfest, ClothingBuildResult& res) {
+  float w_min_y = 1e9f;
+  for (size_t i = 0u; i < sub.pos.size(); ++i)
+    if (sub.jid_a[i] == 10u && sub.pos[i].x > 0.0f) w_min_y = std::min(w_min_y, sub.pos[i].y);
+  V3 wc{0.238f * h_scale, 0.892f * h_scale, 0.006f * h_scale};
+  float w_rx = 0.024f * h_scale, w_rz = 0.022f * h_scale;
+  if (w_min_y < 1e8f) {
+    V3 ws{}; size_t wn = 0u;
+    for (size_t i = 0u; i < sub.pos.size(); ++i)
+      if (sub.jid_a[i] == 10u && sub.pos[i].x > 0.0f && sub.pos[i].y <= w_min_y + 0.036f * h_scale) { ws = ws + sub.pos[i]; ++wn; }
+    if (wn >= 8u) {
+      wc = ws * (1.0f / static_cast<float>(wn));
+      float rxm = 0.019f * h_scale, rzm = 0.018f * h_scale;
+      for (size_t i = 0u; i < sub.pos.size(); ++i) {
+        if (sub.jid_a[i] != 10u || sub.pos[i].x <= 0.0f || sub.pos[i].y > w_min_y + 0.036f * h_scale) continue;
+        rxm = std::max(rxm, std::fabs(sub.pos[i].x - wc.x)); rzm = std::max(rzm, std::fabs(sub.pos[i].z - wc.z));
+      }
+      w_rx = std::clamp(rxm + 0.0024f * h_scale, 0.021f * h_scale, 0.036f * h_scale);
+      w_rz = std::clamp(rzm + 0.0024f * h_scale, 0.020f * h_scale, 0.034f * h_scale);
+    }
+  }
+  const uint8_t m_b = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+  const uint8_t m_m = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+  const uint8_t m_l = static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens);
+  const uint8_t m_a = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+  if (is_sonnenfest) {
+    for (int bi = 0; bi < 2; ++bi) {
+      const float wy = wc.y + (-0.003f + 0.0072f * static_cast<float>(bi)) * h_scale;
+      std::vector<V3> cord;
+      for (int k = 0; k < 18; ++k) {
+        const float a = (2.0f * kPi * static_cast<float>(k)) / 18.0f;
+        cord.push_back({wc.x + (w_rx + 0.0008f * h_scale) * std::cos(a), wy, wc.z + (w_rz + 0.0008f * h_scale) * std::sin(a)});
+      }
+      emit_tube(props, cord, 0.0018f * h_scale, 0.0018f * h_scale, 6, true, bi == 0 ? m_a : m_b, 10u, bi == 0 ? 0.90f : 0.66f);
+    }
+    const V3 cc{wc.x + w_rx + 0.0012f * h_scale, wc.y + 0.0006f * h_scale, wc.z};
+    emit_cylinder(props, cc - V3{0, 0.0055f * h_scale, 0}, cc + V3{0, 0.0055f * h_scale, 0}, 0.0024f * h_scale, 0.0024f * h_scale, 8, true, m_m, 10u, 0.92f);
+    res.prop_primitives += 3u;
+    return;
+  }
+  std::vector<V3> strap;
+  for (int k = 0; k < 20; ++k) {
+    const float a = (2.0f * kPi * static_cast<float>(k)) / 20.0f;
+    strap.push_back({wc.x + (w_rx + 0.0012f * h_scale) * std::cos(a), wc.y, wc.z + (w_rz + 0.0012f * h_scale) * std::sin(a)});
+  }
+  emit_tube(props, strap, 0.0026f * h_scale, 0.0082f * h_scale, 8, true, m_b, 10u, 0.62f);
+  const V3 dn = norm3({0.78f, 0.0f, 0.62f}), dc{wc.x + dn.x * (w_rx + 0.0022f * h_scale), wc.y, wc.z + dn.z * (w_rz + 0.0022f * h_scale)};
+  emit_cylinder(props, dc - dn * (0.0022f * h_scale), dc + dn * (0.0038f * h_scale), 0.0145f * h_scale, 0.0140f * h_scale, 18, true, m_m, 10u, 0.88f);
+  emit_cylinder(props, dc + dn * (0.0032f * h_scale), dc + dn * (0.0046f * h_scale), 0.0118f * h_scale, 0.0116f * h_scale, 18, true, m_l, 10u, 0.94f);
+  const V3 ds = norm3(cross3({0.0f, 1.0f, 0.0f}, dn)), cr = dc + ds * (0.0142f * h_scale);
+  emit_cylinder(props, cr, cr + ds * (0.0032f * h_scale), 0.0022f * h_scale, 0.0022f * h_scale, 8, true, m_m, 10u, 0.92f);
+  res.prop_primitives += 4u;
 }
 
 }  // namespace bs::anatomy::clothing_detail

@@ -157,7 +157,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         ao_root = wp.ao_root;
         ao_tip = wp.ao_tip;
         strand_jit = wp.strand_jitter;
-        constexpr int kTS = 22;
+        constexpr int kTS = 24;
         out.spine.reserve(kTS + 1);
         for (int k = 0; k <= kTS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kTS);
@@ -168,13 +168,13 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
                                     ? 1.0f
                                     : smoothstep01(head_c.y - 0.155f * h_scale, head_c.y - 0.095f * h_scale, q.y);
             if (col_w > 1e-3f) {
-              const V3 qp = collider.push_outside(q, (0.0062f + 0.0012f * inv_grav_w) * h_scale);
+              const V3 qp = collider.push_outside(q, (0.0064f + 0.0012f * inv_grav_w) * h_scale);
               q = q + (qp - q) * col_w;
             }
-            if (u > 0.12f) {
-              q = push_outside_neck_and_thorax(*this, q, (0.0052f + 0.0008f * inv_grav_w) * h_scale);
+            if (u > 0.10f) {
+              q = push_outside_neck_and_thorax(*this, q, (0.0058f + 0.0008f * inv_grav_w) * h_scale);
               std::array<float, 3> qa{q.x, q.y, q.z};
-              const float b_clr = ((u > 0.42f) ? 0.0068f : 0.0046f) * h_scale;
+              const float b_clr = ((u > 0.36f) ? 0.0070f : 0.0050f) * h_scale;
               body_mesh_col.resolve_point(qa, nullptr, nullptr, 0.0f, b_clr, b_clr, 0.0f, 2);
               q = {qa[0], qa[1], qa[2]};
             }
@@ -269,6 +269,18 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         strand_jit = rand_signed(seed + 7u) * 0.04f;
       }
       smooth_hair_spine_c2(out.spine, young_hannah ? 3 : 2);
+      if (young_hannah && out.spine.size() >= 3u) {
+        const size_t ns = out.spine.size();
+        for (size_t k = 1u; k < ns; ++k) {
+          const float uk = static_cast<float>(k) / static_cast<float>(ns - 1u);
+          if (uk <= 0.10f) continue;
+          V3 q = push_outside_neck_and_thorax(*this, out.spine[k], (0.0056f + 0.0008f * inv_grav_w) * h_scale);
+          std::array<float, 3> qa{q.x, q.y, q.z};
+          const float b_clr = ((uk > 0.36f) ? 0.0068f : 0.0048f) * h_scale;
+          body_mesh_col.resolve_point(qa, nullptr, nullptr, 0.0f, b_clr, b_clr, 0.0f, 2);
+          out.spine[k] = {qa[0], qa[1], qa[2]};
+        }
+      }
       // Preserve sculpted cohesive salon curtain upright (`2.60f`), relaxing naturally under deep pitch/inversion!
       if (run_xpbd_physics && out.spine.size() >= 3u) {
         std::vector<std::array<float, 3>> arr(out.spine.size());
@@ -291,38 +303,50 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       out.emit_tube = true;
       out.tube_emit_curve = false;
       if (out.spine.size() >= 3u) {
-        const int n_tf = tail_fly ? 1 : 6;
-        out.fibers.resize(static_cast<size_t>(n_tf));
-        for (int tf = 0; tf < n_tf; ++tf) {
-          const uint32_t ts = seed ^ static_cast<uint32_t>((tf + 1) * 2654435761u);
-          const float ta = static_cast<float>(tf) * (2.0f * kPi / static_cast<float>(n_tf)) + rand01(ts + 1u) * 0.65f;
-          // Lush silky bundled Scandinavian honey-ash blonde fibers (44-66 um ribbons, 42-55 um flyaways).
-          const float tr = young_hannah
-                               ? ((tail_fly ? (0.0000255f + 0.0000075f * rand01(ts + 2u))
-                                            : (0.000042f + 0.000020f * rand01(ts + 2u))) * shaft_scale * h_scale)
-                               : ((tail_fly ? (0.000022f + 0.000010f * rand01(ts + 2u))
-                                            : (0.000036f + 0.000020f * rand01(ts + 2u))) * shaft_scale * h_scale);
-          const float toff = young_hannah
-                                 ? ((0.00018f + 0.00026f * rand01(ts + 3u)) * h_scale)
-                                 : ((0.00022f + 0.00034f * rand01(ts + 3u)) * h_scale);
-          NativeFiberOut& fib = out.fibers[static_cast<size_t>(tf)];
-          fib.spine.resize(out.spine.size());
-          for (size_t k = 0u; k < out.spine.size(); ++k) {
-            const float uk = static_cast<float>(k) / static_cast<float>(out.spine.size() - 1u);
-            const float root_pin = (young_hannah && k == 0u) ? 0.0f : 1.0f;
-            const float splay = root_pin * (tail_fly
-                                                ? (0.30f + 0.65f * uk)
-                                                : ((0.20f + 0.80f * std::sin(uk * kPi * 0.86f)) * (1.0f - (young_hannah ? 0.84f : 0.78f) * smoothstep01(0.48f, 1.0f, uk))));
-            fib.spine[k] = out.spine[k] + V3{std::cos(ta) * toff * splay, 0.0f, std::sin(ta) * toff * splay * 0.62f};
+        if (young_hannah) {
+          std::vector<std::vector<V3>> fib_spines;
+          std::vector<float> fib_radii, fib_ao0, fib_ao1, fib_jit;
+          build_hannah_ponytail_ribbon_fibers(
+              out.spine, seed, h_scale, shaft_scale, ao_root, ao_tip, underside_01, tail_fly,
+              fib_spines, fib_radii, fib_ao0, fib_ao1, fib_jit);
+          out.fibers.resize(fib_spines.size());
+          for (size_t tf = 0u; tf < fib_spines.size(); ++tf) {
+            NativeFiberOut& fib = out.fibers[tf];
+            fib.spine = std::move(fib_spines[tf]);
+            fib.radius = fib_radii[tf];
+            fib.j_a = 4u;
+            fib.j_b = 3u;
+            fib.j_wa = 0.68f;
+            fib.ao0 = fib_ao0[tf];
+            fib.ao1 = fib_ao1[tf];
+            fib.jitter = fib_jit[tf];
           }
-          fib.radius = tr;
-          fib.j_a = 4u;
-          fib.j_b = 3u;
-          fib.j_wa = 0.68f;
-          const float fib_crest = young_hannah ? (0.042f * std::sin(ta) * (1.0f - 0.50f * underside_01)) : 0.0f;
-          fib.ao0 = tail_fly ? (young_hannah ? 0.60f : 0.54f) : clampf(ao_root + fib_crest * 0.5f, young_hannah ? 0.50f : 0.355f, young_hannah ? 0.66f : 0.60f);
-          fib.ao1 = tail_fly ? (young_hannah ? 0.74f : 0.86f) : clampf(ao_tip + fib_crest, young_hannah ? 0.56f : 0.36f, young_hannah ? 0.76f : 0.92f);
-          fib.jitter = rand_signed(ts + 4u) * (young_hannah ? 0.035f : 0.055f);
+        } else {
+          const int n_tf = tail_fly ? 1 : 6;
+          out.fibers.resize(static_cast<size_t>(n_tf));
+          for (int tf = 0; tf < n_tf; ++tf) {
+            const uint32_t ts = seed ^ static_cast<uint32_t>((tf + 1) * 2654435761u);
+            const float ta = static_cast<float>(tf) * (2.0f * kPi / static_cast<float>(n_tf)) + rand01(ts + 1u) * 0.65f;
+            const float tr = (tail_fly ? (0.000022f + 0.000010f * rand01(ts + 2u))
+                                       : (0.000036f + 0.000020f * rand01(ts + 2u))) * shaft_scale * h_scale;
+            const float toff = (0.00022f + 0.00034f * rand01(ts + 3u)) * h_scale;
+            NativeFiberOut& fib = out.fibers[static_cast<size_t>(tf)];
+            fib.spine.resize(out.spine.size());
+            for (size_t k = 0u; k < out.spine.size(); ++k) {
+              const float uk = static_cast<float>(k) / static_cast<float>(out.spine.size() - 1u);
+              const float splay = tail_fly
+                                      ? (0.30f + 0.65f * uk)
+                                      : ((0.20f + 0.80f * std::sin(uk * kPi * 0.86f)) * (1.0f - 0.78f * smoothstep01(0.48f, 1.0f, uk)));
+              fib.spine[k] = out.spine[k] + V3{std::cos(ta) * toff * splay, 0.0f, std::sin(ta) * toff * splay * 0.62f};
+            }
+            fib.radius = tr;
+            fib.j_a = 4u;
+            fib.j_b = 3u;
+            fib.j_wa = 0.68f;
+            fib.ao0 = tail_fly ? 0.54f : clampf(ao_root, 0.355f, 0.60f);
+            fib.ao1 = tail_fly ? 0.86f : clampf(ao_tip, 0.36f, 0.92f);
+            fib.jitter = rand_signed(ts + 4u) * 0.055f;
+          }
         }
       }
     }, 8u);
@@ -994,14 +1018,14 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
               }
               fib.spine.swap(sm);
             }
-            fib.radius = (young_hannah ? (0.0000255f + 0.0000075f * rand01(vseed + 7u))
+            fib.radius = (young_hannah ? (0.000032f + 0.000010f * rand01(vseed + 7u))
                                        : (0.000024f + 0.000014f * rand01(vseed + 7u))) * shaft_scale * h_scale;
             fib.j_a = 4u;
             fib.j_b = 4u;
             fib.j_wa = 1.0f;
-            fib.ao0 = young_hannah ? 0.60f : 0.43f;
-            fib.ao1 = young_hannah ? 0.74f : 0.72f;
-            fib.jitter = rand_signed(vseed + 8u) * (young_hannah ? 0.045f : 0.10f);
+            fib.ao0 = young_hannah ? 0.56f : 0.43f;
+            fib.ao1 = young_hannah ? 0.72f : 0.72f;
+            fib.jitter = rand_signed(vseed + 8u) * (young_hannah ? 0.024f : 0.10f);
             if (young_hannah && fib.spine.size() >= 3u) {
               NativeFiberOut fib2 = fib;
               for (size_t k = 1u; k < fib2.spine.size(); ++k) {
@@ -1359,9 +1383,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             }
             emit_native_hair_curve(
                 scalp_mesh, nsp,
-                (young_hannah ? (0.0000255f + 0.0000072f * rand01(nseed + 4u + static_cast<uint32_t>(nf))) : (0.000020f + 0.000014f * rand01(nseed + 4u))) * shaft_scale * h_scale,
-                n_mat, 4u, 3u, 0.85f, young_hannah ? 0.58f : 0.42f, young_hannah ? 0.74f : 0.72f,
-                rand_signed(nseed + 5u) * 0.05f);
+                (young_hannah ? (0.000032f + 0.000010f * rand01(nseed + 4u + static_cast<uint32_t>(nf))) : (0.000020f + 0.000014f * rand01(nseed + 4u))) * shaft_scale * h_scale,
+                n_mat, 4u, 3u, 0.85f, young_hannah ? 0.52f : 0.42f, young_hannah ? 0.71f : 0.72f,
+                rand_signed(nseed + 5u) * (young_hannah ? 0.024f : 0.05f));
           }
           ++res.scalp_strands;
         }

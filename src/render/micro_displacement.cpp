@@ -87,149 +87,133 @@ void subdivide_part_4x_watertight(bs::anatomy::ProceduralBoneMesh& part) {
   const size_t nt_orig = part.indices.size() / 3u;
   if (nv_orig < 3u || nt_orig == 0u) return;
 
-  const bool has_n  = (part.normals.size() == nv_orig * 3u);
-  const bool has_ao = (part.vertex_ao.size() == nv_orig);
-  const bool has_vm = (part.vertex_material.size() == nv_orig);
-  const bool has_uv = (part.vertex_uv.size() == nv_orig * 2u);
-  const bool has_fb = (part.vertex_fiber_oct.size() == nv_orig * 2u);
-  const bool has_ja = (part.vertex_joint_id.size() == nv_orig);
-  const bool has_jb = (part.vertex_joint_id_b.size() == nv_orig);
-  const bool has_jw = (part.vertex_joint_w_a.size() == nv_orig);
+  const bool has_n  = (part.normals.size() == nv_orig * 3u), has_ao = (part.vertex_ao.size() == nv_orig);
+  const bool has_vm = (part.vertex_material.size() == nv_orig), has_uv = (part.vertex_uv.size() == nv_orig * 2u);
+  const bool has_fb = (part.vertex_fiber_oct.size() == nv_orig * 2u), has_ja = (part.vertex_joint_id.size() == nv_orig);
+  const bool has_jb = (part.vertex_joint_id_b.size() == nv_orig), has_jw = (part.vertex_joint_w_a.size() == nv_orig);
 
   std::unordered_map<uint64_t, uint32_t> edge_mid;
   edge_mid.reserve(nt_orig * 2u);
+  std::vector<std::pair<uint32_t, uint32_t>> uniq_edges;
+  uniq_edges.reserve(nt_orig * 2u);
 
   auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
-    const uint32_t lo = std::min(a, b);
-    const uint32_t hi = std::max(a, b);
-    const uint64_t key = (static_cast<uint64_t>(lo) << 32u) | static_cast<uint64_t>(hi);
-    auto it = edge_mid.find(key);
-    if (it != edge_mid.end()) return it->second;
-
-    const uint32_t m = static_cast<uint32_t>(part.positions.size() / 3u);
-    edge_mid.emplace(key, m);
-    const float ax = part.positions[a * 3u], ay = part.positions[a * 3u + 1u], az = part.positions[a * 3u + 2u];
-    const float bx = part.positions[b * 3u], by = part.positions[b * 3u + 1u], bz = part.positions[b * 3u + 2u];
-    float mx = 0.5f * (ax + bx);
-    float my = 0.5f * (ay + by);
-    float mz = 0.5f * (az + bz);
-    if (has_n) {
-      // Phase H1 Vlachos (2001) Cubic PN-Triangle curved edge midpoint (silky curved eyelid, lip, nostril & cheek
-      // silhouettes with zero shrinkage & 100% watertight shared-edge symmetry; clamped across sharp creases!)
-      const float nax = part.normals[a * 3u], nay = part.normals[a * 3u + 1u], naz = part.normals[a * 3u + 2u];
-      const float nbx = part.normals[b * 3u], nby = part.normals[b * 3u + 1u], nbz = part.normals[b * 3u + 2u];
-      const float ndot = nax * nbx + nay * nby + naz * nbz;
-      const float smooth_w = clamp01((ndot - 0.30f) / 0.42f);
-      if (smooth_w > 0.01f) {
-        const float dx = bx - ax, dy = by - ay, dz = bz - az;
-        const float edge_len = std::sqrt(dx * dx + dy * dy + dz * dz);
-        const float d_na = dx * nax + dy * nay + dz * naz;
-        const float d_nb = dx * nbx + dy * nby + dz * nbz;
-        float ox = -0.125f * (nax * d_na - nbx * d_nb) * smooth_w;
-        float oy = -0.125f * (nay * d_na - nby * d_nb) * smooth_w;
-        float oz = -0.125f * (naz * d_na - nbz * d_nb) * smooth_w;
-        const float olen = std::sqrt(ox * ox + oy * oy + oz * oz);
-        const float omax = edge_len * 0.10f;
-        if (olen > omax && olen > 1e-8f) {
-          const float sc = omax / olen;
-          ox *= sc; oy *= sc; oz *= sc;
-        }
-        mx += ox; my += oy; mz += oz;
-      }
-    }
-    part.positions.push_back(mx);
-    part.positions.push_back(my);
-    part.positions.push_back(mz);
-
-    if (has_n) {
-      float nx = part.normals[a * 3u] + part.normals[b * 3u];
-      float ny = part.normals[a * 3u + 1u] + part.normals[b * 3u + 1u];
-      float nz = part.normals[a * 3u + 2u] + part.normals[b * 3u + 2u];
-      const float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
-      if (nl > 1e-8f) { nx /= nl; ny /= nl; nz /= nl; }
-      part.normals.push_back(nx);
-      part.normals.push_back(ny);
-      part.normals.push_back(nz);
-    }
-    if (has_ao) {
-      part.vertex_ao.push_back(static_cast<uint8_t>((static_cast<int>(part.vertex_ao[a]) + static_cast<int>(part.vertex_ao[b])) / 2));
-    }
-    if (has_vm) part.vertex_material.push_back(part.vertex_material[a]);
-    if (has_uv) {
-      part.vertex_uv.push_back(0.5f * (part.vertex_uv[a * 2u] + part.vertex_uv[b * 2u]));
-      part.vertex_uv.push_back(0.5f * (part.vertex_uv[a * 2u + 1u] + part.vertex_uv[b * 2u + 1u]));
-    }
-    if (has_fb) {
-      part.vertex_fiber_oct.push_back(part.vertex_fiber_oct[a * 2u]);
-      part.vertex_fiber_oct.push_back(part.vertex_fiber_oct[a * 2u + 1u]);
-    }
-    if (has_ja) part.vertex_joint_id.push_back(part.vertex_joint_id[a]);
-    if (has_jb) part.vertex_joint_id_b.push_back(part.vertex_joint_id_b[a]);
-    if (has_jw) part.vertex_joint_w_a.push_back(0.5f * (part.vertex_joint_w_a[a] + part.vertex_joint_w_a[b]));
-    return m;
+    const uint64_t key = (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
+    const auto [it, ins] = edge_mid.emplace(key, static_cast<uint32_t>(nv_orig + uniq_edges.size()));
+    if (ins) uniq_edges.emplace_back(a, b);
+    return it->second;
   };
 
   std::vector<uint32_t> new_idx;
   new_idx.reserve(nt_orig * 12u);
   for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
-    const uint32_t a = part.indices[t];
-    const uint32_t b = part.indices[t + 1u];
-    const uint32_t c = part.indices[t + 2u];
-    const uint32_t mab = get_mid(a, b);
-    const uint32_t mbc = get_mid(b, c);
-    const uint32_t mca = get_mid(c, a);
-    new_idx.push_back(a);   new_idx.push_back(mab); new_idx.push_back(mca);
-    new_idx.push_back(mab); new_idx.push_back(b);   new_idx.push_back(mbc);
-    new_idx.push_back(mca); new_idx.push_back(mbc); new_idx.push_back(c);
-    new_idx.push_back(mab); new_idx.push_back(mbc); new_idx.push_back(mca);
+    const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+    const uint32_t mab = get_mid(a, b), mbc = get_mid(b, c), mca = get_mid(c, a);
+    new_idx.insert(new_idx.end(), {a, mab, mca, mab, b, mbc, mca, mbc, c, mab, mbc, mca});
   }
+
+  const size_t ne = uniq_edges.size(), nv_new = nv_orig + ne;
+  part.positions.resize(nv_new * 3u);
+  if (has_n)  part.normals.resize(nv_new * 3u);
+  if (has_ao) part.vertex_ao.resize(nv_new);
+  if (has_vm) part.vertex_material.resize(nv_new);
+  if (has_uv) part.vertex_uv.resize(nv_new * 2u);
+  if (has_fb) part.vertex_fiber_oct.resize(nv_new * 2u);
+  if (has_ja) part.vertex_joint_id.resize(nv_new);
+  if (has_jb) part.vertex_joint_id_b.resize(nv_new);
+  if (has_jw) part.vertex_joint_w_a.resize(nv_new);
+
+  bs::parallel_for_range(0u, ne, [&](size_t eb, size_t ee) {
+    for (size_t e = eb; e < ee; ++e) {
+      const uint32_t a = uniq_edges[e].first, b = uniq_edges[e].second;
+      const size_t m = nv_orig + e;
+      const float ax = part.positions[a * 3u], ay = part.positions[a * 3u + 1u], az = part.positions[a * 3u + 2u];
+      const float bx = part.positions[b * 3u], by = part.positions[b * 3u + 1u], bz = part.positions[b * 3u + 2u];
+      float mx = 0.5f * (ax + bx), my = 0.5f * (ay + by), mz = 0.5f * (az + bz);
+      if (has_n) {
+        // Phase H1 Vlachos (2001) Cubic PN-Triangle curved edge midpoint (watertight shared-edge symmetry!)
+        const float nax = part.normals[a * 3u], nay = part.normals[a * 3u + 1u], naz = part.normals[a * 3u + 2u];
+        const float nbx = part.normals[b * 3u], nby = part.normals[b * 3u + 1u], nbz = part.normals[b * 3u + 2u];
+        const float smooth_w = clamp01((nax * nbx + nay * nby + naz * nbz - 0.30f) / 0.42f);
+        if (smooth_w > 0.01f) {
+          const float dx = bx - ax, dy = by - ay, dz = bz - az;
+          const float edge_len = std::sqrt(dx * dx + dy * dy + dz * dz);
+          const float d_na = dx * nax + dy * nay + dz * naz;
+          const float d_nb = dx * nbx + dy * nby + dz * nbz;
+          float ox = -0.125f * (nax * d_na - nbx * d_nb) * smooth_w;
+          float oy = -0.125f * (nay * d_na - nby * d_nb) * smooth_w;
+          float oz = -0.125f * (naz * d_na - nbz * d_nb) * smooth_w;
+          const float olen = std::sqrt(ox * ox + oy * oy + oz * oz);
+          const float omax = edge_len * 0.10f;
+          if (olen > omax && olen > 1e-8f) { const float sc = omax / olen; ox *= sc; oy *= sc; oz *= sc; }
+          mx += ox; my += oy; mz += oz;
+        }
+        float nx = nax + nbx, ny = nay + nby, nz = naz + nbz;
+        const float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+        if (nl > 1e-8f) { nx /= nl; ny /= nl; nz /= nl; }
+        part.normals[m * 3u] = nx; part.normals[m * 3u + 1u] = ny; part.normals[m * 3u + 2u] = nz;
+      }
+      part.positions[m * 3u] = mx; part.positions[m * 3u + 1u] = my; part.positions[m * 3u + 2u] = mz;
+      if (has_ao) part.vertex_ao[m] = static_cast<uint8_t>((static_cast<int>(part.vertex_ao[a]) + static_cast<int>(part.vertex_ao[b])) / 2);
+      if (has_vm) part.vertex_material[m] = part.vertex_material[a];
+      if (has_uv) {
+        part.vertex_uv[m * 2u] = 0.5f * (part.vertex_uv[a * 2u] + part.vertex_uv[b * 2u]);
+        part.vertex_uv[m * 2u + 1u] = 0.5f * (part.vertex_uv[a * 2u + 1u] + part.vertex_uv[b * 2u + 1u]);
+      }
+      if (has_fb) { part.vertex_fiber_oct[m * 2u] = part.vertex_fiber_oct[a * 2u]; part.vertex_fiber_oct[m * 2u + 1u] = part.vertex_fiber_oct[a * 2u + 1u]; }
+      if (has_ja) part.vertex_joint_id[m] = part.vertex_joint_id[a];
+      if (has_jb) part.vertex_joint_id_b[m] = part.vertex_joint_id_b[a];
+      if (has_jw) part.vertex_joint_w_a[m] = 0.5f * (part.vertex_joint_w_a[a] + part.vertex_joint_w_a[b]);
+    }
+  }, 4096u);
   part.indices.swap(new_idx);
 }
 
-void recompute_area_normals(bs::anatomy::ProceduralBoneMesh& part) {
-  const size_t nv = part.positions.size() / 3u;
-  if (nv < 3u || part.indices.size() < 3u) return;
-  part.normals.assign(nv * 3u, 0.0f);
-  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
-    const uint32_t ia = part.indices[t];
-    const uint32_t ib = part.indices[t + 1u];
-    const uint32_t ic = part.indices[t + 2u];
-    if (ia >= nv || ib >= nv || ic >= nv) continue;
-    const float ax = part.positions[ia * 3u], ay = part.positions[ia * 3u + 1u], az = part.positions[ia * 3u + 2u];
-    const float e1x = part.positions[ib * 3u] - ax, e1y = part.positions[ib * 3u + 1u] - ay, e1z = part.positions[ib * 3u + 2u] - az;
-    const float e2x = part.positions[ic * 3u] - ax, e2y = part.positions[ic * 3u + 1u] - ay, e2z = part.positions[ic * 3u + 2u] - az;
-    const float nx = e1y * e2z - e1z * e2y;
-    const float ny = e1z * e2x - e1x * e2z;
-    const float nz = e1x * e2y - e1y * e2x;
-    for (uint32_t idx : {ia, ib, ic}) {
-      part.normals[idx * 3u] += nx;
-      part.normals[idx * 3u + 1u] += ny;
-      part.normals[idx * 3u + 2u] += nz;
+/// Deterministic 1T==NT bit-exact 2-barrier parallel area-weighted vertex normal solver via int64 fixed-point accumulation.
+void recompute_normals_parallel(bs::anatomy::ProceduralBoneMesh& part, const std::vector<uint8_t>* locked = nullptr) {
+  const size_t nv = part.positions.size() / 3u, nt = part.indices.size() / 3u;
+  if (nv < 3u || nt == 0u || (locked != nullptr && part.normals.size() != nv * 3u)) return;
+  if (locked == nullptr) part.normals.resize(nv * 3u);
+  constexpr double kNormScale = 1.0e14;
+  std::vector<int64_t> acc(nv * 3u, 0);
+  bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+    for (size_t t = tb; t < te; ++t) {
+      const uint32_t ia = part.indices[t * 3u], ib = part.indices[t * 3u + 1u], ic = part.indices[t * 3u + 2u];
+      if (ia >= nv || ib >= nv || ic >= nv) continue;
+      const float ax = part.positions[ia * 3u], ay = part.positions[ia * 3u + 1u], az = part.positions[ia * 3u + 2u];
+      const float e1x = part.positions[ib * 3u] - ax, e1y = part.positions[ib * 3u + 1u] - ay, e1z = part.positions[ib * 3u + 2u] - az;
+      const float e2x = part.positions[ic * 3u] - ax, e2y = part.positions[ic * 3u + 1u] - ay, e2z = part.positions[ic * 3u + 2u] - az;
+      const int64_t qx = std::llround(std::clamp(static_cast<double>(e1y * e2z - e1z * e2y) * kNormScale, -1.0e15, 1.0e15));
+      const int64_t qy = std::llround(std::clamp(static_cast<double>(e1z * e2x - e1x * e2z) * kNormScale, -1.0e15, 1.0e15));
+      const int64_t qz = std::llround(std::clamp(static_cast<double>(e1x * e2y - e1y * e2x) * kNormScale, -1.0e15, 1.0e15));
+      for (uint32_t idx : {ia, ib, ic}) {
+        std::atomic_ref<int64_t>(acc[idx * 3u]).fetch_add(qx, std::memory_order_relaxed);
+        std::atomic_ref<int64_t>(acc[idx * 3u + 1u]).fetch_add(qy, std::memory_order_relaxed);
+        std::atomic_ref<int64_t>(acc[idx * 3u + 2u]).fetch_add(qz, std::memory_order_relaxed);
+      }
     }
-  }
-  bs::parallel_for(0u, nv, [&](size_t i) {
-    const float nx = part.normals[i * 3u], ny = part.normals[i * 3u + 1u], nz = part.normals[i * 3u + 2u];
-    const float l = std::sqrt(nx * nx + ny * ny + nz * nz);
-    if (l > 1e-8f) {
-      part.normals[i * 3u] = nx / l;
-      part.normals[i * 3u + 1u] = ny / l;
-      part.normals[i * 3u + 2u] = nz / l;
-    } else {
-      part.normals[i * 3u] = 0.0f;
-      part.normals[i * 3u + 1u] = 1.0f;
-      part.normals[i * 3u + 2u] = 0.0f;
+  }, 4096u);
+  const double eps = ((locked != nullptr) ? 1e-7 : 1e-8) * kNormScale;
+  bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      if (locked != nullptr && i < locked->size() && (*locked)[i]) continue;
+      const double dx = static_cast<double>(acc[i * 3u]), dy = static_cast<double>(acc[i * 3u + 1u]), dz = static_cast<double>(acc[i * 3u + 2u]);
+      const double l = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (l > eps) {
+        part.normals[i * 3u] = static_cast<float>(dx / l); part.normals[i * 3u + 1u] = static_cast<float>(dy / l); part.normals[i * 3u + 2u] = static_cast<float>(dz / l);
+      } else if (locked == nullptr) {
+        part.normals[i * 3u] = 0.0f; part.normals[i * 3u + 1u] = 1.0f; part.normals[i * 3u + 2u] = 0.0f;
+      } else {
+        const Vec3 fb = vnorm({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
+        part.normals[i * 3u] = fb.x; part.normals[i * 3u + 1u] = fb.y; part.normals[i * 3u + 2u] = fb.z;
+      }
     }
-  }, 1024u);
+  }, 4096u);
 }
+inline void recompute_area_normals(bs::anatomy::ProceduralBoneMesh& part) { recompute_normals_parallel(part, nullptr); }
+inline void recompute_interior_normals(bs::anatomy::ProceduralBoneMesh& part, const std::vector<uint8_t>& locked) { recompute_normals_parallel(part, &locked); }
 
-struct PeriodicTile {
-  float u_a = 0.0f;
-  float u_b = 0.0f;
-  float u0 = 0.0f;
-  float uW = 0.1f;
-  float v0 = 0.672f;
-  float vH = 0.064f;
-};
+struct PeriodicTile { float u_a = 0.0f, u_b = 0.0f, u0 = 0.0f, uW = 0.1f, v0 = 0.672f, vH = 0.064f; };
 
 // Exact lateral UV side-band tiles synchronized 1:1 with `eval_body_atlas_texel` in procedural_skin_maps.cpp
 constexpr PeriodicTile kTileTorso{0.009f, 0.215f, 0.024f, 0.176f, 0.672f, 0.064f};
@@ -253,118 +237,88 @@ inline void write_ao(bs::anatomy::ProceduralBoneMesh& m, size_t i, float ao_01, 
   }
 }
 
-uint32_t duplicate_vertex_with_uv(
-    bs::anatomy::ProceduralBoneMesh& part,
-    uint32_t src,
-    float new_u,
-    float new_v) {
+uint32_t duplicate_vertex_with_uv(bs::anatomy::ProceduralBoneMesh& part, uint32_t src, float new_u, float new_v) {
   const size_t nv = part.positions.size() / 3u;
-  const bool has_n  = (part.normals.size() == nv * 3u);
-  const bool has_ao = (part.vertex_ao.size() == nv);
-  const bool has_vm = (part.vertex_material.size() == nv);
-  const bool has_uv = (part.vertex_uv.size() == nv * 2u);
-  const bool has_fb = (part.vertex_fiber_oct.size() == nv * 2u);
-  const bool has_ja = (part.vertex_joint_id.size() == nv);
-  const bool has_jb = (part.vertex_joint_id_b.size() == nv);
-  const bool has_jw = (part.vertex_joint_w_a.size() == nv);
+  const bool has_n  = (part.normals.size() == nv * 3u), has_ao = (part.vertex_ao.size() == nv);
+  const bool has_vm = (part.vertex_material.size() == nv), has_uv = (part.vertex_uv.size() == nv * 2u);
+  const bool has_fb = (part.vertex_fiber_oct.size() == nv * 2u), has_ja = (part.vertex_joint_id.size() == nv);
+  const bool has_jb = (part.vertex_joint_id_b.size() == nv), has_jw = (part.vertex_joint_w_a.size() == nv);
   const uint32_t dst = static_cast<uint32_t>(nv);
   const float px = part.positions[src * 3u], py = part.positions[src * 3u + 1u], pz = part.positions[src * 3u + 2u];
-  part.positions.push_back(px);
-  part.positions.push_back(py);
-  part.positions.push_back(pz);
-  if (has_n) {
-    const float nx = part.normals[src * 3u], ny = part.normals[src * 3u + 1u], nz = part.normals[src * 3u + 2u];
-    part.normals.push_back(nx);
-    part.normals.push_back(ny);
-    part.normals.push_back(nz);
-  }
+  part.positions.insert(part.positions.end(), {px, py, pz});
+  if (has_n) { const float nx = part.normals[src * 3u], ny = part.normals[src * 3u + 1u], nz = part.normals[src * 3u + 2u]; part.normals.insert(part.normals.end(), {nx, ny, nz}); }
   if (has_ao) { const uint8_t v = part.vertex_ao[src]; part.vertex_ao.push_back(v); }
   if (has_vm) { const uint8_t v = part.vertex_material[src]; part.vertex_material.push_back(v); }
-  if (has_uv) {
-    part.vertex_uv.push_back(new_u);
-    part.vertex_uv.push_back(new_v);
-  }
-  if (has_fb) {
-    const int8_t f0 = part.vertex_fiber_oct[src * 2u], f1 = part.vertex_fiber_oct[src * 2u + 1u];
-    part.vertex_fiber_oct.push_back(f0);
-    part.vertex_fiber_oct.push_back(f1);
-  }
+  if (has_uv) { part.vertex_uv.push_back(new_u); part.vertex_uv.push_back(new_v); }
+  if (has_fb) { const int8_t f0 = part.vertex_fiber_oct[src * 2u], f1 = part.vertex_fiber_oct[src * 2u + 1u]; part.vertex_fiber_oct.push_back(f0); part.vertex_fiber_oct.push_back(f1); }
   if (has_ja) { const uint8_t v = part.vertex_joint_id[src]; part.vertex_joint_id.push_back(v); }
   if (has_jb) { const uint8_t v = part.vertex_joint_id_b[src]; part.vertex_joint_id_b.push_back(v); }
   if (has_jw) { const float v = part.vertex_joint_w_a[src]; part.vertex_joint_w_a.push_back(v); }
   return dst;
 }
 
-/// Detects open mesh boundary vertices + expands a 1-ring watertight lock so shared cuffs never crack.
+/// Detects open mesh boundary vertices + expands a 1-ring watertight lock in parallel (bit-exact!).
 std::vector<uint8_t> collect_open_boundary_lock(
     const bs::anatomy::ProceduralBoneMesh& part,
     std::vector<uint8_t>* out_open_rim = nullptr) {
-  const size_t nv = part.positions.size() / 3u;
+  const size_t nv = part.positions.size() / 3u, nt = part.indices.size() / 3u;
   std::vector<uint8_t> locked(nv, 0u);
-  if (nv < 3u || part.indices.size() < 3u) {
+  if (nv < 3u || nt == 0u) {
     if (out_open_rim != nullptr) *out_open_rim = locked;
     return locked;
   }
-  std::vector<uint64_t> edges;
-  edges.reserve(part.indices.size());
-  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
-    const uint32_t tr[3] = {part.indices[t], part.indices[t + 1u], part.indices[t + 2u]};
-    for (int e = 0; e < 3; ++e) {
-      const uint32_t a = std::min(tr[e], tr[(e + 1) % 3]);
-      const uint32_t b = std::max(tr[e], tr[(e + 1) % 3]);
-      edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+  std::vector<uint64_t> edges(nt * 3u);
+  bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+    for (size_t t = tb; t < te; ++t) {
+      const uint32_t tr[3] = {part.indices[t * 3u], part.indices[t * 3u + 1u], part.indices[t * 3u + 2u]};
+      for (int e = 0; e < 3; ++e) {
+        const uint32_t a = std::min(tr[e], tr[(e + 1) % 3]), b = std::max(tr[e], tr[(e + 1) % 3]);
+        edges[t * 3u + static_cast<size_t>(e)] = (static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b);
+      }
     }
-  }
-  std::sort(edges.begin(), edges.end());
-  for (size_t e = 0u; e < edges.size();) {
-    size_t e2 = e + 1u;
-    while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
-    if (e2 - e == 1u) {
-      const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
-      const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
-      if (a < nv) locked[a] = 1u;
-      if (b < nv) locked[b] = 1u;
+  }, 16384u);
+  auto mark_range = [&](auto it0, auto it1) {
+    std::sort(it0, it1);
+    for (auto it = it0; it < it1;) {
+      auto it2 = it + 1;
+      while (it2 < it1 && *it2 == *it) ++it2;
+      if (it2 - it == 1) {
+        const uint32_t a = static_cast<uint32_t>(*it >> 32u), bv = static_cast<uint32_t>(*it & 0xFFFFFFFFu);
+        if (a < nv) std::atomic_ref<uint8_t>(locked[a]).store(1u, std::memory_order_relaxed);
+        if (bv < nv) std::atomic_ref<uint8_t>(locked[bv]).store(1u, std::memory_order_relaxed);
+      }
+      it = it2;
     }
-    e = e2;
+  };
+  if (nt < 16384u) {
+    mark_range(edges.begin(), edges.end());
+  } else {
+    constexpr size_t kB = 16u;
+    std::array<size_t, kB> cnt{}, off{};
+    for (uint64_t ek : edges) ++cnt[(ek >> 32u) & (kB - 1u)];
+    size_t sum = 0u;
+    for (size_t b = 0u; b < kB; ++b) { off[b] = sum; sum += cnt[b]; }
+    std::vector<uint64_t> bucketed(edges.size());
+    auto cur = off;
+    for (uint64_t ek : edges) bucketed[cur[(ek >> 32u) & (kB - 1u)]++] = ek;
+    bs::parallel_for(0u, kB, [&](size_t b) {
+      auto it0 = bucketed.begin() + static_cast<ptrdiff_t>(off[b]);
+      mark_range(it0, it0 + static_cast<ptrdiff_t>(cnt[b]));
+    }, 1u);
   }
   if (out_open_rim != nullptr) *out_open_rim = locked;
-  // Expand lock by 1 triangle ring for smooth C1 normal preservation at cuffs & seams
   std::vector<uint8_t> exp_lock = locked;
-  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
-    const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
-    if (a >= nv || b >= nv || c >= nv) continue;
-    if (locked[a] || locked[b] || locked[c]) {
-      exp_lock[a] = exp_lock[b] = exp_lock[c] = 1u;
+  bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+    for (size_t t = tb; t < te; ++t) {
+      const uint32_t a = part.indices[t * 3u], b = part.indices[t * 3u + 1u], c = part.indices[t * 3u + 2u];
+      if (a < nv && b < nv && c < nv && (locked[a] || locked[b] || locked[c])) {
+        std::atomic_ref<uint8_t>(exp_lock[a]).store(1u, std::memory_order_relaxed);
+        std::atomic_ref<uint8_t>(exp_lock[b]).store(1u, std::memory_order_relaxed);
+        std::atomic_ref<uint8_t>(exp_lock[c]).store(1u, std::memory_order_relaxed);
+      }
     }
-  }
+  }, 16384u);
   return exp_lock;
-}
-
-/// Recomputes smooth normals strictly on unlocked interior vertices while preserving locked boundary normals.
-void recompute_interior_normals(
-    bs::anatomy::ProceduralBoneMesh& part,
-    const std::vector<uint8_t>& locked) {
-  const size_t nv = part.positions.size() / 3u;
-  if (nv < 3u || part.indices.size() < 3u || part.normals.size() != nv * 3u) return;
-  std::vector<float> acc(nv * 3u, 0.0f);
-  for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
-    const uint32_t ia = part.indices[t], ib = part.indices[t + 1u], ic = part.indices[t + 2u];
-    if (ia >= nv || ib >= nv || ic >= nv) continue;
-    const Vec3 a = read_pos(part, ia), b = read_pos(part, ib), c = read_pos(part, ic);
-    const Vec3 fn = vcross(b - a, c - a);
-    for (uint32_t k : {ia, ib, ic}) {
-      acc[k * 3u] += fn.x;
-      acc[k * 3u + 1u] += fn.y;
-      acc[k * 3u + 2u] += fn.z;
-    }
-  }
-  bs::parallel_for(0u, nv, [&](size_t i) {
-    if (i < locked.size() && locked[i]) return;
-    const Vec3 nn = vnorm({acc[i * 3u], acc[i * 3u + 1u], acc[i * 3u + 2u]}, read_nrm(part, i));
-    part.normals[i * 3u] = nn.x;
-    part.normals[i * 3u + 1u] = nn.y;
-    part.normals[i * 3u + 2u] = nn.z;
-  }, 1024u);
 }
 
 /// Unwraps cylindrical periodic UV seams cleanly into each tile's padded apron (`[u_a, u_b]`), duplicating only
@@ -421,15 +375,14 @@ void refine_auricle_pinna_micro_shading(bs::anatomy::ProceduralBoneMesh& head) {
   struct Box { Vec3 mn{1e9f, 1e9f, 1e9f}, mx{-1e9f, -1e9f, -1e9f}; size_t cnt = 0u; };
   Box bL{}, bR{};
   for (size_t i = 0u; i < nv; ++i) {
-    const float adu = std::fabs(head.vertex_uv[i * 2u] - 0.50f);
-    const float v = head.vertex_uv[i * 2u + 1u];
+    const float adu = std::fabs(head.vertex_uv[i * 2u] - 0.50f), v = head.vertex_uv[i * 2u + 1u];
     if (adu < 0.228f || v < 0.415f || v > 0.650f) continue;
     const Vec3 p = read_pos(head, i);
-    Box& b = (p.x >= 0.0f) ? bL : bR;
-    b.mn.x = std::min(b.mn.x, p.x); b.mx.x = std::max(b.mx.x, p.x);
-    b.mn.y = std::min(b.mn.y, p.y); b.mx.y = std::max(b.mx.y, p.y);
-    b.mn.z = std::min(b.mn.z, p.z); b.mx.z = std::max(b.mx.z, p.z);
-    ++b.cnt;
+    Box& bx = (p.x >= 0.0f) ? bL : bR;
+    bx.mn.x = std::min(bx.mn.x, p.x); bx.mx.x = std::max(bx.mx.x, p.x);
+    bx.mn.y = std::min(bx.mn.y, p.y); bx.mx.y = std::max(bx.mx.y, p.y);
+    bx.mn.z = std::min(bx.mn.z, p.z); bx.mx.z = std::max(bx.mx.z, p.z);
+    ++bx.cnt;
   }
   if (bL.cnt < 20u || bR.cnt < 20u) return;
 
@@ -458,7 +411,7 @@ void refine_auricle_pinna_micro_shading(bs::anatomy::ProceduralBoneMesh& head) {
     ao -= (0.20f * meatus_w + 0.14f * concha_w + 0.10f * scapha_w + 0.09f * tri_w) * lat_front * ear_g;
     ao += (0.048f * helix_w + 0.042f * lobe_w) * lat_front * ear_g;
     write_ao(head, i, clamp01(ao), 26L, 253L);
-  }, 1024u);
+  }, 4096u);
 }
 
 /// Applies subtle pose-invariant anatomical relief, AO & seamless periodic atlas UVs to Torso, Limbs, Hands & Feet.
@@ -588,7 +541,7 @@ void apply_body_and_limb_skin_atlas_and_relief(
       }
     }
     if (loc_disp) tor_disp.store(true, std::memory_order_relaxed);
-    }, 256u);
+    }, 2048u);
     if (tor_disp.load(std::memory_order_relaxed)) recompute_interior_normals(part, tor_locked);
     const std::vector<uint8_t> all_active(part.indices.size() / 3u, 1u);
     unwrap_periodic_tile_seams(part, kTileTorso, raw_tu, all_active);
@@ -839,18 +792,20 @@ void apply_body_and_limb_skin_atlas_and_relief(
       }
     }
     if (loc_disp) any_disp.store(true, std::memory_order_relaxed);
-    }, 256u);
+    }, 2048u);
     if (any_disp.load(std::memory_order_relaxed)) recompute_interior_normals(part, locked);
 
     const size_t nt = part.indices.size() / 3u;
     std::vector<uint8_t> arm_tris(nt, 0u), leg_tris(nt, 0u);
-    for (size_t t = 0u; t < nt; ++t) {
-      const uint32_t a = part.indices[t * 3u], b = part.indices[t * 3u + 1u], c = part.indices[t * 3u + 2u];
-      if (a >= nv || b >= nv || c >= nv) continue;
-      const int n_arm = (v_slot[a] <= 1u ? 1 : 0) + (v_slot[b] <= 1u ? 1 : 0) + (v_slot[c] <= 1u ? 1 : 0);
-      if (n_arm == 3) arm_tris[t] = 1u;
-      else if (n_arm == 0) leg_tris[t] = 1u;
-    }
+    bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+      for (size_t t = tb; t < te; ++t) {
+        const uint32_t a = part.indices[t * 3u], b = part.indices[t * 3u + 1u], c = part.indices[t * 3u + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        const int n_arm = (v_slot[a] <= 1u ? 1 : 0) + (v_slot[b] <= 1u ? 1 : 0) + (v_slot[c] <= 1u ? 1 : 0);
+        if (n_arm == 3) arm_tris[t] = 1u;
+        else if (n_arm == 0) leg_tris[t] = 1u;
+      }
+    }, 16384u);
     unwrap_periodic_tile_seams(part, kTileArms, raw_tu, arm_tris);
     unwrap_periodic_tile_seams(part, kTileLegs, raw_tu, leg_tris);
   }
@@ -876,15 +831,19 @@ void apply_body_and_limb_skin_atlas_and_relief(
       return m == static_cast<uint8_t>(M::NailKeratinPlate) || m == static_cast<uint8_t>(M::KeratinNail);
     };
     // Lock nail vertices & their 1-ring skin cuticle borders from 3D displacement
-    for (size_t i = 0u; i < nv; ++i) {
-      if (is_nail_v(i)) locked[i] = 1u;
-    }
-    for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
-      const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
-      if (a < nv && b < nv && c < nv && (is_nail_v(a) || is_nail_v(b) || is_nail_v(c))) {
-        locked[a] = locked[b] = locked[c] = 1u;
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) { if (is_nail_v(i)) locked[i] = 1u; }
+    }, 16384u);
+    bs::parallel_for_range(0u, part.indices.size() / 3u, [&](size_t tb, size_t te) {
+      for (size_t t = tb; t < te; ++t) {
+        const uint32_t a = part.indices[t * 3u], b = part.indices[t * 3u + 1u], c = part.indices[t * 3u + 2u];
+        if (a < nv && b < nv && c < nv && (is_nail_v(a) || is_nail_v(b) || is_nail_v(c))) {
+          std::atomic_ref<uint8_t>(locked[a]).store(1u, std::memory_order_relaxed);
+          std::atomic_ref<uint8_t>(locked[b]).store(1u, std::memory_order_relaxed);
+          std::atomic_ref<uint8_t>(locked[c]).store(1u, std::memory_order_relaxed);
+        }
       }
-    }
+    }, 16384u);
 
     // Extract pose-invariant Left (0) / Right (1) anatomical frames anchored directly to NailKeratinPlate normals!
     struct ExtFrame {
@@ -1083,7 +1042,7 @@ void apply_body_and_limb_skin_atlas_and_relief(
       }
     }
     if (loc_disp) any_disp.store(true, std::memory_order_relaxed);
-    }, 256u);
+    }, 2048u);
     if (any_disp.load(std::memory_order_relaxed)) recompute_interior_normals(part, locked);
 
     // Separate shared Skin<->Nail border vertices cleanly before writing skin UVs so nail UVs stay 100% intact!
@@ -1139,12 +1098,11 @@ void apply_body_and_limb_skin_atlas_and_relief(
         }
       }
     }
-    for (size_t i = 0u; i < nv; ++i) {
-      if (!is_nail_v(i)) {
-        part.vertex_uv[i * 2u + 0u] = skin_u[i];
-        part.vertex_uv[i * 2u + 1u] = skin_v[i];
+    bs::parallel_for_range(0u, nv, [&](size_t b, size_t e) {
+      for (size_t i = b; i < e; ++i) {
+        if (!is_nail_v(i)) { part.vertex_uv[i * 2u + 0u] = skin_u[i]; part.vertex_uv[i * 2u + 1u] = skin_v[i]; }
       }
-    }
+    }, 16384u);
     unwrap_periodic_tile_seams(part, tile, raw_tu, skin_tris);
   }
 }
@@ -1202,7 +1160,7 @@ MicroDisplacementReport apply_head_micro_displacement(
           }
           d_col_near[i] = std::sqrt(best_d2);
         }
-      }, 256u);
+      }, 2048u);
     }
 
     const float age_w = clamp01((opt.age_years - 35.0f) / 55.0f);
@@ -1270,7 +1228,7 @@ MicroDisplacementReport apply_head_micro_displacement(
         std::lock_guard<std::mutex> lk(max_mtx);
         rep.max_disp_mm = std::max(rep.max_disp_mm, loc_max);
       }
-    }, 512u);
+    }, 2048u);
 
     recompute_area_normals(p);
 
@@ -1294,12 +1252,14 @@ MicroDisplacementReport apply_head_micro_displacement(
       std::vector<uint8_t> tor_open_rim;
       (void)collect_open_boundary_lock(*live_torso, &tor_open_rim);
       std::vector<uint8_t> is_tor_open(tnv, 0u);
-      for (size_t i = 0u; i < tnv; ++i) {
-        if (tor_open_rim[i] && live_torso->positions[i * 3u + 1u] >= neck_y_lo - 0.045f &&
-            std::fabs(live_torso->positions[i * 3u]) < 0.095f) {
-          is_tor_open[i] = 1u;
+      bs::parallel_for_range(0u, tnv, [&](size_t b, size_t e) {
+        for (size_t i = b; i < e; ++i) {
+          if (tor_open_rim[i] && live_torso->positions[i * 3u + 1u] >= neck_y_lo - 0.045f &&
+              std::fabs(live_torso->positions[i * 3u]) < 0.095f) {
+            is_tor_open[i] = 1u;
+          }
         }
-      }
+      }, 16384u);
       const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
       const bool has_tao = (live_torso->vertex_ao.size() == tnv);
       auto rtp = [&](uint32_t j) -> Vec3 { return read_pos(*live_torso, j); };
@@ -1437,7 +1397,7 @@ MicroDisplacementReport apply_head_micro_displacement(
             }
           }
         }
-        }, 512u);
+        }, 2048u);
         // Wide Neighborhood-Max Hidden Upper-Neck Recess (`32 mm` XZ max + `>15 mm` above rim; upright torso only!)
         bool torso_neck_upright = true;
         if (live_torso->vertex_joint_id.size() == tnv) {
@@ -1467,7 +1427,7 @@ MicroDisplacementReport apply_head_micro_displacement(
             live_torso->positions[j * 3u + 2u] -= tn.z * (0.0055f * above_w);
           }
         }
-        }, 256u);
+        }, 2048u);
         }
       }
     }

@@ -939,7 +939,11 @@ CavitySliceResult slice_cavity_fluid_mesh(const ProceduralBoneMesh& outer_cavity
     (integrate_mesh_volume(l_pts, l_tris, true, gf.up, vc_lum.centroid, mid).volume_m3 < tgt_m3 ? lo : hi) = mid;
   }
   float h_plane = 0.5f * (lo + hi); bvh_lumen.build(l_pts, l_tris);
-  const float men_m = std::clamp(req.meniscus_height_mm, 0.0f, 2.2f) * 1.0e-3f, lam_m = std::max(0.5f, req.capillary_length_mm) * 1.0e-3f, rip_m = std::clamp(req.ripple_amplitude_mm, 0.0f, 0.6f) * 1.0e-3f;
+  const float sub_depth_m = std::max(0.0f, h_plane - h_min);
+  const float men_m = std::clamp(req.meniscus_height_mm, 0.0f, 2.2f) * 1.0e-3f;
+  const float lam_m = std::max(0.5f, req.capillary_length_mm) * 1.0e-3f;
+  // Attenuate capillary free-surface ripples smoothly in ultra-shallow hydrostatic pools (< 8 mm).
+  const float rip_m = std::clamp(req.ripple_amplitude_mm, 0.0f, 0.6f) * 1.0e-3f * smoothstep01(sub_depth_m / 0.008f);
   auto build_at = [&](float ht) { return build_clipped_fluid_with_meniscus(l_pts, l_tris, bvh_lumen, bvh_outer, gf, ht, h_min, h_max, men_m, lam_m, rip_m, req.ripple_phase_rad, req.cap_radial_rings, false); };
   SlicedMeshBuild best = build_at(h_plane);
   double berr = std::fabs(best.vc.volume_m3 - tgt_m3) / std::max(1e-12, tgt_m3);
@@ -1009,9 +1013,14 @@ CavityFluidAuditReport attach_biofluid_cavities_to_skeleton(
   if (opt.include_gastric) {
     ProceduralBoneMesh src{}; std::string sn;
     if (find_or_extract(skel, "Organ_Stomach", "Organ_UpperGI", {BoneMaterialKind::GiStomachWall, BoneMaterialKind::GiGastricMucosa}, src, sn)) {
-      const auto req = make_slice_req(spec.gastric_fill_01, opt.stomach_wall_thickness_m, gf,
-          std::clamp(men_base * (1.02f - 0.03f * (rep.gastric_ph - 2.0f)), 0.80f, 1.80f), opt.capillary_length_mm,
-          spec.ripple_amplitude_mm, rip_ph, opt.cap_radial_rings, BoneMaterialKind::ReproductiveFollicleFluid,
+      // Hydrostatic gastric retention scales gently with hydration & dilutes acid pH capillary tension.
+      const float g_fill = std::clamp(spec.gastric_fill_01 * (0.94f + 0.06f * hyd_f), 0.0f, 0.94f);
+      const float g_wall = std::clamp(opt.stomach_wall_thickness_m * (1.06f - 0.16f * g_fill), 0.0024f, 0.0045f);
+      const float g_lam = std::clamp(opt.capillary_length_mm * (0.92f + 0.03f * rep.gastric_ph), 2.10f, 2.85f);
+      const auto req = make_slice_req(g_fill, g_wall, gf,
+          std::clamp(men_base * (1.02f - 0.03f * (rep.gastric_ph - 2.0f)), 0.80f, 1.80f), g_lam,
+          spec.ripple_amplitude_mm * (0.85f + 0.30f * g_fill), rip_ph, opt.cap_radial_rings,
+          BoneMaterialKind::ReproductiveFollicleFluid,
           8.0f + 2.0f * std::clamp(rep.gastric_ph - 1.5f, 0.0f, 4.0f), "BioFluid_Gastric", "FMA:BioFluid_Gastric",
           RigJointId::Thorax, RigJointId::Lumbar, 0.55f, opt.audit_containment, opt.include_gastric_air_bubble);
       const auto sr = slice_emit(CavityFluidKind::GastricJuice, src, sn, req);
@@ -1031,9 +1040,15 @@ CavityFluidAuditReport attach_biofluid_cavities_to_skeleton(
     ProceduralBoneMesh src{}; std::string sn;
     if (find_or_extract(skel, "Organ_UrinaryBladder", "Organ_UretersBladder", {BoneMaterialKind::UrinaryBladderWall}, src, sn)) {
       const float bf = std::clamp(spec.bladder_fill_01, 0.0f, 0.96f), osm_u = (rep.urine_osmolarity_mosm_kg - 50.0f) / 1150.0f;
+      // Nonlinear cystometric detrusor pressure-fill stretch progressively thins muscularis wall;
+      // physical capillary length sqrt(gamma / (rho * g)) tracks osmolarity & urine specific gravity.
+      const float det_stretch = std::pow(bf, 1.15f);
+      const float b_wall = std::clamp(opt.bladder_wall_thickness_m * (1.14f - 0.34f * det_stretch), 0.0018f, 0.0045f);
+      const float gamma_u = 0.070f - 0.008f * osm_u;
+      const float lam_u = std::clamp(std::sqrt(gamma_u / (1000.0f * rep.urine_specific_gravity * 9.81f)) * 1000.0f, 2.25f, 2.75f);
       (void)slice_emit(CavityFluidKind::BladderUrine, src, sn, make_slice_req(
-          bf, std::clamp(opt.bladder_wall_thickness_m * (1.12f - 0.28f * bf), 0.0020f, 0.0045f), gf,
-          std::clamp(men_base * (0.94f + 0.16f * osm_u), 0.80f, 1.80f), opt.capillary_length_mm, spec.ripple_amplitude_mm * 0.85f,
+          bf, b_wall, gf,
+          std::clamp(men_base * (0.94f + 0.16f * osm_u), 0.80f, 1.80f), lam_u, spec.ripple_amplitude_mm * 0.85f,
           rip_ph + 0.7f, opt.cap_radial_rings, BoneMaterialKind::ReproductiveFollicleFluid, 2.0f + 16.0f * osm_u,
           "BioFluid_BladderUrine", "FMA:BioFluid_Urine", RigJointId::PelvisRoot, RigJointId::PelvisRoot, 1.0f, opt.audit_containment));
     }
@@ -1177,7 +1192,11 @@ CavityFluidAuditReport attach_biofluid_cavities_to_skeleton(
   if (opt.include_vaginal_pool) {
     ProceduralBoneMesh vs{}; std::string sn;
     const float arou = std::clamp(spec.arousal_01, 0.0f, 1.0f), mens = std::clamp(spec.menstrual_01, 0.0f, 1.0f);
-    const float vf = std::clamp(0.08f + 0.42f * arou + 0.44f * mens, 0.0f, 0.88f);
+    const float age_y = static_cast<float>(std::clamp(genome.age_years, 18.0, 95.0));
+    const float meno_fade = smoothstep01((age_y - 48.0f) / 10.0f);
+    // Nonlinear Bartholin/vestibular + Starling transudate accumulation scaled by hydration & trophic estrogen.
+    const float arou_acc = 0.46f * std::pow(arou, 0.90f) * (0.78f + 0.22f * hyd_f) * (1.0f - 0.35f * meno_fade);
+    const float vf = std::clamp(0.08f + arou_acc + 0.44f * mens, 0.0f, 0.88f);
     if (vf > 0.01f && find_or_extract(skel, "Organ_Vagina", (genome.sex == BiologicalSex::Female) ? "Organ_ReproductiveFemale" : nullptr,
                                       {BoneMaterialKind::ReproductiveMucosa}, vs, sn)) {
       std::vector<V3> vp; std::vector<uint32_t> vt; unpack_mesh(vs, vp, vt);
@@ -1185,16 +1204,22 @@ CavityFluidAuditReport attach_biofluid_cavities_to_skeleton(
       float pmn = 1e30f, pmx = -1e30f; V3 fpt{}, ipt{};
       for (const V3& p : vp) { const float pr = dot3(p, c_ax); if (pr < pmn) { pmn = pr; fpt = p; } if (pr > pmx) { pmx = pr; ipt = p; } }
       const V3 cax = (len3(ipt - fpt) > 0.01f) ? norm3(ipt - fpt) : c_ax;
+      const float lam_v = std::clamp(2.20f + 0.25f * arou - 0.15f * mens, 2.00f, 2.55f);
       const auto sr = slice_emit(CavityFluidKind::VaginalCanalFluid, vs, sn, make_slice_req(
-          vf, opt.vaginal_wall_thickness_m, gf, std::clamp(men_base * (0.90f + 0.15f * arou), 0.80f, 1.65f), 2.55f,
+          vf, opt.vaginal_wall_thickness_m, gf, std::clamp(men_base * (0.90f + 0.15f * arou), 0.80f, 1.65f), lam_v,
           spec.ripple_amplitude_mm * 0.5f, rip_ph + 5.0f, std::max(4, opt.cap_radial_rings - 1),
           (mens > 0.35f) ? BoneMaterialKind::CardiacMyocardium : BoneMaterialKind::TearDropletRefractive, 10.0f + 26.0f * mens,
           "BioFluid_VaginalPool", "FMA:BioFluid_VaginalPool", RigJointId::PelvisRoot, RigJointId::PelvisRoot, 1.0f, opt.audit_containment));
       if (sr.valid && !sr.fluid_mesh.indices.empty()) {
         rep.has_vaginal_pool = true; rep.vaginal_pool_volume_ml = sr.actual_fluid_volume_ml;
-        rep.vestibular_overflow_drive_01 = std::clamp(dot3(gf.g, cax), 0.0f, 1.0f) * vf;
+        // Gravity-coupled hydrostatic column head drives introital overflow when upright & pools in fornix supine.
+        const float g_align = std::clamp(dot3(gf.g, cax), 0.0f, 1.0f);
+        const float h_head_m = std::max(0.0f, dot3(ipt - fpt, gf.g)) * vf;
+        const float p_hydro_pa = 1012.0f * 9.81f * h_head_m;
+        rep.vestibular_overflow_drive_01 = g_align * std::clamp(0.75f * vf + 0.30f * smoothstep01(p_hydro_pa / 420.0f), 0.0f, 1.0f);
         const V3 ep = lerp3(ipt, {sr.fluid_centroid_m[0], sr.fluid_centroid_m[1], sr.fluid_centroid_m[2]}, 0.15f);
-        const V3 od = norm3(gf.g * 0.70f + cax * 0.30f, gf.g);
+        const float g_w = 0.62f + 0.20f * smoothstep01(p_hydro_pa / 420.0f);
+        const V3 od = norm3(gf.g * g_w + cax * (1.0f - g_w), gf.g);
         rep.vestibular_introitus_emitter_m = {ep.x, ep.y, ep.z}; rep.vestibular_overflow_dir = {od.x, od.y, od.z};
       }
     }

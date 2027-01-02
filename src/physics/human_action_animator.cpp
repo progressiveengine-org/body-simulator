@@ -491,14 +491,23 @@ EvalSample eval_action_sample(
 
     // 3. Athletics & Flexibility (8)
     case Aid::VerticalSplit: {
-      // Exact match to `hannah_vertical_split` during hold [0.28..0.72] with C^2 entry & exit.
+      // Exact match to `hannah_vertical_split` pitch invariants during hold [0.28..0.72] with staged
+      // C^2 single-leg weight transfer, raised-hip turnout, level sole, and bilateral shin grip.
       const float e = hold_env(u, 0.28f, 0.72f);
-      s = EvalSample{}; s.micro_life_scale = 1.f - 0.85f * e; s.root_rot = {128.f * e, 0.f, 0.f};
-      set_spine_x(s, 30.f * e, 14.f * e, -34.f * e, -24.f * e);
-      set_sym(s, kShoulderL, kShoulderR, -12.f * e, 0.f, 6.f * e);
-      set_arms_sym(s, -94.f * e, -14.f * e, 4.f * e, -6.f * e);
-      set_j(s, kThighL, -128.f * e, 0.f, 1.f * e); set_j(s, kThighR, 55.f * e, -6.f * e, -2.f * e);
-      set_j(s, kFootR, 44.f * e, 0.f, 0.f); s.left_grounded = true; s.right_grounded = (e < 0.15f); return s;
+      const float wb = hold_env(u, 0.16f, 0.84f);   // Anticipatory standing-foot lateral balance shift
+      const float wg = hold_env(u, 0.24f, 0.76f);   // Smooth bilateral lower-shin/ankle grip wrap
+      s = EvalSample{}; s.micro_life_scale = 1.f - 0.85f * e;
+      s.root_rot = {128.f * e, 0.f, -2.2f * wb};
+      set_j(s, kLumbar, 30.f * e, 0.f, -1.5f * wb); set_j(s, kThorax, 14.f * e, 0.f, -1.9f * wb);
+      set_j(s, kCervical, -34.f * e, 0.f, 1.4f * wb); set_j(s, kCranium, -24.f * e, 0.f, 0.9f * wb);
+      set_sym(s, kShoulderL, kShoulderR, -12.f * e, 8.f * wg, 6.f * e);
+      set_j(s, kUpperArmL, -94.f * e, -20.f * wg, -4.f * wg); set_j(s, kUpperArmR, -94.f * e, 22.f * wg, 8.f * wg);
+      set_j(s, kForearmL, -36.f * wg, -22.f * wg, 0.f); set_j(s, kForearmR, -40.f * wg, 24.f * wg, 0.f);
+      set_j(s, kHandL, 12.f * wg, 0.f, -14.f * wg); set_j(s, kHandR, 12.f * wg, 0.f, 14.f * wg);
+      set_j(s, kThighL, -128.f * e, 3.5f * wb, 4.6f * wb);
+      set_j(s, kThighR, 55.f * e, -16.5f * e, -6.2f * e);
+      set_j(s, kFootL, 0.f, -0.5f * wb, 5.2f * wb); set_j(s, kFootR, 44.f * e, 0.f, 0.f);
+      s.left_grounded = true; s.right_grounded = (e < 0.15f); return s;
     }
     case Aid::FrontSplit: {
       const float e = hold_env(u, 0.30f, 0.72f);

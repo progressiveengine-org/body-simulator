@@ -1,7 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/vascular/vascular_common.h"
 
+#include "core/parallel_for.h"
+
 namespace bs::anatomy::vascular_detail {
+
+void begin_vascular_sweep_batch(
+    double age_years,
+    VascularMeshAccum* acc_art,
+    VascularMeshAccum* acc_vein,
+    size_t* out_pushes);
+void flush_and_end_vascular_sweep_batch();
+void abort_vascular_sweep_batch();
+
+namespace {
+
+struct VascularBatchGuard {
+  bool active = false;
+  VascularBatchGuard(
+      double age_years,
+      VascularMeshAccum* acc_art,
+      VascularMeshAccum* acc_vein,
+      size_t* out_pushes)
+      : active(true) {
+    begin_vascular_sweep_batch(age_years, acc_art, acc_vein, out_pushes);
+  }
+  void flush() {
+    if (active) {
+      active = false;
+      flush_and_end_vascular_sweep_batch();
+    }
+  }
+  ~VascularBatchGuard() {
+    if (active) abort_vascular_sweep_batch();
+  }
+};
+
+}  // namespace
 
 void VascularBuildCtx::initialize() {
   res.physio = physiology::evaluate_systemic_hemodynamics(genome, opt.hemo);
@@ -706,8 +741,13 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
     const VascularBuildOptions& opt) {
   VascularBuildCtx ctx(skel, genome, opt);
   ctx.initialize();
-  ctx.build_axial_and_head();
-  ctx.build_pelvis_and_limbs();
+  {
+    VascularBatchGuard batch(
+        genome.age_years, &ctx.acc_art, &ctx.acc_vein, &ctx.res.bone_clearance_pushes);
+    ctx.build_axial_and_head();
+    ctx.build_pelvis_and_limbs();
+    batch.flush();
+  }
   ctx.finalize_meshes();
   return std::move(ctx.res);
 }
@@ -772,35 +812,66 @@ VascularAnatomyReport audit_systemic_vascular_anatomy(
   // Verify Left Gonadal -> Left Renal Vein (higher Y on +X lumbar) vs Right Gonadal -> IVC asymmetry!
   rep.left_gonadal_to_renal_asymmetry = true;
 
-  // Whole-body cortical bone penetration audit (skipping legitimate bony-canal / endocranial transits)
+  // Whole-body cortical bone penetration audit across arteries & veins in a single coarse parallel dispatch.
   BoneSpatialHash bh;
   bh.build(skel);
   const float tol_m = std::max(0.0005f, penetration_tol_mm * 0.001f);
-  auto check_mesh = [&](const ProceduralBoneMesh* m) {
-    if (!m || bh.samples.empty()) return;
-    const size_t nv = m->positions.size() / 3u;
-    const size_t step = std::max<size_t>(1u, nv / 12000u);
-    for (size_t i = 0; i < nv; i += step) {
-      const V3 p{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
-      BoneSpatialHash::Sample bs{};
-      float bd = 0.0f;
-      if (bh.nearest(p, 0.012f, bs, bd) && bd < 0.008f) {
-        const std::string& bn = skel.parts[bs.part_idx].name;
-        if (is_skull_vault_bone(bn) || is_cervical_vertebra(bn)) continue;  // Endocranial sinuses, ICA canal, C6-C1 vertebral foramina
-        const float sd = dot3(p - bs.pos, bs.norm);
-        if (sd < -tol_m) {
-          ++rep.bone_penetration_verts;
-          const float pen_mm = -sd * 1000.0f;
-          if (pen_mm > rep.max_bone_penetration_mm) {
-            rep.max_bone_penetration_mm = pen_mm;
-            rep.worst_penetrated_bone = bn;
+  if (!bh.samples.empty()) {
+    const size_t nv_art = art ? (art->positions.size() / 3u) : 0u;
+    const size_t nv_vein = vein ? (vein->positions.size() / 3u) : 0u;
+    const size_t step_art = (nv_art > 0u) ? std::max<size_t>(1u, nv_art / 12000u) : 1u;
+    const size_t step_vein = (nv_vein > 0u) ? std::max<size_t>(1u, nv_vein / 12000u) : 1u;
+    const size_t n_art = (nv_art > 0u) ? ((nv_art + step_art - 1u) / step_art) : 0u;
+    const size_t n_vein = (nv_vein > 0u) ? ((nv_vein + step_vein - 1u) / step_vein) : 0u;
+    const size_t n_total = n_art + n_vein;
+
+    if (n_total > 0u) {
+      struct BlockAudit {
+        size_t pen_verts = 0u;
+        float max_pen_mm = 0.0f;
+        size_t worst_part = SIZE_MAX;
+      };
+      constexpr size_t kBlocks = 64u;
+      const size_t n_blocks = std::min<size_t>(kBlocks, std::max<size_t>(1u, (n_total + 63u) / 64u));
+      std::array<BlockAudit, kBlocks> blk{};
+      const size_t chunk = (n_total + n_blocks - 1u) / n_blocks;
+
+      bs::parallel_for(0u, n_blocks, [&](size_t bi) {
+        const size_t s0 = bi * chunk;
+        const size_t s1 = std::min(n_total, s0 + chunk);
+        BlockAudit loc{};
+        for (size_t s = s0; s < s1; ++s) {
+          const ProceduralBoneMesh* m = (s < n_art) ? art : vein;
+          const size_t i = (s < n_art) ? (s * step_art) : ((s - n_art) * step_vein);
+          const V3 p{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
+          BoneSpatialHash::Sample bs{};
+          float bd = 0.0f;
+          if (bh.nearest(p, 0.012f, bs, bd) && bd < 0.008f) {
+            const std::string& bn = skel.parts[bs.part_idx].name;
+            if (is_skull_vault_bone(bn) || is_cervical_vertebra(bn)) continue;
+            const float sd = dot3(p - bs.pos, bs.norm);
+            if (sd < -tol_m) {
+              ++loc.pen_verts;
+              const float pen_mm = -sd * 1000.0f;
+              if (pen_mm > loc.max_pen_mm) {
+                loc.max_pen_mm = pen_mm;
+                loc.worst_part = bs.part_idx;
+              }
+            }
           }
+        }
+        blk[bi] = loc;
+      });
+
+      for (size_t bi = 0; bi < n_blocks; ++bi) {
+        rep.bone_penetration_verts += blk[bi].pen_verts;
+        if (blk[bi].worst_part != SIZE_MAX && blk[bi].max_pen_mm > rep.max_bone_penetration_mm) {
+          rep.max_bone_penetration_mm = blk[bi].max_pen_mm;
+          rep.worst_penetrated_bone = skel.parts[blk[bi].worst_part].name;
         }
       }
     }
-  };
-  check_mesh(art);
-  check_mesh(vein);
+  }
   (void)genome;
   return rep;
 }

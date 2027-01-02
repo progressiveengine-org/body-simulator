@@ -229,40 +229,30 @@ struct Aabb3 {
 struct SahBin3 { Aabb3 bounds{}; uint32_t count = 0u; };
 
 template <typename NodeT>
-bool sah_split_node(
-    std::vector<NodeT>& nodes, std::vector<uint32_t>& indices,
-    const std::vector<V3f>& centroids, const std::vector<Aabb3>& aabbs,
-    uint32_t ni, uint32_t& out_l, uint32_t& out_r) {
+bool sah_split_node(std::vector<NodeT>& nodes, std::vector<uint32_t>& indices,
+                    const std::vector<V3f>& centroids, const std::vector<Aabb3>& aabbs,
+                    uint32_t ni, uint32_t& out_l, uint32_t& out_r) {
   NodeT& nd = nodes[ni];
   Aabb3 nb{}, cb{};
-  for (uint32_t i = 0u; i < nd.count; ++i) {
-    const uint32_t id = indices[nd.left_first + i];
-    nb.grow(aabbs[id]); cb.grow(centroids[id]);
-  }
+  for (uint32_t i = 0u; i < nd.count; ++i) { const uint32_t id = indices[nd.left_first + i]; nb.grow(aabbs[id]); cb.grow(centroids[id]); }
   nd.bmin = to_arr3f(nb.mn); nd.bmax = to_arr3f(nb.mx);
   if (nd.count <= 4u) return false;
-
   constexpr int kBins = 8;
   float best_cost = nb.half_area() * static_cast<float>(nd.count), best_split = 0.0f;
   int best_axis = -1;
   const float cmin[3] = {cb.mn.x, cb.mn.y, cb.mn.z}, cmax[3] = {cb.mx.x, cb.mx.y, cb.mx.z};
-
   for (int ax = 0; ax < 3; ++ax) {
     const float span = cmax[ax] - cmin[ax];
     if (span < 1e-6f) continue;
-    SahBin3 bins[kBins]{};
-    const float sc = static_cast<float>(kBins) / span;
+    SahBin3 bins[kBins]{}; const float sc = static_cast<float>(kBins) / span;
     for (uint32_t i = 0u; i < nd.count; ++i) {
-      const uint32_t id = indices[nd.left_first + i];
-      const V3f c = centroids[id];
+      const uint32_t id = indices[nd.left_first + i]; const V3f c = centroids[id];
       const float cv = (ax == 0) ? c.x : ((ax == 1) ? c.y : c.z);
       const int bi = std::clamp(static_cast<int>((cv - cmin[ax]) * sc), 0, kBins - 1);
       bins[bi].bounds.grow(aabbs[id]); ++bins[bi].count;
     }
     float la[kBins - 1]{}; uint32_t lc[kBins - 1]{}; Aabb3 lb{}; uint32_t ls = 0u;
-    for (int i = 0; i < kBins - 1; ++i) {
-      ls += bins[i].count; lb.grow(bins[i].bounds); lc[i] = ls; la[i] = lb.half_area();
-    }
+    for (int i = 0; i < kBins - 1; ++i) { ls += bins[i].count; lb.grow(bins[i].bounds); lc[i] = ls; la[i] = lb.half_area(); }
     Aabb3 rb{}; uint32_t rs = 0u;
     for (int i = kBins - 1; i >= 1; --i) {
       rs += bins[i].count; rb.grow(bins[i].bounds);
@@ -272,7 +262,6 @@ bool sah_split_node(
     }
   }
   if (best_axis < 0) return false;
-
   uint32_t i = nd.left_first, j = nd.left_first + nd.count - 1u;
   while (i <= j) {
     const V3f c = centroids[indices[i]];
@@ -281,70 +270,52 @@ bool sah_split_node(
   }
   const uint32_t lcnt = i - nd.left_first;
   if (lcnt == 0u || lcnt == nd.count) return false;
-
-  const uint32_t first0 = nd.left_first, cnt0 = nd.count;
-  const uint32_t li = static_cast<uint32_t>(nodes.size()), ri = li + 1u;
+  const uint32_t first0 = nd.left_first, cnt0 = nd.count, li = static_cast<uint32_t>(nodes.size()), ri = li + 1u;
   nodes.emplace_back(); nodes.emplace_back();
   nodes[li].left_first = first0; nodes[li].count = lcnt;
   nodes[ri].left_first = i;      nodes[ri].count = cnt0 - lcnt;
   nodes[ni].left_first = li;     nodes[ni].count = 0u;
-  out_l = li; out_r = ri;
-  return true;
+  out_l = li; out_r = ri; return true;
 }
 
 template <typename NodeT>
-void sah_build_rec(
-    std::vector<NodeT>& nodes, std::vector<uint32_t>& indices,
-    const std::vector<V3f>& centroids, const std::vector<Aabb3>& aabbs, uint32_t ni) {
+void sah_build_rec(std::vector<NodeT>& nodes, std::vector<uint32_t>& indices,
+                   const std::vector<V3f>& centroids, const std::vector<Aabb3>& aabbs, uint32_t ni) {
   uint32_t li = 0u, ri = 0u;
   if (!sah_split_node(nodes, indices, centroids, aabbs, ni, li, ri)) return;
-  sah_build_rec(nodes, indices, centroids, aabbs, li);
-  sah_build_rec(nodes, indices, centroids, aabbs, ri);
+  sah_build_rec(nodes, indices, centroids, aabbs, li); sah_build_rec(nodes, indices, centroids, aabbs, ri);
 }
 
 template <typename NodeT, typename GetBoundsFn>
-void build_sah_bvh_parallel(
-    size_t n, std::vector<uint32_t>& indices, std::vector<NodeT>& nodes, GetBoundsFn&& get_bounds) {
+void build_sah_bvh_parallel(size_t n, std::vector<uint32_t>& indices, std::vector<NodeT>& nodes, GetBoundsFn&& get_bounds) {
   nodes.clear(); indices.clear();
   if (n == 0u) return;
   indices.resize(n); std::iota(indices.begin(), indices.end(), 0u);
   std::vector<V3f> centroids(n); std::vector<Aabb3> aabbs(n);
   bs::parallel_for_range(0u, n, [&](size_t b, size_t e) {
-    for (size_t i = b; i < e; ++i) {
-      Aabb3 bx{}; get_bounds(i, bx.mn, bx.mx); aabbs[i] = bx; centroids[i] = v3_scale(v3_add(bx.mn, bx.mx), 0.5f);
-    }
+    for (size_t i = b; i < e; ++i) { Aabb3 bx{}; get_bounds(i, bx.mn, bx.mx); aabbs[i] = bx; centroids[i] = v3_scale(v3_add(bx.mn, bx.mx), 0.5f); }
   }, 1024u);
-
   nodes.reserve(n * 2u);
   NodeT root{}; root.left_first = 0u; root.count = static_cast<uint32_t>(n); nodes.push_back(root);
   const size_t n_threads = bs::default_num_threads();
   if (n_threads <= 1u || n < 4096u) { sah_build_rec(nodes, indices, centroids, aabbs, 0u); return; }
-
   const size_t target_f = std::clamp<size_t>(n_threads * 6u, 12u, 48u);
-  std::vector<uint32_t> frontier{0u};
-  frontier.reserve(target_f + 2u);
+  std::vector<uint32_t> frontier{0u}; frontier.reserve(target_f + 2u);
   while (frontier.size() < target_f) {
     size_t bk = frontier.size(); uint32_t bc = 1024u;
     for (size_t k = 0u; k < frontier.size(); ++k) if (nodes[frontier[k]].count > bc) { bc = nodes[frontier[k]].count; bk = k; }
     if (bk == frontier.size()) break;
     uint32_t li = 0u, ri = 0u;
-    if (sah_split_node(nodes, indices, centroids, aabbs, frontier[bk], li, ri)) {
-      frontier[bk] = li; frontier.push_back(ri);
-    } else {
-      frontier.erase(frontier.begin() + static_cast<std::ptrdiff_t>(bk));
-      if (frontier.empty()) break;
-    }
+    if (sah_split_node(nodes, indices, centroids, aabbs, frontier[bk], li, ri)) { frontier[bk] = li; frontier.push_back(ri); }
+    else { frontier.erase(frontier.begin() + static_cast<std::ptrdiff_t>(bk)); if (frontier.empty()) break; }
   }
   if (frontier.empty()) return;
-
   std::vector<std::vector<NodeT>> sub_trees(frontier.size());
   bs::parallel_for(0u, frontier.size(), [&](size_t k) {
-    auto& loc = sub_trees[k];
-    const NodeT rk = nodes[frontier[k]];
+    auto& loc = sub_trees[k]; const NodeT rk = nodes[frontier[k]];
     loc.reserve(static_cast<size_t>(rk.count) * 2u); loc.push_back(rk);
     sah_build_rec(loc, indices, centroids, aabbs, 0u);
   }, 1u);
-
   for (size_t k = 0u; k < frontier.size(); ++k) {
     const uint32_t fi = frontier[k]; const auto& sub = sub_trees[k];
     if (sub.empty()) continue;
@@ -381,60 +352,42 @@ inline ClosestTriHit eval_closest_on_tri(const LiftTri& tr, V3f p) noexcept {
   const float d1 = v3_dot(ab, ap), d2 = v3_dot(ac, ap);
   if (d1 <= 0.0f && d2 <= 0.0f) {
     r.q = tr.p0; r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.vn0; r.u_b = 1.0f;
-    if ((tr.bnd_mask & 5u) != 0u) {
-      r.on_boundary_edge = true;
-      r.bnd_mout = v3_norm(v3_add(((tr.bnd_mask & 1u) != 0u) ? tr.mout01 : V3f{}, ((tr.bnd_mask & 4u) != 0u) ? tr.mout20 : V3f{}), tr.fn);
-    }
+    if ((tr.bnd_mask & 5u) != 0u) { r.on_boundary_edge = true; r.bnd_mout = v3_norm(v3_add(((tr.bnd_mask & 1u) != 0u) ? tr.mout01 : V3f{}, ((tr.bnd_mask & 4u) != 0u) ? tr.mout20 : V3f{}), tr.fn); }
     return r;
   }
-  const V3f bp = v3_sub(p, tr.p1);
-  const float d3 = v3_dot(ab, bp), d4 = v3_dot(ac, bp);
+  const V3f bp = v3_sub(p, tr.p1); const float d3 = v3_dot(ab, bp), d4 = v3_dot(ac, bp);
   if (d3 >= 0.0f && d4 <= d3) {
     r.q = tr.p1; r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.vn1; r.u_b = 0.0f; r.v_b = 1.0f;
-    if ((tr.bnd_mask & 3u) != 0u) {
-      r.on_boundary_edge = true;
-      r.bnd_mout = v3_norm(v3_add(((tr.bnd_mask & 1u) != 0u) ? tr.mout01 : V3f{}, ((tr.bnd_mask & 2u) != 0u) ? tr.mout12 : V3f{}), tr.fn);
-    }
+    if ((tr.bnd_mask & 3u) != 0u) { r.on_boundary_edge = true; r.bnd_mout = v3_norm(v3_add(((tr.bnd_mask & 1u) != 0u) ? tr.mout01 : V3f{}, ((tr.bnd_mask & 2u) != 0u) ? tr.mout12 : V3f{}), tr.fn); }
     return r;
   }
   const float vc = d1 * d4 - d3 * d2;
   if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
     const float v = d1 / std::max(1e-12f, d1 - d3);
-    r.q = v3_add(tr.p0, v3_scale(ab, v)); r.d2 = v3_len2(v3_sub(p, r.q));
-    r.pseudo_n = tr.en01; r.on_boundary_edge = ((tr.bnd_mask & 1u) != 0u); r.bnd_mout = tr.mout01;
-    r.u_b = 1.0f - v; r.v_b = v;
-    return r;
+    r.q = v3_add(tr.p0, v3_scale(ab, v)); r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.en01;
+    r.on_boundary_edge = ((tr.bnd_mask & 1u) != 0u); r.bnd_mout = tr.mout01; r.u_b = 1.0f - v; r.v_b = v; return r;
   }
-  const V3f cp = v3_sub(p, tr.p2);
-  const float d5 = v3_dot(ab, cp), d6 = v3_dot(ac, cp);
+  const V3f cp = v3_sub(p, tr.p2); const float d5 = v3_dot(ab, cp), d6 = v3_dot(ac, cp);
   if (d6 >= 0.0f && d5 <= d6) {
     r.q = tr.p2; r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.vn2; r.u_b = 0.0f; r.w_b = 1.0f;
-    if ((tr.bnd_mask & 6u) != 0u) {
-      r.on_boundary_edge = true;
-      r.bnd_mout = v3_norm(v3_add(((tr.bnd_mask & 2u) != 0u) ? tr.mout12 : V3f{}, ((tr.bnd_mask & 4u) != 0u) ? tr.mout20 : V3f{}), tr.fn);
-    }
+    if ((tr.bnd_mask & 6u) != 0u) { r.on_boundary_edge = true; r.bnd_mout = v3_norm(v3_add(((tr.bnd_mask & 2u) != 0u) ? tr.mout12 : V3f{}, ((tr.bnd_mask & 4u) != 0u) ? tr.mout20 : V3f{}), tr.fn); }
     return r;
   }
   const float vb = d5 * d2 - d1 * d6;
   if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
     const float w = d2 / std::max(1e-12f, d2 - d6);
-    r.q = v3_add(tr.p0, v3_scale(ac, w)); r.d2 = v3_len2(v3_sub(p, r.q));
-    r.pseudo_n = tr.en20; r.on_boundary_edge = ((tr.bnd_mask & 4u) != 0u); r.bnd_mout = tr.mout20;
-    r.u_b = 1.0f - w; r.w_b = w;
-    return r;
+    r.q = v3_add(tr.p0, v3_scale(ac, w)); r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.en20;
+    r.on_boundary_edge = ((tr.bnd_mask & 4u) != 0u); r.bnd_mout = tr.mout20; r.u_b = 1.0f - w; r.w_b = w; return r;
   }
   const float va = d3 * d6 - d5 * d4;
   if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
     const float w = (d4 - d3) / std::max(1e-12f, (d4 - d3) + (d5 - d6));
-    r.q = v3_add(tr.p1, v3_scale(v3_sub(tr.p2, tr.p1), w)); r.d2 = v3_len2(v3_sub(p, r.q));
-    r.pseudo_n = tr.en12; r.on_boundary_edge = ((tr.bnd_mask & 2u) != 0u); r.bnd_mout = tr.mout12;
-    r.u_b = 0.0f; r.v_b = 1.0f - w; r.w_b = w;
-    return r;
+    r.q = v3_add(tr.p1, v3_scale(v3_sub(tr.p2, tr.p1), w)); r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.en12;
+    r.on_boundary_edge = ((tr.bnd_mask & 2u) != 0u); r.bnd_mout = tr.mout12; r.u_b = 0.0f; r.v_b = 1.0f - w; r.w_b = w; return r;
   }
   const float inv = 1.0f / std::max(1e-12f, va + vb + vc), v = vb * inv, w = vc * inv;
   r.q = v3_add(tr.p0, v3_add(v3_scale(ab, v), v3_scale(ac, w)));
-  r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.fn; r.u_b = 1.0f - v - w; r.v_b = v; r.w_b = w;
-  return r;
+  r.d2 = v3_len2(v3_sub(p, r.q)); r.pseudo_n = tr.fn; r.u_b = 1.0f - v - w; r.v_b = v; r.w_b = w; return r;
 }
 
 inline uint64_t pack_edge_key(uint32_t a, uint32_t b) noexcept {
@@ -481,8 +434,8 @@ struct PosEdgeHash {
   }
 };
 
-// Merge co-welded skin parts (Skin_IntegumentTorso + Skin_IntegumentLimbs) with unified 3D seam normals/AO
-// while strictly preserving distinct UV tiles & periodic wrap seams (0 shoulder/hip UV streaks, 0 cracks!).
+// Merge co-welded skin parts (Skin_IntegumentTorso + Skin_IntegumentLimbs) with 3x3x3 open-seam
+// welding (<= 1.8 mm) and unified 3D normals/AO while preserving distinct UV tiles (0 armpit cracks!).
 bs::anatomy::ProceduralBoneMesh merge_welded_parts_temp(const std::vector<const bs::anatomy::ProceduralBoneMesh*>& parts) {
   bs::anatomy::ProceduralBoneMesh out{};
   if (parts.empty()) return out;
@@ -491,16 +444,18 @@ bs::anatomy::ProceduralBoneMesh merge_welded_parts_temp(const std::vector<const 
   for (const auto* part : parts) {
     if (part && part->vertex_uv.size() == (part->positions.size() / 3u) * 2u && !part->vertex_uv.empty()) any_uv = true;
   }
-  struct PosRec { V3f n_sum{}; float ao_sum = 0.0f; uint32_t cnt = 0u; uint32_t head = UINT32_MAX; };
+  struct PosRec { V3f p{}, n_sum{}; float ao_sum = 0.0f; uint32_t cnt = 0u, head = UINT32_MAX, pmask = 0u; };
   std::unordered_map<uint64_t, PosRec> pmap;
   std::vector<uint32_t> next_dup;
   std::vector<uint64_t> out_pk;
-  for (const auto* part : parts) {
+  for (size_t pi = 0u; pi < parts.size(); ++pi) {
+    const auto* part = parts[pi];
     if (!part || part->positions.empty() || part->indices.empty()) continue;
     const size_t nv = part->positions.size() / 3u, nt = part->indices.size() / 3u;
     const bool has_n = (part->normals.size() == nv * 3u), has_ao = (part->vertex_ao.size() == nv);
     const bool has_vm = (part->vertex_material.size() == nv), has_uv = (part->vertex_uv.size() == nv * 2u);
     const uint8_t def_m = static_cast<uint8_t>(part->material);
+    const uint32_t pbit = 1u << std::min<size_t>(pi, 30u);
     std::vector<uint32_t> remap(nv, 0u);
     for (size_t i = 0u; i < nv; ++i) {
       const V3f p{part->positions[i * 3u], part->positions[i * 3u + 1u], part->positions[i * 3u + 2u]};
@@ -509,13 +464,13 @@ bs::anatomy::ProceduralBoneMesh merge_welded_parts_temp(const std::vector<const 
       const uint8_t vm = has_vm ? part->vertex_material[i] : def_m;
       const uint64_t k = pack_pos_key(p);
       PosRec& rec = pmap[k];
-      rec.n_sum = v3_add(rec.n_sum, n); rec.ao_sum += (has_ao ? static_cast<float>(part->vertex_ao[i]) : 230.0f); ++rec.cnt;
+      if (rec.cnt == 0u) rec.p = p;
+      rec.n_sum = v3_add(rec.n_sum, n); rec.ao_sum += (has_ao ? static_cast<float>(part->vertex_ao[i]) : 230.0f);
+      ++rec.cnt; rec.pmask |= pbit;
       uint32_t match = UINT32_MAX;
       for (uint32_t cur = rec.head; cur != UINT32_MAX; cur = next_dup[cur]) {
         if (out.vertex_material[cur] != vm) continue;
-        if (!any_uv || (std::fabs(out.vertex_uv[cur * 2u] - vu) < 0.025f && std::fabs(out.vertex_uv[cur * 2u + 1u] - vv) < 0.015f)) {
-          match = cur; break;
-        }
+        if (!any_uv || (std::fabs(out.vertex_uv[cur * 2u] - vu) < 0.025f && std::fabs(out.vertex_uv[cur * 2u + 1u] - vv) < 0.015f)) { match = cur; break; }
       }
       if (match == UINT32_MAX) {
         const uint32_t nid = static_cast<uint32_t>(out.positions.size() / 3u);
@@ -523,9 +478,7 @@ bs::anatomy::ProceduralBoneMesh merge_welded_parts_temp(const std::vector<const 
         out.positions.insert(out.positions.end(), {p.x, p.y, p.z});
         out.vertex_material.push_back(vm);
         if (any_uv) { out.vertex_uv.push_back(vu); out.vertex_uv.push_back(vv); }
-      } else {
-        remap[i] = match;
-      }
+      } else { remap[i] = match; }
     }
     for (size_t t = 0u; t < nt; ++t) {
       const uint32_t ia = part->indices[t * 3u], ib = part->indices[t * 3u + 1u], ic = part->indices[t * 3u + 2u];
@@ -535,18 +488,74 @@ bs::anatomy::ProceduralBoneMesh merge_welded_parts_temp(const std::vector<const 
       out.indices.insert(out.indices.end(), {ra, rb, rc});
     }
   }
+  if (parts.size() >= 2u && !out.indices.empty()) {
+    auto pe_k = [](uint64_t a, uint64_t b) noexcept -> PosEdgeKey { return (a <= b) ? PosEdgeKey{a, b} : PosEdgeKey{b, a}; };
+    std::unordered_map<PosEdgeKey, uint32_t, PosEdgeHash> ecnt; ecnt.reserve(out.indices.size());
+    for (size_t t = 0u; t + 2u < out.indices.size(); t += 3u) {
+      const uint64_t ka = out_pk[out.indices[t]], kb = out_pk[out.indices[t + 1u]], kc = out_pk[out.indices[t + 2u]];
+      if (ka != kb) ++ecnt[pe_k(ka, kb)];
+      if (kb != kc) ++ecnt[pe_k(kb, kc)];
+      if (kc != ka) ++ecnt[pe_k(kc, ka)];
+    }
+    std::unordered_map<uint64_t, uint8_t> is_open;
+    for (const auto& kv : ecnt) if (kv.second == 1u) { is_open[kv.first.lo] = 1u; is_open[kv.first.hi] = 1u; }
+    auto ckey = [](int cx, int cy, int cz) noexcept -> uint64_t {
+      return (static_cast<uint64_t>(static_cast<int64_t>(cx) + 32768) << 32u) |
+             (static_cast<uint64_t>(static_cast<int64_t>(cy) + 32768) << 16u) |
+             static_cast<uint64_t>(static_cast<int64_t>(cz) + 32768);
+    };
+    std::unordered_map<uint64_t, std::vector<uint64_t>> tor_grid;
+    for (const auto& kv : is_open) {
+      const PosRec& r = pmap[kv.first];
+      if ((r.pmask & 1u) != 0u) tor_grid[ckey(static_cast<int>(std::floor(r.p.x * 500.0f)), static_cast<int>(std::floor(r.p.y * 500.0f)), static_cast<int>(std::floor(r.p.z * 500.0f)))].push_back(kv.first);
+    }
+    std::unordered_map<uint64_t, uint64_t> lmb_to_tor;
+    struct SnapAcc { V3f p_sum{}, n_sum{}; float ao_sum = 0.0f; uint32_t w_cnt = 0u, n_cnt = 0u; };
+    std::unordered_map<uint64_t, SnapAcc> snaps;
+    for (const auto& kv : is_open) {
+      const PosRec& r = pmap[kv.first];
+      if ((r.pmask & 1u) != 0u || r.pmask == 0u) continue;
+      const int cx = static_cast<int>(std::floor(r.p.x * 500.0f)), cy = static_cast<int>(std::floor(r.p.y * 500.0f)), cz = static_cast<int>(std::floor(r.p.z * 500.0f));
+      float bd2 = 0.0018f * 0.0018f; uint64_t best_k = 0u; bool found = false;
+      for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+        const auto it = tor_grid.find(ckey(cx + dx, cy + dy, cz + dz));
+        if (it == tor_grid.end()) continue;
+        for (uint64_t tk : it->second) {
+          const float d2 = v3_len2(v3_sub(pmap[tk].p, r.p));
+          if (d2 < bd2) { bd2 = d2; best_k = tk; found = true; }
+        }
+      }
+      if (found) {
+        lmb_to_tor[kv.first] = best_k;
+        SnapAcc& sa = snaps[best_k];
+        if (sa.w_cnt == 0u) { const PosRec& tr = pmap[best_k]; sa.p_sum = tr.p; sa.n_sum = tr.n_sum; sa.ao_sum = tr.ao_sum; sa.w_cnt = 1u; sa.n_cnt = tr.cnt; }
+        sa.p_sum = v3_add(sa.p_sum, r.p); sa.n_sum = v3_add(sa.n_sum, r.n_sum); sa.ao_sum += r.ao_sum; ++sa.w_cnt; sa.n_cnt += r.cnt;
+      }
+    }
+    for (auto& kv : snaps) {
+      PosRec& tr = pmap[kv.first];
+      tr.p = v3_scale(kv.second.p_sum, 1.0f / static_cast<float>(kv.second.w_cnt));
+      tr.n_sum = kv.second.n_sum; tr.ao_sum = kv.second.ao_sum; tr.cnt = kv.second.n_cnt;
+    }
+    for (size_t i = 0u; i < out_pk.size(); ++i) {
+      const auto it = lmb_to_tor.find(out_pk[i]);
+      if (it != lmb_to_tor.end()) out_pk[i] = it->second;
+      if (snaps.find(out_pk[i]) != snaps.end()) {
+        const V3f sp = pmap[out_pk[i]].p;
+        out.positions[i * 3u] = sp.x; out.positions[i * 3u + 1u] = sp.y; out.positions[i * 3u + 2u] = sp.z;
+      }
+    }
+  }
   const size_t nv_out = out.positions.size() / 3u;
   out.normals.resize(nv_out * 3u); out.vertex_ao.resize(nv_out);
   for (size_t i = 0u; i < nv_out; ++i) {
-    const PosRec& rec = pmap[out_pk[i]];
-    const V3f nn = v3_norm(rec.n_sum);
+    const PosRec& rec = pmap[out_pk[i]]; const V3f nn = v3_norm(rec.n_sum);
     out.normals[i * 3u] = nn.x; out.normals[i * 3u + 1u] = nn.y; out.normals[i * 3u + 2u] = nn.z;
     out.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(rec.ao_sum / static_cast<float>(std::max(1u, rec.cnt))), 0L, 255L));
   }
   return out;
 }
 
-// Temporary Vlachos (2001) 4x Cubic PN-Triangle curved subdivision (destroyed after SDF lifting -> 0 tris!)
 bs::anatomy::ProceduralBoneMesh subdivide_part_pn_4x_temp(const bs::anatomy::ProceduralBoneMesh& src) {
   bs::anatomy::ProceduralBoneMesh out = src;
   const size_t nv0 = src.positions.size() / 3u, nt0 = src.indices.size() / 3u;
@@ -555,11 +564,9 @@ bs::anatomy::ProceduralBoneMesh subdivide_part_pn_4x_temp(const bs::anatomy::Pro
   const bool has_vm = (src.vertex_material.size() == nv0), has_uv = (src.vertex_uv.size() == nv0 * 2u);
   std::unordered_map<uint64_t, uint32_t> emid; emid.reserve(nt0 * 2u);
   auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
-    const uint64_t key = pack_edge_key(a, b);
-    const auto it = emid.find(key);
+    const uint64_t key = pack_edge_key(a, b); const auto it = emid.find(key);
     if (it != emid.end()) return it->second;
-    const uint32_t m = static_cast<uint32_t>(out.positions.size() / 3u);
-    emid.emplace(key, m);
+    const uint32_t m = static_cast<uint32_t>(out.positions.size() / 3u); emid.emplace(key, m);
     const V3f pa{out.positions[a * 3u], out.positions[a * 3u + 1u], out.positions[a * 3u + 2u]};
     const V3f pb{out.positions[b * 3u], out.positions[b * 3u + 1u], out.positions[b * 3u + 2u]};
     V3f pm = v3_scale(v3_add(pa, pb), 0.5f);
@@ -574,18 +581,15 @@ bs::anatomy::ProceduralBoneMesh subdivide_part_pn_4x_temp(const bs::anatomy::Pro
         if (ol > omax && ol > 1e-8f) off = v3_scale(off, omax / ol);
         pm = v3_add(pm, off);
       }
-      const V3f nm = v3_norm(v3_add(na, nb));
-      out.normals.insert(out.normals.end(), {nm.x, nm.y, nm.z});
+      const V3f nm = v3_norm(v3_add(na, nb)); out.normals.insert(out.normals.end(), {nm.x, nm.y, nm.z});
     }
     out.positions.insert(out.positions.end(), {pm.x, pm.y, pm.z});
     if (has_ao) out.vertex_ao.push_back(static_cast<uint8_t>((static_cast<int>(out.vertex_ao[a]) + static_cast<int>(out.vertex_ao[b])) / 2));
     if (has_vm) out.vertex_material.push_back(out.vertex_material[a]);
     if (has_uv) {
-      const float ua = out.vertex_uv[a * 2u], va = out.vertex_uv[a * 2u + 1u];
-      const float ub = out.vertex_uv[b * 2u], vb = out.vertex_uv[b * 2u + 1u];
+      const float ua = out.vertex_uv[a * 2u], va = out.vertex_uv[a * 2u + 1u], ub = out.vertex_uv[b * 2u], vb = out.vertex_uv[b * 2u + 1u];
       const bool same_t = (hero_uv_tile(ua, va) == hero_uv_tile(ub, vb) && std::fabs(ua - ub) < 0.08f && std::fabs(va - vb) < 0.05f);
-      out.vertex_uv.push_back(same_t ? (0.5f * (ua + ub)) : ua);
-      out.vertex_uv.push_back(same_t ? (0.5f * (va + vb)) : va);
+      out.vertex_uv.push_back(same_t ? (0.5f * (ua + ub)) : ua); out.vertex_uv.push_back(same_t ? (0.5f * (va + vb)) : va);
     }
     return m;
   };
@@ -596,25 +600,18 @@ bs::anatomy::ProceduralBoneMesh subdivide_part_pn_4x_temp(const bs::anatomy::Pro
     const uint32_t mab = get_mid(a, b), mbc = get_mid(b, c), mca = get_mid(c, a);
     nidx.insert(nidx.end(), {a, mab, mca, mab, b, mbc, mca, mbc, c, mab, mbc, mca});
   }
-  out.indices.swap(nidx);
-  return out;
+  out.indices.swap(nidx); return out;
 }
 
-// Full front-bust lined-Lycra fairing (erases tiny 3 mm FULL-edition papilla tents anywhere across the bust panel!)
 bs::anatomy::ProceduralBoneMesh fair_garment_bust_apex_temp(const bs::anatomy::ProceduralBoneMesh& src) {
   bs::anatomy::ProceduralBoneMesh out = src;
   const size_t nv = out.positions.size() / 3u, nt = out.indices.size() / 3u;
   if (nv < 64u || nt == 0u || out.normals.size() != nv * 3u) return out;
   float ymn = 1e9f, ymx = -1e9f, zmn = 1e9f, zmx = -1e9f;
-  for (size_t i = 0u; i < nv; ++i) {
-    ymn = std::min(ymn, out.positions[i * 3u + 1u]); ymx = std::max(ymx, out.positions[i * 3u + 1u]);
-    zmn = std::min(zmn, out.positions[i * 3u + 2u]); zmx = std::max(zmx, out.positions[i * 3u + 2u]);
-  }
-  const float ys = ymx - ymn;
-  if (ys < 0.35f) return out;
+  for (size_t i = 0u; i < nv; ++i) { ymn = std::min(ymn, out.positions[i * 3u + 1u]); ymx = std::max(ymx, out.positions[i * 3u + 1u]); zmn = std::min(zmn, out.positions[i * 3u + 2u]); zmx = std::max(zmx, out.positions[i * 3u + 2u]); }
+  const float ys = ymx - ymn; if (ys < 0.35f) return out;
   const float y_lo = ymn + 0.54f * ys, y_hi = ymn + 0.82f * ys, z_mid = 0.5f * (zmn + zmx);
-  std::vector<std::vector<uint32_t>> adj(nv);
-  std::unordered_map<uint64_t, uint32_t> ecnt; ecnt.reserve(nt * 2u);
+  std::vector<std::vector<uint32_t>> adj(nv); std::unordered_map<uint64_t, uint32_t> ecnt; ecnt.reserve(nt * 2u);
   for (size_t t = 0u; t < nt; ++t) {
     const uint32_t a = out.indices[t * 3u], b = out.indices[t * 3u + 1u], c = out.indices[t * 3u + 2u];
     if (a >= nv || b >= nv || c >= nv) continue;
@@ -622,9 +619,7 @@ bs::anatomy::ProceduralBoneMesh fair_garment_bust_apex_temp(const bs::anatomy::P
     ++ecnt[pack_edge_key(a, b)]; ++ecnt[pack_edge_key(b, c)]; ++ecnt[pack_edge_key(c, a)];
   }
   std::vector<uint8_t> is_bnd(nv, 0u);
-  for (const auto& kv : ecnt) {
-    if (kv.second == 1u) { is_bnd[static_cast<uint32_t>(kv.first >> 32u)] = 1u; is_bnd[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 1u; }
-  }
+  for (const auto& kv : ecnt) if (kv.second == 1u) { is_bnd[static_cast<uint32_t>(kv.first >> 32u)] = 1u; is_bnd[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 1u; }
   for (int it = 0; it < 36; ++it) {
     std::vector<float> nxt = out.positions;
     for (size_t i = 0u; i < nv; ++i) {
@@ -634,16 +629,14 @@ bs::anatomy::ProceduralBoneMesh fair_garment_bust_apex_temp(const bs::anatomy::P
       const V3f n{out.normals[i * 3u], out.normals[i * 3u + 1u], out.normals[i * 3u + 2u]};
       const float ax = std::fabs(p.x);
       if (n.z < 0.22f || p.z < z_mid + 0.032f || p.y < y_lo || p.y > y_hi || ax < 0.045f || ax > 0.128f) continue;
-      V3f avg{};
-      for (uint32_t nb : adj[i]) avg = v3_add(avg, {out.positions[nb * 3u], out.positions[nb * 3u + 1u], out.positions[nb * 3u + 2u]});
+      V3f avg{}; for (uint32_t nb : adj[i]) avg = v3_add(avg, {out.positions[nb * 3u], out.positions[nb * 3u + 1u], out.positions[nb * 3u + 2u]});
       avg = v3_scale(avg, 1.0f / static_cast<float>(adj[i].size()));
-      const float bump = v3_dot(v3_sub(p, avg), n);
-      if (bump <= 0.00002f) continue;
+      if (v3_dot(v3_sub(p, avg), n) <= 0.00002f) continue;
       const float wy = smoothstep_f(y_lo, y_lo + 0.022f, p.y) * (1.0f - smoothstep_f(y_hi - 0.022f, y_hi, p.y));
       const float wx = smoothstep_f(0.045f, 0.060f, ax) * (1.0f - smoothstep_f(0.114f, 0.128f, ax));
       V3f np = v3_mix(p, avg, 0.72f * wy * wx);
       const float sink = v3_dot(v3_sub(np, p0), n);
-      if (sink < -0.0036f) np = v3_add(np, v3_scale(n, -0.0036f - sink));  // Preserve full skin-garment clearance!
+      if (sink < -0.0036f) np = v3_add(np, v3_scale(n, -0.0036f - sink));
       nxt[i * 3u] = np.x; nxt[i * 3u + 1u] = np.y; nxt[i * 3u + 2u] = np.z;
     }
     out.positions.swap(nxt);
@@ -652,44 +645,30 @@ bs::anatomy::ProceduralBoneMesh fair_garment_bust_apex_temp(const bs::anatomy::P
 }
 
 struct TempLiftBvh {
-  std::vector<LiftTri> tris;
-  std::vector<uint32_t> indices;
-  std::vector<ImplicitHeroHairBvhNode> nodes;
-  Aabb3 bounds{};
-
-  void add_part(const bs::anatomy::ProceduralBoneMesh& part, float outward_offset_m, bool is_garment_flag,
-                size_t max_tris = 0u) {
-    const size_t nv = part.positions.size() / 3u;
-    size_t nt = part.indices.size() / 3u;
+  std::vector<LiftTri> tris; std::vector<uint32_t> indices; std::vector<ImplicitHeroHairBvhNode> nodes; Aabb3 bounds{};
+  void add_part(const bs::anatomy::ProceduralBoneMesh& part, float outward_offset_m, bool is_garment_flag, size_t max_tris = 0u) {
+    const size_t nv = part.positions.size() / 3u; size_t nt = part.indices.size() / 3u;
     if (max_tris > 0u && max_tris < nt) nt = max_tris;
     if (nv < 3u || nt == 0u) return;
     const bool has_n = (part.normals.size() == nv * 3u), has_uv = (part.vertex_uv.size() == nv * 2u);
     const bool has_ao = (part.vertex_ao.size() == nv), has_vm = (part.vertex_material.size() == nv);
     const uint8_t def_m = static_cast<uint8_t>(part.material);
-
     std::vector<V3f> pos(nv);
     for (size_t i = 0u; i < nv; ++i) {
       V3f p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-      if (outward_offset_m != 0.0f && has_n) {
-        p = v3_add(p, v3_scale(v3_norm({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]}), outward_offset_m));
-      }
+      if (outward_offset_m != 0.0f && has_n) p = v3_add(p, v3_scale(v3_norm({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]}), outward_offset_m));
       pos[i] = p;
     }
-
     tris.reserve(tris.size() + nt);
     for (size_t t = 0u; t < nt; ++t) {
       const uint32_t ia = part.indices[t * 3u], ib = part.indices[t * 3u + 1u], ic = part.indices[t * 3u + 2u];
       if (ia >= nv || ib >= nv || ic >= nv) continue;
       const V3f a = pos[ia], b = pos[ib], c = pos[ic];
       if (!is_finite_v3(a) || !is_finite_v3(b) || !is_finite_v3(c)) continue;
-      const V3f cr = v3_cross(v3_sub(b, a), v3_sub(c, a));
-      const float cl = v3_len(cr);
-      if (cl < 1e-11f) continue;
+      const V3f cr = v3_cross(v3_sub(b, a), v3_sub(c, a)); const float cl = v3_len(cr); if (cl < 1e-11f) continue;
       const uint8_t mid = has_vm ? part.vertex_material[ia] : def_m;
       if (mid == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell)) continue;
-
-      LiftTri lt{};
-      lt.p0 = a; lt.p1 = b; lt.p2 = c; lt.fn = v3_scale(cr, 1.0f / cl);
+      LiftTri lt{}; lt.p0 = a; lt.p1 = b; lt.p2 = c; lt.fn = v3_scale(cr, 1.0f / cl);
       if (has_uv) {
         lt.u0 = part.vertex_uv[ia * 2u]; lt.v0 = part.vertex_uv[ia * 2u + 1u];
         lt.u1 = part.vertex_uv[ib * 2u]; lt.v1 = part.vertex_uv[ib * 2u + 1u];
@@ -700,10 +679,8 @@ struct TempLiftBvh {
       lt.ao0 = has_ao ? (static_cast<float>(part.vertex_ao[ia]) / 255.0f) : 0.90f;
       lt.ao1 = has_ao ? (static_cast<float>(part.vertex_ao[ib]) / 255.0f) : 0.90f;
       lt.ao2 = has_ao ? (static_cast<float>(part.vertex_ao[ic]) / 255.0f) : 0.90f;
-      lt.mat_id = mid;
-      lt.bmin = v3_min(a, v3_min(b, c)); lt.bmax = v3_max(a, v3_max(b, c));
-      bounds.grow(lt.bmin); bounds.grow(lt.bmax);
-      tris.push_back(lt);
+      lt.mat_id = mid; lt.bmin = v3_min(a, v3_min(b, c)); lt.bmax = v3_max(a, v3_max(b, c));
+      bounds.grow(lt.bmin); bounds.grow(lt.bmax); tris.push_back(lt);
     }
   }
 
@@ -720,20 +697,10 @@ struct TempLiftBvh {
         const uint64_t k[3] = {pack_pos_key(tr.p0), pack_pos_key(tr.p1), pack_pos_key(tr.p2)};
         pos_of.emplace(k[0], tr.p0); pos_of.emplace(k[1], tr.p1); pos_of.emplace(k[2], tr.p2);
         const uint64_t e[3][2] = {{k[0], k[1]}, {k[1], k[2]}, {k[2], k[0]}};
-        for (int s = 0; s < 3; ++s) {
-          if (e[s][0] == e[s][1]) continue;
-          auto& r = bmap[pe_key(e[s][0], e[s][1])]; r.u = e[s][0]; r.v = e[s][1]; ++r.cnt;
-        }
+        for (int s = 0; s < 3; ++s) if (e[s][0] != e[s][1]) { auto& r = bmap[pe_key(e[s][0], e[s][1])]; r.u = e[s][0]; r.v = e[s][1]; ++r.cnt; }
       }
-      std::unordered_map<uint64_t, std::vector<size_t>> v2e;
-      std::vector<std::pair<uint64_t, uint64_t>> open_e;
-      for (const auto& kv : bmap) {
-        if (kv.second.cnt == 1u) {
-          const size_t ei = open_e.size();
-          open_e.emplace_back(kv.second.u, kv.second.v);
-          v2e[kv.second.u].push_back(ei); v2e[kv.second.v].push_back(ei);
-        }
-      }
+      std::unordered_map<uint64_t, std::vector<size_t>> v2e; std::vector<std::pair<uint64_t, uint64_t>> open_e;
+      for (const auto& kv : bmap) if (kv.second.cnt == 1u) { const size_t ei = open_e.size(); open_e.emplace_back(kv.second.u, kv.second.v); v2e[kv.second.u].push_back(ei); v2e[kv.second.v].push_back(ei); }
       std::vector<uint8_t> vis_e(open_e.size(), 0u);
       for (size_t s = 0u; s < open_e.size(); ++s) {
         if (vis_e[s]) continue;
@@ -744,95 +711,77 @@ struct TempLiftBvh {
           for (uint64_t ek : ends) for (size_t ne : v2e[ek]) if (!vis_e[ne]) { vis_e[ne] = 1u; stk.push_back(ne); }
         }
         if (comp.size() < 3u) continue;
-        V3f ctr{};
-        for (size_t ei : comp) ctr = v3_add(ctr, pos_of[open_e[ei].first]);
+        V3f ctr{}; for (size_t ei : comp) ctr = v3_add(ctr, pos_of[open_e[ei].first]);
         ctr = v3_scale(ctr, 1.0f / static_cast<float>(comp.size()));
-        float rmax = 0.0f;
-        for (size_t ei : comp) rmax = std::max(rmax, v3_len(v3_sub(pos_of[open_e[ei].first], ctr)));
-        if (rmax > 0.085f) continue;  // Safety: only cap compact anatomical neck/wrist/ankle cuffs (never cross-body spans!)
+        float rmax = 0.0f; for (size_t ei : comp) rmax = std::max(rmax, v3_len(v3_sub(pos_of[open_e[ei].first], ctr)));
+        if (rmax > 0.085f) continue;  // Safety: only cap compact anatomical neck/wrist/ankle cuffs
         for (size_t ei : comp) {
-          // Reverse boundary half-edge (v -> u -> ctr) matches consistent outward manifold winding!
-          const V3f a = pos_of[open_e[ei].second], b = pos_of[open_e[ei].first], c = ctr;
-          const V3f cr = v3_cross(v3_sub(b, a), v3_sub(c, a));
-          const float cl = v3_len(cr);
-          if (cl < 1e-11f) continue;
+          const V3f a = pos_of[open_e[ei].second], b = pos_of[open_e[ei].first], c = ctr, cr = v3_cross(v3_sub(b, a), v3_sub(c, a));
+          const float cl = v3_len(cr); if (cl < 1e-11f) continue;
           LiftTri ct{}; ct.p0 = a; ct.p1 = b; ct.p2 = c; ct.fn = v3_scale(cr, 1.0f / cl);
-          ct.ao0 = ct.ao1 = ct.ao2 = 0.90f; ct.mat_id = 41u; ct.flags = 4u;  // Bit 2 = internal cuff cap
+          ct.ao0 = ct.ao1 = ct.ao2 = 0.90f; ct.mat_id = 41u; ct.flags = 4u;
           ct.bmin = v3_min(a, v3_min(b, c)); ct.bmax = v3_max(a, v3_max(b, c));
-          bounds.grow(ct.bmin); bounds.grow(ct.bmax);
-          tris.push_back(ct);
+          bounds.grow(ct.bmin); bounds.grow(ct.bmax); tris.push_back(ct);
         }
       }
     }
-
     // Build spatially welded Baerentzen-Aanaes angle-weighted vertex & edge pseudonormals across ALL parts in this shell!
-    std::unordered_map<uint64_t, V3f> vmap;
-    struct EdgeRec { V3f n_sum{0.0f, 0.0f, 0.0f}; uint32_t cnt = 0u; };
-    std::unordered_map<PosEdgeKey, EdgeRec, PosEdgeHash> emap;
-    vmap.reserve(tris.size()); emap.reserve(tris.size() * 2u);
-
+    std::unordered_map<uint64_t, V3f> vmap; struct EdgeRec { V3f n_sum{}; uint32_t cnt = 0u; };
+    std::unordered_map<PosEdgeKey, EdgeRec, PosEdgeHash> emap; vmap.reserve(tris.size()); emap.reserve(tris.size() * 2u);
     for (const auto& tr : tris) {
       const uint64_t k0 = pack_pos_key(tr.p0), k1 = pack_pos_key(tr.p1), k2 = pack_pos_key(tr.p2);
-      auto add_v = [&](uint64_t k, V3f e1, V3f e2) {
-        const float ang = std::acos(std::clamp(v3_dot(v3_norm(e1, {1, 0, 0}), v3_norm(e2, {0, 1, 0})), -1.0f, 1.0f));
-        V3f& vn = vmap[k]; vn = v3_add(vn, v3_scale(tr.fn, ang));
-      };
-      add_v(k0, v3_sub(tr.p1, tr.p0), v3_sub(tr.p2, tr.p0));
-      add_v(k1, v3_sub(tr.p2, tr.p1), v3_sub(tr.p0, tr.p1));
-      add_v(k2, v3_sub(tr.p0, tr.p2), v3_sub(tr.p1, tr.p2));
+      auto add_v = [&](uint64_t k, V3f e1, V3f e2) { V3f& vn = vmap[k]; vn = v3_add(vn, v3_scale(tr.fn, std::acos(std::clamp(v3_dot(v3_norm(e1, {1, 0, 0}), v3_norm(e2, {0, 1, 0})), -1.0f, 1.0f)))); };
+      add_v(k0, v3_sub(tr.p1, tr.p0), v3_sub(tr.p2, tr.p0)); add_v(k1, v3_sub(tr.p2, tr.p1), v3_sub(tr.p0, tr.p1)); add_v(k2, v3_sub(tr.p0, tr.p2), v3_sub(tr.p1, tr.p2));
       auto acc_e = [&](uint64_t a, uint64_t b) { EdgeRec& er = emap[pe_key(a, b)]; er.n_sum = v3_add(er.n_sum, tr.fn); ++er.cnt; };
       acc_e(k0, k1); acc_e(k1, k2); acc_e(k2, k0);
     }
     for (auto& kv : vmap) kv.second = v3_norm(kv.second);
-
     for (auto& tr : tris) {
       const uint64_t k0 = pack_pos_key(tr.p0), k1 = pack_pos_key(tr.p1), k2 = pack_pos_key(tr.p2);
       tr.vn0 = vmap[k0]; tr.vn1 = vmap[k1]; tr.vn2 = vmap[k2];
       auto fill_e = [&](uint64_t ka, uint64_t kb, V3f pa, V3f pb, V3f pc, V3f& out_en, V3f& out_mout, uint8_t bit) {
         const auto it = emap.find(pe_key(ka, kb));
-        if (it != emap.end() && it->second.cnt >= 2u && v3_len2(it->second.n_sum) > 1e-12f) {
-          out_en = v3_norm(it->second.n_sum, tr.fn);
-        } else { out_en = tr.fn; tr.bnd_mask |= bit; }
+        if (it != emap.end() && it->second.cnt >= 2u && v3_len2(it->second.n_sum) > 1e-12f) out_en = v3_norm(it->second.n_sum, tr.fn);
+        else { out_en = tr.fn; tr.bnd_mask |= bit; }
         V3f mo = v3_cross(v3_norm(v3_sub(pb, pa), {1, 0, 0}), tr.fn);
         if (v3_dot(mo, v3_sub(pc, pa)) > 0.0f) mo = v3_neg(mo);
         out_mout = v3_norm(mo, tr.fn);
       };
-      fill_e(k0, k1, tr.p0, tr.p1, tr.p2, tr.en01, tr.mout01, 1u);
-      fill_e(k1, k2, tr.p1, tr.p2, tr.p0, tr.en12, tr.mout12, 2u);
-      fill_e(k2, k0, tr.p2, tr.p0, tr.p1, tr.en20, tr.mout20, 4u);
+      fill_e(k0, k1, tr.p0, tr.p1, tr.p2, tr.en01, tr.mout01, 1u); fill_e(k1, k2, tr.p1, tr.p2, tr.p0, tr.en12, tr.mout12, 2u); fill_e(k2, k0, tr.p2, tr.p0, tr.p1, tr.en20, tr.mout20, 4u);
     }
     build_sah_bvh_parallel(tris.size(), indices, nodes, [&](size_t i, V3f& mn, V3f& mx) { mn = tris[i].bmin; mx = tris[i].bmax; });
   }
 
-  // Exact Jordan-Brouwer odd-even ray parity test (100% immune to slanted/concave cuff cap normal flips!)
-  bool is_inside_ray_parity(V3f p) const noexcept {
-    if (nodes.empty() || p.x < bounds.mn.x || p.x > bounds.mx.x || p.y < bounds.mn.y || p.y > bounds.mx.y || p.z < bounds.mn.z || p.z > bounds.mx.z) return false;
-    const V3f dir{0.8314696f, 0.3917312f, 0.3939821f};
+  // Exact Jordan-Brouwer odd-even ray parity with 3-ray majority tie-breaker on rare grazing edges!
+  bool cast_parity_dir(V3f p, V3f dir, bool& out_ambig) const noexcept {
     const V3f invd{1.0f / dir.x, 1.0f / dir.y, 1.0f / dir.z};
     auto hit_b = [&](const std::array<float, 3>& mn, const std::array<float, 3>& mx) noexcept {
       const float tx0 = (mn[0] - p.x) * invd.x, tx1 = (mx[0] - p.x) * invd.x;
       const float ty0 = (mn[1] - p.y) * invd.y, ty1 = (mx[1] - p.y) * invd.y;
       const float tz0 = (mn[2] - p.z) * invd.z, tz1 = (mx[2] - p.z) * invd.z;
-      const float en = std::max(std::min(tx0, tx1), std::max(std::min(ty0, ty1), std::min(tz0, tz1)));
-      const float ex = std::min(std::max(tx0, tx1), std::min(std::max(ty0, ty1), std::max(tz0, tz1)));
-      return ex >= std::max(en, 0.0f);
+      return std::min(std::max(tx0, tx1), std::min(std::max(ty0, ty1), std::max(tz0, tz1))) >=
+             std::max(std::max(std::min(tx0, tx1), std::max(std::min(ty0, ty1), std::min(tz0, tz1))), 0.0f);
     };
     if (!hit_b(nodes[0].bmin, nodes[0].bmax)) return false;
-    uint32_t st[64]; int sp = 0; uint32_t cur = 0u; int hits = 0;
+    uint32_t st[64]; int sp = 0, hits = 0; uint32_t cur = 0u;
     for (int g = 0; g < 32768; ++g) {
       const auto& nd = nodes[cur];
       if (nd.count > 0u) {
         for (uint32_t i = 0u; i < nd.count; ++i) {
           const auto& tr = tris[indices[nd.left_first + i]];
           const V3f e1 = v3_sub(tr.p1, tr.p0), e2 = v3_sub(tr.p2, tr.p0), h = v3_cross(dir, e2);
-          const float a = v3_dot(e1, h); if (std::fabs(a) < 1e-11f) continue;
+          const float a = v3_dot(e1, h);
+          if (std::fabs(a) < 1e-11f) continue;
           const float f = 1.0f / a; const V3f s = v3_sub(p, tr.p0);
           const float u = f * v3_dot(s, h); if (u < 0.0f || u > 1.0f) continue;
           const V3f q = v3_cross(s, e1); const float v = f * v3_dot(dir, q);
           if (v < 0.0f || u + v > 1.0f) continue;
-          if (f * v3_dot(e2, q) > 1e-6f) ++hits;
+          if (f * v3_dot(e2, q) > 1e-6f) {
+            ++hits;
+            if (u < 1e-4f || v < 1e-4f || (u + v) > 0.9999f || std::fabs(a) < 1e-7f) out_ambig = true;
+          }
         }
-        if (sp == 0) { break; }
+        if (sp == 0) break;
         cur = st[--sp];
       } else {
         const uint32_t c0 = nd.left_first, c1 = c0 + 1u;
@@ -842,6 +791,16 @@ struct TempLiftBvh {
       }
     }
     return (hits & 1) != 0;
+  }
+  bool is_inside_ray_parity(V3f p) const noexcept {
+    if (nodes.empty() || p.x < bounds.mn.x || p.x > bounds.mx.x || p.y < bounds.mn.y || p.y > bounds.mx.y || p.z < bounds.mn.z || p.z > bounds.mx.z) return false;
+    bool ambig = false;
+    const bool r0 = cast_parity_dir(p, {0.8314696f, 0.3917312f, 0.3939821f}, ambig);
+    if (!ambig) return r0;
+    bool d1 = false, d2 = false;
+    const int votes = (r0 ? 1 : 0) + (cast_parity_dir(p, {-0.5174213f, 0.7812639f, 0.3491447f}, d1) ? 1 : 0) +
+                      (cast_parity_dir(p, {0.2938411f, -0.4719283f, 0.8312287f}, d2) ? 1 : 0);
+    return votes >= 2;
   }
 
   uint32_t query_closest(V3f p, uint32_t hint_tri, ClosestTriHit& out_hit) const noexcept {
@@ -983,7 +942,7 @@ ImplicitHeroSdfGrid lift_hero_sdf_grid_multi(
   }
   if (coords.empty()) return grid;
 
-  const float shell_eps = 0.22f * vs;
+  const float shell_eps = 0.28f * vs;
   const float shell_raw_h = std::sqrt(cfg.shell_half_thick_m * cfg.shell_half_thick_m + shell_eps * shell_eps) - shell_eps;
   auto shell_dist = [&](const TempLiftBvh& sh, const LiftTri& tr, const ClosestTriHit& h, V3f p, bool exact_parity) noexcept -> float {
     if (cfg.unsigned_shell) return (std::sqrt(std::max(0.0f, h.d2) + shell_eps * shell_eps) - shell_eps) - shell_raw_h;
@@ -1031,14 +990,14 @@ ImplicitHeroSdfGrid lift_hero_sdf_grid_multi(
     }
   }, 1u);
 
-  // 2. Fine narrow-band bricks (11x11x11 SDF + 9x9x9 attr + 4-iter separable cubic B-spline prefilter)
+  // 2. Fine narrow-band bricks (11x11x11 SDF + 9x9x9 attr) + cross-brick synchronized C2 B-spline prefilter
   grid.bricks.resize(coords.size());
   const float r_brick = 8.6603f * vs;
-  const int np = std::clamp(cfg.prefilter_iters, 0, 8);
+  const int np = std::clamp(cfg.unsigned_shell ? std::min(cfg.prefilter_iters, 3) : cfg.prefilter_iters, 0, 8);
 
   bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
     constexpr int P = kHeroBrickPadded, P2 = P * P, S = kHeroBrickAttrSide, S2 = S * S;
-    std::array<float, kHeroBrickVoxels> raw{}, scr{}, tgt{};
+    std::array<float, kHeroBrickVoxels> raw{};
     std::array<std::vector<uint32_t>, 3> loc_tris;
     for (auto& v : loc_tris) v.reserve(64u);
     std::array<uint32_t, 3> bvh_hints{0u, 0u, 0u};
@@ -1144,26 +1103,41 @@ ImplicitHeroSdfGrid lift_hero_sdf_grid_multi(
         }
       }
       br.coeffs = raw;
-      const int strides[3] = {1, P, P2};
-      for (int ax = 0; ax < 3; ++ax) {
-        tgt = br.coeffs; const int st = strides[ax];
-        for (int it = 0; it < np; ++it) {
-          scr = br.coeffs;
-          const int z0 = (ax == 2) ? 1 : 0, z1 = (ax == 2) ? (P - 1) : P;
-          const int y0 = (ax == 1) ? 1 : 0, y1 = (ax == 1) ? (P - 1) : P;
-          const int x0 = (ax == 0) ? 1 : 0, x1 = (ax == 0) ? (P - 1) : P;
-          for (int z = z0; z < z1; ++z) for (int y = y0; y < y1; ++y) {
-            const int yz = z * P2 + y * P;
-            for (int x = x0; x < x1; ++x) {
-              const int i = yz + x;
-              scr[static_cast<size_t>(i)] = 1.5f * tgt[static_cast<size_t>(i)] - 0.25f * (br.coeffs[static_cast<size_t>(i - st)] + br.coeffs[static_cast<size_t>(i + st)]);
-            }
-          }
-          br.coeffs = scr;
-        }
-      }
     }
   }, 16u);
+  if (np > 0) {
+    constexpr int P = kHeroBrickPadded, P2 = P * P;
+    const int strides[3] = {1, P, P2};
+    std::vector<std::array<float, kHeroBrickVoxels>> tgt_all(coords.size()), nxt_all(coords.size());
+    for (int ax = 0; ax < 3; ++ax) {
+      const int st = strides[ax], dx = (ax == 0) ? 1 : 0, dy = (ax == 1) ? 1 : 0, dz = (ax == 2) ? 1 : 0;
+      bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
+        for (size_t bi = bb; bi < be; ++bi) tgt_all[bi] = grid.bricks[bi].coeffs;
+      }, 32u);
+      for (int it = 0; it < np; ++it) {
+        bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
+          for (size_t bi = bb; bi < be; ++bi) {
+            const BCoord bc = coords[bi];
+            const int32_t nbn = (bc.x - dx >= 0 && bc.y - dy >= 0 && bc.z - dz >= 0) ? grid.brick_indices[static_cast<size_t>(((bc.z - dz) * nby + (bc.y - dy)) * nbx + (bc.x - dx))] : -1;
+            const int32_t nbp = (bc.x + dx < nbx && bc.y + dy < nby && bc.z + dz < nbz) ? grid.brick_indices[static_cast<size_t>(((bc.z + dz) * nby + (bc.y + dy)) * nbx + (bc.x + dx))] : -1;
+            const auto& cur = grid.bricks[bi].coeffs; const auto& tg = tgt_all[bi]; auto& nx = nxt_all[bi];
+            for (int z = 0; z < P; ++z) for (int y = 0; y < P; ++y) {
+              const int yz = z * P2 + y * P;
+              for (int x = 0; x < P; ++x) {
+                const int i = yz + x, c = (ax == 0) ? x : ((ax == 1) ? y : z);
+                const float cm = (c > 0) ? cur[static_cast<size_t>(i - st)] : ((nbn >= 0) ? grid.bricks[static_cast<size_t>(nbn)].coeffs[static_cast<size_t>(i + 7 * st)] : (2.0f * cur[static_cast<size_t>(i)] - cur[static_cast<size_t>(i + st)]));
+                const float cp = (c + 1 < P) ? cur[static_cast<size_t>(i + st)] : ((nbp >= 0) ? grid.bricks[static_cast<size_t>(nbp)].coeffs[static_cast<size_t>(i - 7 * st)] : (2.0f * cur[static_cast<size_t>(i)] - cur[static_cast<size_t>(i - st)]));
+                nx[static_cast<size_t>(i)] = 1.5f * tg[static_cast<size_t>(i)] - 0.25f * (cm + cp);
+              }
+            }
+          }
+        }, 16u);
+        bs::parallel_for_range(0u, coords.size(), [&](size_t bb, size_t be) {
+          for (size_t bi = bb; bi < be; ++bi) grid.bricks[bi].coeffs = nxt_all[bi];
+        }, 32u);
+      }
+    }
+  }
   return grid;
 }
 
@@ -1284,32 +1258,56 @@ ImplicitHeroScene build_implicit_hero_scene(const bs::anatomy::ProceduralSkeleto
         for (const auto& hc : part.hair_curves) {
           const V3f a = to_v3f(hc.p0), b = to_v3f(hc.p1);
           if (!is_finite_v3(a) || !is_finite_v3(b) || v3_len2(v3_sub(b, a)) < 1e-12f) continue;
-          // Preserve delicate baby-hair wisps along the organic hairline instead of inflating them into thick sticks!
+          // Fine silky tapered hair radii (kills coarse bristle hairline & chunky brow blocks!).
           const bool is_wisp = (!is_lash && !is_brow && hc.r0 < 0.000046f);
-          const float min_r0 = is_lash ? 0.000102f : (is_brow ? 0.000100f : (is_wisp ? 0.000072f : 0.000118f));
-          const float min_r1 = is_lash ? 0.000064f : (is_brow ? 0.000070f : (is_wisp ? 0.000044f : 0.000080f));
-          const float r_mul = is_lash ? 1.36f : (is_brow ? 1.34f : (is_wisp ? 1.18f : 1.38f));
-          scene.hair_segments.push_back({hc.p0, hc.p1, std::max(min_r0, hc.r0 * r_mul), std::max(min_r1, hc.r1 * (r_mul - 0.1f)),
+          const bool is_root = (!is_lash && !is_brow && hc.ao0 < 0.44f);
+          const float min_r0 = is_lash ? 0.000060f : (is_brow ? 0.000054f : (is_wisp ? 0.000042f : (is_root ? 0.000060f : 0.000072f)));
+          const float min_r1 = is_lash ? 0.000028f : (is_brow ? 0.000032f : (is_wisp ? 0.000024f : 0.000046f));
+          const float r_mul = is_lash ? 1.12f : (is_brow ? 1.08f : (is_wisp ? 1.04f : 1.14f));
+          scene.hair_segments.push_back({hc.p0, hc.p1, std::max(min_r0, hc.r0 * r_mul), std::max(min_r1, hc.r1 * (r_mul - 0.06f)),
                                          clamp01f(hc.ao0 * ao_mul), clamp01f(hc.ao1 * ao_mul), hc.mat_id});
         }
       }
       if (opts.build_scalp_cap_layer && part.hair_base_cap_tri_count > 0u && !part.indices.empty()) {
-        // Bury the coarse anterior/temporal scalp under-cap border cleanly beneath forehead skin (0 sawtooth staircase!)
-        // while keeping deep crown roots sealed (vertex_ao encodes follicle density: low = hairline border, high = deep crown).
-        bs::anatomy::ProceduralBoneMesh cap_p = part;
+        // Compact cap vertices, detect true topological hairline boundary rings (immune to vertex_ao clamp!),
+        // recess border cleanly beneath forehead skin, and PN-subdivide for a cohesive smooth crown volume!
+        const size_t ce = std::min(part.indices.size(), static_cast<size_t>(part.hair_base_cap_tri_count) * 3u);
+        const size_t pnv = part.positions.size() / 3u;
+        const bool hn = (part.normals.size() == pnv * 3u), hao = (part.vertex_ao.size() == pnv), hvm = (part.vertex_material.size() == pnv);
+        bs::anatomy::ProceduralBoneMesh cap_p{}; cap_p.name = part.name + "_Cap"; cap_p.material = part.material;
+        std::unordered_map<uint32_t, uint32_t> vr; vr.reserve(ce / 2u);
+        for (size_t i = 0u; i < ce; ++i) {
+          const uint32_t oi = part.indices[i]; if (oi >= pnv) continue;
+          auto [it, ins] = vr.emplace(oi, static_cast<uint32_t>(cap_p.positions.size() / 3u));
+          if (ins) {
+            cap_p.positions.insert(cap_p.positions.end(), {part.positions[oi * 3u], part.positions[oi * 3u + 1u], part.positions[oi * 3u + 2u]});
+            if (hn) cap_p.normals.insert(cap_p.normals.end(), {part.normals[oi * 3u], part.normals[oi * 3u + 1u], part.normals[oi * 3u + 2u]});
+            if (hao) cap_p.vertex_ao.push_back(part.vertex_ao[oi]);
+            if (hvm) cap_p.vertex_material.push_back(part.vertex_material[oi]);
+          }
+          cap_p.indices.push_back(it->second);
+        }
         const size_t cnv = cap_p.positions.size() / 3u;
-        const bool has_cn = (cap_p.normals.size() == cnv * 3u), has_cao = (cap_p.vertex_ao.size() == cnv);
-        if (has_cn) {
+        if (hn && cnv >= 3u && !cap_p.indices.empty()) {
+          std::unordered_map<uint64_t, uint32_t> ec; ec.reserve(cap_p.indices.size());
+          std::vector<std::vector<uint32_t>> cadj(cnv);
+          for (size_t i = 0u; i + 2u < cap_p.indices.size(); i += 3u) {
+            const uint32_t a = cap_p.indices[i], b = cap_p.indices[i + 1u], c = cap_p.indices[i + 2u];
+            ++ec[pack_edge_key(a, b)]; ++ec[pack_edge_key(b, c)]; ++ec[pack_edge_key(c, a)];
+            cadj[a].insert(cadj[a].end(), {b, c}); cadj[b].insert(cadj[b].end(), {a, c}); cadj[c].insert(cadj[c].end(), {a, b});
+          }
+          std::vector<uint8_t> bdist(cnv, 4u);
+          for (const auto& kv : ec) if (kv.second == 1u) { bdist[static_cast<uint32_t>(kv.first >> 32u)] = 0u; bdist[static_cast<uint32_t>(kv.first & 0xFFFFFFFFu)] = 0u; }
+          for (uint8_t h = 0u; h < 3u; ++h) for (size_t i = 0u; i < cnv; ++i) if (bdist[i] == h) for (uint32_t nb : cadj[i]) if (bdist[nb] > h + 1u) bdist[nb] = static_cast<uint8_t>(h + 1u);
           for (size_t i = 0u; i < cnv; ++i) {
-            const float crown_w = has_cao ? smoothstep_f(0.42f, 0.56f, static_cast<float>(cap_p.vertex_ao[i]) / 255.0f) : 0.5f;
-            const float off_m = mixf(-0.00115f, 0.00014f, crown_w);
+            const float off_m = mixf(-0.00210f, -0.00018f, smoothstep_f(0.0f, 3.0f, static_cast<float>(bdist[i])));
             const V3f cn = v3_norm({cap_p.normals[i * 3u], cap_p.normals[i * 3u + 1u], cap_p.normals[i * 3u + 2u]});
             cap_p.positions[i * 3u] += cn.x * off_m; cap_p.positions[i * 3u + 1u] += cn.y * off_m; cap_p.positions[i * 3u + 2u] += cn.z * off_m;
           }
         }
-        scalp_cap_bvh.add_part(cap_p, 0.0f, false, static_cast<size_t>(part.hair_base_cap_tri_count));
-        const size_t ce = std::min(cap_p.indices.size(), static_cast<size_t>(part.hair_base_cap_tri_count) * 3u);
-        for (size_t i = 0u; i < ce; ++i) { const uint32_t vi = cap_p.indices[i]; if (vi * 3u + 2u < cap_p.positions.size()) { cap_box.grow(V3f{cap_p.positions[vi * 3u], cap_p.positions[vi * 3u + 1u], cap_p.positions[vi * 3u + 2u]}); has_cap_box = true; } }
+        const auto smooth_cap = (cap_p.indices.size() / 3u < 12000u) ? subdivide_part_pn_4x_temp(cap_p) : cap_p;
+        scalp_cap_bvh.add_part(smooth_cap, 0.0f, false);
+        for (size_t i = 0u; i + 2u < smooth_cap.positions.size(); i += 3u) { cap_box.grow(V3f{smooth_cap.positions[i], smooth_cap.positions[i + 1u], smooth_cap.positions[i + 2u]}); has_cap_box = true; }
       }
       if (opts.build_garment_layer && !part.indices.empty() && part.vertex_material.size() == part.positions.size() / 3u) {
         bs::anatomy::ProceduralBoneMesh acc{}; acc.name = part.name + "_Accessory"; acc.material = bs::anatomy::BoneMaterialKind::ClothLayer3Accent;
@@ -1327,7 +1325,9 @@ ImplicitHeroScene build_implicit_hero_scene(const bs::anatomy::ProceduralSkeleto
     if (is_eye_part(part)) { if (opts.extract_eyes && part.name == "Eyes_GullstrandGlobes") extract_hero_eyes_from_part(part, opts, scene.eyes); continue; }
     if (is_garment_part(part)) {
       if (opts.build_garment_layer && !part.indices.empty()) {
-        garment_bvh.add_part((opts.smooth_garment_apex_spikes && part.name == "Clothing_BaseLayer") ? fair_garment_bust_apex_temp(part) : part, (opts.smooth_garment_apex_spikes && part.name == "Clothing_BaseLayer") ? 0.00045f : 0.00025f, true);
+        const auto faired = (opts.smooth_garment_apex_spikes && part.name == "Clothing_BaseLayer") ? fair_garment_bust_apex_temp(part) : part;
+        const bool pn_cloth = (part.name == "Clothing_BaseLayer" && (faired.indices.size() / 3u) < 35000u);
+        garment_bvh.add_part(pn_cloth ? subdivide_part_pn_4x_temp(faired) : faired, (opts.smooth_garment_apex_spikes && part.name == "Clothing_BaseLayer") ? 0.00045f : 0.00025f, true);
         for (size_t i = 0u; i + 2u < part.positions.size(); i += 3u) { garment_box.grow(V3f{part.positions[i], part.positions[i + 1u], part.positions[i + 2u]}); has_garment_box = true; }
       }
       continue;
@@ -1355,13 +1355,13 @@ ImplicitHeroScene build_implicit_hero_scene(const bs::anatomy::ProceduralSkeleto
     scene.floor_y_m = skin_box.mn.y - 0.0005f;
     LiftGridConfig body_cfg{}; body_cfg.voxel_size = std::clamp(opts.body_voxel_mm * 0.001f, 0.0008f, 0.006f);
     body_cfg.narrow_band_voxels = std::clamp(opts.narrow_band_voxels, 1.8f, 4.0f); body_cfg.prefilter_iters = opts.bspline_prefilter_iters;
-    body_cfg.union_blend_k_m = 0.0012f; body_cfg.carve_eyes = scene.eyes.empty() ? nullptr : &scene.eyes;
+    body_cfg.union_blend_k_m = 0.0036f; body_cfg.carve_eyes = scene.eyes.empty() ? nullptr : &scene.eyes;
     scene.body_skin_sdf = lift_hero_sdf_grid_multi(skin_shells, 3, skin_box.mn, skin_box.mx, body_cfg);
     if (opts.build_face_hd) {
-      V3f fmin = v3_sub(has_face_box ? face_box.mn : V3f{-0.12f, skin_box.mx.y - 0.30f, -0.14f}, {0.006f, 0.006f, 0.006f});
-      V3f fmax = v3_add(has_face_box ? face_box.mx : V3f{0.12f, skin_box.mx.y, 0.14f}, {0.006f, 0.006f, 0.006f});
+      V3f fmin = v3_sub(has_face_box ? face_box.mn : V3f{-0.12f, skin_box.mx.y - 0.30f, -0.14f}, {0.008f, 0.014f, 0.008f});
+      V3f fmax = v3_add(has_face_box ? face_box.mx : V3f{0.12f, skin_box.mx.y, 0.14f}, {0.008f, 0.008f, 0.008f});
       scene.head_bmin = to_arr3f(fmin); scene.head_bmax = to_arr3f(fmax);
-      LiftGridConfig face_cfg = body_cfg; face_cfg.voxel_size = std::clamp(opts.face_voxel_mm * 0.001f, 0.00035f, 0.002f);
+      LiftGridConfig face_cfg = body_cfg; face_cfg.voxel_size = std::clamp(opts.face_voxel_mm * 0.001f, 0.00035f, 0.002f); face_cfg.union_blend_k_m = 0.0028f;
       const std::array<const TempLiftBvh*, 3> face_shells{&head_bvh, &body_bvh, nullptr};
       scene.face_head_hd_sdf = lift_hero_sdf_grid_multi(face_shells, 2, fmin, fmax, face_cfg);
     }
@@ -1420,16 +1420,18 @@ float eval_hero_skin_sdf(const ImplicitHeroScene& scene, const std::array<float,
     if ((0.0f - fdb) >= feath || !scene.body_skin_sdf.valid()) { d_skin = df; return true; }
     ImplicitHeroEvalResult bdet{};
     const float db = eval_hero_grid_sdf(scene.body_skin_sdf, p, ImplicitHeroLayerId::BodySkin, &bdet, need_grad_and_attr);
-    const float bl = smoothstep_f(0.0f, feath, 0.0f - fdb);
+    const float u_bl = clamp01f((0.0f - fdb) / feath);
+    const float bl = u_bl * u_bl * u_bl * (u_bl * (u_bl * 6.0f - 15.0f) + 10.0f);
     d_skin = mixf(db, df, bl);
     if (need_grad_and_attr) {
       det.distance = d_skin; det.grad = to_arr3f(v3_mix(to_v3f(bdet.grad), to_v3f(det.grad), bl));
       if (bl < 0.5f) { det.u_uv = bdet.u_uv; det.v_uv = bdet.v_uv; det.ao = bdet.ao; det.mat_id = bdet.mat_id; det.flags = bdet.flags; det.layer = bdet.layer; }
+      if (bl > 0.001f && bl < 0.999f) det.flags |= 8u;  // Flag C2 feather band for exact tetrahedral gradient!
     }
     return true;
   };
-  handled = try_hd(scene.face_head_hd_sdf, ImplicitHeroLayerId::FaceHeadHd, 0.0045f, 6.0f);
-  if (!handled) for (const auto& hg : scene.hands_feet_hd_sdf) if (try_hd(hg, ImplicitHeroLayerId::HandsFeetHd, 0.0035f, 4.5f)) { handled = true; break; }
+  handled = try_hd(scene.face_head_hd_sdf, ImplicitHeroLayerId::FaceHeadHd, 0.010f, 8.0f);
+  if (!handled) for (const auto& hg : scene.hands_feet_hd_sdf) if (try_hd(hg, ImplicitHeroLayerId::HandsFeetHd, 0.0055f, 5.5f)) { handled = true; break; }
   if (!handled && scene.body_skin_sdf.valid()) d_skin = eval_hero_grid_sdf(scene.body_skin_sdf, p, ImplicitHeroLayerId::BodySkin, &det, need_grad_and_attr);
   if (!scene.csg_cuts.empty() && d_skin < 0.05f) {
     float bcb = 0.0f, bcd = 0.0f;

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Real-Time 3D WebGL2 Interactive Apartment World & Contextual Life-Action Module
-// True 1:1 metric 4-room apartment (10.0 m x 7.5 m x 2.80 m, 1.0 unit == 1.0 m),
-// 2D collision clamping, 15 smart-object life/self-care actions, ICS uroflowmetry,
+// Real-Time 3D WebGL2 Interactive Twin-Apartment World & Contextual Life-Action Module
+// True 1:1 metric Twin Baunatal Apartments (Apt 3A + Apt 3B + Shared Treppenhaus Stairwell,
+// 1.0 unit == 1.0 m), 2D collision clamping across Wanddurchbruch & two front doors,
+// 15 smart-object life/self-care actions, quick cutaway camera presets, ICS uroflowmetry,
 // Bristol 1-7 evacuation, Autonomous AI ([F9]) / Manual WASD & live physiology HUD.
 (function () {
   "use strict";
 
   const DEG2RAD = Math.PI / 180.0;
   const APT_HALF_X = 5.0, APT_HALF_Z = 3.75, APT_WALL_H = 2.80, APT_WALL_T = 0.12;
+  const TWIN_EAST_X = 12.20, STAIR_MIN_X = 2.35, STAIR_MAX_X = 7.65, STAIR_LAND_MAX_Z = 5.54;
   const DEFAULT_CHAR_RADIUS = 0.24, INTERACT_RANGE_M = 1.15;
 
   const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
@@ -60,17 +62,22 @@
   }
 
   // ============================================================================
-  // 1. 1:1 Metric Floorplan (10.0 m x 7.5 m x 2.80 m), Colliders & 15 Smart Objects
+  // 1. 1:1 Metric Twin Floorplan (Apt 3A + Apt 3B + Shared Stairwell), Colliders & Smart Objects
   // ============================================================================
   const ROOM_META = {
-    living:      { id: "living",      label: "Living / Gymnastics Studio" },
-    kitchenette: { id: "kitchenette", label: "Kitchenette" },
-    bedroom:     { id: "bedroom",     label: "Bedroom" },
-    bathroom:    { id: "bathroom",    label: "Bathroom" },
+    living:      { id: "living",      label: "Apt 3A: Living Studio" },
+    kitchenette: { id: "kitchenette", label: "Apt 3A: Kitchenette" },
+    bedroom:     { id: "bedroom",     label: "Apt 3A: Bedroom" },
+    bathroom:    { id: "bathroom",    label: "Apt 3A: Bath / Foyer" },
+    twin_study:  { id: "twin_study",  label: "Apt 3B: Twin Study" },
+    twin_suite:  { id: "twin_suite",  label: "Apt 3B: North Suite" },
+    stairwell:   { id: "stairwell",   label: "Stairwell 3A / 3B" },
   };
 
   function getRoomAt(x, z) {
     const px = finiteOr(x, 0.0), pz = finiteOr(z, 0.0);
+    if (pz > 3.75) return "stairwell";
+    if (px >= 5.03) return (pz < -0.75) ? "twin_suite" : "twin_study";
     if (px >= 0.50 && pz >= 0.25) return "bathroom";
     if (px >= 0.50 && pz < 0.25) return "bedroom";
     if (px < 0.50 && pz < -0.60) return "kitchenette";
@@ -78,33 +85,61 @@
   }
 
   const WALL_COLLIDERS = [
-    { id: "wall_spine_n",  minX: 0.44, maxX: 0.56, minZ: -3.75, maxZ: -1.90 },
-    { id: "wall_spine_m",  minX: 0.44, maxX: 0.56, minZ: -0.65, maxZ: 1.80 },
-    { id: "wall_spine_s",  minX: 0.44, maxX: 0.56, minZ: 2.95,  maxZ: 3.75 },
-    { id: "wall_bed_bath", minX: 0.50, maxX: 5.00, minZ: 0.19,  maxZ: 0.31 },
+    // Apt 3A interior partitions
+    { id: "wall_spine_n",    minX: 0.44, maxX: 0.56, minZ: -3.75, maxZ: -1.90 },
+    { id: "wall_spine_m",    minX: 0.44, maxX: 0.56, minZ: -0.65, maxZ: 1.80 },
+    { id: "wall_spine_s",    minX: 0.44, maxX: 0.56, minZ: 2.95,  maxZ: 3.75 },
+    { id: "wall_bed_bath",   minX: 0.50, maxX: 4.90, minZ: 0.19,  maxZ: 0.31 },
+    // Thickened 26 cm structural party wall (x = 4.90..5.16), open at Wanddurchbruch (z = 1.80..3.40)
+    { id: "wall_party_n",    minX: 4.90, maxX: 5.16, minZ: -3.75, maxZ: 1.80 },
+    { id: "wall_party_s",    minX: 4.90, maxX: 5.16, minZ: 3.40,  maxZ: 3.75 },
+    // South stairwell entry facade (z = 3.75), open at Front Door 3A (3.05..4.05) & Front Door 3B (5.95..6.95)
+    { id: "wall_south_w",    minX: -5.00, maxX: 3.05,  minZ: 3.69, maxZ: 3.81 },
+    { id: "wall_south_mid",  minX: 4.05,  maxX: 5.95,  minZ: 3.69, maxZ: 3.81 },
+    { id: "wall_south_e",    minX: 6.95,  maxX: 12.20, minZ: 3.69, maxZ: 3.81 },
+    // Shared Stairwell (Treppenhaus) perimeter & exterior south void guards
+    { id: "south_outside_w", minX: -5.00, maxX: 2.35,  minZ: 3.75, maxZ: 6.95 },
+    { id: "south_outside_e", minX: 7.65,  maxX: 12.20, minZ: 3.75, maxZ: 6.95 },
+    { id: "wall_stair_w",    minX: 2.29,  maxX: 2.41,  minZ: 3.75, maxZ: 6.95 },
+    { id: "wall_stair_e",    minX: 7.59,  maxX: 7.71,  minZ: 3.75, maxZ: 6.95 },
+    { id: "wall_stair_drop", minX: 2.35,  maxX: 7.65,  minZ: 5.56, maxZ: 6.95 },
+    // Apt 3B Lichthof courtyard void & Twin Study / North Suite partition (doorway x = 7.90..8.85)
+    { id: "lichthof_void",   minX: 5.16,  maxX: 7.60,  minZ: -3.75, maxZ: -0.69 },
+    { id: "wall_twin_p_w",   minX: 7.60,  maxX: 7.90,  minZ: -0.81, maxZ: -0.69 },
+    { id: "wall_twin_p_e",   minX: 8.85,  maxX: 12.20, minZ: -0.81, maxZ: -0.69 },
   ];
 
   const FURNITURE_COLLIDERS = [
-    { id: "counter",        minX: -4.90, maxX: -1.42, minZ: -3.69, maxZ: -2.94 },
-    { id: "fridge",         minX: -1.28, maxX: -0.40, minZ: -3.69, maxZ: -2.88 },
-    { id: "sofa",           minX: -4.90, maxX: -3.84, minZ: 0.35,  maxZ: 2.45 },
-    { id: "coffee_table",   minX: -3.28, maxX: -2.66, minZ: 0.84,  maxZ: 1.96 },
-    { id: "media_console",  minX: -2.18, maxX: -1.84, minZ: 0.76,  maxZ: 2.04 },
-    { id: "desk",           minX: -4.90, maxX: -4.06, minZ: -1.75, maxZ: -0.45 },
-    { id: "desk_chair",     minX: -3.98, maxX: -3.44, minZ: -1.35, maxZ: -0.85 },
-    { id: "gym_ball",       minX: -1.65, maxX: -0.99, minZ: 1.22,  maxZ: 1.88 },
-    { id: "pullup_post_l",  minX: -2.46, maxX: -2.26, minZ: 2.86,  maxZ: 3.54 },
-    { id: "pullup_post_r",  minX: -1.34, maxX: -1.14, minZ: 2.86,  maxZ: 3.54 },
-    { id: "plant",          minX: -4.84, maxX: -4.26, minZ: 2.96,  maxZ: 3.54 },
-    { id: "bed",            minX: 2.84,  maxX: 4.90,  minZ: -2.88, maxZ: -1.22 },
-    { id: "nightstand_n",   minX: 4.36,  maxX: 4.90,  minZ: -3.46, maxZ: -2.92 },
-    { id: "nightstand_s",   minX: 4.36,  maxX: 4.90,  minZ: -1.18, maxZ: -0.64 },
-    { id: "wardrobe",       minX: 0.66,  maxX: 2.08,  minZ: -3.69, maxZ: -2.96 },
-    { id: "hamper",         minX: 0.82,  maxX: 1.34,  minZ: -0.48, maxZ: 0.04 },
-    { id: "vanity_sink",    minX: 0.72,  maxX: 1.78,  minZ: 0.31,  maxZ: 0.88 },
-    { id: "toilet",         minX: 2.24,  maxX: 2.74,  minZ: 0.31,  maxZ: 0.98 },
-    { id: "shower_glass_w", minX: 3.64,  maxX: 3.74,  minZ: 0.31,  maxZ: 1.64 },
-    { id: "shower_glass_s", minX: 4.28,  maxX: 4.94,  minZ: 1.58,  maxZ: 1.68 },
+    { id: "counter",         minX: -4.90, maxX: -1.42, minZ: -3.69, maxZ: -2.94 },
+    { id: "fridge",          minX: -1.28, maxX: -0.40, minZ: -3.69, maxZ: -2.88 },
+    { id: "sofa",            minX: -4.90, maxX: -3.84, minZ: 0.35,  maxZ: 2.45 },
+    { id: "coffee_table",    minX: -3.28, maxX: -2.66, minZ: 0.84,  maxZ: 1.96 },
+    { id: "media_console",   minX: -2.18, maxX: -1.84, minZ: 0.76,  maxZ: 2.04 },
+    { id: "desk",            minX: -4.90, maxX: -4.06, minZ: -1.75, maxZ: -0.45 },
+    { id: "desk_chair",      minX: -3.98, maxX: -3.44, minZ: -1.35, maxZ: -0.85 },
+    { id: "gym_ball",        minX: -1.65, maxX: -0.99, minZ: 1.22,  maxZ: 1.88 },
+    { id: "pullup_post_l",   minX: -2.46, maxX: -2.26, minZ: 2.86,  maxZ: 3.54 },
+    { id: "pullup_post_r",   minX: -1.34, maxX: -1.14, minZ: 2.86,  maxZ: 3.54 },
+    { id: "plant",           minX: -4.84, maxX: -4.26, minZ: 2.96,  maxZ: 3.54 },
+    { id: "bed",             minX: 2.84,  maxX: 4.90,  minZ: -2.88, maxZ: -1.22 },
+    { id: "nightstand_n",    minX: 4.36,  maxX: 4.90,  minZ: -3.46, maxZ: -2.92 },
+    { id: "nightstand_s",    minX: 4.36,  maxX: 4.90,  minZ: -1.18, maxZ: -0.64 },
+    { id: "wardrobe",        minX: 0.66,  maxX: 2.08,  minZ: -3.69, maxZ: -2.96 },
+    { id: "hamper",          minX: 0.82,  maxX: 1.34,  minZ: -0.48, maxZ: 0.04 },
+    { id: "vanity_sink",     minX: 0.72,  maxX: 1.78,  minZ: 0.31,  maxZ: 0.88 },
+    { id: "toilet",          minX: 2.24,  maxX: 2.74,  minZ: 0.31,  maxZ: 0.98 },
+    { id: "shower_glass_w",  minX: 3.64,  maxX: 3.74,  minZ: 0.31,  maxZ: 1.64 },
+    { id: "shower_glass_s",  minX: 4.28,  maxX: 4.90,  minZ: 1.58,  maxZ: 1.68 },
+    // Foyers 3A/3B, Stairwell Mailboxes & Twin Apt 3B Furnishings
+    { id: "foyer_screen_3a", minX: 2.84,  maxX: 3.60,  minZ: 1.64,  maxZ: 1.74 },
+    { id: "foyer_bench_3a",  minX: 2.42,  maxX: 2.98,  minZ: 3.34,  maxZ: 3.66 },
+    { id: "foyer_bench_3b",  minX: 5.22,  maxX: 5.84,  minZ: 3.34,  maxZ: 3.66 },
+    { id: "stair_mailboxes", minX: 2.41,  maxX: 2.58,  minZ: 4.26,  maxZ: 5.44 },
+    { id: "twin_workbench",  minX: 7.40,  maxX: 9.60,  minZ: 1.55,  maxZ: 2.35 },
+    { id: "twin_bookcase",   minX: 9.40,  maxX: 11.75, minZ: -0.66, maxZ: -0.22 },
+    { id: "twin_armchair",   minX: 10.62, maxX: 11.48, minZ: 2.50,  maxZ: 3.30 },
+    { id: "twin_daybed",     minX: 10.65, maxX: 11.96, minZ: -3.38, maxZ: -1.46 },
+    { id: "twin_side_table", minX: 8.20,  maxX: 8.95,  minZ: -3.56, maxZ: -3.02 },
   ];
 
   const mkObj = (id, name, room, x, z, standX, standZ, seatX, seatZ, seatY, yawDeg, radius, seatable, pb) => ({
@@ -222,8 +257,8 @@
   function resolveWalkPosition(x, z, radius) {
     let px = finiteOr(x, 0), pz = finiteOr(z, 0), collided = false;
     const r = clamp(finiteOr(radius, DEFAULT_CHAR_RADIUS), 0.08, 0.60);
-    const mnX = -APT_HALF_X + APT_WALL_T * 0.5 + r, mxX = APT_HALF_X - APT_WALL_T * 0.5 - r;
-    const mnZ = -APT_HALF_Z + APT_WALL_T * 0.5 + r, mxZ = APT_HALF_Z - APT_WALL_T * 0.5 - r;
+    const mnX = -APT_HALF_X + APT_WALL_T * 0.5 + r, mxX = TWIN_EAST_X - APT_WALL_T * 0.5 - r;
+    const mnZ = -APT_HALF_Z + APT_WALL_T * 0.5 + r, mxZ = STAIR_LAND_MAX_Z - r;
     if (px < mnX || px > mxX || pz < mnZ || pz > mxZ) { px = clamp(px, mnX, mxX); pz = clamp(pz, mnZ, mxZ); collided = true; }
 
     for (let iter = 0; iter < 3; ++iter) {
@@ -776,8 +811,10 @@
     if (isOutdoor) return mix(0.86, 1.0, smoothstep(-0.14, 0.45, p.y));
     float floorAo = mix(0.76, 1.0, smoothstep(0.0, 0.30, p.y));
     float ceilAo  = mix(0.86, 1.0, smoothstep(2.80, 2.46, p.y));
-    float dWallX = min(min(abs(p.x + 5.0), abs(p.x - 0.50)), min(abs(p.x - 5.0), abs(p.x - 12.2)));
-    float dWallZ = min(min(abs(p.z + 3.75), abs(p.z - 0.25)), abs(p.z - 3.75));
+    float dPartyX = min(abs(p.x - 4.90), abs(p.x - 5.16));
+    float dStairX = min(abs(p.x - 2.35), abs(p.x - 7.65));
+    float dWallX = min(min(abs(p.x + 5.0), abs(p.x - 0.50)), min(min(dPartyX, abs(p.x - 12.2)), dStairX));
+    float dWallZ = min(min(abs(p.z + 3.75), abs(p.z - 0.25)), min(abs(p.z - 3.75), abs(p.z - 6.95)));
     float cornerProx = (1.0 - smoothstep(0.0, 0.38, dWallX)) * (1.0 - smoothstep(0.0, 0.38, dWallZ));
     float cornerAo = 1.0 - 0.18 * cornerProx;
     // Screen-space geometric crease attenuation (grounds furniture bases, cabinets, vanities & bezels)
@@ -793,14 +830,28 @@
     float rough = clamp(vMat.x, 0.05, 0.98);
     float mk = vMat.y;
 
-    bool inLichthof = (vLocalPos.x > 5.02 && vLocalPos.x < 7.58 && vLocalPos.z < -0.77);
-    bool inBath = (vLocalPos.x >= 0.50 && vLocalPos.x <= 5.02 && vLocalPos.z >= 0.25);
+    bool inStairwell = (vLocalPos.x >= 2.34 && vLocalPos.x <= 7.66 && vLocalPos.z >= 3.74 && vLocalPos.z <= 6.96);
+    bool inLichthof = (vLocalPos.x > 5.14 && vLocalPos.x < 7.58 && vLocalPos.z < -0.77);
+    bool inBath = (vLocalPos.x >= 0.50 && vLocalPos.x <= 4.92 && vLocalPos.z >= 0.25 && vLocalPos.z <= 3.75);
     bool inKitchen = (vLocalPos.x < 0.50 && vLocalPos.z < -0.60);
 
-    // 1. Floors: Honey-blonde Scandinavian oak parquet & honed limestone tiles (strictly interior!)
-    if (mk < 0.12 && vLocalPos.y < 0.022 && n.y > 0.85 &&
-        vLocalPos.x >= -5.02 && vLocalPos.x <= 12.22 && abs(vLocalPos.z) <= 3.77 && !inLichthof) {
-      if (inBath) {
+    // 1. Floors: Honey-blonde Scandinavian oak parquet, honed limestone & stairwell Jura terrazzo
+    if (mk < 0.12 && vLocalPos.y < 0.022 && n.y > 0.85 && !inLichthof &&
+        ((vLocalPos.x >= -5.02 && vLocalPos.x <= 12.22 && abs(vLocalPos.z) <= 3.77) || inStairwell)) {
+      if (inStairwell) {
+        vec2 uv = vLocalPos.xz / 0.50;
+        vec2 g = fract(uv);
+        vec2 tid = floor(uv);
+        vec2 fw = max(vec2(0.015), fwidth(uv) * 1.35);
+        float tileMask = smoothstep(0.0, fw.x, min(g.x, 1.0 - g.x)) * smoothstep(0.0, fw.y, min(g.y, 1.0 - g.y));
+        float tv = aptHash21(tid + vec2(29.0, 13.0));
+        float speck = aptNoise2(vLocalPos.xz * 26.0 + vec2(tv * 5.0, tv * 9.0));
+        float vein = aptFbm2(vLocalPos.xz * 4.2 + tv * 4.0);
+        vec3 jura = mix(vec3(0.75, 0.74, 0.70), vec3(0.84, 0.82, 0.78), vein * 0.65 + tv * 0.25 + speck * 0.10);
+        jura = mix(jura, vec3(0.56, 0.55, 0.52), smoothstep(0.78, 0.94, speck) * 0.22);
+        base = mix(vec3(0.55, 0.54, 0.51), jura, tileMask);
+        rough = mix(0.76, 0.34, tileMask);
+      } else if (inBath) {
         vec2 uv = vLocalPos.xz / 0.60;
         vec2 g = fract(uv);
         vec2 tid = floor(uv);
@@ -953,12 +1004,12 @@
     vec3 v = normalize(uCamPos - vWorldPos);
     vec3 lSun = normalize(vec3(-0.38, 0.80, 0.46));
     vec3 lSky = normalize(vec3(0.48, 0.72, -0.50));
-    bool isOutdoor = (vLocalPos.x < -5.05 || vLocalPos.z < -3.80 || vLocalPos.x > 12.26 ||
-                      (vLocalPos.x > 5.04 && vLocalPos.x < 7.56 && vLocalPos.z < -0.79));
+    bool isOutdoor = (!inStairwell) && (vLocalPos.x < -5.05 || vLocalPos.z < -3.80 || vLocalPos.x > 12.26 || vLocalPos.z > 3.80 ||
+                      (vLocalPos.x > 5.14 && vLocalPos.x < 7.58 && vLocalPos.z < -0.79));
     float ao = aptContactAo(vLocalPos, n, isOutdoor);
 
     // Hemispheric warm honey-oak parquet floor bounce vs clean cool Scandinavian skylight zenith
-    vec3 oakBounce = (inBath || inKitchen) ? vec3(0.32, 0.31, 0.29) : vec3(0.44, 0.32, 0.19);
+    vec3 oakBounce = (inBath || inKitchen || inStairwell) ? vec3(0.33, 0.32, 0.30) : vec3(0.44, 0.32, 0.19);
     float lowFloorProx = 1.0 - smoothstep(0.0, 1.55, vLocalPos.y);
     float downFacing = clamp(0.5 - 0.5 * n.y, 0.0, 1.0);
     vec3 hemiIn  = mix(oakBounce, vec3(0.46, 0.50, 0.55), 0.5 + 0.5 * n.y) * ao;
@@ -989,7 +1040,9 @@
            + aptPointLight(vLocalPos, n, vec3(1.25, 1.38, 0.44), warmCol * 0.48, 2.1)
            + aptPointLight(vLocalPos, n, vec3(-4.58, 1.56, -0.08), warmCol * 0.40, 2.4)
            + aptPointLight(vLocalPos, n, vec3(8.55, 1.24, 1.85), warmCol * 0.52, 2.8)
-           + aptPointLight(vLocalPos, n, vec3(11.35, 1.56, 3.12), warmCol * 0.46, 2.6);
+           + aptPointLight(vLocalPos, n, vec3(11.35, 1.56, 3.12), warmCol * 0.46, 2.6)
+           + aptPointLight(vLocalPos, n, vec3(5.00, 1.72, 4.10), warmCol * 0.62, 3.8)
+           + aptPointLight(vLocalPos, n, vec3(5.00, 1.50, 6.10), warmCol * 0.36, 3.4);
     }
 
     vec3 leafTrans = (mk > 0.49 && mk < 0.55)
@@ -1140,8 +1193,59 @@
   }
 
   // ============================================================================
-  // 5. Apartment HUD, [F9] Autonomous AI / Manual WASD Pill & Events
+  // 5. Quick Cutaway Camera Presets, Apartment HUD, [F9] AI Pill & Events
   // ============================================================================
+  const CAMERA_PRESETS = [
+    {
+      id: "twin_stairwell", label: "Twin Apts + Stairwell", featured: true,
+      title: "Elevated cutaway of Apt 3A, Apt 3B, Wanddurchbruch & Shared Stairwell (3A/3B front doors + stairs)",
+      yaw: -0.08, pitch: 0.76, dist: 13.2, panX: 3.60, panY: 0.10, panZ: 1.85, cutaway: true,
+      msg: "View: Twin Apts 3A/3B + Shared Stairwell cutaway (orbit to inspect both front doors & stairs).",
+    },
+    {
+      id: "stairwell", label: "Stairwell 3A/3B", featured: false,
+      title: "Close cutaway of Shared Stairwell landing, Doors 3A & 3B, plaques, intercom, mailboxes & oak stairs",
+      yaw: 0.18, pitch: 0.56, dist: 6.4, panX: 5.00, panY: 0.15, panZ: 4.95, cutaway: true,
+      msg: "View: Shared Stairwell (Treppenhaus) - Front Doors 3A & 3B, plaques, intercom, mailboxes & stairs.",
+    },
+    {
+      id: "archway", label: "Wanddurchbruch", featured: false,
+      title: "Thickened 26 cm party wall & framed Wanddurchbruch connecting Apt 3A and Apt 3B",
+      yaw: -0.32, pitch: 0.56, dist: 6.2, panX: 5.03, panY: 0.15, panZ: 2.55, cutaway: true,
+      msg: "View: Framed structural party-wall Wanddurchbruch connecting Apt 3A & Apt 3B.",
+    },
+    {
+      id: "living", label: "Living 3A", featured: false,
+      title: "Hannah's Living & Gymnastics Studio in Apt 3A",
+      yaw: -0.34, pitch: 0.72, dist: 6.9, panX: 0.0, panY: 0.14, panZ: 0.0, cutaway: true,
+      msg: "View: Apt 3A Living / Gymnastics Studio.",
+    },
+  ];
+  const CAMERA_PRESET_MAP = new Map(CAMERA_PRESETS.map((p) => [p.id, p]));
+  let activeCameraPreset = "living";
+
+  function setCameraPreset(presetId) {
+    const p = CAMERA_PRESET_MAP.get(presetId) || CAMERA_PRESETS[0];
+    if (!p) return null;
+    if (!apt.enabled) toggleApartment(true);
+    activeCameraPreset = p.id;
+    if (typeof p.cutaway === "boolean") apt.cutawayWalls = p.cutaway;
+    if (typeof state !== "undefined") {
+      if (state.camMode === "fly" && typeof setCamMode === "function") setCamMode("orbit");
+      state.targetYaw = p.yaw;
+      state.targetPitch = p.pitch;
+      state.targetDist = p.dist;
+      while (state.yaw - state.targetYaw > Math.PI) state.yaw -= Math.PI * 2;
+      while (state.yaw - state.targetYaw < -Math.PI) state.yaw += Math.PI * 2;
+      state.targetPanX = p.panX;
+      state.targetPanY = p.panY;
+      state.targetPanZ = p.panZ;
+    }
+    apt.statusMessage = p.msg;
+    syncHudDom(true);
+    return p;
+  }
+
   let hud = null, lastHudSyncMs = 0, hudCollapsed = false;
   const fmtClock = (m) => { const mm = ((Math.floor(m) % 1440) + 1440) % 1440; return String(Math.floor(mm / 60)).padStart(2, "0") + ":" + String(mm % 60).padStart(2, "0"); };
   const meterHtml = (id, lbl, col) => '<div class="apt-m"><div class="apt-ml"><span>' + lbl + '</span><strong id="apt-v-' + id + '">--</strong></div><div class="apt-bar"><div class="apt-fill" id="apt-b-' + id + '" style="width:0%;background:' + col + '"></div></div></div>';
@@ -1162,12 +1266,15 @@
       const s = document.createElement("style"); s.id = "bs-apt-hud-css";
       s.textContent =
         "#btn-apt-toggle.active{background:#45d483;color:#071710;border-color:#45d483}#bs-apt-root{position:absolute;inset:0;pointer-events:none;z-index:24;font-family:inherit}" +
-        ".apt-panel{position:absolute;left:10px;top:76px;width:244px;max-width:248px;max-height:calc(100% - 178px);overflow-y:auto;pointer-events:auto;display:none;flex-direction:column;gap:5px;background:rgba(10,16,26,0.90);backdrop-filter:blur(10px);border:1px solid #2b4464;border-radius:10px;padding:7px 8px;color:#e6edf7;font-size:10px;box-shadow:0 12px 30px rgba(0,0,0,0.58)}.apt-panel.show{display:flex}.apt-panel.collapsed{max-height:none;overflow:visible;padding:5px 8px}.apt-panel.collapsed .apt-body{display:none}" +
+        ".apt-panel{position:absolute;left:10px;top:76px;width:248px;max-width:254px;max-height:calc(100% - 178px);overflow-y:auto;pointer-events:auto;display:none;flex-direction:column;gap:5px;background:rgba(10,16,26,0.90);backdrop-filter:blur(10px);border:1px solid #2b4464;border-radius:10px;padding:7px 8px;color:#e6edf7;font-size:10px;box-shadow:0 12px 30px rgba(0,0,0,0.58)}.apt-panel.show{display:flex}.apt-panel.collapsed{max-height:none;overflow:visible;padding:5px 8px}.apt-panel.collapsed .apt-body{display:none}" +
         ".apt-body{display:flex;flex-direction:column;gap:5px}" +
-        ".apt-hdr,.apt-row{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}.apt-hdr{flex-wrap:nowrap}.apt-title{font-weight:700;font-size:10.8px;color:#eef6ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+        ".apt-hdr,.apt-row{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}.apt-hdr{flex-wrap:nowrap}.apt-title{font-weight:700;font-size:10.6px;color:#eef6ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
         ".apt-hdr-r{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}" +
-        ".apt-room{font-size:8.8px;color:#8ef0ff;background:rgba(82,183,255,0.16);border:1px solid rgba(82,183,255,0.4);border-radius:99px;padding:1px 6px;white-space:nowrap;max-width:96px;overflow:hidden;text-overflow:ellipsis}" +
+        ".apt-room{font-size:8.6px;color:#8ef0ff;background:rgba(82,183,255,0.16);border:1px solid rgba(82,183,255,0.4);border-radius:99px;padding:1px 6px;white-space:nowrap;max-width:96px;overflow:hidden;text-overflow:ellipsis}" +
         ".apt-coll-btn{background:#162235;color:#cde2fa;border:1px solid #2c4362;border-radius:5px;width:19px;height:18px;line-height:14px;font-size:11px;font-weight:700;cursor:pointer;padding:0;text-align:center}.apt-coll-btn:hover{border-color:#52b7ff;color:#fff}" +
+        ".apt-cam-box{display:flex;flex-direction:column;gap:3px;padding:4px 5px;border-radius:7px;background:rgba(16,28,44,0.72);border:1px solid #243d5e}" +
+        ".apt-cam-btn{background:#132136;color:#d0e5ff;border:1px solid #2c486e;border-radius:6px;padding:3px 6px;font-size:9.2px;font-weight:600;cursor:pointer;text-align:center}.apt-cam-btn:hover{border-color:#52b7ff;color:#fff}.apt-cam-btn.feat{width:100%;background:linear-gradient(90deg,#16385a,#18443a);border-color:#52b7ff;color:#eef9ff;font-weight:700;font-size:9.6px;padding:4px 7px}.apt-cam-btn.active{background:#1b4d3b;border-color:#45d483;color:#c5fbe0}" +
+        ".apt-cam-sub{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}" +
         ".apt-ai-pill{width:100%;display:flex;align-items:center;justify-content:space-between;padding:3.5px 7px;border-radius:99px;border:1px solid #2d4c70;background:#101c2d;color:#cde4ff;font-size:9.6px;font-weight:700;cursor:pointer}.apt-ai-pill.ai-on{background:#123b2c;border-color:#45d483;color:#b8f7d3}" +
         ".apt-ai-pill span.tag{font-size:8.6px;padding:1px 5px;border-radius:99px;background:rgba(255,255,255,0.10)}" +
         ".apt-btn{background:#162235;color:#d4e6fc;border:1px solid #2c4362;border-radius:6px;padding:2.5px 6px;font-size:9.5px;font-weight:600;cursor:pointer}.apt-btn:hover{border-color:#52b7ff;color:#fff}.apt-btn.on{background:#1a4232;border-color:#45d483;color:#b8f7d3}.apt-btn.warn{background:#3f2a14;border-color:#f5b942;color:#ffe0a3}.apt-btn.flush{background:#163654;border-color:#52b7ff;color:#bfe8ff}" +
@@ -1184,7 +1291,7 @@
     let toggleBtn = document.getElementById("btn-apt-toggle");
     if (!toggleBtn) {
       toggleBtn = document.createElement("button"); toggleBtn.id = "btn-apt-toggle"; toggleBtn.textContent = "Apartment";
-      toggleBtn.title = "Toggle Hannah's 1:1 Interactive 3D Apartment (10x7.5x2.8 m)";
+      toggleBtn.title = "Toggle Twin Baunatal Apartments (3A/3B) & Shared Stairwell (1:1 Interactive 3D)";
       if (toolbar) { const seg = document.createElement("div"); seg.className = "seg"; seg.id = "apt-toggle-seg"; seg.appendChild(toggleBtn); toolbar.appendChild(seg); }
       else { toggleBtn.style.cssText = "position:fixed;top:10px;left:10px;z-index:50;padding:5px 10px;border-radius:6px;"; document.body.appendChild(toggleBtn); }
     }
@@ -1198,10 +1305,16 @@
 
     const vp = document.querySelector(".viewport-wrap") || document.body;
     const root = document.createElement("div"); root.id = "bs-apt-root";
+    const featPreset = CAMERA_PRESETS[0];
+    const subPresets = CAMERA_PRESETS.slice(1);
     root.innerHTML =
       '<div class="apt-panel" id="apt-panel">' +
-        '<div class="apt-hdr"><span class="apt-title">Hannah\'s Apartment (10x7.5m)</span><span class="apt-hdr-r"><span class="apt-room" id="apt-room-lbl">Living</span><button class="apt-coll-btn" id="apt-collapse-btn" title="Collapse Apartment HUD">-</button></span></div>' +
+        '<div class="apt-hdr"><span class="apt-title">Twin Apts 3A/3B + Stairwell</span><span class="apt-hdr-r"><span class="apt-room" id="apt-room-lbl">Living</span><button class="apt-coll-btn" id="apt-collapse-btn" title="Collapse Apartment HUD">-</button></span></div>' +
         '<div class="apt-body">' +
+        '<div class="apt-cam-box" id="apt-cam-box">' +
+          '<button class="apt-cam-btn feat" data-campreset="' + featPreset.id + '" title="' + featPreset.title + '">Cutaway: ' + featPreset.label + '</button>' +
+          '<div class="apt-cam-sub">' + subPresets.map((p) => '<button class="apt-cam-btn" data-campreset="' + p.id + '" title="' + p.title + '">' + p.label + '</button>').join("") + '</div>' +
+        '</div>' +
         '<button class="apt-ai-pill" id="apt-ai-pill"><span id="apt-ai-txt">Manual WASD Control</span><span class="tag">[F9] Switch</span></button>' +
         '<div class="apt-row"><span style="color:#9eb4d2">Clock: <strong id="apt-clock" style="color:#fff">09:00</strong></span><div style="display:flex;gap:3px"><button class="apt-btn" id="apt-ff-30">+30m</button><button class="apt-btn" id="apt-ff-60">+60m</button><button class="apt-btn on" id="apt-cutaway">Cutaway</button></div></div>' +
         '<div class="apt-meters">' + meterHtml("hyd", "Hydration", "#52b7ff") + meterHtml("stom", "Stomach H2O", "#38bdf8") + meterHtml("blad", "Bladder", "#f5b942") + meterHtml("rect", "Rectal Stool", "#c08457") + meterHtml("wet", "Skin Wet", "#60a5fa") + meterHtml("seb", "Skin Sebum", "#eab308") + meterHtml("oral", "Oral Clean", "#34d399") + meterHtml("peri", "Bidet Clean", "#38bdf8") + meterHtml("fat", "Fatigue", "#a78bfa") + meterHtml("gls", "Water Glass", "#22d3ee") + '</div>' +
@@ -1215,8 +1328,14 @@
     vp.appendChild(root);
 
     const $ = (id) => document.getElementById(id);
-    hud = { toggleBtn, panel: $("apt-panel"), collapseBtn: $("apt-collapse-btn"), roomLbl: $("apt-room-lbl"), aiPill: $("apt-ai-pill"), aiTxt: $("apt-ai-txt"), clock: $("apt-clock"), cutawayBtn: $("apt-cutaway"), toiletBox: $("apt-toilet-box"), flowLbl: $("apt-flow-lbl"), strainU: $("apt-strain-u"), strainD: $("apt-strain-d"), bristolSl: $("apt-bristol-sl"), bristolLbl: $("apt-bristol-lbl"), msg: $("apt-msg"), prompt: $("apt-prompt"), promptTxt: $("apt-prompt-txt") };
+    hud = { toggleBtn, panel: $("apt-panel"), collapseBtn: $("apt-collapse-btn"), camBox: $("apt-cam-box"), roomLbl: $("apt-room-lbl"), aiPill: $("apt-ai-pill"), aiTxt: $("apt-ai-txt"), clock: $("apt-clock"), cutawayBtn: $("apt-cutaway"), toiletBox: $("apt-toilet-box"), flowLbl: $("apt-flow-lbl"), strainU: $("apt-strain-u"), strainD: $("apt-strain-d"), bristolSl: $("apt-bristol-sl"), bristolLbl: $("apt-bristol-lbl"), msg: $("apt-msg"), prompt: $("apt-prompt"), promptTxt: $("apt-prompt-txt") };
     if (hud.collapseBtn) hud.collapseBtn.addEventListener("click", () => setHudCollapsed());
+    if (hud.camBox) {
+      hud.camBox.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-campreset]");
+        if (b) setCameraPreset(b.getAttribute("data-campreset"));
+      });
+    }
     hud.aiPill.addEventListener("click", () => setAutonomousAI());
     $("apt-ff-30").addEventListener("click", () => { advanceMetabolicMinutes(30); syncHudDom(true); });
     $("apt-ff-60").addEventListener("click", () => { advanceMetabolicMinutes(60); syncHudDom(true); });
@@ -1240,6 +1359,11 @@
     if (!apt.enabled) { hud.prompt.classList.remove("show"); return; }
 
     hud.roomLbl.textContent = (ROOM_META[apt.room] || ROOM_META.living).label;
+    if (hud.camBox) {
+      hud.camBox.querySelectorAll("button[data-campreset]").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-campreset") === activeCameraPreset);
+      });
+    }
     hud.aiPill.classList.toggle("ai-on", apt.autonomousAI);
     hud.aiTxt.textContent = apt.autonomousAI ? "Autonomous AI Living" : "Manual WASD Control";
     hud.clock.textContent = fmtClock(apt.simClockMin); hud.cutawayBtn.classList.toggle("on", apt.cutawayWalls);
@@ -1321,6 +1445,7 @@
         if (state.sexMode === "quartet" || state.sexMode === "compare") { apt.prevSexMode = state.sexMode; state.sexMode = "female"; state.sexMorph = 0; state._lastCmpSig = ""; }
         if (state.camMode === "fly" && typeof setCamMode === "function") setCamMode("orbit");
         // Elevated 3/4 South-West cutaway framing Hannah + Living Studio + Oak Parquet + Balcony
+        activeCameraPreset = "living";
         state.targetYaw = -0.34; state.targetPitch = 0.72; state.targetDist = 6.9;
         while (state.yaw - state.targetYaw > Math.PI) state.yaw -= Math.PI * 2;
         while (state.yaw - state.targetYaw < -Math.PI) state.yaw += Math.PI * 2;
@@ -1387,6 +1512,7 @@
     fastForwardMinutes: (m) => { advanceMetabolicMinutes(m); syncHudDom(true); return getPhysiologyState(); },
     setStrain, setBristolScale, flushToilet, refillWaterGlass, standUp, pickObjectAtScreen, resetState,
     setHudCollapsed, isHudCollapsed: () => hudCollapsed,
+    setCameraPreset, getCameraPresets: () => CAMERA_PRESETS.map((p) => ({ ...p })),
     buildStaticApartmentMeshes, buildDynamicApartmentMeshes,
   };
 

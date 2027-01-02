@@ -367,11 +367,13 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color3 = {0.022f, 0.042f, 0.088f, 0.08f};
       break;
     case CharacterOutfitPreset::HannahSonnenfestDenim:
-      // Sonnenfest concept art: white scoop ribbed cotton crop tank + dark-indigo denim mini skirt + white sneakers!
-      u.cloth_color0 = {0.88f, 0.88f, 0.87f, 0.28f};     // Crisp white low-top canvas sneakers
-      u.cloth_color1 = {0.88f, 0.88f, 0.86f, 0.66f};     // Fitted white 2x2 ribbed scoop cotton crop tank
-      u.cloth_color2 = {0.018f, 0.032f, 0.062f, 0.56f};  // Dark-indigo raw denim mini skirt
-      u.cloth_color3 = {0.88f, 0.88f, 0.86f, 0.24f};     // White sneaker laces & accents
+      // Sonnenfest casual denim: fitted white 2x2 ribbed scoop crop tank + washed indigo 5-pocket denim mini skirt
+      // with warm amber-gold contrast topstitching (`cloth_color3`) & crisp white low-top sneakers (`cloth_color0`)!
+      u.cloth_color0 = {0.89f, 0.89f, 0.88f, 0.28f};     // Crisp white low-top canvas sneakers
+      u.cloth_color1 = {0.92f, 0.915f, 0.90f, 0.68f};    // Crisp white 2x2 ribbed scoop cotton crop tank
+      u.cloth_color2 = {0.052f, 0.088f, 0.178f, 0.64f};  // Rich washed-indigo 14oz twill denim mini skirt
+      u.cloth_color3 = {0.68f, 0.44f, 0.14f, 0.34f};     // Warm amber-gold contrast denim topstitching accents
+      u.cloth_pattern = {0.0f, 0.0f, 0.04f, 0.0f};
       break;
     case CharacterOutfitPreset::HannahWhitePanties:
     case CharacterOutfitPreset::HannahWhiteUnderwear:

@@ -33,6 +33,7 @@
 
 #include "anatomy/skeleton_rig.h"
 #include "core/body_params.h"
+#include "physics/posture_equilibrium_proof.h"
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
 #include "anatomy/reproductive/female_external_perineal_anatomy.h"
@@ -169,6 +170,13 @@ struct UrinaryPostureRigPose {
   bool right_foot_grounded = true;
 };
 
+enum class LabialTractionGripKind : uint8_t {
+  None = 0u,
+  BilateralIndexMiddle = 1u,
+  BilateralThumbIndex = 2u,
+  SingleHandVSpread = 3u,
+};
+
 struct LabialFingerTractionState {
   bool active = false;
   float traction_magnitude_01 = 0.0f;
@@ -177,6 +185,15 @@ struct LabialFingerTractionState {
   float labial_opening_aperture_mm = 5.2f;
   float meatus_elevation_delta_deg = 0.0f;
   float finger_v_spread_deg = 0.0f;
+  LabialTractionGripKind grip_kind = LabialTractionGripKind::None;
+  bool bilateral_traction = false;
+  float traction_alignment_quality_01 = 0.0f;
+  float lateral_spread_mm = 0.0f;
+  float upward_lift_mm = 0.0f;
+  std::array<float, 3> left_finger_contact_m{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> right_finger_contact_m{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> left_traction_dir{0.42f, 0.72f, 0.55f};
+  std::array<float, 3> right_traction_dir{-0.42f, 0.72f, 0.55f};
 };
 
 struct UrinaryPostureSolution {
@@ -186,6 +203,7 @@ struct UrinaryPostureSolution {
   BallisticTargetTelemetry ballistic{};
   UrinaryPostureRigPose rig_pose{};
   LabialFingerTractionState finger_traction{};
+  PostureEquilibriumProof equilibrium{};
   float p_muo_posture_delta_cmh2o = 0.0f;
   float target_floor_y_m = kPostureFloorSurfaceY;
   std::array<float, 3> meatus_major_axis_hint{0.0f, 0.0f, 1.0f};
@@ -484,6 +502,19 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
   bool uses_toilet = true;
   std::array<float, 3> m_pos{cx, t.seat_height_m, cz}, m_dir{0.0f, -0.98f, 0.18f};
 
+  EquilibriumPostureSpec eq_spec{};
+  eq_spec.sex = ctrl_in.sex;
+  eq_spec.age_years = age;
+  eq_spec.body_mass_kg = mass_kg;
+  eq_spec.stature_m = stature;
+  eq_spec.foot_support_y_m = t.floor_y_m;
+  eq_spec.seat_height_m = t.seat_height_m;
+  eq_spec.bowl_center_xz_m = t.bowl_center_xz_m;
+  eq_spec.seat_outer_rx_m = t.seat_outer_rx_m;
+  eq_spec.seat_outer_rz_m = t.seat_outer_rz_m;
+  eq_spec.seat_inner_rx_m = t.seat_inner_rx_m;
+  eq_spec.seat_inner_rz_m = t.seat_inner_rz_m;
+
   switch (ctrl_in.kind) {
     case UrinaryPostureKind::DiagnosticWideSquat: {
       uses_toilet = false; sol.target_floor_y_m = t.floor_y_m;
@@ -491,9 +522,13 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
       sol.metrics = {98.0f, 110.0f, 22.0f, 22.0f, 22.0f, 114.0f, 0.90f, 0.52f, 0.44f, t.floor_y_m, 0.46f * s_scale, 0.075f, true, false};
       sol.rig_pose.pelvis_y_offset_m = -0.44f; sol.rig_pose.foot_support_y_m = t.floor_y_m;
       sol.rig_pose.root_rot_deg = {22.0f, 0.0f, 0.0f};
-      set_rig_spine_x(sol.rig_pose, 16.0f, 10.0f, -8.0f, -4.0f);
-      set_rig_arms_sym(sol.rig_pose, -42.0f, -18.0f, 16.0f, -56.0f);
+      set_rig_spine_x(sol.rig_pose, 16.0f, 10.0f, -10.0f, -6.0f);
+      set_rig_arms_sym(sol.rig_pose, -38.0f, -10.0f, 18.0f, -44.0f);
       set_rig_legs_sym(sol.rig_pose, -98.0f, 20.0f, 28.0f, 110.0f, -22.0f);
+      eq_spec.hand_mode = HandPlacementKind::WideSquatThighKneeRest;
+      eq_spec.lock_leg_angles = true;
+      eq_spec.min_trunk_pitch_deg = 38.0f; eq_spec.max_trunk_pitch_deg = 52.0f;
+      eq_spec.target_ap_frac_01 = 0.46f;
       m_pos = {cx, t.floor_y_m + 0.30f * s_scale, cz + 0.04f};
       m_dir = norm3({0.0f, -0.96f, 0.28f}, {0.0f, -1.0f, 0.0f});
       disp_deg = is_female ? 3.5f : 2.6f; coanda_c = is_female ? 0.62f : 0.30f;
@@ -521,9 +556,14 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
                      t.floor_y_m, t.seat_height_m + 0.078f * s_scale - flat_mm * 1.0e-3f, 0.14f, true, false};
       sol.rig_pose.pelvis_y_offset_m = -0.435f - flat_mm * 1.0e-3f; sol.rig_pose.foot_support_y_m = t.floor_y_m;
       sol.rig_pose.root_rot_deg = {0.35f * lean, 0.0f, 0.0f};
-      set_rig_spine_x(sol.rig_pose, 0.45f * lean + 2.0f, 0.35f * lean + 2.0f, -4.0f, 2.0f);
-      set_rig_arms_sym(sol.rig_pose, -30.0f, -20.0f, 10.0f, -66.0f);
+      set_rig_spine_x(sol.rig_pose, 0.40f * lean + 1.5f, 0.25f * lean + 1.0f, -4.0f, 2.0f);
+      set_rig_arms_sym(sol.rig_pose, -16.0f, -8.0f, 8.0f, -48.0f);
       set_rig_legs_sym(sol.rig_pose, -92.0f, 9.0f, 11.0f, 92.0f, -2.0f);
+      eq_spec.seated_on_rim = true;
+      eq_spec.seat_load_fraction_01 = load_frac;
+      eq_spec.hand_mode = HandPlacementKind::SeatedMidThighRest;
+      eq_spec.lock_leg_angles = true;
+      eq_spec.lock_trunk_angles = true;
       m_pos = {cx, t.seat_height_m - 0.008f - flat_mm * 0.5e-3f, cz - (is_female ? 0.018f : 0.005f)};
       m_dir = norm3({0.0f, -0.992f, is_female ? 0.126f : 0.165f}, {0.0f, -1.0f, 0.0f});
       disp_deg = is_female ? 2.4f : 1.8f; coanda_c = is_female ? 0.32f : 0.22f; speed_ret = 0.99f;
@@ -533,10 +573,10 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
       uses_toilet = true; sol.target_floor_y_m = t.bowl_water_y_m;
       const float clearance = clampf(ctrl_in.hover_clearance_m, 0.035f, 0.065f);
       const float depth = clamp01((0.065f - clearance) / 0.030f);
-      // True De Leva CoM-balanced hover squat: forward torso pitch 38-48 deg + forward shin dorsiflexion
-      // + hands braced on anterior distal thighs so CoM_z sits strictly inside the plantar foot polygon!
-      const float lean = (ctrl_in.trunk_lean_override_deg >= 0.0f) ? clampf(ctrl_in.trunk_lean_override_deg, 36.0f, 52.0f) : mix_f(39.0f, 46.0f, depth);
-      const float hip_f = mix_f(92.0f, 100.0f, depth), knee_f = mix_f(96.0f, 104.0f, depth), ank_d = mix_f(24.0f, 30.0f, depth);
+      // True 18-segment CoM-balanced hover squat: forward torso pitch 39-47 deg + shin dorsiflexion
+      // + hands braced naturally on anterior distal thighs/knees keeping CoM strictly over midfoot!
+      const float lean = (ctrl_in.trunk_lean_override_deg >= 0.0f) ? clampf(ctrl_in.trunk_lean_override_deg, 38.0f, 48.0f) : mix_f(40.0f, 46.5f, depth);
+      const float hip_f = mix_f(93.0f, 100.0f, depth), knee_f = mix_f(98.0f, 106.0f, depth), ank_d = mix_f(26.0f, 31.0f, depth);
       const float quad = clampf(mix_f(0.68f, 0.83f, depth) + 0.03f * age_frac, 0.65f, 0.85f);
       const float glute = clampf(mix_f(0.60f, 0.78f, depth) + 0.02f * age_frac, 0.56f, 0.82f);
 
@@ -546,8 +586,15 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
       sol.rig_pose.pelvis_y_offset_m = -0.435f + clearance; sol.rig_pose.foot_support_y_m = t.floor_y_m;
       sol.rig_pose.root_rot_deg = {0.56f * lean, 0.0f, 0.0f};
       set_rig_spine_x(sol.rig_pose, 0.28f * lean, 0.16f * lean, -20.0f, -12.0f);
-      set_rig_arms_sym(sol.rig_pose, -30.0f, -8.0f, 14.0f, -24.0f);
+      set_rig_arms_sym(sol.rig_pose, -32.0f, -8.0f, 14.0f, -26.0f);
       set_rig_legs_sym(sol.rig_pose, 0.0f - hip_f, 11.0f, 13.0f, knee_f, 0.0f - ank_d);
+      eq_spec.hand_mode = HandPlacementKind::HoverDistalThighBrace;
+      eq_spec.lock_trunk_angles = (ctrl_in.trunk_lean_override_deg >= 0.0f);
+      eq_spec.min_trunk_pitch_deg = 38.5f; eq_spec.max_trunk_pitch_deg = 47.5f;
+      eq_spec.min_hip_flex_deg = 90.0f; eq_spec.max_hip_flex_deg = 104.0f;
+      eq_spec.min_knee_flex_deg = 94.0f; eq_spec.max_knee_flex_deg = 112.0f;
+      eq_spec.min_ankle_dorsi_deg = 22.0f; eq_spec.max_ankle_dorsi_deg = 34.0f;
+      eq_spec.target_ap_frac_01 = 0.46f;
       m_pos = {cx, t.seat_height_m + clearance + 0.008f, cz - 0.048f};
       m_dir = pitch_yaw_to_dir(clampf(solve_ideal_ballistic_pitch_deg(0.048f, m_pos[1] - t.bowl_water_y_m, v_nom), -82.0f, -62.0f), 0.0f);
       disp_deg = is_female ? 3.8f : 2.6f; coanda_c = is_female ? 0.44f : 0.25f; speed_ret = 0.97f;
@@ -556,15 +603,22 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
     }
     case UrinaryPostureKind::DeepFloorSquat: {
       uses_toilet = false; sol.target_floor_y_m = t.floor_y_m;
-      const float lean = (ctrl_in.trunk_lean_override_deg >= 0.0f) ? clampf(ctrl_in.trunk_lean_override_deg, 24.0f, 48.0f) : 36.0f;
+      const float lean = (ctrl_in.trunk_lean_override_deg >= 0.0f) ? clampf(ctrl_in.trunk_lean_override_deg, 24.0f, 48.0f) : 40.0f;
       sol.seat_contact.floor_foot_force_n = weight_n;
-      sol.metrics = {124.0f, 134.0f, 32.0f, lean, 20.0f, 125.0f, 0.98f, 0.34f, 0.28f,
+      sol.metrics = {124.0f, 134.0f, 32.0f, lean, 22.0f, 125.0f, 0.98f, 0.34f, 0.28f,
                      t.floor_y_m, (t.floor_y_m + 0.33f) * s_scale, 0.064f, true, false};
       sol.rig_pose.pelvis_y_offset_m = -0.56f; sol.rig_pose.foot_support_y_m = t.floor_y_m;
-      sol.rig_pose.root_rot_deg = {20.0f, 0.0f, 0.0f};
-      set_rig_spine_x(sol.rig_pose, 10.0f, 6.0f, -18.0f, -10.0f);
-      set_rig_arms_sym(sol.rig_pose, -62.0f, -6.0f, 16.0f, -24.0f);
-      set_rig_legs_sym(sol.rig_pose, -124.0f, 18.0f, 22.0f, 134.0f, -32.0f);
+      sol.rig_pose.root_rot_deg = {22.0f, 0.0f, 0.0f};
+      set_rig_spine_x(sol.rig_pose, 11.0f, 7.0f, -18.0f, -10.0f);
+      set_rig_arms_sym(sol.rig_pose, -54.0f, -8.0f, 18.0f, -42.0f);
+      set_rig_legs_sym(sol.rig_pose, -124.0f, 12.0f, 15.0f, 136.0f, -32.0f);
+      eq_spec.hand_mode = HandPlacementKind::SquatKneeShinRest;
+      eq_spec.lock_trunk_angles = (ctrl_in.trunk_lean_override_deg >= 0.0f);
+      eq_spec.min_trunk_pitch_deg = 32.0f; eq_spec.max_trunk_pitch_deg = 48.0f;
+      eq_spec.min_hip_flex_deg = 120.0f; eq_spec.max_hip_flex_deg = 128.0f;
+      eq_spec.min_knee_flex_deg = 132.0f; eq_spec.max_knee_flex_deg = 140.0f;
+      eq_spec.min_ankle_dorsi_deg = 31.0f; eq_spec.max_ankle_dorsi_deg = 36.0f;
+      eq_spec.target_ap_frac_01 = 0.46f;
       m_pos = {cx, t.floor_y_m + 0.255f * s_scale, cz + 0.025f};
       m_dir = norm3({0.0f, -0.975f, 0.222f}, {0.0f, -1.0f, 0.0f});
       disp_deg = is_female ? 2.6f : 2.1f; coanda_c = is_female ? 0.36f : 0.24f; speed_ret = 0.99f;
@@ -573,7 +627,7 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
     }
     case UrinaryPostureKind::ToiletRimPerchSquat: {
       uses_toilet = true; sol.target_floor_y_m = t.bowl_water_y_m;
-      const float lean = (ctrl_in.trunk_lean_override_deg >= 0.0f) ? clampf(ctrl_in.trunk_lean_override_deg, 28.0f, 50.0f) : 40.0f;
+      const float lean = (ctrl_in.trunk_lean_override_deg >= 0.0f) ? clampf(ctrl_in.trunk_lean_override_deg, 28.0f, 50.0f) : 42.0f;
       const float ff_area = clampf(0.0046f + 0.0014f * s_scale, 0.0044f, 0.0068f);
       const float mean_p = (weight_n / ff_area) * 1.0e-3f;
 
@@ -583,9 +637,21 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
                      t.seat_height_m, t.seat_height_m + 0.31f * s_scale, 0.038f, false, true};
       sol.rig_pose.pelvis_y_offset_m = t.seat_height_m - 0.56f; sol.rig_pose.foot_support_y_m = t.seat_height_m;
       sol.rig_pose.root_rot_deg = {22.0f, 0.0f, 0.0f};
-      set_rig_spine_x(sol.rig_pose, 11.0f, 7.0f, -20.0f, -10.0f);
-      set_rig_arms_sym(sol.rig_pose, -66.0f, -4.0f, 16.0f, -22.0f);
+      set_rig_spine_x(sol.rig_pose, 12.0f, 8.0f, -20.0f, -10.0f);
+      set_rig_arms_sym(sol.rig_pose, -56.0f, -6.0f, 18.0f, -44.0f);
       set_rig_legs_sym(sol.rig_pose, -126.0f, 6.0f, 8.0f, 138.0f, -34.0f);
+      eq_spec.foot_support_y_m = t.seat_height_m;
+      eq_spec.perched_on_rim = true;
+      eq_spec.use_fixed_foot_yaw = true;
+      eq_spec.fixed_foot_yaw_left_deg = -7.0f;
+      eq_spec.fixed_foot_yaw_right_deg = 7.0f;
+      eq_spec.hand_mode = HandPlacementKind::RimSquatKneeBrace;
+      eq_spec.lock_trunk_angles = (ctrl_in.trunk_lean_override_deg >= 0.0f);
+      eq_spec.min_trunk_pitch_deg = 34.0f; eq_spec.max_trunk_pitch_deg = 50.0f;
+      eq_spec.min_hip_flex_deg = 120.0f; eq_spec.max_hip_flex_deg = 130.0f;
+      eq_spec.min_knee_flex_deg = 130.0f; eq_spec.max_knee_flex_deg = 140.0f;
+      eq_spec.min_ankle_dorsi_deg = 29.0f; eq_spec.max_ankle_dorsi_deg = 35.0f;
+      eq_spec.target_ap_frac_01 = 0.48f;
       m_pos = {cx, t.seat_height_m + 0.24f * s_scale, cz - 0.014f};
       m_dir = pitch_yaw_to_dir(clampf(solve_ideal_ballistic_pitch_deg(0.014f, m_pos[1] - t.bowl_water_y_m, v_nom), -88.0f, -80.0f), 0.0f);
       disp_deg = is_female ? 2.5f : 2.0f; coanda_c = is_female ? 0.34f : 0.22f; speed_ret = 0.99f;
@@ -600,23 +666,32 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
       const float skill = clamp01(ctrl_in.manual_skill_01);
       const float lat_deg = clampf(ctrl_in.lateral_aim_offset_deg, -15.0f, 15.0f);
 
-      // Physical finger-to-labia traction engagement: aiming forward requires fingers contacting & lifting
-      // the anterior labia (decays smoothly to 0 if fingertips are > 28 mm away from the vulva!).
+      // Physical finger-to-labia traction engagement: aiming forward requires fingertips contacting and
+      // pulling the anterior labia laterally & superiorly-anteriorly (+Y/+Z); downward or distant hands fail!
       const float contact_eng = (ctrl_in.finger_tip_to_labia_mm >= 0.0f)
                                     ? (1.0f - smooth01(8.0f, 28.0f, ctrl_in.finger_tip_to_labia_mm))
                                     : 1.0f;
       const std::array<float, 3> t_vec = norm3(ctrl_in.finger_traction_vector, {0.0f, 0.78f, 0.62f});
-      const float lift_gain = clampf((0.55f * std::max(0.0f, t_vec[1]) + 0.45f * std::max(0.0f, t_vec[2])) / 0.708f, 0.20f, 1.0f);
+      const float up_fwd_align = (0.55f * std::max(0.0f, t_vec[1]) + 0.45f * std::max(0.0f, t_vec[2])) / 0.708f;
+      const float sym_penalty = 1.0f - 0.55f * clamp01((std::fabs(t_vec[0]) - 0.25f) / 0.55f);
+      const float lift_gain = clampf(up_fwd_align * sym_penalty, 0.06f, 1.0f);
       const float eff_tens = clamp01(tension * contact_eng * lift_gain);
 
       sol.finger_traction.active = is_female && (eff_tens > 0.05f);
       sol.finger_traction.traction_magnitude_01 = eff_tens;
       sol.finger_traction.tip_to_labia_distance_mm =
-          (ctrl_in.finger_tip_to_labia_mm >= 0.0f) ? ctrl_in.finger_tip_to_labia_mm : ((eff_tens > 0.05f) ? mix_f(14.0f, 4.5f, eff_tens) : 180.0f);
+          (ctrl_in.finger_tip_to_labia_mm >= 0.0f) ? ctrl_in.finger_tip_to_labia_mm : ((eff_tens > 0.05f) ? mix_f(14.0f, 3.8f, eff_tens) : 180.0f);
       sol.finger_traction.traction_vector = t_vec;
       sol.finger_traction.labial_opening_aperture_mm = 5.2f + 11.8f * eff_tens * (0.75f + 0.25f * skill);
       sol.finger_traction.meatus_elevation_delta_deg = 42.0f * eff_tens;
       sol.finger_traction.finger_v_spread_deg = 26.0f * clamp01(tension * contact_eng);
+      sol.finger_traction.grip_kind = sol.finger_traction.active ? LabialTractionGripKind::BilateralIndexMiddle : LabialTractionGripKind::None;
+      sol.finger_traction.bilateral_traction = sol.finger_traction.active;
+      sol.finger_traction.traction_alignment_quality_01 = sol.finger_traction.active ? lift_gain : 0.0f;
+      sol.finger_traction.lateral_spread_mm = 11.8f * eff_tens;
+      sol.finger_traction.upward_lift_mm = 8.6f * eff_tens;
+      sol.finger_traction.left_traction_dir = norm3({0.42f, std::max(0.25f, t_vec[1]), std::max(0.20f, t_vec[2])}, {0.42f, 0.72f, 0.55f});
+      sol.finger_traction.right_traction_dir = norm3({-0.42f, std::max(0.25f, t_vec[1]), std::max(0.20f, t_vec[2])}, {-0.42f, 0.72f, 0.55f});
 
       sol.seat_contact = {SeatRimContactMode::None, false, t.seat_height_m, 0.34f * s_scale, 0.0f, weight_n, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
       const float hip_hinge = clampf(5.0f + 7.5f * eff_tens + 0.25f * std::max(0.0f, tilt_deg), 4.0f, 18.0f);
@@ -632,15 +707,19 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
                      (0.90f - 0.020f * clamp01(knee_bend / 14.0f)) * s_scale, 0.085f, true, false};
       sol.rig_pose.pelvis_y_offset_m = -0.018f * clamp01(knee_bend / 14.0f);
       sol.rig_pose.foot_support_y_m = t.floor_y_m;
-      sol.rig_pose.root_rot_deg = {-3.0f + 0.65f * tilt_deg, 0.0f, 0.0f};
-      set_rig_spine_x(sol.rig_pose, -2.0f + 0.35f * hip_hinge - 0.25f * tilt_deg, 2.0f + 0.25f * hip_hinge, 14.0f, 10.0f);
-      // Left hand reaches down-medially to anterior vulva for labial traction; right hand rests relaxed at hip!
-      sol.rig_pose.joint_euler_deg[8] = {-4.0f - 10.0f * eff_tens, -28.0f - 18.0f * eff_tens, 4.0f - 6.0f * eff_tens};
-      sol.rig_pose.joint_euler_deg[10] = {-22.0f - 28.0f * eff_tens, 0.0f, 0.0f};
-      sol.rig_pose.joint_euler_deg[12] = {-10.0f * eff_tens, 0.0f, 8.0f * eff_tens};
-      sol.rig_pose.joint_euler_deg[9] = {4.0f, 6.0f, -8.0f};
-      sol.rig_pose.joint_euler_deg[11] = {-14.0f, 0.0f, 0.0f};
-      set_rig_legs_sym(sol.rig_pose, -2.0f - hip_hinge, 8.0f + 4.0f * eff_tens, 10.0f + 6.0f * eff_tens, knee_bend, -0.35f * knee_bend);
+      sol.rig_pose.root_rot_deg = {-2.5f + 0.65f * tilt_deg, 0.0f, 0.0f};
+      set_rig_spine_x(sol.rig_pose, -2.0f + 0.35f * hip_hinge - 0.20f * tilt_deg, 2.0f + 0.25f * hip_hinge, 14.0f, 10.0f);
+      set_rig_arms_sym(sol.rig_pose, -8.0f, -14.0f, 6.0f, -24.0f);
+      // Natural hip-width stable stance (~34 cm ankle spread, gentle toe-out, soft knee bend).
+      set_rig_legs_sym(sol.rig_pose, -2.0f - hip_hinge, 6.0f + 3.0f * eff_tens, 5.5f + 2.5f * eff_tens, knee_bend, -0.35f * knee_bend);
+
+      eq_spec.hand_mode = sol.finger_traction.active ? HandPlacementKind::StandingBilateralLabialTraction
+                                                     : HandPlacementKind::StandingRelaxedHips;
+      eq_spec.labial_traction_01 = eff_tens;
+      eq_spec.lock_leg_angles = true;  // Preserve calibrated pelvic anterior tilt and stance geometry
+      eq_spec.lock_trunk_angles = (ctrl_in.trunk_lean_override_deg >= 0.0f);
+      eq_spec.min_trunk_pitch_deg = -4.0f; eq_spec.max_trunk_pitch_deg = 22.0f;
+      eq_spec.target_ap_frac_01 = 0.44f;
 
       m_pos = {cx, y_meatus, cz - horiz_to_bowl};
       if (is_female) {
@@ -665,9 +744,55 @@ inline std::array<float, 3> pitch_yaw_to_dir(float pitch_deg, float yaw_deg) noe
     }
   }
 
+  // Run true 18-segment physical static equilibrium proof, flush foot grounding & natural hand placement!
+  const anatomy::SkeletonRig eq_rig = make_anthropometric_skeleton_rig(stature, ctrl_in.sex);
+  sol.equilibrium = solve_and_prove_posture_equilibrium(
+      eq_rig, sol.rig_pose.joint_euler_deg, sol.rig_pose.root_rot_deg, eq_spec);
+
+  // Synchronize proven physical metrics directly back into telemetry (zero hardcoded balance guesses!).
+  sol.metrics.com_support_margin_m = sol.equilibrium.stability_margin_cm * 0.01f;
+  if (ctrl_in.kind != UrinaryPostureKind::DiagnosticWideSquat &&
+      ctrl_in.kind != UrinaryPostureKind::SeatedToiletContact) {
+    sol.metrics.hip_flexion_deg = 0.0f - sol.rig_pose.joint_euler_deg[14][0];
+    sol.metrics.knee_flexion_deg = sol.rig_pose.joint_euler_deg[16][0];
+    sol.metrics.ankle_dorsiflexion_deg = std::max(0.0f, 0.0f - sol.rig_pose.joint_euler_deg[18][0]);
+    if (ctrl_in.kind != UrinaryPostureKind::StandingForwardAimed) {
+      sol.metrics.trunk_forward_lean_deg =
+          sol.rig_pose.root_rot_deg[0] + sol.rig_pose.joint_euler_deg[1][0] + sol.rig_pose.joint_euler_deg[2][0];
+    }
+  }
+  if (ctrl_in.kind == UrinaryPostureKind::StandingForwardAimed && sol.finger_traction.active) {
+    sol.finger_traction.left_finger_contact_m = sol.equilibrium.hands.left_hand_m;
+    sol.finger_traction.right_finger_contact_m = sol.equilibrium.hands.right_hand_m;
+    if (ctrl_in.finger_tip_to_labia_mm < 0.0f) {
+      sol.finger_traction.tip_to_labia_distance_mm =
+          0.5f * (sol.equilibrium.hands.left_target_error_mm + sol.equilibrium.hands.right_target_error_mm);
+    }
+  }
+
   sol.ballistic = evaluate_ballistic_target_telemetry(
       t, uses_toilet, m_pos, m_dir, v_nom * speed_ret, disp_deg, coanda_c, speed_ret, labial_defl);
   return sol;
+}
+
+/// Couples proven posture equilibrium & bilateral labial finger traction into urethral opening & Coanda.
+inline void apply_posture_equilibrium_to_urodynamics(
+    const UrinaryPostureSolution& sol,
+    bool auto_coanda,
+    float& io_p_muo_base_cmh2o,
+    float& io_coanda_coupling_01) noexcept {
+  using namespace posture_detail;
+  const float eq_strain = sol.equilibrium.equilibrium_proven
+                              ? 0.0f
+                              : clampf(0.45f * std::max(0.0f, sol.equilibrium.torques.max_effort_01 - 0.70f), 0.0f, 0.65f);
+  io_p_muo_base_cmh2o = std::max(2.0f, io_p_muo_base_cmh2o + sol.p_muo_posture_delta_cmh2o + eq_strain);
+  if (!auto_coanda) return;
+  io_coanda_coupling_01 = sol.ballistic.coanda_coupling_01;
+  if (sol.finger_traction.active) {
+    const float ap_clear = clamp01((sol.finger_traction.labial_opening_aperture_mm - 5.2f) / 11.5f);
+    const float align_q = clampf(sol.finger_traction.traction_alignment_quality_01, 0.10f, 1.0f);
+    io_coanda_coupling_01 = clampf(io_coanda_coupling_01 * (1.0f - 0.35f * ap_clear * align_q), 0.05f, 0.95f);
+  }
 }
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)

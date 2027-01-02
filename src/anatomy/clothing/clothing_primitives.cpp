@@ -3,8 +3,220 @@
  * Low-level 3D clothing & hardware geometry primitives (boxes, tubes, cylinders, sheets, eyewear, boots, belts).
  */
 #include "anatomy/clothing/clothing_common.h"
+#include "core/parallel_for.h"
 
 namespace bs::anatomy::clothing_detail {
+
+namespace {
+
+/// Deterministic parallel vertex normal recomputation over a vertex/index subrange of `dst` (bit-exact 1T == 8T).
+void recompute_submesh_normals_parallel(
+    ProceduralBoneMesh& dst, size_t v_beg, size_t v_end, size_t idx_beg, size_t idx_end) {
+  if (v_end <= v_beg || idx_end < idx_beg + 3u) return;
+  const size_t nv_sub = v_end - v_beg, nt_sub = (idx_end - idx_beg) / 3u;
+  if (nv_sub < 3u || nt_sub == 0u) return;
+  std::vector<V3> tri_fn(nt_sub);
+  bs::parallel_for_range(0u, nt_sub, [&](size_t b, size_t e) {
+    for (size_t t = b; t < e; ++t) {
+      const size_t ib = idx_beg + t * 3u;
+      const uint32_t a = dst.indices[ib], bi = dst.indices[ib + 1u], c = dst.indices[ib + 2u];
+      const V3 pa{dst.positions[a * 3u], dst.positions[a * 3u + 1u], dst.positions[a * 3u + 2u]};
+      const V3 pb{dst.positions[bi * 3u], dst.positions[bi * 3u + 1u], dst.positions[bi * 3u + 2u]};
+      const V3 pc{dst.positions[c * 3u], dst.positions[c * 3u + 1u], dst.positions[c * 3u + 2u]};
+      tri_fn[t] = cross3(pb - pa, pc - pa);
+    }
+  }, 256u);
+  std::vector<V3> acc(nv_sub, {0.0f, 0.0f, 0.0f});
+  for (size_t t = 0u; t < nt_sub; ++t) {
+    const size_t ib = idx_beg + t * 3u;
+    const V3 fn = tri_fn[t];
+    for (size_t k = 0u; k < 3u; ++k) {
+      const uint32_t vi = dst.indices[ib + k];
+      if (vi >= v_beg && vi < v_end) acc[vi - v_beg] = acc[vi - v_beg] + fn;
+    }
+  }
+  bs::parallel_for_range(0u, nv_sub, [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) {
+      if (len3(acc[i]) > 1e-8f) {
+        const V3 nn = norm3(acc[i]);
+        const size_t gi = (v_beg + i) * 3u;
+        dst.normals[gi] = nn.x; dst.normals[gi + 1u] = nn.y; dst.normals[gi + 2u] = nn.z;
+      }
+    }
+  }, 256u);
+}
+
+/// Wang et al. (2008) double-reflection Rotation-Minimizing Frame (RMF) transport step.
+inline V3 rmf_transport_e1(const V3& xi, const V3& xj, const V3& ti, const V3& tj, const V3& ri) noexcept {
+  const V3 v1 = xj - xi;
+  const float c1 = dot3(v1, v1);
+  V3 rL = ri, tL = ti;
+  if (c1 > 1e-12f) {
+    rL = ri - v1 * (2.0f * dot3(v1, ri) / c1);
+    tL = ti - v1 * (2.0f * dot3(v1, ti) / c1);
+  }
+  const V3 v2 = tj - tL;
+  const float c2 = dot3(v2, v2);
+  V3 rj = ((c2 > 1e-12f) ? (rL - v2 * (2.0f * dot3(v2, rL) / c2)) : rL);
+  rj = rj - tj * dot3(rj, tj);
+  if (len3(rj) < 1e-5f) rj = cross3(tj, (std::fabs(tj.y) < 0.85f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f});
+  return norm3(rj);
+}
+
+/// Rotation-minimizing elliptical tube builder with optional initial normal alignment (`align_e1`),
+/// closed-loop holonomy twist closure, and pinch-free 1-ring rounded dome end caps.
+void emit_tube_var_rmf(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& spine,
+    const std::vector<float>& rx_v,
+    const std::vector<float>& ry_v,
+    int sides,
+    bool closed_loop,
+    uint8_t mat,
+    uint8_t joint_id,
+    float ao_01,
+    bool cap_ends,
+    const V3* align_e1) {
+  const size_t n_raw = spine.size();
+  if (n_raw < 2u || sides < 3 || rx_v.size() != n_raw || ry_v.size() != n_raw) return;
+
+  // Deduplicate coincident consecutive points to prevent zero-length tangents & inverted quads.
+  std::vector<V3> sp;
+  std::vector<float> rx_c, ry_c;
+  sp.reserve(n_raw);
+  rx_c.reserve(n_raw);
+  ry_c.reserve(n_raw);
+  for (size_t i = 0u; i < n_raw; ++i) {
+    if (!sp.empty() && len3(spine[i] - sp.back()) <= 1e-6f) continue;
+    sp.push_back(spine[i]);
+    rx_c.push_back(std::max(1e-5f, rx_v[i]));
+    ry_c.push_back(std::max(1e-5f, ry_v[i]));
+  }
+  if (closed_loop && sp.size() >= 2u && len3(sp.back() - sp.front()) <= 1e-6f) {
+    sp.pop_back();
+    rx_c.pop_back();
+    ry_c.pop_back();
+  }
+  const size_t n = sp.size();
+  if (n < 2u || (closed_loop && n < 3u)) return;
+
+  std::vector<V3> tang(n);
+  std::vector<float> s_arc(n, 0.0f);
+  for (size_t i = 1u; i < n; ++i) s_arc[i] = s_arc[i - 1u] + len3(sp[i] - sp[i - 1u]);
+  const float total_arc = s_arc.back() + (closed_loop ? len3(sp.front() - sp.back()) : 0.0f);
+
+  for (size_t i = 0u; i < n; ++i) {
+    V3 d{};
+    if (closed_loop) {
+      d = sp[(i + 1u) % n] - sp[(i + n - 1u) % n];
+      if (len3(d) <= 1e-7f) d = sp[(i + 1u) % n] - sp[i];
+    } else if (i == 0u) {
+      d = sp[1] - sp[0];
+    } else if (i + 1u == n) {
+      d = sp[n - 1u] - sp[n - 2u];
+    } else {
+      d = sp[i + 1u] - sp[i - 1u];
+      if (len3(d) <= 1e-7f) d = sp[i + 1u] - sp[i];
+    }
+    tang[i] = norm3(d);
+  }
+
+  // Right-handed RMF `(e1, e2, tang)` where `e1 x e2 = +tang` and `e2 x tang = +e1` (outward).
+  std::vector<V3> e1_arr(n), e2_arr(n);
+  const V3 ref = (std::fabs(tang[0].y) < 0.85f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f};
+  V3 r0{};
+  if (align_e1 != nullptr) {
+    const V3 proj = *align_e1 - tang[0] * dot3(*align_e1, tang[0]);
+    r0 = (len3(proj) > 1e-5f) ? norm3(proj) : norm3(cross3(tang[0], ref));
+  } else {
+    r0 = norm3(cross3(tang[0], ref));
+  }
+  e1_arr[0] = r0;
+  e2_arr[0] = norm3(cross3(tang[0], r0));
+
+  for (size_t i = 1u; i < n; ++i) {
+    e1_arr[i] = rmf_transport_e1(sp[i - 1u], sp[i], tang[i - 1u], tang[i], e1_arr[i - 1u]);
+    e2_arr[i] = norm3(cross3(tang[i], e1_arr[i]));
+  }
+
+  // Distribute closed-loop holonomy twist smoothly along arc length -> zero seam twist or pinch.
+  if (closed_loop && total_arc > 1e-7f) {
+    const V3 r_wrap = rmf_transport_e1(sp[n - 1u], sp[0], tang[n - 1u], tang[0], e1_arr[n - 1u]);
+    const float theta = std::atan2(dot3(r_wrap, e2_arr[0]), dot3(r_wrap, e1_arr[0]));
+    if (std::fabs(theta) > 1e-5f) {
+      for (size_t i = 1u; i < n; ++i) {
+        const float phi = -theta * (s_arc[i] / total_arc);
+        const float cs = std::cos(phi), sn = std::sin(phi);
+        e1_arr[i] = norm3(e1_arr[i] * cs + e2_arr[i] * sn);
+        e2_arr[i] = norm3(cross3(tang[i], e1_arr[i]));
+      }
+    }
+  }
+
+  const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
+  for (size_t i = 0u; i < n; ++i) {
+    const float rx = rx_c[i], ry = ry_c[i];
+    const V3& e1 = e1_arr[i];
+    const V3& e2 = e2_arr[i];
+    for (int s = 0; s < sides; ++s) {
+      const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(sides);
+      const float ca = std::cos(ang), sa = std::sin(ang);
+      const V3 p = sp[i] + e1 * (ca * rx) + e2 * (sa * ry);
+      const V3 nrm = norm3(e1 * (ca / rx) + e2 * (sa / ry));
+      push_vert(dst, p, nrm, mat, joint_id, ao_01);
+    }
+  }
+
+  const size_t segs = closed_loop ? n : (n - 1u);
+  for (size_t i = 0u; i < segs; ++i) {
+    const uint32_t r0_v = vb + static_cast<uint32_t>(i * static_cast<size_t>(sides));
+    const uint32_t r1_v = vb + static_cast<uint32_t>(((i + 1u) % n) * static_cast<size_t>(sides));
+    for (int s = 0; s < sides; ++s) {
+      const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
+      dst.indices.push_back(r0_v + static_cast<uint32_t>(s));
+      dst.indices.push_back(r0_v + sn);
+      dst.indices.push_back(r1_v + sn);
+      dst.indices.push_back(r0_v + static_cast<uint32_t>(s));
+      dst.indices.push_back(r1_v + sn);
+      dst.indices.push_back(r1_v + static_cast<uint32_t>(s));
+    }
+  }
+
+  // Watertight pinch-free 1-ring beveled dome caps (smooth radial->axial normal transition, zero pole stars).
+  if (cap_ends && !closed_loop) {
+    auto emit_dome_cap = [&](size_t end_i, uint32_t rim_base, const V3& dir_out, float seg_len, float ao_k, bool is_start) {
+      const float rcap = std::max(1e-5f, std::min({rx_c[end_i], ry_c[end_i], 0.35f * seg_len}));
+      const uint32_t bv = static_cast<uint32_t>(dst.positions.size() / 3u);
+      for (int s = 0; s < sides; ++s) {
+        const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(sides);
+        const float ca = std::cos(ang), sa = std::sin(ang);
+        const V3 rn = norm3(e1_arr[end_i] * (ca / rx_c[end_i]) + e2_arr[end_i] * (sa / ry_c[end_i]));
+        const V3 p = sp[end_i] + e1_arr[end_i] * (ca * rx_c[end_i] * 0.62f) +
+                     e2_arr[end_i] * (sa * ry_c[end_i] * 0.62f) + dir_out * (rcap * 0.34f);
+        push_vert(dst, p, norm3(rn * 0.64f + dir_out * 0.77f), mat, joint_id, ao_01 * (ao_k + 0.03f));
+      }
+      const uint32_t cv = static_cast<uint32_t>(dst.positions.size() / 3u);
+      push_vert(dst, sp[end_i] + dir_out * (rcap * 0.54f), dir_out, mat, joint_id, ao_01 * ao_k);
+      for (int s = 0; s < sides; ++s) {
+        const uint32_t su = static_cast<uint32_t>(s), sn = static_cast<uint32_t>((s + 1) % sides);
+        if (is_start) {
+          dst.indices.push_back(rim_base + su); dst.indices.push_back(bv + su); dst.indices.push_back(bv + sn);
+          dst.indices.push_back(rim_base + su); dst.indices.push_back(bv + sn); dst.indices.push_back(rim_base + sn);
+          dst.indices.push_back(cv); dst.indices.push_back(bv + sn); dst.indices.push_back(bv + su);
+        } else {
+          dst.indices.push_back(rim_base + su); dst.indices.push_back(rim_base + sn); dst.indices.push_back(bv + sn);
+          dst.indices.push_back(rim_base + su); dst.indices.push_back(bv + sn); dst.indices.push_back(bv + su);
+          dst.indices.push_back(cv); dst.indices.push_back(bv + su); dst.indices.push_back(bv + sn);
+        }
+      }
+    };
+    emit_dome_cap(0u, vb, tang.front() * -1.0f, len3(sp[1] - sp[0]), 0.90f, true);
+    emit_dome_cap(n - 1u, vb + static_cast<uint32_t>((n - 1u) * static_cast<size_t>(sides)),
+                  tang.back(), len3(sp[n - 1u] - sp[n - 2u]), 0.92f, false);
+  }
+}
+
+}  // namespace
 
 // ============================================================================================
 // Stage 4.17 Outward-Wound 3D Builders for Collars, Lapels, Hoods, Cuffs, Pockets, Boots & Props
@@ -67,7 +279,7 @@ void emit_box(
   }
 }
 
-/// Strictly outward CCW elliptical tube sweep (fixes inside-out backface winding!).
+/// Strictly outward CCW rotation-minimizing elliptical tube sweep (zero twist, zero pinched poles).
 void emit_tube_var(
     ProceduralBoneMesh& dst,
     const std::vector<V3>& spine,
@@ -79,68 +291,7 @@ void emit_tube_var(
     uint8_t joint_id,
     float ao_01,
     bool cap_ends) {
-  const size_t n = spine.size();
-  if (n < 2u || sides < 3 || rx_v.size() != n || ry_v.size() != n) return;
-  std::vector<V3> tang(n);
-  for (size_t i = 0; i < n; ++i) {
-    if (closed_loop) {
-      tang[i] = norm3(spine[(i + 1u) % n] - spine[(i + n - 1u) % n]);
-    } else {
-      tang[i] = norm3((i == 0u) ? (spine[1] - spine[0])
-                                : ((i + 1u == n) ? (spine[n - 1u] - spine[n - 2u]) : (spine[i + 1u] - spine[i - 1u])));
-    }
-  }
-  // Right-handed frame `(e1, e2, tang)` where `e1 x e2 = +tang` and `e2 x tang = +e1` (outward!).
-  V3 ref = (std::fabs(tang[0].y) < 0.85f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f};
-  V3 e1 = norm3(cross3(tang[0], ref));
-  V3 e2 = norm3(cross3(tang[0], e1));
-
-  const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
-  for (size_t i = 0; i < n; ++i) {
-    if (i > 0u) {
-      V3 p1 = e1 - tang[i] * dot3(e1, tang[i]);
-      if (len3(p1) > 1e-5f) {
-        e1 = norm3(p1);
-        e2 = norm3(cross3(tang[i], e1));
-      }
-    }
-    const float rx = std::max(1e-5f, rx_v[i]);
-    const float ry = std::max(1e-5f, ry_v[i]);
-    for (int s = 0; s < sides; ++s) {
-      const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(sides);
-      const float ca = std::cos(ang), sa = std::sin(ang);
-      const V3 p = spine[i] + e1 * (ca * rx) + e2 * (sa * ry);
-      const V3 nrm = norm3(e1 * (ca / rx) + e2 * (sa / ry));
-      push_vert(dst, p, nrm, mat, joint_id, ao_01);
-    }
-  }
-  const size_t segs = closed_loop ? n : (n - 1u);
-  for (size_t i = 0; i < segs; ++i) {
-    const uint32_t r0 = vb + static_cast<uint32_t>(i * static_cast<size_t>(sides));
-    const uint32_t r1 = vb + static_cast<uint32_t>(((i + 1u) % n) * static_cast<size_t>(sides));
-    for (int s = 0; s < sides; ++s) {
-      const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
-      // Outward CCW: `(r0+s -> r0+sn)` is `+e2`, `(r0+s -> r1+sn)` is `+e2 + tang`, `e2 x tang = +e1`!
-      dst.indices.push_back(r0 + static_cast<uint32_t>(s));
-      dst.indices.push_back(r0 + sn);
-      dst.indices.push_back(r1 + sn);
-      dst.indices.push_back(r0 + static_cast<uint32_t>(s));
-      dst.indices.push_back(r1 + sn);
-      dst.indices.push_back(r1 + static_cast<uint32_t>(s));
-    }
-  }
-  if (cap_ends && !closed_loop) {
-    const uint32_t c0 = static_cast<uint32_t>(dst.positions.size() / 3u);
-    push_vert(dst, spine.front(), tang.front() * -1.0f, mat, joint_id, ao_01 * 0.90f);
-    const uint32_t c1 = static_cast<uint32_t>(dst.positions.size() / 3u);
-    push_vert(dst, spine.back(), tang.back(), mat, joint_id, ao_01 * 0.92f);
-    const uint32_t rl = vb + static_cast<uint32_t>((n - 1u) * static_cast<size_t>(sides));
-    for (int s = 0; s < sides; ++s) {
-      const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
-      dst.indices.push_back(c0); dst.indices.push_back(vb + sn); dst.indices.push_back(vb + static_cast<uint32_t>(s));
-      dst.indices.push_back(c1); dst.indices.push_back(rl + static_cast<uint32_t>(s)); dst.indices.push_back(rl + sn);
-    }
-  }
+  emit_tube_var_rmf(dst, spine, rx_v, ry_v, sides, closed_loop, mat, joint_id, ao_01, cap_ends, nullptr);
 }
 
 void emit_tube(
@@ -170,16 +321,22 @@ void emit_cylinder(
     uint8_t mat,
     uint8_t joint_id,
     float ao_01) {
-  const V3 ax = norm3(p1 - p0);
+  const float seg_len = len3(p1 - p0);
+  if (seg_len < 1e-7f || sides < 3) return;
+  r0 = std::max(1e-5f, r0);
+  r1 = std::max(1e-5f, r1);
+  const V3 ax = (p1 - p0) * (1.0f / seg_len);
   V3 ref = (std::fabs(ax.y) < 0.85f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f};
   const V3 e1 = norm3(cross3(ax, ref));
   const V3 e2 = norm3(cross3(ax, e1));
+  const float slope = (r0 - r1) / seg_len;
   const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
   for (int s = 0; s < sides; ++s) {
     const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(sides);
     const V3 rad = e1 * std::cos(ang) + e2 * std::sin(ang);
-    push_vert(dst, p0 + rad * r0, rad, mat, joint_id, ao_01);
-    push_vert(dst, p1 + rad * r1, rad, mat, joint_id, ao_01);
+    const V3 side_n = norm3(rad + ax * slope);
+    push_vert(dst, p0 + rad * r0, side_n, mat, joint_id, ao_01);
+    push_vert(dst, p1 + rad * r1, side_n, mat, joint_id, ao_01);
   }
   for (int s = 0; s < sides; ++s) {
     const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
@@ -233,25 +390,62 @@ void emit_thick_cloth_sheet(
   const int cols = nu + 1;
   const int rows = nv + 1;
   if (static_cast<int>(pts.size()) != cols * rows || static_cast<int>(nrms.size()) != cols * rows) return;
-  // Derive smooth geometric surface normals directly from grid tangents `T_u x T_v` so folded 180-deg
-  // collars and bunched hoodie folds never invert or self-intersect across the top fold crease!
-  std::vector<V3> g_nrm(pts.size());
-  for (int r = 0; r < rows; ++r) {
-    const int r0 = std::max(0, r - 1), r1 = std::min(nv, r + 1);
-    for (int c = 0; c < cols; ++c) {
-      const int c0 = wrap_u ? ((c + nu - 1) % nu) : std::max(0, c - 1);
-      const int c1 = wrap_u ? ((c + 1) % nu) : std::min(nu, c + 1);
-      const V3 tu = pts[static_cast<size_t>(r * cols + c1)] - pts[static_cast<size_t>(r * cols + c0)];
-      const V3 tv = pts[static_cast<size_t>(r1 * cols + c)] - pts[static_cast<size_t>(r0 * cols + c)];
-      const V3 cr = cross3(tu, tv);
-      const size_t k = static_cast<size_t>(r * cols + c);
-      g_nrm[k] = (len3(cr) > 1e-9f) ? norm3(cr) : norm3(nrms[k]);
-    }
+  // Derive smooth geometric surface normals in parallel directly from grid tangents `T_u x T_v`
+  // so folded 180-deg collars and bunched hoodie folds never invert or self-intersect across folds.
+  const size_t n_pts = pts.size();
+  std::vector<V3> g_nrm(n_pts);
+  bs::parallel_for_range(
+      0u, static_cast<size_t>(rows),
+      [&](size_t r_beg, size_t r_end) {
+        for (size_t ru = r_beg; ru < r_end; ++ru) {
+          const int r = static_cast<int>(ru);
+          const int r0 = std::max(0, r - 1), r1 = std::min(nv, r + 1);
+          for (int c = 0; c < cols; ++c) {
+            const int c0 = wrap_u ? ((c + nu - 1) % nu) : std::max(0, c - 1);
+            const int c1 = wrap_u ? ((c + 1) % nu) : std::min(nu, c + 1);
+            const V3 tu = pts[static_cast<size_t>(r * cols + c1)] - pts[static_cast<size_t>(r * cols + c0)];
+            const V3 tv = pts[static_cast<size_t>(r1 * cols + c)] - pts[static_cast<size_t>(r0 * cols + c)];
+            const V3 cr = cross3(tu, tv);
+            const size_t k = static_cast<size_t>(r * cols + c);
+            g_nrm[k] = (len3(cr) > 1e-9f) ? norm3(cr) : norm3(nrms[k]);
+          }
+        }
+      },
+      16u);
+  // Single deterministic curvature-aware normal fairing pass removes fold micro-kinks while keeping sharp 180-deg creases intact.
+  {
+    std::vector<V3> sm_n(n_pts);
+    bs::parallel_for_range(
+        0u, static_cast<size_t>(rows),
+        [&](size_t r_beg, size_t r_end) {
+          for (size_t ru = r_beg; ru < r_end; ++ru) {
+            const int r = static_cast<int>(ru);
+            for (int c = 0; c < cols; ++c) {
+              const size_t k = static_cast<size_t>(r * cols + c);
+              const V3 n0 = g_nrm[k];
+              V3 acc = n0 * 2.0f;
+              auto blend = [&](int nr, int nc) {
+                const V3& nb = g_nrm[static_cast<size_t>(nr * cols + nc)];
+                if (dot3(n0, nb) > 0.35f) acc = acc + nb;
+              };
+              if (r > 0) blend(r - 1, c);
+              if (r < nv) blend(r + 1, c);
+              if (c > 0) blend(r, c - 1);
+              else if (wrap_u) blend(r, nu - 1);
+              if (c < nu) blend(r, c + 1);
+              else if (wrap_u) blend(r, 1);
+              sm_n[k] = norm3(acc);
+            }
+          }
+        },
+        16u);
+    g_nrm.swap(sm_n);
   }
-  const float ht = 0.5f * thick_m;
+  const float ht = 0.5f * std::max(0.0002f, thick_m);
+  const int emit_cols = wrap_u ? nu : cols;
   const uint32_t vo = static_cast<uint32_t>(dst.positions.size() / 3u);
   for (int r = 0; r < rows; ++r) {
-    for (int c = 0; c < cols; ++c) {
+    for (int c = 0; c < emit_cols; ++c) {
       const size_t k = static_cast<size_t>(r * cols + c);
       const V3 n = g_nrm[k];
       push_vert(dst, pts[k] + n * ht, n, mat, joint_id, ao_outer);
@@ -259,20 +453,21 @@ void emit_thick_cloth_sheet(
   }
   const uint32_t vi = static_cast<uint32_t>(dst.positions.size() / 3u);
   for (int r = 0; r < rows; ++r) {
-    for (int c = 0; c < cols; ++c) {
+    for (int c = 0; c < emit_cols; ++c) {
       const size_t k = static_cast<size_t>(r * cols + c);
       const V3 n = g_nrm[k];
       push_vert(dst, pts[k] - n * ht, n * -1.0f, mat, joint_id, ao_inner);
     }
   }
   // Outer front face (CCW: a0 -> a1 -> b1, a0 -> b1 -> b0 => T_u x T_v = +N!)
-  // Inner back face (reversed => -N!)
+  // Inner back face (reversed => -N!); wraps cleanly onto column 0 when `wrap_u == true` (0 open seam edges!).
   for (int r = 0; r < nv; ++r) {
     for (int c = 0; c < nu; ++c) {
-      const uint32_t a0 = static_cast<uint32_t>(r * cols + c);
-      const uint32_t a1 = a0 + 1u;
-      const uint32_t b0 = a0 + static_cast<uint32_t>(cols);
-      const uint32_t b1 = b0 + 1u;
+      const int c_nxt = wrap_u ? ((c + 1) % nu) : (c + 1);
+      const uint32_t a0 = static_cast<uint32_t>(r * emit_cols + c);
+      const uint32_t a1 = static_cast<uint32_t>(r * emit_cols + c_nxt);
+      const uint32_t b0 = static_cast<uint32_t>((r + 1) * emit_cols + c);
+      const uint32_t b1 = static_cast<uint32_t>((r + 1) * emit_cols + c_nxt);
       dst.indices.push_back(vo + a0); dst.indices.push_back(vo + a1); dst.indices.push_back(vo + b1);
       dst.indices.push_back(vo + a0); dst.indices.push_back(vo + b1); dst.indices.push_back(vo + b0);
 
@@ -280,35 +475,84 @@ void emit_thick_cloth_sheet(
       dst.indices.push_back(vi + a0); dst.indices.push_back(vi + b0); dst.indices.push_back(vi + b1);
     }
   }
-  auto stitch_strip = [&](const std::vector<uint32_t>& idx_line, bool flip) {
-    for (size_t i = 0; i + 1u < idx_line.size(); ++i) {
-      const uint32_t o0 = vo + idx_line[i], o1 = vo + idx_line[i + 1u];
-      const uint32_t i0 = vi + idx_line[i], i1 = vi + idx_line[i + 1u];
-      if (!flip) {
-        dst.indices.push_back(o0); dst.indices.push_back(i0); dst.indices.push_back(i1);
-        dst.indices.push_back(o0); dst.indices.push_back(i1); dst.indices.push_back(o1);
-      } else {
-        dst.indices.push_back(o0); dst.indices.push_back(i1); dst.indices.push_back(i0);
-        dst.indices.push_back(o0); dst.indices.push_back(o1); dst.indices.push_back(i1);
-      }
+
+  // Watertight 1-ring rounded textile bevel along every open perimeter edge: eliminates the
+  // zero-length `+N -> -N` normal interpolation singularity and removes boxy clay slab edges.
+  struct EdgePt {
+    uint32_t k_grid = 0u;
+    uint32_t k_vert = 0u;
+    V3 e_out{};
+  };
+  const float ao_mid = 0.5f * (ao_outer + ao_inner);
+  auto stitch_bevel_loop = [&](const std::vector<EdgePt>& loop) {
+    const size_t m = loop.size();
+    if (m < 2u) return;
+    const uint32_t vm = static_cast<uint32_t>(dst.positions.size() / 3u);
+    for (size_t i = 0u; i < m; ++i) {
+      const uint32_t kg = loop[i].k_grid;
+      const V3& n = g_nrm[kg];
+      V3 eo = loop[i].e_out - n * dot3(loop[i].e_out, n);
+      eo = (len3(eo) > 1e-6f) ? norm3(eo) : n;
+      push_vert(dst, pts[kg] + eo * (0.42f * ht), eo, mat, joint_id, ao_mid);
+    }
+    for (size_t i = 0u; i < m; ++i) {
+      const size_t j = (i + 1u) % m;
+      const uint32_t o0 = vo + loop[i].k_vert, o1 = vo + loop[j].k_vert;
+      const uint32_t m0 = vm + static_cast<uint32_t>(i), m1 = vm + static_cast<uint32_t>(j);
+      const uint32_t i0 = vi + loop[i].k_vert, i1 = vi + loop[j].k_vert;
+      dst.indices.push_back(o0); dst.indices.push_back(m0); dst.indices.push_back(m1);
+      dst.indices.push_back(o0); dst.indices.push_back(m1); dst.indices.push_back(o1);
+      dst.indices.push_back(m0); dst.indices.push_back(i0); dst.indices.push_back(i1);
+      dst.indices.push_back(m0); dst.indices.push_back(i1); dst.indices.push_back(m1);
     }
   };
-  // Top & bottom hem edges
-  std::vector<uint32_t> top_e(static_cast<size_t>(cols)), bot_e(static_cast<size_t>(cols));
-  for (int c = 0; c < cols; ++c) {
-    bot_e[static_cast<size_t>(c)] = static_cast<uint32_t>(c);
-    top_e[static_cast<size_t>(c)] = static_cast<uint32_t>(nv * cols + c);
-  }
-  stitch_strip(bot_e, false);
-  stitch_strip(top_e, true);
-  if (!wrap_u) {
-    std::vector<uint32_t> left_e(static_cast<size_t>(rows)), right_e(static_cast<size_t>(rows));
-    for (int r = 0; r < rows; ++r) {
-      left_e[static_cast<size_t>(r)] = static_cast<uint32_t>(r * cols);
-      right_e[static_cast<size_t>(r)] = static_cast<uint32_t>(r * cols + nu);
+  auto dir_u = [&](int r, int c) -> V3 {
+    const int c0 = wrap_u ? ((c + nu - 1) % nu) : std::max(0, c - 1);
+    const int c1 = wrap_u ? ((c + 1) % nu) : std::min(nu, c + 1);
+    return norm3(pts[static_cast<size_t>(r * cols + c1)] - pts[static_cast<size_t>(r * cols + c0)]);
+  };
+  auto dir_v = [&](int r, int c) -> V3 {
+    const int r0 = std::max(0, r - 1), r1 = std::min(nv, r + 1);
+    return norm3(pts[static_cast<size_t>(r1 * cols + c)] - pts[static_cast<size_t>(r0 * cols + c)]);
+  };
+
+  if (wrap_u) {
+    std::vector<EdgePt> bot_loop, top_loop;
+    bot_loop.reserve(static_cast<size_t>(nu));
+    top_loop.reserve(static_cast<size_t>(nu));
+    for (int c = 0; c < nu; ++c) {
+      bot_loop.push_back({static_cast<uint32_t>(c), static_cast<uint32_t>(c), dir_v(0, c) * -1.0f});
     }
-    stitch_strip(left_e, true);
-    stitch_strip(right_e, false);
+    for (int c = nu - 1; c >= 0; --c) {
+      top_loop.push_back({static_cast<uint32_t>(nv * cols + c), static_cast<uint32_t>(nv * emit_cols + c), dir_v(nv, c)});
+    }
+    stitch_bevel_loop(bot_loop);
+    stitch_bevel_loop(top_loop);
+  } else {
+    std::vector<EdgePt> perim;
+    perim.reserve(static_cast<size_t>(2 * (nu + nv)));
+    // Continuous CCW boundary perimeter: bottom (+u) -> right (+v) -> top (-u) -> left (-v).
+    for (int c = 0; c < nu; ++c) {
+      const uint32_t k = static_cast<uint32_t>(c);
+      const V3 eo = (c == 0) ? norm3(dir_v(0, 0) * -1.0f - dir_u(0, 0)) : (dir_v(0, c) * -1.0f);
+      perim.push_back({k, k, eo});
+    }
+    for (int r = 0; r < nv; ++r) {
+      const uint32_t k = static_cast<uint32_t>(r * cols + nu);
+      const V3 eo = (r == 0) ? norm3(dir_u(0, nu) - dir_v(0, nu)) : dir_u(r, nu);
+      perim.push_back({k, k, eo});
+    }
+    for (int c = nu; c > 0; --c) {
+      const uint32_t k = static_cast<uint32_t>(nv * cols + c);
+      const V3 eo = (c == nu) ? norm3(dir_v(nv, nu) + dir_u(nv, nu)) : dir_v(nv, c);
+      perim.push_back({k, k, eo});
+    }
+    for (int r = nv; r > 0; --r) {
+      const uint32_t k = static_cast<uint32_t>(r * cols);
+      const V3 eo = (r == nv) ? norm3(dir_u(nv, 0) * -1.0f + dir_v(nv, 0)) : (dir_u(r, 0) * -1.0f);
+      perim.push_back({k, k, eo});
+    }
+    stitch_bevel_loop(perim);
   }
 }
 
@@ -449,16 +693,18 @@ void emit_overcast_keyhole_buttonhole(
   emit_cylinder(dst, eye_c - nz * (0.00030f), eye_c + nz * (0.00024f),
                 eye_r * 0.94f, eye_r * 0.94f, 12, true, cloth_mat, joint_id, 0.20f);
 
-  // 2. Raised cloth welt lips flanking the slit
+  // 2. Raised thin flat cloth welt lips flanking the slit (e1 aligned along outward normal `nz`)
   for (float sgn : {-1.0f, 1.0f}) {
     std::vector<V3> lip;
     lip.reserve(4u);
     for (int k = 0; k < 4; ++k) {
       const float u = static_cast<float>(k) / 3.0f;
-      const V3 pos = eye_c + ax * (hl * 0.42f + hl * 1.42f * u) + ay * (sgn * hw * 1.18f) + nz * (0.00055f);
+      const V3 pos = eye_c + ax * (hl * 0.42f + hl * 1.42f * u) + ay * (sgn * hw * 1.18f) + nz * (0.00045f);
       lip.push_back(pos);
     }
-    emit_tube(dst, lip, hw * 0.92f, hw * 0.52f, 6, false, cloth_mat, joint_id, ao_01 * 0.96f, true);
+    const std::vector<float> rx_lip(lip.size(), hw * 0.44f);
+    const std::vector<float> ry_lip(lip.size(), hw * 0.88f);
+    emit_tube_var_rmf(dst, lip, rx_lip, ry_lip, 6, false, cloth_mat, joint_id, ao_01 * 0.96f, true, &nz);
   }
 
   // 3. Radial overcast thread bar-tack stitches around the slit
@@ -538,14 +784,18 @@ void emit_metal_zipper_assembly(
       const V3 lat = norm3(cross3(nz, tb));
       tape_line[i] = spine[i] + lat * (side * tape_off) - nz * 0.00018f;
     }
-    emit_tube(dst, tape_line, 0.00145f * scale_p, 0.00054f, 6, false, tape_mat, joint_id, 0.84f, true);
+    const std::vector<float> rx_t(n, 0.00048f);
+    const std::vector<float> ry_t(n, 0.00140f * scale_p);
+    emit_tube_var_rmf(dst, tape_line, rx_t, ry_t, 6, false, tape_mat, joint_id, 0.84f, true, &nz);
   }
 
   // 2. Dark central rail seam shadow cord
   {
     std::vector<V3> rail(n);
-    for (size_t i = 0; i < n; ++i) rail[i] = spine[i] + nz * 0.00038f;
-    emit_tube(dst, rail, 0.00062f * scale_p, 0.00044f, 5, false, metal_mat, joint_id, 0.26f, true);
+    for (size_t i = 0; i < n; ++i) rail[i] = spine[i] + nz * 0.00032f;
+    const std::vector<float> rx_r(n, 0.00038f);
+    const std::vector<float> ry_r(n, 0.00062f * scale_p);
+    emit_tube_var_rmf(dst, rail, rx_r, ry_r, 5, false, metal_mat, joint_id, 0.24f, true, &nz);
   }
 
   // 3. Individual alternating staggered interlocking metal teeth along the zipper track
@@ -643,28 +893,30 @@ void emit_flat_felled_seam_beads(
     const V3 tb = (i == 0u) ? (spine[1] - spine[0])
                             : ((i + 1u == n) ? (spine[n - 1u] - spine[n - 2u]) : (spine[i + 1u] - spine[i - 1u]));
     const V3 tang = norm3(tb);
-    const V3 lat = norm3(cross3(nz, tang));
+    const V3 lat_raw = cross3(nz, tang);
+    const V3 lat = (len3(lat_raw) > 1e-5f) ? norm3(lat_raw) : norm3(cross3(V3{0.0f, 1.0f, 0.0f}, tang));
     // Periodic lockstitch pucker (~4.2 mm pitch)
     const float pucker = 0.5f + 0.5f * std::sin(s_acc * 1480.0f);
-    const float crest = 0.70f + 0.42f * pucker;
+    const float crest = 0.72f + 0.36f * pucker;
 
-    // Stepped lap fold on +lat side, twin parallel topstitch beads, and dark flank groove on -lat flap edge
-    lap_sp.push_back(spine[i] + lat * (hw * 0.28f) + nz * (0.00042f + 0.00024f * pucker));
-    groove_sp.push_back(spine[i] - lat * (hw * 0.92f) - nz * 0.00018f);
-    bead_a.push_back(spine[i] - lat * (hw * 0.46f) + nz * (0.00058f + 0.00014f * pucker));
-    bead_b.push_back(spine[i] + lat * (hw * 0.78f) + nz * (0.00062f + 0.00014f * pucker));
-    r_lap[i] = hw * 0.68f;
-    t_lap[i] = 0.00052f * (0.88f + 0.24f * pucker);
-    r_thr[i] = 0.00040f * crest;
-    t_thr[i] = 0.00038f * crest;
-    r_grv[i] = hw * 0.16f;
-    t_grv[i] = 0.00034f;
+    // Anti-plasticine thin flat-felled lap fold (0.42-0.58 mm loft along `nz`, wide along `lat`) + crisp contact shadow groove!
+    lap_sp.push_back(spine[i] + lat * (hw * 0.26f) + nz * (0.00034f + 0.00018f * pucker));
+    groove_sp.push_back(spine[i] - lat * (hw * 0.88f) - nz * 0.00014f);
+    bead_a.push_back(spine[i] - lat * (hw * 0.44f) + nz * (0.00048f + 0.00011f * pucker));
+    bead_b.push_back(spine[i] + lat * (hw * 0.76f) + nz * (0.00050f + 0.00011f * pucker));
+    // `t_*` = outward normal thickness (`e1 ~ nz`), `r_*` = lateral width (`e2 ~ lat`)!
+    t_lap[i] = 0.00044f * (0.88f + 0.24f * pucker);
+    r_lap[i] = hw * 0.66f;
+    t_thr[i] = 0.00030f * crest;
+    r_thr[i] = 0.00036f * crest;
+    t_grv[i] = 0.00024f;
+    r_grv[i] = hw * 0.22f;
   }
 
-  emit_tube_var(dst, groove_sp, r_grv, t_grv, 5, false, cloth_mat, joint_id, ao_outer * 0.66f, true);
-  emit_tube_var(dst, lap_sp, r_lap, t_lap, 6, false, cloth_mat, joint_id, ao_outer * 0.96f, true);
-  emit_tube_var(dst, bead_a, r_thr, t_thr, 5, false, thread_mat, joint_id, 0.92f, true);
-  emit_tube_var(dst, bead_b, r_thr, t_thr, 5, false, thread_mat, joint_id, 0.92f, true);
+  emit_tube_var_rmf(dst, groove_sp, t_grv, r_grv, 5, false, cloth_mat, joint_id, ao_outer * 0.52f, true, &nz);
+  emit_tube_var_rmf(dst, lap_sp, t_lap, r_lap, 6, false, cloth_mat, joint_id, ao_outer * 0.96f, true, &nz);
+  emit_tube_var_rmf(dst, bead_a, t_thr, r_thr, 5, false, thread_mat, joint_id, 0.92f, true, &nz);
+  emit_tube_var_rmf(dst, bead_b, t_thr, r_thr, 5, false, thread_mat, joint_id, 0.92f, true, &nz);
 }
 
 /// Emits a realistic tied drawstring overhand/barrel knot with optional tied bow loops,
@@ -958,12 +1210,12 @@ void emit_sculpted_boots(
           dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(a1);
         }
       }
-      // Flat bottom tread cap
+      // Flat bottom tread cap (outward CCW downward normal `-Y`)
       const uint32_t ctr_b = static_cast<uint32_t>(dst.positions.size() / 3u);
       push_vert(dst, {cx, y_ground, 0.5f * (z0 + z1)}, {0, -1, 0}, sole_mat, j_foot, 0.36f);
       for (int s = 0; s < kS; ++s) {
         const uint32_t sn = static_cast<uint32_t>((s + 1) % kS);
-        dst.indices.push_back(ctr_b); dst.indices.push_back(sb + sn); dst.indices.push_back(sb + static_cast<uint32_t>(s));
+        dst.indices.push_back(ctr_b); dst.indices.push_back(sb + static_cast<uint32_t>(s)); dst.indices.push_back(sb + sn);
       }
     }
 
@@ -971,6 +1223,7 @@ void emit_sculpted_boots(
     //    Keeps full forefoot length `z1` well past `y_toe_top` so ZERO dorsal toe skin can ever poke out!
     constexpr int kR = 12;
     const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
+    const size_t ib_upper = dst.indices.size();
     for (int r = 0; r <= kR; ++r) {
       const float v = static_cast<float>(r) / static_cast<float>(kR);
       const float y = y_sole + (y_cuff - y_sole) * v;
@@ -996,6 +1249,8 @@ void emit_sculpted_boots(
         dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(a1);
       }
     }
+    recompute_submesh_normals_parallel(
+        dst, static_cast<size_t>(vb), dst.positions.size() / 3u, ib_upper, dst.indices.size());
 
     // 3. Sculpted Dome Toe-Cap Bridge + Padded Leather Ankle Collar + 5 Criss-Cross Boot Laces & Brass Eyelets!
     const float y_mid_vamp = 0.5f * (y_sole + y_toe_top);
@@ -1136,8 +1391,8 @@ void emit_waist_belt_over_garments(
     const float rr = r_bin[static_cast<size_t>(i)] + extra_clr_m * h_scale;
     ring.push_back({std::sin(a) * rr, y_b, z_ctr + std::cos(a) * rr});
   }
-  const float belt_rad = (is_slim_canvas ? 0.0028f : 0.0052f) * h_scale;
-  const float belt_h   = (is_slim_canvas ? 0.0155f : 0.020f) * h_scale;
+  const float belt_rad = (is_slim_canvas ? 0.0022f : 0.0044f) * h_scale;
+  const float belt_h   = (is_slim_canvas ? 0.0155f : 0.0195f) * h_scale;
   const uint8_t belt_jid = is_slim_canvas ? 0u : 1u;
   emit_tube(dst, ring, belt_rad, belt_h, 8, true,
             static_cast<uint8_t>(BoneMaterialKind::GearLeather), belt_jid, belt_ao);
@@ -1147,10 +1402,10 @@ void emit_waist_belt_over_garments(
     std::vector<V3> top_st, bot_st;
     top_st.reserve(kS);
     bot_st.reserve(kS);
-    const float edge_r = (is_slim_canvas ? 0.00085f : 0.00115f) * h_scale;
+    const float edge_r = (is_slim_canvas ? 0.00072f : 0.00095f) * h_scale;
     for (int i = 0; i < kS; ++i) {
       const float a = -kPi + (static_cast<float>(i) + 0.5f) / static_cast<float>(kS) * 2.0f * kPi;
-      const float rr = r_bin[static_cast<size_t>(i)] + (extra_clr_m + belt_rad * 0.34f) * h_scale;
+      const float rr = r_bin[static_cast<size_t>(i)] + extra_clr_m * h_scale + belt_rad * 0.78f;
       const float sx = std::sin(a), sz = std::cos(a);
       top_st.push_back({sx * rr, y_b + belt_h * 0.64f, z_ctr + sz * rr});
       bot_st.push_back({sx * rr, y_b - belt_h * 0.64f, z_ctr + sz * rr});

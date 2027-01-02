@@ -11,9 +11,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <limits>
-#include <thread>
 #include <unordered_map>
 
 namespace bs::anatomy {
@@ -76,202 +76,215 @@ ProceduralBoneMesh extract_sdf_mesh(
 
   // Conservative skip radius (brick half-diagonal = 6.93*vx; 10.5*vx handles aspect-ratio ellipsoids safely)
   const float skip_dist = 10.5f * voxel_size;
-  for (int kz = 0; kz < bz; ++kz) {
-    const int z0 = kz * kBrick;
-    const int z1 = std::min(nz, z0 + kBrick);
-    const float cz = bmin.z + 0.5f * static_cast<float>(z0 + z1) * voxel_size;
-    for (int ky = 0; ky < by; ++ky) {
-      const int y0 = ky * kBrick;
-      const int y1 = std::min(ny, y0 + kBrick);
+  const size_t slice_xy = static_cast<size_t>(bx) * static_cast<size_t>(by);
+  const size_t total_bricks = slice_xy * static_cast<size_t>(bz);
+  std::vector<uint8_t> brick_active(total_bricks, 0u);
+  bs::parallel_for_range(0u, total_bricks, [&](size_t tb, size_t te) {
+    for (size_t idx = tb; idx < te; ++idx) {
+      const int kz = static_cast<int>(idx / slice_xy);
+      const size_t rem = idx % slice_xy;
+      const int ky = static_cast<int>(rem / static_cast<size_t>(bx));
+      const int kx = static_cast<int>(rem % static_cast<size_t>(bx));
+      const int x0 = kx * kBrick, x1 = std::min(nx, x0 + kBrick);
+      const int y0 = ky * kBrick, y1 = std::min(ny, y0 + kBrick);
+      const int z0 = kz * kBrick, z1 = std::min(nz, z0 + kBrick);
+      const float cx = bmin.x + 0.5f * static_cast<float>(x0 + x1) * voxel_size;
       const float cy = bmin.y + 0.5f * static_cast<float>(y0 + y1) * voxel_size;
-      for (int kx = 0; kx < bx; ++kx) {
-        const int x0 = kx * kBrick;
-        const int x1 = std::min(nx, x0 + kBrick);
-        const float cx = bmin.x + 0.5f * static_cast<float>(x0 + x1) * voxel_size;
-        const float d_mid = sdf({cx, cy, cz});
-        if (std::fabs(d_mid) <= skip_dist) {
-          active_bricks.push_back({kx, ky, kz});
-        }
-      }
+      const float cz = bmin.z + 0.5f * static_cast<float>(z0 + z1) * voxel_size;
+      if (std::fabs(sdf({cx, cy, cz})) <= skip_dist) brick_active[idx] = 1u;
     }
+  }, 64u);
+  for (size_t idx = 0u; idx < total_bricks; ++idx) {
+    if (!brick_active[idx]) continue;
+    const int kz = static_cast<int>(idx / slice_xy);
+    const size_t rem = idx % slice_xy;
+    active_bricks.push_back({static_cast<int>(rem % static_cast<size_t>(bx)),
+                             static_cast<int>(rem / static_cast<size_t>(bx)), kz});
   }
   if (active_bricks.empty()) return mesh;
 
-  const unsigned num_threads = static_cast<unsigned>(std::max<size_t>(1u, bs::default_num_threads()));
-  std::vector<LocalChunk> chunks(num_threads);
-  std::atomic<size_t> next_brick{0};
-
+  // Deterministic per-brick extraction via persistent worker pool (100% 1T vs 8T bit-exact parity!).
+  std::vector<LocalChunk> brick_chunks(active_bricks.size());
   const float grad_eps = std::max(0.0005f, voxel_size * 0.42f);
 
-  std::vector<std::thread> workers;
-  workers.reserve(num_threads);
-  for (unsigned t = 0; t < num_threads; ++t) {
-    workers.emplace_back([&, t]() {
-      auto& out = chunks[t];
-      std::array<float, (kBrick + 1) * (kBrick + 1) * (kBrick + 1)> vals{};
-      std::unordered_map<uint64_t, uint32_t> edge_vert;
-      edge_vert.reserve(1024);
+  bs::parallel_for_range(0u, active_bricks.size(), [&](size_t b, size_t e) {
+    std::array<float, (kBrick + 1) * (kBrick + 1) * (kBrick + 1)> vals{};
+    std::unordered_map<uint64_t, uint32_t> edge_vert;
+    edge_vert.reserve(1024);
 
-      auto vidx = [](int lx, int ly, int lz) -> int {
-        return (lz * (kBrick + 1) + ly) * (kBrick + 1) + lx;
-      };
+    auto vidx = [](int lx, int ly, int lz) -> int {
+      return (lz * (kBrick + 1) + ly) * (kBrick + 1) + lx;
+    };
 
-      while (true) {
-        const size_t bi = next_brick.fetch_add(1, std::memory_order_relaxed);
-        if (bi >= active_bricks.size()) break;
-        const auto bc = active_bricks[bi];
-        const int x0 = bc.ix * kBrick, x1 = std::min(nx, x0 + kBrick);
-        const int y0 = bc.iy * kBrick, y1 = std::min(ny, y0 + kBrick);
-        const int z0 = bc.iz * kBrick, z1 = std::min(nz, z0 + kBrick);
-        const int dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    for (size_t bi = b; bi < e; ++bi) {
+      auto& out = brick_chunks[bi];
+      const auto bc = active_bricks[bi];
+      const int x0 = bc.ix * kBrick, x1 = std::min(nx, x0 + kBrick);
+      const int y0 = bc.iy * kBrick, y1 = std::min(ny, y0 + kBrick);
+      const int z0 = bc.iz * kBrick, z1 = std::min(nz, z0 + kBrick);
+      const int dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
 
-        bool has_neg = false, has_pos = false;
-        for (int lz = 0; lz <= dz; ++lz) {
-          const float pz = bmin.z + static_cast<float>(z0 + lz) * voxel_size;
-          for (int ly = 0; ly <= dy; ++ly) {
-            const float py = bmin.y + static_cast<float>(y0 + ly) * voxel_size;
-            for (int lx = 0; lx <= dx; ++lx) {
-              const float px = bmin.x + static_cast<float>(x0 + lx) * voxel_size;
-              const float v = sdf({px, py, pz});
-              vals[vidx(lx, ly, lz)] = v;
-              if (v < 0.0f) has_neg = true;
-              else has_pos = true;
-            }
+      bool has_neg = false, has_pos = false;
+      for (int lz = 0; lz <= dz; ++lz) {
+        const float pz = bmin.z + static_cast<float>(z0 + lz) * voxel_size;
+        for (int ly = 0; ly <= dy; ++ly) {
+          const float py = bmin.y + static_cast<float>(y0 + ly) * voxel_size;
+          for (int lx = 0; lx <= dx; ++lx) {
+            const float px = bmin.x + static_cast<float>(x0 + lx) * voxel_size;
+            const float v = sdf({px, py, pz});
+            vals[vidx(lx, ly, lz)] = v;
+            if (v < 0.0f) has_neg = true;
+            else has_pos = true;
           }
         }
-        if (!has_neg || !has_pos) continue;
+      }
+      if (!has_neg || !has_pos) continue;
 
-        edge_vert.clear();
-        auto get_edge_vertex = [&](int li0, int li1, Vec3 p0, Vec3 p1, float v0, float v1) -> uint32_t {
-          const uint32_t a = static_cast<uint32_t>(std::min(li0, li1));
-          const uint32_t b = static_cast<uint32_t>(std::max(li0, li1));
-          const uint64_t key = (static_cast<uint64_t>(a) << 16u) | static_cast<uint64_t>(b);
-          if (auto it = edge_vert.find(key); it != edge_vert.end()) return it->second;
-          const float denom = v1 - v0;
-          const float alpha = (std::fabs(denom) > 1e-8f) ? std::clamp(-v0 / denom, 0.0f, 1.0f) : 0.5f;
-          const Vec3 pos = p0 + (p1 - p0) * alpha;
-          const Vec3 n = sdf_grad(sdf, pos, grad_eps);
-          const uint32_t vid = static_cast<uint32_t>(out.positions.size() / 3u);
-          out.positions.push_back(pos.x);
-          out.positions.push_back(pos.y);
-          out.positions.push_back(pos.z);
-          out.normals.push_back(n.x);
-          out.normals.push_back(n.y);
-          out.normals.push_back(n.z);
-          edge_vert.emplace(key, vid);
-          return vid;
-        };
+      edge_vert.clear();
+      auto get_edge_vertex = [&](int li0, int li1, Vec3 p0, Vec3 p1, float v0, float v1) -> uint32_t {
+        const uint32_t a = static_cast<uint32_t>(std::min(li0, li1));
+        const uint32_t bv = static_cast<uint32_t>(std::max(li0, li1));
+        const uint64_t key = (static_cast<uint64_t>(a) << 16u) | static_cast<uint64_t>(bv);
+        if (auto it = edge_vert.find(key); it != edge_vert.end()) return it->second;
+        const float denom = v1 - v0;
+        const float alpha = (std::fabs(denom) > 1e-8f) ? std::clamp(-v0 / denom, 0.0f, 1.0f) : 0.5f;
+        const Vec3 pos = p0 + (p1 - p0) * alpha;
+        const Vec3 n = sdf_grad(sdf, pos, grad_eps);
+        const uint32_t vid = static_cast<uint32_t>(out.positions.size() / 3u);
+        out.positions.push_back(pos.x);
+        out.positions.push_back(pos.y);
+        out.positions.push_back(pos.z);
+        out.normals.push_back(n.x);
+        out.normals.push_back(n.y);
+        out.normals.push_back(n.z);
+        edge_vert.emplace(key, vid);
+        return vid;
+      };
 
-        auto emit_tri = [&](uint32_t a, uint32_t b, uint32_t c) {
-          const Vec3 va{out.positions[a * 3u], out.positions[a * 3u + 1u], out.positions[a * 3u + 2u]};
-          const Vec3 vb{out.positions[b * 3u], out.positions[b * 3u + 1u], out.positions[b * 3u + 2u]};
-          const Vec3 vc{out.positions[c * 3u], out.positions[c * 3u + 1u], out.positions[c * 3u + 2u]};
-          const Vec3 na{out.normals[a * 3u], out.normals[a * 3u + 1u], out.normals[a * 3u + 2u]};
-          const Vec3 fn = cross3(vb - va, vc - va);
-          if (dot3(fn, na) < 0.0f) std::swap(b, c);
-          out.indices.push_back(a);
-          out.indices.push_back(b);
-          out.indices.push_back(c);
-        };
+      auto emit_tri = [&](uint32_t a, uint32_t bv, uint32_t c) {
+        const Vec3 va{out.positions[a * 3u], out.positions[a * 3u + 1u], out.positions[a * 3u + 2u]};
+        const Vec3 vb{out.positions[bv * 3u], out.positions[bv * 3u + 1u], out.positions[bv * 3u + 2u]};
+        const Vec3 vc{out.positions[c * 3u], out.positions[c * 3u + 1u], out.positions[c * 3u + 2u]};
+        const Vec3 na{out.normals[a * 3u], out.normals[a * 3u + 1u], out.normals[a * 3u + 2u]};
+        const Vec3 fn = cross3(vb - va, vc - va);
+        if (dot3(fn, na) < 0.0f) std::swap(bv, c);
+        out.indices.push_back(a);
+        out.indices.push_back(bv);
+        out.indices.push_back(c);
+      };
 
-        for (int lz = 0; lz < dz; ++lz) {
-          for (int ly = 0; ly < dy; ++ly) {
-            for (int lx = 0; lx < dx; ++lx) {
-              int ci[8];
-              float cv[8];
-              Vec3 cp[8];
-              bool cneg = false, cpos = false;
-              for (int c = 0; c < 8; ++c) {
-                const int cx = lx + kCornerOff[c][0];
-                const int cy = ly + kCornerOff[c][1];
-                const int cz = lz + kCornerOff[c][2];
-                ci[c] = vidx(cx, cy, cz);
-                cv[c] = vals[ci[c]];
-                cp[c] = {bmin.x + static_cast<float>(x0 + cx) * voxel_size,
-                         bmin.y + static_cast<float>(y0 + cy) * voxel_size,
-                         bmin.z + static_cast<float>(z0 + cz) * voxel_size};
-                if (cv[c] < 0.0f) cneg = true;
-                else cpos = true;
+      for (int lz = 0; lz < dz; ++lz) {
+        for (int ly = 0; ly < dy; ++ly) {
+          for (int lx = 0; lx < dx; ++lx) {
+            int ci[8];
+            float cv[8];
+            Vec3 cp[8];
+            bool cneg = false, cpos = false;
+            for (int c = 0; c < 8; ++c) {
+              const int cx = lx + kCornerOff[c][0];
+              const int cy = ly + kCornerOff[c][1];
+              const int cz = lz + kCornerOff[c][2];
+              ci[c] = vidx(cx, cy, cz);
+              cv[c] = vals[ci[c]];
+              cp[c] = {bmin.x + static_cast<float>(x0 + cx) * voxel_size,
+                       bmin.y + static_cast<float>(y0 + cy) * voxel_size,
+                       bmin.z + static_cast<float>(z0 + cz) * voxel_size};
+              if (cv[c] < 0.0f) cneg = true;
+              else cpos = true;
+            }
+            if (!cneg || !cpos) continue;
+
+            for (int ti = 0; ti < 6; ++ti) {
+              int inside[4], outside[4], n_in = 0, n_out = 0;
+              for (int k = 0; k < 4; ++k) {
+                const int c = kCubeTets[ti][k];
+                if (cv[c] < 0.0f) inside[n_in++] = c;
+                else outside[n_out++] = c;
               }
-              if (!cneg || !cpos) continue;
-
-              for (int ti = 0; ti < 6; ++ti) {
-                int inside[4], outside[4], n_in = 0, n_out = 0;
-                for (int k = 0; k < 4; ++k) {
-                  const int c = kCubeTets[ti][k];
-                  if (cv[c] < 0.0f) inside[n_in++] = c;
-                  else outside[n_out++] = c;
-                }
-                if (n_in == 0 || n_out == 0) continue;
-                if (n_in == 1) {
-                  const int i0 = inside[0];
-                  const uint32_t v0 = get_edge_vertex(ci[i0], ci[outside[0]], cp[i0], cp[outside[0]], cv[i0], cv[outside[0]]);
-                  const uint32_t v1 = get_edge_vertex(ci[i0], ci[outside[1]], cp[i0], cp[outside[1]], cv[i0], cv[outside[1]]);
-                  const uint32_t v2 = get_edge_vertex(ci[i0], ci[outside[2]], cp[i0], cp[outside[2]], cv[i0], cv[outside[2]]);
-                  emit_tri(v0, v1, v2);
-                } else if (n_in == 3) {
-                  const int o0 = outside[0];
-                  const uint32_t v0 = get_edge_vertex(ci[o0], ci[inside[0]], cp[o0], cp[inside[0]], cv[o0], cv[inside[0]]);
-                  const uint32_t v1 = get_edge_vertex(ci[o0], ci[inside[1]], cp[o0], cp[inside[1]], cv[o0], cv[inside[1]]);
-                  const uint32_t v2 = get_edge_vertex(ci[o0], ci[inside[2]], cp[o0], cp[inside[2]], cv[o0], cv[inside[2]]);
-                  emit_tri(v0, v2, v1);
-                } else {
-                  const int i0 = inside[0], i1 = inside[1];
-                  const int o0 = outside[0], o1 = outside[1];
-                  const uint32_t e00 = get_edge_vertex(ci[i0], ci[o0], cp[i0], cp[o0], cv[i0], cv[o0]);
-                  const uint32_t e01 = get_edge_vertex(ci[i0], ci[o1], cp[i0], cp[o1], cv[i0], cv[o1]);
-                  const uint32_t e10 = get_edge_vertex(ci[i1], ci[o0], cp[i1], cp[o0], cv[i1], cv[o0]);
-                  const uint32_t e11 = get_edge_vertex(ci[i1], ci[o1], cp[i1], cp[o1], cv[i1], cv[o1]);
-                  emit_tri(e00, e01, e11);
-                  emit_tri(e00, e11, e10);
-                }
+              if (n_in == 0 || n_out == 0) continue;
+              if (n_in == 1) {
+                const int i0 = inside[0];
+                const uint32_t v0 = get_edge_vertex(ci[i0], ci[outside[0]], cp[i0], cp[outside[0]], cv[i0], cv[outside[0]]);
+                const uint32_t v1 = get_edge_vertex(ci[i0], ci[outside[1]], cp[i0], cp[outside[1]], cv[i0], cv[outside[1]]);
+                const uint32_t v2 = get_edge_vertex(ci[i0], ci[outside[2]], cp[i0], cp[outside[2]], cv[i0], cv[outside[2]]);
+                emit_tri(v0, v1, v2);
+              } else if (n_in == 3) {
+                const int o0 = outside[0];
+                const uint32_t v0 = get_edge_vertex(ci[o0], ci[inside[0]], cp[o0], cp[inside[0]], cv[o0], cv[inside[0]]);
+                const uint32_t v1 = get_edge_vertex(ci[o0], ci[inside[1]], cp[o0], cp[inside[1]], cv[o0], cv[inside[1]]);
+                const uint32_t v2 = get_edge_vertex(ci[o0], ci[inside[2]], cp[o0], cp[inside[2]], cv[o0], cv[inside[2]]);
+                emit_tri(v0, v2, v1);
+              } else {
+                const int i0 = inside[0], i1 = inside[1];
+                const int o0 = outside[0], o1 = outside[1];
+                const uint32_t e00 = get_edge_vertex(ci[i0], ci[o0], cp[i0], cp[o0], cv[i0], cv[o0]);
+                const uint32_t e01 = get_edge_vertex(ci[i0], ci[o1], cp[i0], cp[o1], cv[i0], cv[o1]);
+                const uint32_t e10 = get_edge_vertex(ci[i1], ci[o0], cp[i1], cp[o0], cv[i1], cv[o0]);
+                const uint32_t e11 = get_edge_vertex(ci[i1], ci[o1], cp[i1], cp[o1], cv[i1], cv[o1]);
+                emit_tri(e00, e01, e11);
+                emit_tri(e00, e11, e10);
               }
             }
           }
         }
       }
-    });
-  }
-  for (auto& wk : workers) wk.join();
+    }
+  }, 1u);
 
-  size_t total_v = 0, total_i = 0;
-  for (const auto& ch : chunks) {
-    total_v += ch.positions.size();
-    total_i += ch.indices.size();
+  std::vector<size_t> v_offs(active_bricks.size(), 0u), i_offs(active_bricks.size(), 0u);
+  size_t total_v = 0u, total_i = 0u;
+  for (size_t bi = 0u; bi < active_bricks.size(); ++bi) {
+    v_offs[bi] = total_v;
+    i_offs[bi] = total_i;
+    total_v += brick_chunks[bi].positions.size();
+    total_i += brick_chunks[bi].indices.size();
   }
-  mesh.positions.reserve(total_v);
-  mesh.normals.reserve(total_v);
-  mesh.indices.reserve(total_i);
-  for (const auto& ch : chunks) {
-    const uint32_t v_off = static_cast<uint32_t>(mesh.positions.size() / 3u);
-    mesh.positions.insert(mesh.positions.end(), ch.positions.begin(), ch.positions.end());
-    mesh.normals.insert(mesh.normals.end(), ch.normals.begin(), ch.normals.end());
-    for (uint32_t idx : ch.indices) mesh.indices.push_back(idx + v_off);
-  }
+  mesh.positions.resize(total_v);
+  mesh.normals.resize(total_v);
+  mesh.indices.resize(total_i);
+  bs::parallel_for_range(0u, active_bricks.size(), [&](size_t b, size_t e) {
+    for (size_t bi = b; bi < e; ++bi) {
+      const auto& ch = brick_chunks[bi];
+      if (ch.positions.empty()) continue;
+      const size_t vo = v_offs[bi], io = i_offs[bi];
+      const uint32_t v_base = static_cast<uint32_t>(vo / 3u);
+      std::copy(ch.positions.begin(), ch.positions.end(), mesh.positions.begin() + static_cast<std::ptrdiff_t>(vo));
+      std::copy(ch.normals.begin(), ch.normals.end(), mesh.normals.begin() + static_cast<std::ptrdiff_t>(vo));
+      for (size_t k = 0u; k < ch.indices.size(); ++k) mesh.indices[io + k] = ch.indices[k] + v_base;
+    }
+  }, 16u);
   return mesh;
 }
 
 void append_mirrored_x(ProceduralBoneMesh& dst, const ProceduralBoneMesh& src) {
-  const uint32_t v_off = static_cast<uint32_t>(dst.positions.size() / 3u);
+  const size_t dst_v0 = dst.positions.size() / 3u;
+  const uint32_t v_off = static_cast<uint32_t>(dst_v0);
   const size_t nv = src.positions.size() / 3u;
-  dst.positions.reserve(dst.positions.size() + src.positions.size());
-  dst.normals.reserve(dst.normals.size() + src.normals.size());
-  dst.indices.reserve(dst.indices.size() + src.indices.size());
-  for (size_t i = 0; i < nv; ++i) {
-    dst.positions.push_back(-src.positions[i * 3u + 0u]);
-    dst.positions.push_back( src.positions[i * 3u + 1u]);
-    dst.positions.push_back( src.positions[i * 3u + 2u]);
-    dst.normals.push_back(-src.normals[i * 3u + 0u]);
-    dst.normals.push_back( src.normals[i * 3u + 1u]);
-    dst.normals.push_back( src.normals[i * 3u + 2u]);
-  }
+  const size_t dst_i0 = dst.indices.size();
   const size_t nt = src.indices.size() / 3u;
-  for (size_t t = 0; t < nt; ++t) {
-    // Flip winding on X-reflection to preserve strictly outward-facing normals
-    dst.indices.push_back(v_off + src.indices[t * 3u + 0u]);
-    dst.indices.push_back(v_off + src.indices[t * 3u + 2u]);
-    dst.indices.push_back(v_off + src.indices[t * 3u + 1u]);
-  }
+  dst.positions.resize((dst_v0 + nv) * 3u);
+  dst.normals.resize((dst_v0 + nv) * 3u);
+  dst.indices.resize(dst_i0 + nt * 3u);
+  bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+    for (size_t i = vb; i < ve; ++i) {
+      const size_t di = (dst_v0 + i) * 3u, si = i * 3u;
+      dst.positions[di + 0u] = -src.positions[si + 0u];
+      dst.positions[di + 1u] =  src.positions[si + 1u];
+      dst.positions[di + 2u] =  src.positions[si + 2u];
+      dst.normals[di + 0u]   = -src.normals[si + 0u];
+      dst.normals[di + 1u]   =  src.normals[si + 1u];
+      dst.normals[di + 2u]   =  src.normals[si + 2u];
+    }
+  }, 1024u);
+  bs::parallel_for_range(0u, nt, [&](size_t tb, size_t te) {
+    for (size_t t = tb; t < te; ++t) {
+      // Flip winding on X-reflection to preserve strictly outward-facing normals
+      const size_t di = dst_i0 + t * 3u, si = t * 3u;
+      dst.indices[di + 0u] = v_off + src.indices[si + 0u];
+      dst.indices[di + 1u] = v_off + src.indices[si + 2u];
+      dst.indices[di + 2u] = v_off + src.indices[si + 1u];
+    }
+  }, 1024u);
 }
 
 }  // namespace detail
@@ -900,11 +913,14 @@ ProceduralSkeleton build_isolated_bone(const BodyGenome& genome, BoneIsolationTa
     const float cy = 0.5f * (min_y + max_y);
     const float cz = 0.5f * (min_z + max_z);
     for (auto& part : skel.parts) {
-      for (size_t i = 0; i + 2 < part.positions.size(); i += 3u) {
-        part.positions[i]     -= cx;
-        part.positions[i + 1] -= cy;
-        part.positions[i + 2] -= cz;
-      }
+      const size_t nv = part.positions.size() / 3u;
+      bs::parallel_for_range(0u, nv, [&](size_t vb, size_t ve) {
+        for (size_t i = vb; i < ve; ++i) {
+          part.positions[i * 3u + 0u] -= cx;
+          part.positions[i * 3u + 1u] -= cy;
+          part.positions[i * 3u + 2u] -= cz;
+        }
+      }, 2048u);
     }
   }
   return skel;
@@ -915,27 +931,46 @@ bool raycast_skeleton(
     const std::array<float, 3>& dir, float t_min, float t_max, float* t_out) noexcept {
   const Vec3 o{origin[0], origin[1], origin[2]};
   const Vec3 d{dir[0], dir[1], dir[2]};
-  bool hit_any = false;
-  float best_t = t_max;
-
-  for (const auto& part : skel.parts) {
-    const size_t n_tris = part.indices.size() / 3u;
-    for (size_t t = 0; t < n_tris; ++t) {
-      const uint32_t i0 = part.indices[t * 3u];
-      const uint32_t i1 = part.indices[t * 3u + 1u];
-      const uint32_t i2 = part.indices[t * 3u + 2u];
+  auto f2u = [](float f) noexcept -> uint32_t { uint32_t u = 0u; std::memcpy(&u, &f, sizeof(u)); return u; };
+  auto u2f = [](uint32_t u) noexcept -> float { float f = 0.0f; std::memcpy(&f, &u, sizeof(f)); return f; };
+  std::atomic<bool> hit_any{false};
+  std::atomic<uint32_t> best_bits{f2u(t_max)};
+  auto commit_best = [&](float th) noexcept {
+    hit_any.store(true, std::memory_order_relaxed);
+    uint32_t cur = best_bits.load(std::memory_order_relaxed);
+    while (th < u2f(cur)) {
+      if (best_bits.compare_exchange_weak(cur, f2u(th), std::memory_order_relaxed)) break;
+    }
+  };
+  auto scan_part_range = [&](const ProceduralBoneMesh& part, size_t tb, size_t te) noexcept {
+    float local_best = u2f(best_bits.load(std::memory_order_relaxed));
+    bool local_hit = false;
+    for (size_t t = tb; t < te; ++t) {
+      const uint32_t i0 = part.indices[t * 3u], i1 = part.indices[t * 3u + 1u], i2 = part.indices[t * 3u + 2u];
       const Vec3 v0{part.positions[i0 * 3u], part.positions[i0 * 3u + 1u], part.positions[i0 * 3u + 2u]};
       const Vec3 v1{part.positions[i1 * 3u], part.positions[i1 * 3u + 1u], part.positions[i1 * 3u + 2u]};
       const Vec3 v2{part.positions[i2 * 3u], part.positions[i2 * 3u + 1u], part.positions[i2 * 3u + 2u]};
       float th = 0.0f;
-      if (intersect_triangle(o, d, v0, v1, v2, t_min, best_t, th)) {
-        hit_any = true;
-        best_t = th;
+      if (intersect_triangle(o, d, v0, v1, v2, t_min, local_best, th)) {
+        local_hit = true;
+        local_best = th;
       }
     }
+    if (local_hit) commit_best(local_best);
+  };
+  if (skel.parts.size() >= 4u) {
+    bs::parallel_for(0u, skel.parts.size(), [&](size_t pi) {
+      scan_part_range(skel.parts[pi], 0u, skel.parts[pi].indices.size() / 3u);
+    }, 1u);
+  } else {
+    for (const auto& part : skel.parts) {
+      const size_t n_tris = part.indices.size() / 3u;
+      bs::parallel_for_range(0u, n_tris, [&](size_t tb, size_t te) { scan_part_range(part, tb, te); }, 2048u);
+    }
   }
-  if (hit_any && t_out) *t_out = best_t;
-  return hit_any;
+  const bool hit = hit_any.load(std::memory_order_relaxed);
+  if (hit && t_out) *t_out = u2f(best_bits.load(std::memory_order_relaxed));
+  return hit;
 }
 
 ApertureCheckReport verify_skeleton_3d_apertures(const ProceduralSkeleton& skel) noexcept {
@@ -943,74 +978,51 @@ ApertureCheckReport verify_skeleton_3d_apertures(const ProceduralSkeleton& skel)
   const auto& lm = skel.landmarks;
   const float hs = lm.height_scale;
 
-  // 1. Pelvic inlet vertical ray straight through center downward must NOT hit bone
-  r.pelvic_inlet_open = !raycast_skeleton(skel, {0.0f, 0.12f * hs, 0.0f}, {0.0f, -1.0f, 0.0f}, 0.001f, 0.30f);
-
-  // 2. Bilateral obturator foramina AP rays must pass cleanly through the open bone rings
-  r.right_obturator_open = !raycast_skeleton(
-      skel, { lm.obturator_r_center[0], lm.obturator_r_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f);
-  r.left_obturator_open = !raycast_skeleton(
-      skel, {-lm.obturator_r_center[0], lm.obturator_r_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f);
-
-  // 3. Solid bone continuity: watertight bilateral iliac wings + closed inferior ischiopubic rami
-  r.iliac_wing_solid =
-      raycast_skeleton(skel, { lm.iliac_fossa_r_center[0], lm.iliac_fossa_r_center[1], 0.14f},
-                       {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f) &&
-      raycast_skeleton(skel, {-lm.iliac_fossa_r_center[0], lm.iliac_fossa_r_center[1], 0.14f},
-                       {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f);
-  r.inferior_ramus_closed =
-      raycast_skeleton(skel, { lm.inferior_ramus_r_mid[0], lm.inferior_ramus_r_mid[1], 0.14f},
-                       {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f) &&
-      raycast_skeleton(skel, {-lm.inferior_ramus_r_mid[0], lm.inferior_ramus_r_mid[1], 0.14f},
-                       {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f);
-
-  // 4. Pubic symphysis anterior rim confirmed solid
-  r.bone_rim_confirmed = raycast_skeleton(
-      skel, {0.0f, lm.symphysis_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.20f);
-
-  // 5. Lumbar vertebral canal probe along physiological lordotic curve (L3 -> L4)
-  {
-    const Vec3 p_top{lm.lumbar_canal_l3[0], lm.lumbar_canal_l3[1] + 0.012f * hs, lm.lumbar_canal_l3[2]};
-    const Vec3 p_bot{lm.lumbar_canal_l4[0], lm.lumbar_canal_l4[1] - 0.012f * hs, lm.lumbar_canal_l4[2]};
-    const Vec3 seg = p_bot - p_top;
-    const float seg_len = len3(seg);
-    const Vec3 dir = norm3(seg);
-    r.lumbar_canal_open = !raycast_skeleton(
-        skel, {p_top.x, p_top.y, p_top.z}, {dir.x, dir.y, dir.z}, 0.001f, seg_len);
-  }
-
-  // 6. Skull base foramen magnum & open bilateral zygomatic temporal arch passage
   const ProceduralBoneMesh* skull = nullptr;
   const ProceduralBoneMesh* scap = nullptr;
   for (const auto& p : skel.parts) {
     if (p.fma_id == "FMA:46565") skull = &p;
     if (p.fma_id == "FMA:13394") scap = &p;
   }
-  if (skull && !skull->positions.empty()) {
-    r.foramen_magnum_open = !raycast_skeleton(
-        skel, {0.0f, lm.foramen_magnum_center[1] + 0.025f, lm.foramen_magnum_center[2]},
-        {0.0f, -1.0f, 0.0f}, 0.001f, 0.050f);
-    // Vertical ray passing behind right zygomatic arch MUST pass cleanly through open temporal window!
-    r.zygomatic_arch_open = !raycast_skeleton(
-        skel, {lm.zygomatic_arch_r_gap[0], lm.zygomatic_arch_r_gap[1] + 0.022f * hs, lm.zygomatic_arch_r_gap[2]},
-        {0.0f, -1.0f, 0.0f}, 0.001f, 0.044f * hs);
-  } else {
-    r.foramen_magnum_open = true;
-    r.zygomatic_arch_open = true;
-  }
+  const bool has_skull = (skull && !skull->positions.empty());
+  const bool has_scap = (scap && !scap->positions.empty());
 
-  // 7. Bilateral watertight scapular blade solid continuity check
-  if (scap && !scap->positions.empty()) {
-    r.scapula_blade_solid =
-        raycast_skeleton(skel, { lm.scapula_blade_r_center[0], lm.scapula_blade_r_center[1], -0.24f},
-                         {0.0f, 0.0f, 1.0f}, 0.001f, 0.28f) &&
-        raycast_skeleton(skel, {-lm.scapula_blade_r_center[0], lm.scapula_blade_r_center[1], -0.24f},
-                         {0.0f, 0.0f, 1.0f}, 0.001f, 0.28f);
-  } else {
-    r.scapula_blade_solid = true;
-  }
+  const Vec3 p_top{lm.lumbar_canal_l3[0], lm.lumbar_canal_l3[1] + 0.012f * hs, lm.lumbar_canal_l3[2]};
+  const Vec3 p_bot{lm.lumbar_canal_l4[0], lm.lumbar_canal_l4[1] - 0.012f * hs, lm.lumbar_canal_l4[2]};
+  const Vec3 seg = p_bot - p_top;
+  const float seg_len = len3(seg);
+  const Vec3 canal_dir = norm3(seg);
 
-  // 8. Complete canonical 206-bone + 32-tooth adult inventory check
+  std::array<bool, 13> hits{};
+  bs::parallel_for(0u, 13u, [&](size_t q) {
+    switch (q) {
+      case 0u: hits[0] = raycast_skeleton(skel, {0.0f, 0.12f * hs, 0.0f}, {0.0f, -1.0f, 0.0f}, 0.001f, 0.30f); break;
+      case 1u: hits[1] = raycast_skeleton(skel, { lm.obturator_r_center[0], lm.obturator_r_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f); break;
+      case 2u: hits[2] = raycast_skeleton(skel, {-lm.obturator_r_center[0], lm.obturator_r_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f); break;
+      case 3u: hits[3] = raycast_skeleton(skel, { lm.iliac_fossa_r_center[0], lm.iliac_fossa_r_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f); break;
+      case 4u: hits[4] = raycast_skeleton(skel, {-lm.iliac_fossa_r_center[0], lm.iliac_fossa_r_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f); break;
+      case 5u: hits[5] = raycast_skeleton(skel, { lm.inferior_ramus_r_mid[0], lm.inferior_ramus_r_mid[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f); break;
+      case 6u: hits[6] = raycast_skeleton(skel, {-lm.inferior_ramus_r_mid[0], lm.inferior_ramus_r_mid[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.28f); break;
+      case 7u: hits[7] = raycast_skeleton(skel, {0.0f, lm.symphysis_center[1], 0.14f}, {0.0f, 0.0f, -1.0f}, 0.001f, 0.20f); break;
+      case 8u: hits[8] = raycast_skeleton(skel, {p_top.x, p_top.y, p_top.z}, {canal_dir.x, canal_dir.y, canal_dir.z}, 0.001f, seg_len); break;
+      case 9u: if (has_skull) hits[9] = raycast_skeleton(skel, {0.0f, lm.foramen_magnum_center[1] + 0.025f, lm.foramen_magnum_center[2]}, {0.0f, -1.0f, 0.0f}, 0.001f, 0.050f); break;
+      case 10u: if (has_skull) hits[10] = raycast_skeleton(skel, {lm.zygomatic_arch_r_gap[0], lm.zygomatic_arch_r_gap[1] + 0.022f * hs, lm.zygomatic_arch_r_gap[2]}, {0.0f, -1.0f, 0.0f}, 0.001f, 0.044f * hs); break;
+      case 11u: if (has_scap) hits[11] = raycast_skeleton(skel, { lm.scapula_blade_r_center[0], lm.scapula_blade_r_center[1], -0.24f}, {0.0f, 0.0f, 1.0f}, 0.001f, 0.28f); break;
+      case 12u: if (has_scap) hits[12] = raycast_skeleton(skel, {-lm.scapula_blade_r_center[0], lm.scapula_blade_r_center[1], -0.24f}, {0.0f, 0.0f, 1.0f}, 0.001f, 0.28f); break;
+      default: break;
+    }
+  }, 1u);
+
+  r.pelvic_inlet_open = !hits[0];
+  r.right_obturator_open = !hits[1];
+  r.left_obturator_open = !hits[2];
+  r.iliac_wing_solid = hits[3] && hits[4];
+  r.inferior_ramus_closed = hits[5] && hits[6];
+  r.bone_rim_confirmed = hits[7];
+  r.lumbar_canal_open = !hits[8];
+  r.foramen_magnum_open = has_skull ? !hits[9] : true;
+  r.zygomatic_arch_open = has_skull ? !hits[10] : true;
+  r.scapula_blade_solid = has_scap ? (hits[11] && hits[12]) : true;
   r.full_206_bone_inventory =
       (skel.canonical_bones_synthesized == kCanonicalAdultBoneCount) &&
       (skel.teeth_synthesized == kCanonicalAdultPermanentTeeth);
@@ -1156,69 +1168,65 @@ std::vector<uint8_t> render_synthetic_skeleton_xray(
   std::vector<double> row_sums(h, 0.0);
   std::vector<uint64_t> row_counts(h, 0);
 
-  const unsigned num_threads = static_cast<unsigned>(std::max<size_t>(1u, bs::default_num_threads()));
-  std::vector<std::thread> workers;
-  for (unsigned t = 0; t < num_threads; ++t) {
-    workers.emplace_back([&, t]() {
-      const uint32_t y0 = (h * t) / num_threads;
-      const uint32_t y1 = (h * (t + 1)) / num_threads;
-      for (uint32_t py = y0; py < y1; ++py) {
-        const float v = 1.0f - (static_cast<float>(py) + 0.5f) / static_cast<float>(h);
-        const float world_y = cfg.region_min[1] + v * (cfg.region_max[1] - cfg.region_min[1]);
-        for (uint32_t px = 0; px < w; ++px) {
-          const float u = (static_cast<float>(px) + 0.5f) / static_cast<float>(w);
-          const float jitter = std::fmod(0.75487766f * static_cast<float>(px) +
-                                         0.56984029f * static_cast<float>(py), 1.0f);
-          float optical_depth = 0.0f;
-          if (!cfg.lateral_view) {
-            const float wx = cfg.region_min[0] + u * (cfg.region_max[0] - cfg.region_min[0]);
-            float wz = cfg.region_min[2] + jitter * base_ds;
-            while (wz < cfg.region_max[2]) {
-              float d_bound = base_ds;
-              const float mu = sample_mu({wx, world_y, wz}, d_bound);
-              if (mu > 0.0f) {
-                optical_depth += mu * base_ds;
-                wz += base_ds;
-              } else {
-                wz += std::max(base_ds, d_bound * 0.65f);
-              }
-            }
+  bs::parallel_for(0u, static_cast<size_t>(h), [&](size_t py_sz) {
+    const uint32_t py = static_cast<uint32_t>(py_sz);
+    const float v = 1.0f - (static_cast<float>(py) + 0.5f) / static_cast<float>(h);
+    const float world_y = cfg.region_min[1] + v * (cfg.region_max[1] - cfg.region_min[1]);
+    double rsum = 0.0;
+    uint64_t rcnt = 0u;
+    for (uint32_t px = 0; px < w; ++px) {
+      const float u = (static_cast<float>(px) + 0.5f) / static_cast<float>(w);
+      const float jitter = std::fmod(0.75487766f * static_cast<float>(px) +
+                                     0.56984029f * static_cast<float>(py), 1.0f);
+      float optical_depth = 0.0f;
+      if (!cfg.lateral_view) {
+        const float wx = cfg.region_min[0] + u * (cfg.region_max[0] - cfg.region_min[0]);
+        float wz = cfg.region_min[2] + jitter * base_ds;
+        while (wz < cfg.region_max[2]) {
+          float d_bound = base_ds;
+          const float mu = sample_mu({wx, world_y, wz}, d_bound);
+          if (mu > 0.0f) {
+            optical_depth += mu * base_ds;
+            wz += base_ds;
           } else {
-            const float wz = cfg.region_min[2] + u * (cfg.region_max[2] - cfg.region_min[2]);
-            float wx = cfg.region_min[0] + jitter * base_ds;
-            while (wx < cfg.region_max[0]) {
-              float d_bound = base_ds;
-              const float mu = sample_mu({wx, world_y, wz}, d_bound);
-              if (mu > 0.0f) {
-                optical_depth += mu * base_ds;
-                wx += base_ds;
-              } else {
-                wx += std::max(base_ds, d_bound * 0.65f);
-              }
-            }
+            wz += std::max(base_ds, d_bound * 0.65f);
           }
-
-          if (optical_depth > 0.01f) {
-            row_sums[py] += static_cast<double>(optical_depth);
-            row_counts[py] += 1;
+        }
+      } else {
+        const float wz = cfg.region_min[2] + u * (cfg.region_max[2] - cfg.region_min[2]);
+        float wx = cfg.region_min[0] + jitter * base_ds;
+        while (wx < cfg.region_max[0]) {
+          float d_bound = base_ds;
+          const float mu = sample_mu({wx, world_y, wz}, d_bound);
+          if (mu > 0.0f) {
+            optical_depth += mu * base_ds;
+            wx += base_ds;
+          } else {
+            wx += std::max(base_ds, d_bound * 0.65f);
           }
-
-          const float trans = std::exp(-optical_depth * cfg.exposure);
-          const float intensity = std::clamp(1.0f - trans, 0.0f, 1.0f);
-          const float film = std::pow(intensity, 0.82f);
-          const uint8_t r = static_cast<uint8_t>(std::clamp((0.025f + 0.91f * film) * 255.0f, 0.0f, 255.0f));
-          const uint8_t g = static_cast<uint8_t>(std::clamp((0.032f + 0.94f * film) * 255.0f, 0.0f, 255.0f));
-          const uint8_t b = static_cast<uint8_t>(std::clamp((0.042f + 0.98f * film) * 255.0f, 0.0f, 255.0f));
-          const size_t idx = (static_cast<size_t>(py) * w + px) * 4u;
-          rgba[idx + 0u] = r;
-          rgba[idx + 1u] = g;
-          rgba[idx + 2u] = b;
-          rgba[idx + 3u] = 255u;
         }
       }
-    });
-  }
-  for (auto& wk : workers) wk.join();
+
+      if (optical_depth > 0.01f) {
+        rsum += static_cast<double>(optical_depth);
+        rcnt += 1u;
+      }
+
+      const float trans = std::exp(-optical_depth * cfg.exposure);
+      const float intensity = std::clamp(1.0f - trans, 0.0f, 1.0f);
+      const float film = std::pow(intensity, 0.82f);
+      const uint8_t r = static_cast<uint8_t>(std::clamp((0.025f + 0.91f * film) * 255.0f, 0.0f, 255.0f));
+      const uint8_t g = static_cast<uint8_t>(std::clamp((0.032f + 0.94f * film) * 255.0f, 0.0f, 255.0f));
+      const uint8_t b = static_cast<uint8_t>(std::clamp((0.042f + 0.98f * film) * 255.0f, 0.0f, 255.0f));
+      const size_t idx = (static_cast<size_t>(py) * w + px) * 4u;
+      rgba[idx + 0u] = r;
+      rgba[idx + 1u] = g;
+      rgba[idx + 2u] = b;
+      rgba[idx + 3u] = 255u;
+    }
+    row_sums[py] = rsum;
+    row_counts[py] = rcnt;
+  }, 4u);
 
   if (mean_bone_attenuation_out) {
     double sum = 0.0;

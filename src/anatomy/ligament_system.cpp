@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/ligament_system.h"
 #include "anatomy/skeleton_rig.h"
+#include "core/parallel_for.h"
 
 #include <algorithm>
 #include <array>
@@ -810,10 +811,14 @@ LigamentAssemblyResult build_skeleton_ligaments_and_capsules(
     const ProceduralSkeleton& skel, const BodyGenome& genome, const LigamentBuildOptions& opts) {
   LigamentAssemblyResult res{};
 
+  std::vector<BoneIndex> indexed(skel.parts.size());
+  bs::parallel_for(0u, skel.parts.size(), [&](size_t i) {
+    if (!skel.parts[i].positions.empty()) indexed[i] = index_bone(skel.parts[i]);
+  }, 1u);
   std::unordered_map<std::string, BoneIndex> bones;
   bones.reserve(skel.parts.size());
-  for (const auto& p : skel.parts) {
-    if (!p.positions.empty()) bones.emplace(p.name, index_bone(p));
+  for (size_t i = 0u; i < skel.parts.size(); ++i) {
+    if (indexed[i].mesh != nullptr) bones.emplace(skel.parts[i].name, indexed[i]);
   }
   auto get_b = [&](const std::string& nm) -> const BoneIndex* {
     const auto it = bones.find(nm);
@@ -834,17 +839,45 @@ LigamentAssemblyResult build_skeleton_ligaments_and_capsules(
   const float sex_size = (genome.sex == BiologicalSex::Male) ? 1.08f : 0.96f;
   const float h_scale = static_cast<float>(std::clamp(genome.height_m / 1.72, 0.80, 1.25));
 
+  struct SlotOut {
+    ProceduralBoneMesh mesh;
+    std::vector<LigamentMechanicalState> states;
+    uint32_t built = 0u, injured = 0u, intact = 0u;
+  };
   auto make_region_mesh = [](const char* fma, const char* nm, BoneMaterialKind mat, float hu) {
     ProceduralBoneMesh m;
-    m.fma_id = fma;
-    m.name = nm;
-    m.material = mat;
-    m.hounsfield_units = hu;
-    m.represented_bone_count = 0u;
+    m.fma_id = fma; m.name = nm; m.material = mat; m.hounsfield_units = hu; m.represented_bone_count = 0u;
     return m;
   };
-
-  auto record_lig = [&](ProceduralBoneMesh& dst,
+  auto append_slot_mesh = [](ProceduralBoneMesh& dst, const ProceduralBoneMesh& src) {
+    if (src.indices.empty()) return;
+    const uint32_t v_off = static_cast<uint32_t>(dst.positions.size() / 3u);
+    dst.positions.insert(dst.positions.end(), src.positions.begin(), src.positions.end());
+    dst.normals.insert(dst.normals.end(), src.normals.begin(), src.normals.end());
+    dst.vertex_ao.insert(dst.vertex_ao.end(), src.vertex_ao.begin(), src.vertex_ao.end());
+    dst.vertex_joint_id.insert(dst.vertex_joint_id.end(), src.vertex_joint_id.begin(), src.vertex_joint_id.end());
+    dst.vertex_material.insert(dst.vertex_material.end(), src.vertex_material.begin(), src.vertex_material.end());
+    dst.indices.reserve(dst.indices.size() + src.indices.size());
+    for (uint32_t idx : src.indices) dst.indices.push_back(idx + v_off);
+  };
+  auto push_aux_state = [&](SlotOut& slot, const std::string& name, const char* ta2, const char* latin,
+                            const std::string& ba, const std::string& bb, LigamentRegionMask reg,
+                            BoneMaterialKind mat, float rest_mm, float csa_mm2, float base_e, float base_ult) {
+    LigamentMechanicalState st{};
+    st.name = name; st.ta2_code = ta2; st.latin_name = latin; st.bone_a = ba; st.bone_b = bb;
+    st.region = reg; st.material = mat;
+    st.rest_length_mm = rest_mm * h_scale;
+    st.current_strain = std::max(0.0f, opts.global_strain_probe);
+    st.current_length_mm = st.rest_length_mm * (1.0f + st.current_strain);
+    st.cross_section_mm2 = csa_mm2 * h_scale;
+    st.tangent_modulus_mpa = base_e * res.ecm_stiffness_factor;
+    st.ultimate_load_n = base_ult * sex_size * col1 * age_strength;
+    st.tension_force_n = evaluate_ligament_j_curve_force_n(st, st.current_strain);
+    st.safety_factor = st.ultimate_load_n / std::max(st.tension_force_n, 1.0f);
+    slot.states.push_back(std::move(st));
+    ++slot.built; ++slot.intact;
+  };
+  auto record_lig = [&](SlotOut& slot,
                         const std::string& name, const char* ta2, const char* latin,
                         const std::string& ba_name, const std::string& bb_name,
                         const AnchorPoint& a0, const AnchorPoint& a1,
@@ -854,50 +887,39 @@ LigamentAssemblyResult build_skeleton_ligaments_and_capsules(
                         uint8_t sprain_grade, bool elastin_rich, bool relaxin_target,
                         const BoneIndex* av_a = nullptr, const BoneIndex* av_b = nullptr) {
     if (!a0.valid || !a1.valid) return;
-    const float wa_m = width_a_mm * 0.001f * h_scale;
-    const float wb_m = width_b_mm * 0.001f * h_scale;
-    const float t_m = thick_mm * 0.001f * h_scale;
-    const float b_m = bow_mm * 0.001f * h_scale;
-    append_ligament_strap(dst, a0, a1, wa_m, wb_m, t_m, b_m, flat_hint, mat, sprain_grade, av_a, av_b);
-
+    append_ligament_strap(slot.mesh, a0, a1, width_a_mm * 0.001f * h_scale, width_b_mm * 0.001f * h_scale,
+                          thick_mm * 0.001f * h_scale, bow_mm * 0.001f * h_scale, flat_hint, mat, sprain_grade, av_a, av_b);
     LigamentMechanicalState st{};
-    st.name = name;
-    st.ta2_code = ta2;
-    st.latin_name = latin;
-    st.bone_a = ba_name;
-    st.bone_b = bb_name;
+    st.name = name; st.ta2_code = ta2; st.latin_name = latin; st.bone_a = ba_name; st.bone_b = bb_name;
     st.region = reg;
     st.material = (sprain_grade >= 2u) ? BoneMaterialKind::InjuredLigamentTear : mat;
     st.rest_length_mm = length(a1.pos - a0.pos) * 1000.0f;
     st.current_strain = std::max(0.0f, opts.global_strain_probe);
     st.current_length_mm = st.rest_length_mm * (1.0f + st.current_strain);
-    const float w_avg_mm = 0.5f * (width_a_mm + width_b_mm);
-    st.cross_section_mm2 = (kPi * 0.25f) * (w_avg_mm * h_scale) * (thick_mm * h_scale);
+    st.cross_section_mm2 = (kPi * 0.25f) * (0.5f * (width_a_mm + width_b_mm) * h_scale) * (thick_mm * h_scale);
     const float rel_div = relaxin_target ? res.relaxin_compliance_factor : (1.0f + 0.06f * preg_01);
     const float tissue_mod = elastin_rich ? (0.45f * col1 + 0.55f * elas) : res.ecm_stiffness_factor;
     st.tangent_modulus_mpa = (base_e_mpa * tissue_mod) / rel_div;
     st.toe_strain = base_toe * rel_div * (1.0f - 0.18f * age_01);
     st.failure_strain = base_fail_strain * (1.0f - 0.24f * age_01) * (0.85f + 0.15f * fib1);
     st.ultimate_load_n = base_ult_n * sex_size * col1 * (0.70f + 0.30f * xlnk) * age_strength / std::sqrt(rel_div);
-    st.sprain_grade = sprain_grade;
-    st.is_elastin_rich = elastin_rich;
-    st.is_pelvic_relaxin_target = relaxin_target;
+    st.sprain_grade = sprain_grade; st.is_elastin_rich = elastin_rich; st.is_pelvic_relaxin_target = relaxin_target;
     st.tension_force_n = evaluate_ligament_j_curve_force_n(st, st.current_strain);
-    st.safety_factor = (st.sprain_grade >= 3u)
-                           ? 0.0f
-                           : (st.ultimate_load_n / std::max(st.tension_force_n, 1.0f));
-    res.states.push_back(std::move(st));
-    ++res.total_ligaments_built;
-    if (sprain_grade > 0u) ++res.injured_count; else ++res.intact_count;
+    st.safety_factor = (st.sprain_grade >= 3u) ? 0.0f : (st.ultimate_load_n / std::max(st.tension_force_n, 1.0f));
+    slot.states.push_back(std::move(st));
+    ++slot.built;
+    if (sprain_grade > 0u) ++slot.injured; else ++slot.intact;
   };
 
-  // =========================================================================
-  // 1. SHOULDER GIRDLE, AC/SC CAPSULES & GLENOHUMERAL LIGAMENTS
-  // =========================================================================
-  if (has_region(opts.regions, LigamentRegionMask::Shoulder)) {
-    auto m_sh = make_region_mesh("FMA:25990", "Ligaments_ShoulderGirdle", BoneMaterialKind::FibrousLigament, 74.0f);
-    const BoneIndex* st_b = get_b("Sternum");
-    for (int side_i = 0; side_i < 2; ++side_i) {
+  // 12 independent parallel slots (2 per anatomical region) merged in exact deterministic order (100% 1T vs 8T bit-exact!).
+  std::array<SlotOut, 12> slots{};
+  bs::parallel_for(0u, 12u, [&](size_t slot_id) {
+    SlotOut& sl = slots[slot_id];
+
+    // 1. SHOULDER GIRDLE, AC/SC CAPSULES & GLENOHUMERAL LIGAMENTS (slots 0..1)
+    if (slot_id <= 1u && has_region(opts.regions, LigamentRegionMask::Shoulder)) {
+      const BoneIndex* st_b = get_b("Sternum");
+      const int side_i = static_cast<int>(slot_id);
       const char* suf = (side_i == 0) ? "_L" : "_R";
       const float sgn = (side_i == 0) ? 1.0f : -1.0f;
       const bool inj_side = (side_i == (opts.right_side_injury ? 1 : 0));
@@ -910,12 +932,11 @@ LigamentAssemblyResult build_skeleton_ligaments_and_capsules(
       const uint8_t gh_tear = (inj_side && opts.injury == LigamentInjuryPreset::ShoulderBankartIghlTear) ? 3u : 0u;
 
       if (cl && sc) {
-        // 1a. Exact AC Joint Line restricted strictly to Lateral Clavicle (ux>=0.72) <-> Lateral Acromion (ux>=0.74)!
         const auto [ac_p_cl, ac_p_sc] = find_closest_joint_pair(cl, sc, 0.0f, 1.0f, 0.72f, 1.0f, 0.72f, 1.0f, 0.74f, 1.0f);
         const Vec3 ac_dir = normalize(ac_p_sc - ac_p_cl);
         const auto ac_cl_sup = project_world_to_bone(cl, ac_p_cl - ac_dir * 0.012f + Vec3{0.0f, 0.008f, 0.0f}, {0.0f, 1.0f, 0.0f}, 1.2f);
         const auto ac_sc_sup = project_world_to_bone(sc, ac_p_sc + ac_dir * 0.012f + Vec3{0.0f, 0.008f, 0.0f}, {0.0f, 1.0f, 0.0f}, 1.2f);
-        record_lig(m_sh, std::string("LigAcromioclaviculareSup") + suf, "TA2:1717", "Ligamentum acromioclaviculare superius",
+        record_lig(sl, std::string("LigAcromioclaviculareSup") + suf, "TA2:1717", "Ligamentum acromioclaviculare superius",
                    cl->mesh->name, sc->mesh->name, ac_cl_sup, ac_sc_sup, 11.5f, 11.5f, 2.8f, 1.4f, {0.0f, 1.0f, 0.0f},
                    240.0f, 480.0f, 0.030f, 0.14f, LigamentRegionMask::Shoulder,
                    opts.include_capsules ? BoneMaterialKind::JointCapsule : BoneMaterialKind::FibrousLigament,
@@ -923,347 +944,270 @@ LigamentAssemblyResult build_skeleton_ligaments_and_capsules(
 
         const auto ac_cl_ant = project_world_to_bone(cl, ac_p_cl - ac_dir * 0.010f + Vec3{0.0f, 0.0f, 0.009f}, {0.0f, 0.1f, 1.0f}, 1.2f);
         const auto ac_sc_ant = project_world_to_bone(sc, ac_p_sc + ac_dir * 0.010f + Vec3{0.0f, 0.0f, 0.009f}, {0.0f, 0.1f, 1.0f}, 1.2f);
-        record_lig(m_sh, std::string("LigAcromioclaviculareAnt") + suf, "TA2:1717", "Ligamentum acromioclaviculare anterius",
+        record_lig(sl, std::string("LigAcromioclaviculareAnt") + suf, "TA2:1717", "Ligamentum acromioclaviculare anterius",
                    cl->mesh->name, sc->mesh->name, ac_cl_ant, ac_sc_ant, 8.5f, 8.5f, 2.4f, 1.2f, {0.0f, 0.15f, 1.0f},
                    220.0f, 360.0f, 0.030f, 0.14f, LigamentRegionMask::Shoulder, BoneMaterialKind::JointCapsule,
                    ac_tear, false, false, cl, sc);
 
-        // 1b. True Coracoid Process tip (most anterior-superior point in Scapula medial-upper quadrant!)
         const auto cor_tip = resolve_extremal_anchor(sc, 0.30f, 0.72f, 0.68f, 0.96f, 0.55f, 1.0f, {0.0f, 0.25f, 1.0f}, 1.4f);
         const auto cor_base = project_world_to_bone(sc, cor_tip.pos + Vec3{-sgn * 0.008f, 0.003f, -0.012f}, {0.0f, 1.0f, 0.0f}, 1.4f);
-        // Trace vertically UP (+Y) from Coracoid base/ridge onto the underside of the distal Clavicle!
         const auto cl_con = project_world_to_bone(cl, cor_base.pos + Vec3{-sgn * 0.004f, 0.022f, -0.004f}, {0.0f, -1.0f, -0.2f}, 1.5f);
         const auto cl_trp = project_world_to_bone(cl, cor_tip.pos + Vec3{sgn * 0.009f, 0.022f, -0.004f}, {0.0f, -1.0f, 0.2f}, 1.5f);
 
-        record_lig(m_sh, std::string("LigConoideum") + suf, "TA2:1720", "Ligamentum conoideum",
+        record_lig(sl, std::string("LigConoideum") + suf, "TA2:1720", "Ligamentum conoideum",
                    sc->mesh->name, cl->mesh->name, cor_base, cl_con, 7.2f, 10.5f, 3.2f, 0.5f, {0.0f, 0.0f, 1.0f},
                    280.0f, 620.0f, 0.032f, 0.15f, LigamentRegionMask::Shoulder, BoneMaterialKind::FibrousLigament,
                    ac_tear, false, false);
-        record_lig(m_sh, std::string("LigTrapezoideum") + suf, "TA2:1719", "Ligamentum trapezoideum",
+        record_lig(sl, std::string("LigTrapezoideum") + suf, "TA2:1719", "Ligamentum trapezoideum",
                    sc->mesh->name, cl->mesh->name, cor_tip, cl_trp, 8.5f, 10.0f, 3.0f, 0.5f, {sgn * 0.25f, 0.0f, 0.96f},
                    260.0f, 580.0f, 0.032f, 0.15f, LigamentRegionMask::Shoulder, BoneMaterialKind::FibrousLigament,
                    ac_tear, false, false);
 
-        // 1c. Coracoacromial Arch Ligament (broad triangular vault: Coracoid lateral border -> anterior Acromion tip!)
         const auto acr_ant = resolve_extremal_anchor(sc, 0.72f, 1.0f, 0.78f, 1.0f, 0.45f, 1.0f, {0.35f, 0.15f, 0.92f}, 1.4f);
-        record_lig(m_sh, std::string("LigCoracoacromiale") + suf, "TA2:1714", "Ligamentum coracoacromiale",
+        record_lig(sl, std::string("LigCoracoacromiale") + suf, "TA2:1714", "Ligamentum coracoacromiale",
                    sc->mesh->name, sc->mesh->name, cor_tip, acr_ant, 13.0f, 8.5f, 2.6f, 2.2f, {0.0f, 0.85f, 0.52f},
                    240.0f, 450.0f, 0.030f, 0.14f, LigamentRegionMask::Shoulder, BoneMaterialKind::FibrousLigament,
                    0u, false, false);
       }
 
       if (sc && hm) {
-        // 1d. Coracohumeral Ligament (Coracoid lateral base -> Superior Greater/Lesser Tubercles, curving over humeral head!)
         const auto cor_tip = resolve_extremal_anchor(sc, 0.30f, 0.72f, 0.68f, 0.96f, 0.55f, 1.0f, {0.2f, 0.2f, 0.95f}, 1.5f);
         const auto ch_hm = resolve_bone_anchor(hm, 0.64f, 0.95f, 0.74f, {0.2f, 0.7f, 0.6f}, 1.5f);
-        record_lig(m_sh, std::string("LigCoracohumerale") + suf, "TA2:1730", "Ligamentum coracohumerale",
+        record_lig(sl, std::string("LigCoracohumerale") + suf, "TA2:1730", "Ligamentum coracohumerale",
                    sc->mesh->name, hm->mesh->name, cor_tip, ch_hm, 9.0f, 11.5f, 2.4f, 2.4f, {0.0f, 0.7f, 0.7f},
                    200.0f, 390.0f, 0.035f, 0.16f, LigamentRegionMask::Shoulder, BoneMaterialKind::FibrousLigament,
                    0u, false, false, hm, sc);
 
-        // 1e. Broad hugging anterior Glenohumeral Capsule bands (MGHL & IGHL: glenoid neck -> lesser tubercle / humeral neck!)
         if (opts.include_capsules) {
           const auto [gh_sc, gh_hm] = find_closest_joint_pair(sc, hm, 0.55f, 0.90f, 0.82f, 1.0f);
           const auto mghl_sc = project_world_to_bone(sc, gh_sc + Vec3{-sgn * 0.012f, 0.006f, 0.009f}, {0.0f, 0.1f, 1.0f}, 1.6f);
           const auto mghl_hm = resolve_bone_anchor(hm, 0.50f, 0.91f, 0.84f, {0.0f, 0.0f, 1.0f}, 1.6f);
-          record_lig(m_sh, std::string("LigGlenohumeraleMed") + suf, "TA2:1731", "Ligamentum glenohumerale medium",
+          record_lig(sl, std::string("LigGlenohumeraleMed") + suf, "TA2:1731", "Ligamentum glenohumerale medium",
                      sc->mesh->name, hm->mesh->name, mghl_sc, mghl_hm, 9.0f, 10.5f, 2.0f, 2.6f, {0.0f, 0.1f, 1.0f},
                      160.0f, 340.0f, 0.040f, 0.18f, LigamentRegionMask::Shoulder, BoneMaterialKind::JointCapsule,
                      (gh_tear >= 2u) ? 2u : 0u, false, false, hm, nullptr);
 
           const auto ighl_sc = project_world_to_bone(sc, gh_sc + Vec3{-sgn * 0.010f, -0.012f, 0.008f}, {0.0f, -0.3f, 0.95f}, 1.6f);
           const auto ighl_hm = resolve_bone_anchor(hm, 0.44f, 0.86f, 0.72f, {-0.2f, -0.2f, 0.96f}, 1.6f);
-          record_lig(m_sh, std::string("LigGlenohumeraleInf") + suf, "TA2:1731", "Ligamentum glenohumerale inferius",
+          record_lig(sl, std::string("LigGlenohumeraleInf") + suf, "TA2:1731", "Ligamentum glenohumerale inferius",
                      sc->mesh->name, hm->mesh->name, ighl_sc, ighl_hm, 9.5f, 11.0f, 2.1f, 2.8f, {0.0f, -0.25f, 0.96f},
                      175.0f, 410.0f, 0.042f, 0.19f, LigamentRegionMask::Shoulder, BoneMaterialKind::JointCapsule,
                      gh_tear, false, false, hm, nullptr);
         }
 
-        // 1f. Transverse Humeral Ligament (bridges anterior bicipital groove snugly!)
         const auto th_med = resolve_bone_anchor(hm, 0.42f, 0.92f, 0.88f, {0.0f, 0.0f, 1.0f}, 1.4f);
         const auto th_lat = resolve_bone_anchor(hm, 0.70f, 0.92f, 0.84f, {0.3f, 0.0f, 0.95f}, 1.4f);
-        record_lig(m_sh, std::string("LigTransversumHumeri") + suf, "TA2:1732", "Ligamentum transversum humeri",
+        record_lig(sl, std::string("LigTransversumHumeri") + suf, "TA2:1732", "Ligamentum transversum humeri",
                    hm->mesh->name, hm->mesh->name, th_med, th_lat, 6.2f, 6.2f, 1.8f, 1.4f, {0.0f, 0.0f, 1.0f},
                    180.0f, 220.0f, 0.030f, 0.14f, LigamentRegionMask::Shoulder, BoneMaterialKind::FibrousLigament,
                    0u, false, false, hm, nullptr);
       }
 
       if (cl && st_b) {
-        // 1g. Anterior Sternoclavicular Capsule via exact closest SC joint pair (ZERO manubrium poking!)
         const auto [sc_p_st, sc_p_cl] = find_closest_joint_pair(st_b, cl, 0.72f, 1.0f, 0.0f, 1.0f);
         const Vec3 sc_dir = normalize(sc_p_cl - sc_p_st);
         const auto sc_st = project_world_to_bone(st_b, sc_p_st - sc_dir * 0.008f + Vec3{0.0f, -0.004f, 0.009f}, {0.0f, 0.0f, 1.0f}, 1.2f);
         const auto sc_cl = project_world_to_bone(cl, sc_p_cl + sc_dir * 0.011f + Vec3{0.0f, 0.002f, 0.009f}, {0.0f, 0.0f, 1.0f}, 1.2f);
-        record_lig(m_sh, std::string("LigSternoclaviculareAnt") + suf, "TA2:1723", "Ligamentum sternoclaviculare anterius",
+        record_lig(sl, std::string("LigSternoclaviculareAnt") + suf, "TA2:1723", "Ligamentum sternoclaviculare anterius",
                    st_b->mesh->name, cl->mesh->name, sc_st, sc_cl, 11.5f, 10.5f, 2.4f, 2.8f, {0.0f, 0.0f, 1.0f},
                    230.0f, 460.0f, 0.032f, 0.15f, LigamentRegionMask::Shoulder, BoneMaterialKind::JointCapsule,
                    0u, false, false, st_b, cl);
       }
       if (cl && r1) {
-        // 1h. Costoclavicular Ligament (1st Rib costal cartilage junction -> inferior medial Clavicle!)
         const auto [cc_p_r1, cc_p_cl] = find_closest_joint_pair(r1, cl, 0.0f, 1.0f, 0.0f, 1.0f);
         const auto cc_r1 = project_world_to_bone(r1, cc_p_r1 + Vec3{0.0f, 0.004f, 0.004f}, {0.0f, 1.0f, 0.2f}, 1.3f);
         const auto cc_cl = project_world_to_bone(cl, cc_p_cl + Vec3{0.0f, -0.004f, 0.002f}, {0.0f, -1.0f, 0.2f}, 1.3f);
-        record_lig(m_sh, std::string("LigCostoclaviculare") + suf, "TA2:1726", "Ligamentum costoclaviculare",
+        record_lig(sl, std::string("LigCostoclaviculare") + suf, "TA2:1726", "Ligamentum costoclaviculare",
                    r1->mesh->name, cl->mesh->name, cc_r1, cc_cl, 9.5f, 9.5f, 2.8f, 0.8f, {0.0f, 0.0f, 1.0f},
                    250.0f, 520.0f, 0.030f, 0.14f, LigamentRegionMask::Shoulder, BoneMaterialKind::FibrousLigament,
                    0u, false, false);
       }
     }
-    if (!m_sh.indices.empty()) { finalize_mesh_normals(m_sh); res.meshes.push_back(std::move(m_sh)); }
-  }
 
-  // =========================================================================
-  // 2. ELBOW COLLATERALS, ANNULAR COLLAR & FOREARM INTEROSSEOUS MEMBRANE
-  // =========================================================================
-  if (has_region(opts.regions, LigamentRegionMask::ElbowForearm)) {
-    auto m_ef = make_region_mesh("FMA:38888", "Ligaments_ElbowForearm", BoneMaterialKind::FibrousLigament, 72.0f);
-    for (int side_i = 0; side_i < 2; ++side_i) {
+    // 2. ELBOW COLLATERALS, ANNULAR COLLAR & FOREARM INTEROSSEOUS MEMBRANE (slots 2..3)
+    else if (slot_id >= 2u && slot_id <= 3u && has_region(opts.regions, LigamentRegionMask::ElbowForearm)) {
+      const int side_i = static_cast<int>(slot_id - 2u);
       const char* suf = (side_i == 0) ? "_L" : "_R";
       const float sgn = (side_i == 0) ? 1.0f : -1.0f;
       const BoneIndex* hm = get_b(std::string("Humerus") + suf);
       const BoneIndex* rd = get_b(std::string("Radius") + suf);
       const BoneIndex* ul = get_b(std::string("Ulna") + suf);
       if (hm && ul) {
-        // Ulnar Collateral Ligament (Medial Epicondyle -> Coronoid sublime tubercle!)
         const auto ucl_h = resolve_extremal_anchor(hm, 0.0f, 0.35f, 0.0f, 0.12f, 0.25f, 0.75f, {-1.0f, -0.1f, 0.0f}, 1.5f);
         const auto ucl_u = resolve_bone_anchor(ul, 0.16f, 0.89f, 0.64f, {-0.9f, 0.15f, 0.3f}, 1.5f);
-        record_lig(m_ef, std::string("LigCollateraleUlnare") + suf, "TA2:1739", "Ligamentum collaterale ulnare",
+        record_lig(sl, std::string("LigCollateraleUlnare") + suf, "TA2:1739", "Ligamentum collaterale ulnare",
                    hm->mesh->name, ul->mesh->name, ucl_h, ucl_u, 7.0f, 9.5f, 2.4f, 2.0f, {-sgn, 0.0f, 0.25f},
                    280.0f, 440.0f, 0.030f, 0.14f, LigamentRegionMask::ElbowForearm, BoneMaterialKind::FibrousLigament,
                    0u, false, false, hm, ul);
       }
       if (hm && rd && ul) {
-        // Radial Collateral Ligament (Lateral Epicondyle -> lateral surface of Annular collar!)
         const auto rcl_h = resolve_extremal_anchor(hm, 0.65f, 1.0f, 0.0f, 0.12f, 0.25f, 0.75f, {1.0f, -0.1f, 0.0f}, 1.5f);
         const auto rcl_r = resolve_bone_anchor(rd, 0.88f, 0.96f, 0.52f, {0.95f, 0.0f, 0.1f}, 1.0f);
-        record_lig(m_ef, std::string("LigCollateraleRadiale") + suf, "TA2:1740", "Ligamentum collaterale radiale",
+        record_lig(sl, std::string("LigCollateraleRadiale") + suf, "TA2:1740", "Ligamentum collaterale radiale",
                    hm->mesh->name, rd->mesh->name, rcl_h, rcl_r, 6.5f, 8.5f, 2.2f, 2.0f, {sgn, 0.0f, 0.15f},
                    250.0f, 380.0f, 0.030f, 0.14f, LigamentRegionMask::ElbowForearm, BoneMaterialKind::FibrousLigament,
                    0u, false, false, hm, rd);
-
-        // True 250° Circular Annular Ligament Collar around the Radial Head!
-        append_annular_collar(m_ef, rd, ul, h_scale);
-        LigamentMechanicalState ast{};
-        ast.name = std::string("LigAnulareRadii") + suf;
-        ast.ta2_code = "TA2:1741";
-        ast.latin_name = "Ligamentum anulare radii";
-        ast.bone_a = ul->mesh->name; ast.bone_b = rd->mesh->name;
-        ast.region = LigamentRegionMask::ElbowForearm;
-        ast.material = BoneMaterialKind::FibrousLigament;
-        ast.rest_length_mm = 38.0f * h_scale;
-        ast.current_strain = std::max(0.0f, opts.global_strain_probe);
-        ast.current_length_mm = ast.rest_length_mm * (1.0f + ast.current_strain);
-        ast.cross_section_mm2 = 14.5f * h_scale;
-        ast.tangent_modulus_mpa = 240.0f * res.ecm_stiffness_factor;
-        ast.ultimate_load_n = 360.0f * sex_size * col1 * age_strength;
-        ast.tension_force_n = evaluate_ligament_j_curve_force_n(ast, ast.current_strain);
-        ast.safety_factor = ast.ultimate_load_n / std::max(ast.tension_force_n, 1.0f);
-        res.states.push_back(std::move(ast));
-        ++res.total_ligaments_built;
-        ++res.intact_count;
+        append_annular_collar(sl.mesh, rd, ul, h_scale);
+        push_aux_state(sl, std::string("LigAnulareRadii") + suf, "TA2:1741", "Ligamentum anulare radii",
+                       ul->mesh->name, rd->mesh->name, LigamentRegionMask::ElbowForearm,
+                       BoneMaterialKind::FibrousLigament, 38.0f, 14.5f, 240.0f, 360.0f);
       }
       if (opts.include_interosseous_membranes && rd && ul) {
-        append_interosseous_membrane(m_ef, rd, ul, 0.16f, 0.80f, 0.0018f, BoneMaterialKind::InterosseousMembrane);
-        LigamentMechanicalState mst{};
-        mst.name = std::string("MembranaInterosseaAntebrachii") + suf;
-        mst.ta2_code = "TA2:1748";
-        mst.latin_name = "Membrana interossea antebrachii";
-        mst.bone_a = rd->mesh->name; mst.bone_b = ul->mesh->name;
-        mst.region = LigamentRegionMask::ElbowForearm;
-        mst.material = BoneMaterialKind::InterosseousMembrane;
-        mst.rest_length_mm = 22.0f * h_scale;
-        mst.current_strain = std::max(0.0f, opts.global_strain_probe);
-        mst.current_length_mm = mst.rest_length_mm * (1.0f + mst.current_strain);
-        mst.cross_section_mm2 = 160.0f * h_scale;
-        mst.tangent_modulus_mpa = 210.0f * res.ecm_stiffness_factor;
-        mst.ultimate_load_n = 1150.0f * sex_size * col1 * age_strength;
-        mst.tension_force_n = evaluate_ligament_j_curve_force_n(mst, mst.current_strain);
-        mst.safety_factor = mst.ultimate_load_n / std::max(mst.tension_force_n, 1.0f);
-        res.states.push_back(std::move(mst));
-        ++res.total_ligaments_built;
-        ++res.intact_count;
+        append_interosseous_membrane(sl.mesh, rd, ul, 0.16f, 0.80f, 0.0018f, BoneMaterialKind::InterosseousMembrane);
+        push_aux_state(sl, std::string("MembranaInterosseaAntebrachii") + suf, "TA2:1748", "Membrana interossea antebrachii",
+                       rd->mesh->name, ul->mesh->name, LigamentRegionMask::ElbowForearm,
+                       BoneMaterialKind::InterosseousMembrane, 22.0f, 160.0f, 210.0f, 1150.0f);
       }
     }
-    if (!m_ef.indices.empty()) { finalize_mesh_normals(m_ef); res.meshes.push_back(std::move(m_ef)); }
-  }
 
-  // =========================================================================
-  // 3. SPINE LIGAMENTS (ALL, True Spinous-Tip Supraspinous, Flava & Nuchal Septum)
-  // =========================================================================
-  if (has_region(opts.regions, LigamentRegionMask::SpineThorax)) {
-    auto m_sp = make_region_mesh("FMA:13426", "Ligaments_SpineAxial", BoneMaterialKind::FibrousLigament, 72.0f);
-    static constexpr const char* kChain[] = {
-        "C2", "C3", "C4", "C5", "C6", "C7",
-        "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12",
-        "L1", "L2", "L3", "L4", "L5", "Sacrum"
-    };
-    constexpr size_t kN = sizeof(kChain) / sizeof(kChain[0]);
-    for (size_t k = 0u; k + 1u < kN; ++k) {
-      const BoneIndex* v0 = get_b(kChain[k]);
-      const BoneIndex* v1 = get_b(kChain[k + 1u]);
-      if (!v0 || !v1) continue;
-      const bool is_sac = (k + 1u == kN - 1u);
-      const float w_all = (k < 5u) ? 10.0f : ((k < 17u) ? 13.5f : 17.5f);
-      // True anterior midline convexity of each vertebral body!
-      const auto a0 = resolve_extremal_anchor(v0, 0.36f, 0.64f, 0.32f, 0.72f, 0.65f, 1.0f, {0.0f, 0.0f, 1.0f}, 1.0f);
-      const auto a1 = is_sac
-                          ? resolve_extremal_anchor(v1, 0.36f, 0.64f, 0.80f, 0.96f, 0.60f, 1.0f, {0.0f, 0.1f, 1.0f}, 1.0f)
-                          : resolve_extremal_anchor(v1, 0.36f, 0.64f, 0.32f, 0.72f, 0.65f, 1.0f, {0.0f, 0.0f, 1.0f}, 1.0f);
-      const uint8_t whip = (opts.injury == LigamentInjuryPreset::CervicalWhiplashAllSprain && k == 3u) ? 2u : 0u;
-      record_lig(m_sp, std::string("ALL_") + kChain[k] + "_" + kChain[k + 1u], "TA2:1671", "Ligamentum longitudinale anterius",
-                 v0->mesh->name, v1->mesh->name, a0, a1, w_all, w_all, 1.8f, 1.2f, {0.0f, 0.0f, 1.0f},
-                 190.0f, 450.0f, 0.035f, 0.16f, LigamentRegionMask::SpineThorax, BoneMaterialKind::FibrousLigament,
-                 whip, false, false);
-
-      // Supraspinous Ligament: EXACT most posterior midline spinous tip (min Z) of EVERY vertebra C7..L5!
-      // Follows thoracic kyphosis AND lumbar lordosis with millimeter precision!
-      if (k >= 5u && !is_sac) {
-        const auto s0 = resolve_extremal_anchor(v0, 0.38f, 0.62f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, -0.1f, -1.0f}, 1.2f);
-        const auto s1 = resolve_extremal_anchor(v1, 0.38f, 0.62f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, -0.1f, -1.0f}, 1.2f);
-        record_lig(m_sp, std::string("Supraspinous_") + kChain[k] + "_" + kChain[k + 1u], "TA2:1676", "Ligamentum supraspinale",
-                   v0->mesh->name, v1->mesh->name, s0, s1, 4.4f, 4.4f, 2.8f, 0.6f, {0.0f, 0.0f, -1.0f},
-                   140.0f, 290.0f, 0.040f, 0.20f, LigamentRegionMask::SpineThorax, BoneMaterialKind::FibrousLigament,
-                   0u, false, false);
+    // 3. SPINE LIGAMENTS (ALL, Spinous-Tip Supraspinous, Flava & Nuchal Septum; slots 4..5)
+    else if (slot_id >= 4u && slot_id <= 5u && has_region(opts.regions, LigamentRegionMask::SpineThorax)) {
+      static constexpr const char* kChain[] = {
+          "C2", "C3", "C4", "C5", "C6", "C7",
+          "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12",
+          "L1", "L2", "L3", "L4", "L5", "Sacrum"
+      };
+      constexpr size_t kN = sizeof(kChain) / sizeof(kChain[0]);
+      const size_t k_beg = (slot_id == 4u) ? 0u : 12u;
+      const size_t k_end = (slot_id == 4u) ? 12u : (kN - 1u);
+      for (size_t k = k_beg; k < k_end; ++k) {
+        const BoneIndex* v0 = get_b(kChain[k]);
+        const BoneIndex* v1 = get_b(kChain[k + 1u]);
+        if (!v0 || !v1) continue;
+        const bool is_sac = (k + 1u == kN - 1u);
+        const float w_all = (k < 5u) ? 10.0f : ((k < 17u) ? 13.5f : 17.5f);
+        const auto a0 = resolve_extremal_anchor(v0, 0.36f, 0.64f, 0.32f, 0.72f, 0.65f, 1.0f, {0.0f, 0.0f, 1.0f}, 1.0f);
+        const auto a1 = is_sac
+                            ? resolve_extremal_anchor(v1, 0.36f, 0.64f, 0.80f, 0.96f, 0.60f, 1.0f, {0.0f, 0.1f, 1.0f}, 1.0f)
+                            : resolve_extremal_anchor(v1, 0.36f, 0.64f, 0.32f, 0.72f, 0.65f, 1.0f, {0.0f, 0.0f, 1.0f}, 1.0f);
+        const uint8_t whip = (opts.injury == LigamentInjuryPreset::CervicalWhiplashAllSprain && k == 3u) ? 2u : 0u;
+        record_lig(sl, std::string("ALL_") + kChain[k] + "_" + kChain[k + 1u], "TA2:1671", "Ligamentum longitudinale anterius",
+                   v0->mesh->name, v1->mesh->name, a0, a1, w_all, w_all, 1.8f, 1.2f, {0.0f, 0.0f, 1.0f},
+                   190.0f, 450.0f, 0.035f, 0.16f, LigamentRegionMask::SpineThorax, BoneMaterialKind::FibrousLigament,
+                   whip, false, false);
+        if (k >= 5u && !is_sac) {
+          const auto s0 = resolve_extremal_anchor(v0, 0.38f, 0.62f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, -0.1f, -1.0f}, 1.2f);
+          const auto s1 = resolve_extremal_anchor(v1, 0.38f, 0.62f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, -0.1f, -1.0f}, 1.2f);
+          record_lig(sl, std::string("Supraspinous_") + kChain[k] + "_" + kChain[k + 1u], "TA2:1676", "Ligamentum supraspinale",
+                     v0->mesh->name, v1->mesh->name, s0, s1, 4.4f, 4.4f, 2.8f, 0.6f, {0.0f, 0.0f, -1.0f},
+                     140.0f, 290.0f, 0.040f, 0.20f, LigamentRegionMask::SpineThorax, BoneMaterialKind::FibrousLigament,
+                     0u, false, false);
+        }
+        if (!is_sac && (k % 2u == 0u || k >= 17u)) {
+          for (int ls = 0; ls < 2; ++ls) {
+            const float ux_f = (ls == 0) ? 0.60f : 0.40f;
+            const auto lf0 = resolve_bone_anchor(v0, ux_f, 0.24f, 0.28f, {0.0f, -0.2f, -0.95f}, 1.0f);
+            const auto lf1 = resolve_bone_anchor(v1, ux_f, 0.68f, 0.30f, {0.0f,  0.2f, -0.95f}, 1.0f);
+            record_lig(sl, std::string("LigFlavum_") + kChain[k] + "_" + kChain[k + 1u] + (ls == 0 ? "_L" : "_R"),
+                       "TA2:1674", "Ligamentum flavum", v0->mesh->name, v1->mesh->name, lf0, lf1,
+                       5.6f, 5.6f, 2.0f, 0.4f, {0.0f, 0.0f, -1.0f},
+                       48.0f, 220.0f, 0.080f, 0.45f, LigamentRegionMask::SpineThorax, BoneMaterialKind::JointCapsule,
+                       0u, true, false);
+          }
+        }
       }
-      // Ligamentum Flavum (bilateral elastin-rich interlaminar ligament)
-      if (!is_sac && (k % 2u == 0u || k >= 17u)) {
-        for (int ls = 0; ls < 2; ++ls) {
-          const float ux_f = (ls == 0) ? 0.60f : 0.40f;
-          const auto lf0 = resolve_bone_anchor(v0, ux_f, 0.24f, 0.28f, {0.0f, -0.2f, -0.95f}, 1.0f);
-          const auto lf1 = resolve_bone_anchor(v1, ux_f, 0.68f, 0.30f, {0.0f,  0.2f, -0.95f}, 1.0f);
-          record_lig(m_sp, std::string("LigFlavum_") + kChain[k] + "_" + kChain[k + 1u] + (ls == 0 ? "_L" : "_R"),
-                     "TA2:1674", "Ligamentum flavum", v0->mesh->name, v1->mesh->name, lf0, lf1,
-                     5.6f, 5.6f, 2.0f, 0.4f, {0.0f, 0.0f, -1.0f},
-                     48.0f, 220.0f, 0.080f, 0.45f, LigamentRegionMask::SpineThorax, BoneMaterialKind::JointCapsule,
+      if (slot_id == 5u) {
+        if (const BoneIndex* hd = get_b("Head"); const BoneIndex* c7 = get_b("C7")) {
+          const auto n_occ = resolve_extremal_anchor(hd, 0.44f, 0.56f, 0.16f, 0.36f, 0.0f, 0.25f, {0.0f, -0.2f, -1.0f}, 1.8f);
+          const auto n_c7  = resolve_extremal_anchor(c7, 0.40f, 0.60f, 0.0f, 0.70f, 0.0f, 0.35f, {0.0f, 0.0f, -1.0f}, 1.4f);
+          record_lig(sl, "LigamentumNuchae", "TA2:1677", "Ligamentum nuchae",
+                     "Head", "C7", n_occ, n_c7, 5.2f, 6.2f, 3.4f, 1.5f, {1.0f, 0.0f, 0.0f},
+                     95.0f, 360.0f, 0.055f, 0.32f, LigamentRegionMask::SpineThorax, BoneMaterialKind::JointCapsule,
                      0u, true, false);
+          if (const BoneIndex* c3 = get_b("C3")) {
+            const auto s3 = resolve_extremal_anchor(c3, 0.40f, 0.60f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, 0.0f, -1.0f}, 1.2f);
+            AnchorPoint mid_n = n_occ;
+            mid_n.pos = n_occ.pos * 0.58f + n_c7.pos * 0.42f; mid_n.normal = {0.0f, 0.0f, -1.0f};
+            append_ligament_strap(sl.mesh, s3, mid_n, 0.0080f * h_scale, 0.0110f * h_scale, 0.0018f * h_scale, 0.0f,
+                                  {1.0f, 0.0f, 0.0f}, BoneMaterialKind::InterosseousMembrane, 0u);
+          }
+          if (const BoneIndex* c5 = get_b("C5")) {
+            const auto s5 = resolve_extremal_anchor(c5, 0.40f, 0.60f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, 0.0f, -1.0f}, 1.2f);
+            AnchorPoint mid_n = n_c7;
+            mid_n.pos = n_occ.pos * 0.28f + n_c7.pos * 0.72f; mid_n.normal = {0.0f, 0.0f, -1.0f};
+            append_ligament_strap(sl.mesh, s5, mid_n, 0.0080f * h_scale, 0.0110f * h_scale, 0.0018f * h_scale, 0.0f,
+                                  {1.0f, 0.0f, 0.0f}, BoneMaterialKind::InterosseousMembrane, 0u);
+          }
         }
       }
     }
-    // Nuchal Ligament (`Ligamentum nuchae`): true Occipital EOP -> C7 spinous tip funicular cord + C3/C5 fibrous slips!
-    if (const BoneIndex* hd = get_b("Head"); const BoneIndex* c7 = get_b("C7")) {
-      const auto n_occ = resolve_extremal_anchor(hd, 0.44f, 0.56f, 0.16f, 0.36f, 0.0f, 0.25f, {0.0f, -0.2f, -1.0f}, 1.8f);
-      const auto n_c7  = resolve_extremal_anchor(c7, 0.40f, 0.60f, 0.0f, 0.70f, 0.0f, 0.35f, {0.0f, 0.0f, -1.0f}, 1.4f);
-      record_lig(m_sp, "LigamentumNuchae", "TA2:1677", "Ligamentum nuchae",
-                 "Head", "C7", n_occ, n_c7, 5.2f, 6.2f, 3.4f, 1.5f, {1.0f, 0.0f, 0.0f},
-                 95.0f, 360.0f, 0.055f, 0.32f, LigamentRegionMask::SpineThorax, BoneMaterialKind::JointCapsule,
-                 0u, true, false);
-      // Midline laminar fibrous slips anchoring nuchal septum into C3 & C5 spinous processes
-      if (const BoneIndex* c3 = get_b("C3")) {
-        const auto s3 = resolve_extremal_anchor(c3, 0.40f, 0.60f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, 0.0f, -1.0f}, 1.2f);
-        AnchorPoint mid_n = n_occ;
-        mid_n.pos = n_occ.pos * 0.58f + n_c7.pos * 0.42f;
-        mid_n.normal = {0.0f, 0.0f, -1.0f};
-        append_ligament_strap(m_sp, s3, mid_n, 0.0080f * h_scale, 0.0110f * h_scale, 0.0018f * h_scale, 0.0f,
-                              {1.0f, 0.0f, 0.0f}, BoneMaterialKind::InterosseousMembrane, 0u);
-      }
-      if (const BoneIndex* c5 = get_b("C5")) {
-        const auto s5 = resolve_extremal_anchor(c5, 0.40f, 0.60f, 0.0f, 0.75f, 0.0f, 0.35f, {0.0f, 0.0f, -1.0f}, 1.2f);
-        AnchorPoint mid_n = n_c7;
-        mid_n.pos = n_occ.pos * 0.28f + n_c7.pos * 0.72f;
-        mid_n.normal = {0.0f, 0.0f, -1.0f};
-        append_ligament_strap(m_sp, s5, mid_n, 0.0080f * h_scale, 0.0110f * h_scale, 0.0018f * h_scale, 0.0f,
-                              {1.0f, 0.0f, 0.0f}, BoneMaterialKind::InterosseousMembrane, 0u);
-      }
-    }
-    if (!m_sp.indices.empty()) { finalize_mesh_normals(m_sp); res.meshes.push_back(std::move(m_sp)); }
-  }
 
-  // =========================================================================
-  // 4. PELVIS & HIP JOINT (Bigelow Y-Fan, Pubo/Ischiofemoral, Sacrotuberous Fan, Sacrospinous, Inguinal, Obturator)
-  // =========================================================================
-  if (has_region(opts.regions, LigamentRegionMask::PelvisHip)) {
-    auto m_ph = make_region_mesh("FMA:43025", "Ligaments_PelvisHip", BoneMaterialKind::FibrousLigament, 78.0f);
-    const BoneIndex* sac = get_b("Sacrum");
-    for (int side_i = 0; side_i < 2; ++side_i) {
+    // 4. PELVIS & HIP JOINT (slots 6..7)
+    else if (slot_id >= 6u && slot_id <= 7u && has_region(opts.regions, LigamentRegionMask::PelvisHip)) {
+      const BoneIndex* sac = get_b("Sacrum");
+      const int side_i = static_cast<int>(slot_id - 6u);
       const char* suf = (side_i == 0) ? "_L" : "_R";
       const float sgn = (side_i == 0) ? 1.0f : -1.0f;
       const BoneIndex* pel = get_b(std::string("Pelvis") + suf);
       const BoneIndex* fem = get_b(std::string("Femur") + suf);
 
       if (pel && fem) {
-        // 4a. Iliofemoral Y-Ligament of Bigelow (~3500 N): broad fan originating at AIIS -> Intertrochanteric Line!
         const auto aiis = resolve_bone_anchor(pel, 0.56f, 0.44f, 0.76f, {0.2f, -0.1f, 0.96f}, 1.8f);
         const auto itl_sup = resolve_bone_anchor(fem, 0.74f, 0.935f, 0.76f, {0.1f, 0.1f, 0.98f}, 1.8f);
         const auto itl_inf = resolve_bone_anchor(fem, 0.56f, 0.865f, 0.76f, {0.0f, 0.0f, 1.0f}, 1.8f);
-        record_lig(m_ph, std::string("LigIliofemoraleSup") + suf, "TA2:1825", "Ligamentum iliofemorale (pars transversa)",
+        record_lig(sl, std::string("LigIliofemoraleSup") + suf, "TA2:1825", "Ligamentum iliofemorale (pars transversa)",
                    pel->mesh->name, fem->mesh->name, aiis, itl_sup, 13.0f, 18.0f, 3.6f, 5.2f, {0.0f, 0.15f, 0.98f},
                    320.0f, 1850.0f, 0.032f, 0.15f, LigamentRegionMask::PelvisHip, BoneMaterialKind::FibrousLigament,
                    0u, false, true, fem, pel);
-        record_lig(m_ph, std::string("LigIliofemoraleInf") + suf, "TA2:1826", "Ligamentum iliofemorale (pars descendens)",
+        record_lig(sl, std::string("LigIliofemoraleInf") + suf, "TA2:1826", "Ligamentum iliofemorale (pars descendens)",
                    pel->mesh->name, fem->mesh->name, aiis, itl_inf, 12.5f, 17.0f, 3.4f, 5.8f, {0.0f, 0.0f, 1.0f},
                    320.0f, 1650.0f, 0.032f, 0.15f, LigamentRegionMask::PelvisHip, BoneMaterialKind::FibrousLigament,
                    0u, false, true, fem, pel);
 
-        // 4b. Pubofemoral Ligament (Iliopubic eminence -> inferior intertrochanteric line / neck!)
         const auto pf_p = resolve_bone_anchor(pel, 0.36f, 0.30f, 0.78f, {0.1f, -0.2f, 0.95f}, 1.8f);
         const auto pf_f = resolve_bone_anchor(fem, 0.52f, 0.86f, 0.70f, {-0.1f, -0.2f, 0.95f}, 1.8f);
-        record_lig(m_ph, std::string("LigPubofemorale") + suf, "TA2:1828", "Ligamentum pubofemorale",
+        record_lig(sl, std::string("LigPubofemorale") + suf, "TA2:1828", "Ligamentum pubofemorale",
                    pel->mesh->name, fem->mesh->name, pf_p, pf_f, 11.5f, 12.5f, 3.0f, 4.0f, {0.0f, -0.2f, 0.96f},
                    260.0f, 1100.0f, 0.035f, 0.16f, LigamentRegionMask::PelvisHip, BoneMaterialKind::JointCapsule,
                    0u, false, true, fem, pel);
 
-        // 4c. Ischiofemoral Ligament (Broad spiraling posterior band across femoral neck!)
         const auto isf_p = resolve_bone_anchor(pel, 0.48f, 0.24f, 0.36f, {0.2f, 0.0f, -0.96f}, 1.8f);
         const auto isf_f = resolve_bone_anchor(fem, 0.72f, 0.925f, 0.30f, {0.2f, 0.1f, -0.96f}, 1.8f);
-        record_lig(m_ph, std::string("LigIschiofemorale") + suf, "TA2:1827", "Ligamentum ischiofemorale",
+        record_lig(sl, std::string("LigIschiofemorale") + suf, "TA2:1827", "Ligamentum ischiofemorale",
                    pel->mesh->name, fem->mesh->name, isf_p, isf_f, 13.0f, 11.5f, 3.2f, 4.8f, {0.0f, 0.1f, -0.98f},
                    260.0f, 1150.0f, 0.035f, 0.16f, LigamentRegionMask::PelvisHip, BoneMaterialKind::JointCapsule,
                    0u, false, true, fem, pel);
       }
 
       if (pel && sac) {
-        // 4d. Sacrotuberous Ligament (Broad fan: lateral lower Sacrum S3-S5 & PSIS -> medial Ischial Tuberosity!)
         const float ux_sac_lat = (sgn > 0.0f) ? 0.80f : 0.20f;
         const auto st_sac = resolve_bone_anchor(sac, ux_sac_lat, 0.36f, 0.32f, {sgn * 0.45f, -0.1f, -0.88f}, 2.0f);
         const auto st_pel = resolve_bone_anchor(pel, 0.38f, 0.09f, 0.32f, {-0.35f, -0.25f, -0.90f}, 2.0f);
-        record_lig(m_ph, std::string("LigSacrotuberale") + suf, "TA2:1810", "Ligamentum sacrotuberale",
+        record_lig(sl, std::string("LigSacrotuberale") + suf, "TA2:1810", "Ligamentum sacrotuberale",
                    sac->mesh->name, pel->mesh->name, st_sac, st_pel, 16.5f, 10.5f, 3.0f, 1.6f, {0.0f, 0.0f, -1.0f},
                    290.0f, 1450.0f, 0.032f, 0.14f, LigamentRegionMask::PelvisHip, BoneMaterialKind::FibrousLigament,
                    0u, false, true);
 
-        // 4e. Sacrospinous Ligament (Distal lateral Sacrum S4-S5 -> Ischial Spine, deep/anterior to Sacrotuberous!)
         const auto ss_sac = resolve_bone_anchor(sac, (sgn > 0.0f) ? 0.72f : 0.28f, 0.20f, 0.42f, {sgn * 0.5f, 0.0f, 0.3f}, 1.8f);
         const auto ss_pel = resolve_bone_anchor(pel, 0.42f, 0.28f, 0.26f, {-0.65f, 0.0f, -0.65f}, 1.8f);
-        record_lig(m_ph, std::string("LigSacrospinale") + suf, "TA2:1812", "Ligamentum sacrospinale",
+        record_lig(sl, std::string("LigSacrospinale") + suf, "TA2:1812", "Ligamentum sacrospinale",
                    sac->mesh->name, pel->mesh->name, ss_sac, ss_pel, 10.5f, 6.8f, 2.4f, 0.6f, {0.0f, 0.0f, 1.0f},
                    280.0f, 920.0f, 0.030f, 0.14f, LigamentRegionMask::PelvisHip, BoneMaterialKind::FibrousLigament,
                    0u, false, true);
 
-        // 4f. Anterior Sacroiliac Ligament (flat wide fibrous band flush across the anterior SI joint!)
         const auto [si_s, si_p] = find_closest_joint_pair(sac, pel, 0.45f, 0.88f, 0.42f, 0.80f);
         const auto asi_s = project_world_to_bone(sac, si_s + Vec3{-sgn * 0.018f, -0.004f, 0.012f}, {0.0f, 0.0f, 1.0f}, 1.6f);
         const auto asi_p = project_world_to_bone(pel, si_p + Vec3{sgn * 0.018f, -0.002f, 0.012f}, {0.0f, 0.0f, 1.0f}, 1.6f);
-        record_lig(m_ph, std::string("LigSacroiliacumAnt") + suf, "TA2:1807", "Ligamentum sacroiliacum anterius",
+        record_lig(sl, std::string("LigSacroiliacumAnt") + suf, "TA2:1807", "Ligamentum sacroiliacum anterius",
                    sac->mesh->name, pel->mesh->name, asi_s, asi_p, 15.0f, 15.0f, 1.8f, 1.2f, {0.0f, 0.0f, 1.0f},
                    220.0f, 880.0f, 0.032f, 0.15f, LigamentRegionMask::PelvisHip, BoneMaterialKind::JointCapsule,
                    0u, false, true, sac, pel);
       }
 
       if (pel) {
-        // 4g. Inguinal Ligament (ASIS -> Pubic Tubercle, subtle natural inferior-anterior curve!)
         const auto ing_asis = resolve_extremal_anchor(pel, 0.72f, 1.0f, 0.50f, 0.78f, 0.68f, 1.0f, {0.4f, 0.0f, 0.92f}, 1.6f);
         const auto ing_pub  = resolve_extremal_anchor(pel, 0.0f, 0.26f, 0.12f, 0.34f, 0.75f, 1.0f, {-0.2f, 0.2f, 0.96f}, 1.6f);
-        record_lig(m_ph, std::string("LigInguinale") + suf, "TA2:2324", "Ligamentum inguinale",
+        record_lig(sl, std::string("LigInguinale") + suf, "TA2:2324", "Ligamentum inguinale",
                    pel->mesh->name, pel->mesh->name, ing_asis, ing_pub, 5.0f, 4.4f, 2.4f, 2.4f, {0.0f, -0.35f, 0.94f},
                    210.0f, 420.0f, 0.035f, 0.16f, LigamentRegionMask::PelvisHip, BoneMaterialKind::FibrousLigament,
                    0u, false, true);
-
-        // 4h. Obturator Membrane (watertight aponeurotic sheet filling Foramen obturatum!)
-        if (opts.include_interosseous_membranes) {
-          append_obturator_membrane(m_ph, pel);
-        }
+        if (opts.include_interosseous_membranes) append_obturator_membrane(sl.mesh, pel);
       }
     }
-    if (!m_ph.indices.empty()) { finalize_mesh_normals(m_ph); res.meshes.push_back(std::move(m_ph)); }
-  }
 
-  // =========================================================================
-  // 5. KNEE & LOWER LEG (ACL, PCL, Smooth MCL/LCL, Trapezoidal Patellar, Semilunar Crural Membrane, AITFL)
-  // =========================================================================
-  if (has_region(opts.regions, LigamentRegionMask::KneeLeg)) {
-    auto m_kl = make_region_mesh("FMA:44590", "Ligaments_KneeLowerLeg", BoneMaterialKind::FibrousLigament, 78.0f);
-    for (int side_i = 0; side_i < 2; ++side_i) {
+    // 5. KNEE & LOWER LEG (slots 8..9)
+    else if (slot_id >= 8u && slot_id <= 9u && has_region(opts.regions, LigamentRegionMask::KneeLeg)) {
+      const int side_i = static_cast<int>(slot_id - 8u);
       const char* suf = (side_i == 0) ? "_L" : "_R";
       const float sgn = (side_i == 0) ? 1.0f : -1.0f;
       const bool inj_side = (side_i == (opts.right_side_injury ? 1 : 0));
@@ -1276,94 +1220,66 @@ LigamentAssemblyResult build_skeleton_ligaments_and_capsules(
       const uint8_t mcl_tear = (inj_side && opts.injury == LigamentInjuryPreset::MclSprainGradeII) ? 2u : 0u;
 
       if (fem && tib) {
-        // 5a. Anterior Cruciate Ligament (ACL — Girgis 1975 L~32-38mm; Woo 1991 Ult~2160N young -> ~660N elderly!)
         const auto acl_t = resolve_bone_anchor(tib, 0.48f, 0.988f, 0.58f, {0.0f, 0.95f, 0.25f}, 1.0f);
         const auto acl_f = resolve_bone_anchor(fem, 0.58f, 0.036f, 0.36f, {-0.85f, -0.45f, 0.2f}, 1.0f);
-        record_lig(m_kl, std::string("LigCruciatumAnterius") + suf, "TA2:1845", "Ligamentum cruciatum anterius",
+        record_lig(sl, std::string("LigCruciatumAnterius") + suf, "TA2:1845", "Ligamentum cruciatum anterius",
                    tib->mesh->name, fem->mesh->name, acl_t, acl_f, 8.2f, 7.2f, 6.0f, 0.4f, {sgn * 0.5f, 0.0f, 0.85f},
                    330.0f, 2160.0f, 0.030f, 0.145f, LigamentRegionMask::KneeLeg, BoneMaterialKind::FibrousLigament,
                    acl_tear, false, false);
 
-        // 5b. Posterior Cruciate Ligament (PCL — ~2500 N!)
         const auto pcl_t = resolve_bone_anchor(tib, 0.48f, 0.945f, 0.22f, {0.0f, 0.6f, -0.8f}, 1.4f);
         const auto pcl_f = resolve_bone_anchor(fem, 0.38f, 0.052f, 0.46f, {0.8f, -0.5f, -0.2f}, 1.4f);
-        record_lig(m_kl, std::string("LigCruciatumPosterius") + suf, "TA2:1846", "Ligamentum cruciatum posterius",
+        record_lig(sl, std::string("LigCruciatumPosterius") + suf, "TA2:1846", "Ligamentum cruciatum posterius",
                    tib->mesh->name, fem->mesh->name, pcl_t, pcl_f, 9.6f, 8.8f, 6.8f, -0.5f, {sgn * 0.5f, 0.0f, -0.85f},
                    350.0f, 2500.0f, 0.032f, 0.155f, LigamentRegionMask::KneeLeg, BoneMaterialKind::FibrousLigament,
                    0u, false, false);
 
-        // 5c. Medial Collateral Ligament (MCL — smooth, hugging broad flat medial band with ZERO kink!)
         const auto mcl_f = resolve_extremal_anchor(fem, 0.0f, 0.32f, 0.03f, 0.12f, 0.25f, 0.65f, {-1.0f, 0.0f, 0.0f}, 1.6f);
         const auto mcl_t = resolve_bone_anchor(tib, 0.16f, 0.805f, 0.52f, {-0.95f, 0.0f, 0.25f}, 1.6f);
-        record_lig(m_kl, std::string("LigCollateraleTibiale") + suf, "TA2:1842", "Ligamentum collaterale tibiale",
+        record_lig(sl, std::string("LigCollateraleTibiale") + suf, "TA2:1842", "Ligamentum collaterale tibiale",
                    fem->mesh->name, tib->mesh->name, mcl_f, mcl_t, 12.0f, 11.0f, 2.8f, 2.2f, {-sgn, 0.0f, 0.0f},
                    310.0f, 1240.0f, 0.028f, 0.135f, LigamentRegionMask::KneeLeg, BoneMaterialKind::FibrousLigament,
                    mcl_tear, false, false, fem, tib);
       }
 
       if (fem && fib) {
-        // 5d. Lateral Collateral Ligament (LCL — crisp rounded cord, Lateral Epicondyle -> Fibular head!)
         const auto lcl_f = resolve_extremal_anchor(fem, 0.68f, 1.0f, 0.03f, 0.12f, 0.25f, 0.62f, {1.0f, 0.0f, -0.1f}, 1.6f);
         const auto lcl_b = resolve_extremal_anchor(fib, 0.40f, 1.0f, 0.92f, 1.0f, 0.20f, 0.72f, {0.85f, 0.35f, -0.1f}, 1.6f);
-        record_lig(m_kl, std::string("LigCollateraleFibulare") + suf, "TA2:1841", "Ligamentum collaterale fibulare",
+        record_lig(sl, std::string("LigCollateraleFibulare") + suf, "TA2:1841", "Ligamentum collaterale fibulare",
                    fem->mesh->name, fib->mesh->name, lcl_f, lcl_b, 5.4f, 5.8f, 4.4f, 1.8f, {sgn, 0.0f, 0.0f},
                    320.0f, 750.0f, 0.028f, 0.135f, LigamentRegionMask::KneeLeg, BoneMaterialKind::FibrousLigament,
                    0u, false, false, fem, tib);
       }
 
       if (pat && tib) {
-        // 5e. Patellar Ligament: anatomically trapezoidal (25mm proximal -> 19mm distal), periosteally feathered onto Patella apex & Tibial Tuberosity!
         const auto pat_ap = resolve_extremal_anchor(pat, 0.25f, 0.75f, 0.0f, 0.30f, 0.45f, 1.0f, {0.0f, -0.80f, 0.60f}, 2.2f);
         const auto tib_tb = resolve_extremal_anchor(tib, 0.30f, 0.72f, 0.80f, 0.90f, 0.75f, 1.0f, {0.0f, 0.0f, 1.0f}, 2.2f);
-        record_lig(m_kl, std::string("LigamentumPatellae") + suf, "TA2:1836", "Ligamentum patellae",
+        record_lig(sl, std::string("LigamentumPatellae") + suf, "TA2:1836", "Ligamentum patellae",
                    pat->mesh->name, tib->mesh->name, pat_ap, tib_tb, 24.5f, 19.0f, 3.8f, 1.6f, {0.0f, 0.0f, 1.0f},
                    420.0f, 3400.0f, 0.026f, 0.13f, LigamentRegionMask::KneeLeg, BoneMaterialKind::FibrousLigament,
                    0u, false, false, tib, nullptr);
       }
 
       if (tib && fib) {
-        // 5f. Anterior Inferior Tibiofibular Syndesmosis (AITFL): flat oblique anterior strap across distal syndesmosis!
         const auto [sy_t, sy_f] = find_closest_joint_pair(tib, fib, 0.03f, 0.10f, 0.04f, 0.12f);
         const auto ait_t = project_world_to_bone(tib, sy_t + Vec3{-sgn * 0.008f, 0.005f, 0.012f}, {0.2f, 0.0f, 0.98f}, 1.6f);
         const auto ait_f = project_world_to_bone(fib, sy_f + Vec3{sgn * 0.004f, -0.004f, 0.010f}, {-0.1f, 0.0f, 0.98f}, 1.6f);
-        record_lig(m_kl, std::string("LigTibiofibulareAnt") + suf, "TA2:1857", "Ligamentum tibiofibulare anterius",
+        record_lig(sl, std::string("LigTibiofibulareAnt") + suf, "TA2:1857", "Ligamentum tibiofibulare anterius",
                    tib->mesh->name, fib->mesh->name, ait_t, ait_f, 8.2f, 7.5f, 2.0f, 1.2f, {0.0f, 0.0f, 1.0f},
                    260.0f, 520.0f, 0.030f, 0.14f, LigamentRegionMask::KneeLeg, BoneMaterialKind::FibrousLigament,
                    0u, false, false, tib, fib);
-
-        // 5g. Crural Interosseous Membrane (Membrana interossea cruris)
         if (opts.include_interosseous_membranes) {
-          append_interosseous_membrane(m_kl, tib, fib, 0.10f, 0.84f, 0.0020f, BoneMaterialKind::InterosseousMembrane);
-          LigamentMechanicalState mst{};
-          mst.name = std::string("MembranaInterosseaCruris") + suf;
-          mst.ta2_code = "TA2:1856";
-          mst.latin_name = "Membrana interossea cruris";
-          mst.bone_a = tib->mesh->name; mst.bone_b = fib->mesh->name;
-          mst.region = LigamentRegionMask::KneeLeg;
-          mst.material = BoneMaterialKind::InterosseousMembrane;
-          mst.rest_length_mm = 18.0f * h_scale;
-          mst.current_strain = std::max(0.0f, opts.global_strain_probe);
-          mst.current_length_mm = mst.rest_length_mm * (1.0f + mst.current_strain);
-          mst.cross_section_mm2 = 220.0f * h_scale;
-          mst.tangent_modulus_mpa = 220.0f * res.ecm_stiffness_factor;
-          mst.ultimate_load_n = 1480.0f * sex_size * col1 * age_strength;
-          mst.tension_force_n = evaluate_ligament_j_curve_force_n(mst, mst.current_strain);
-          mst.safety_factor = mst.ultimate_load_n / std::max(mst.tension_force_n, 1.0f);
-          res.states.push_back(std::move(mst));
-          ++res.total_ligaments_built;
-          ++res.intact_count;
+          append_interosseous_membrane(sl.mesh, tib, fib, 0.10f, 0.84f, 0.0020f, BoneMaterialKind::InterosseousMembrane);
+          push_aux_state(sl, std::string("MembranaInterosseaCruris") + suf, "TA2:1856", "Membrana interossea cruris",
+                         tib->mesh->name, fib->mesh->name, LigamentRegionMask::KneeLeg,
+                         BoneMaterialKind::InterosseousMembrane, 18.0f, 220.0f, 220.0f, 1480.0f);
         }
       }
     }
-    if (!m_kl.indices.empty()) { finalize_mesh_normals(m_kl); res.meshes.push_back(std::move(m_kl)); }
-  }
 
-  // =========================================================================
-  // 6. ANKLE & HINDFOOT (Snug ATFL, CFL, PTFL, Hugging Medial Deltoid Fan, Vaulted Long Plantar)
-  // =========================================================================
-  if (has_region(opts.regions, LigamentRegionMask::AnkleFoot)) {
-    auto m_af = make_region_mesh("FMA:44080", "Ligaments_AnkleFoot", BoneMaterialKind::FibrousLigament, 74.0f);
-    for (int side_i = 0; side_i < 2; ++side_i) {
+    // 6. ANKLE & HINDFOOT (slots 10..11)
+    else if (slot_id >= 10u && slot_id <= 11u && has_region(opts.regions, LigamentRegionMask::AnkleFoot)) {
+      const int side_i = static_cast<int>(slot_id - 10u);
       const char* suf = (side_i == 0) ? "_L" : "_R";
       const float sgn = (side_i == 0) ? 1.0f : -1.0f;
       const bool inj_side = (side_i == (opts.right_side_injury ? 1 : 0));
@@ -1378,59 +1294,78 @@ LigamentAssemblyResult build_skeleton_ligaments_and_capsules(
       const uint8_t cfl_tear  = (inj_side && opts.injury == LigamentInjuryPreset::AnkleAtflTear) ? 2u : 0u;
 
       if (fib && tal) {
-        // 6a. ATFL (Anterior border of lateral malleolus -> lateral neck of Talus, snug & flat!)
         const auto atfl_f = resolve_extremal_anchor(fib, 0.25f, 1.0f, 0.0f, 0.06f, 0.45f, 1.0f, {0.4f, -0.3f, 0.85f}, 1.6f);
         const auto atfl_t = resolve_bone_anchor(tal, 0.82f, 0.48f, 0.68f, {0.80f, 0.0f, 0.55f}, 1.6f);
-        record_lig(m_af, std::string("LigTalofibulareAnt") + suf, "TA2:1866", "Ligamentum talofibulare anterius",
+        record_lig(sl, std::string("LigTalofibulareAnt") + suf, "TA2:1866", "Ligamentum talofibulare anterius",
                    fib->mesh->name, tal->mesh->name, atfl_f, atfl_t, 7.0f, 7.5f, 2.0f, 1.2f, {sgn * 0.8f, 0.0f, 0.6f},
                    230.0f, 230.0f, 0.032f, 0.14f, LigamentRegionMask::AnkleFoot, BoneMaterialKind::FibrousLigament,
                    atfl_tear, false, false, tal, nullptr);
 
-        // 6b. PTFL (Posterior malleolar fossa -> lateral tubercle of posterior Talus!)
         const auto ptfl_f = resolve_extremal_anchor(fib, 0.15f, 0.90f, 0.0f, 0.06f, 0.0f, 0.50f, {0.1f, -0.2f, -0.95f}, 1.5f);
         const auto ptfl_t = resolve_bone_anchor(tal, 0.65f, 0.36f, 0.12f, {0.3f, 0.0f, -0.95f}, 1.5f);
-        record_lig(m_af, std::string("LigTalofibularePost") + suf, "TA2:1867", "Ligamentum talofibulare posterius",
+        record_lig(sl, std::string("LigTalofibularePost") + suf, "TA2:1867", "Ligamentum talofibulare posterius",
                    fib->mesh->name, tal->mesh->name, ptfl_f, ptfl_t, 6.5f, 6.5f, 2.4f, 1.0f, {0.0f, 0.0f, -1.0f},
                    260.0f, 410.0f, 0.030f, 0.14f, LigamentRegionMask::AnkleFoot, BoneMaterialKind::FibrousLigament,
                    0u, false, false);
       }
       if (fib && cal) {
-        // 6c. CFL (Tip of lateral malleolus -> lateral calcaneal tubercle, recessed cleanly into bone!)
         const auto cfl_f = resolve_extremal_anchor(fib, 0.15f, 1.0f, 0.0f, 0.05f, 0.15f, 0.85f, {0.3f, -0.95f, 0.0f}, 1.6f);
         const auto cfl_c = resolve_bone_anchor(cal, 0.90f, 0.54f, 0.36f, {0.95f, 0.1f, 0.0f}, 1.8f);
-        record_lig(m_af, std::string("LigCalcaneofibulare") + suf, "TA2:1868", "Ligamentum calcaneofibulare",
+        record_lig(sl, std::string("LigCalcaneofibulare") + suf, "TA2:1868", "Ligamentum calcaneofibulare",
                    fib->mesh->name, cal->mesh->name, cfl_f, cfl_c, 4.8f, 5.4f, 2.8f, 1.4f, {sgn, 0.0f, 0.0f},
                    280.0f, 350.0f, 0.030f, 0.14f, LigamentRegionMask::AnkleFoot, BoneMaterialKind::FibrousLigament,
                    cfl_tear, false, false, cal, tal);
       }
       if (tib && cal && nav) {
-        // 6d. Medial Deltoid Ligament Fan: tip of Medial Malleolus fanning snugly onto Sustentaculum Tali & Navicular!
         const auto d_tib = resolve_extremal_anchor(tib, 0.0f, 0.45f, 0.0f, 0.05f, 0.25f, 0.78f, {-0.45f, -0.90f, 0.0f}, 1.8f);
         const auto d_cal = resolve_bone_anchor(cal, 0.10f, 0.58f, 0.54f, {-0.95f, 0.1f, 0.0f}, 1.8f);
         const auto d_nav = resolve_bone_anchor(nav, 0.14f, 0.58f, 0.48f, {-0.90f, 0.25f, 0.2f}, 1.8f);
-        record_lig(m_af, std::string("LigDeltoideumTibiocalc") + suf, "TA2:1862", "Pars tibiocalcanea ligamenti medialis",
+        record_lig(sl, std::string("LigDeltoideumTibiocalc") + suf, "TA2:1862", "Pars tibiocalcanea ligamenti medialis",
                    tib->mesh->name, cal->mesh->name, d_tib, d_cal, 8.5f, 12.5f, 2.4f, 1.6f, {-sgn, 0.0f, 0.0f},
                    310.0f, 720.0f, 0.030f, 0.15f, LigamentRegionMask::AnkleFoot, BoneMaterialKind::FibrousLigament,
                    0u, false, false, tal, nullptr);
-        record_lig(m_af, std::string("LigDeltoideumTibionav") + suf, "TA2:1861", "Pars tibionavicularis ligamenti medialis",
+        record_lig(sl, std::string("LigDeltoideumTibionav") + suf, "TA2:1861", "Pars tibionavicularis ligamenti medialis",
                    tib->mesh->name, nav->mesh->name, d_tib, d_nav, 7.5f, 11.0f, 2.2f, 1.6f, {-sgn * 0.85f, 0.0f, 0.5f},
                    270.0f, 540.0f, 0.032f, 0.15f, LigamentRegionMask::AnkleFoot, BoneMaterialKind::FibrousLigament,
                    0u, false, false, tal, nullptr);
       }
       if (cal && cub) {
-        // 6e. Long Plantar Ligament: vaulted strictly inside plantar calcaneocuboid arch (never hangs below floor!)
         auto lp_c = resolve_bone_anchor(cal, 0.56f, 0.20f, 0.50f, {0.0f, -0.98f, 0.0f}, 1.8f);
         auto lp_b = resolve_bone_anchor(cub, 0.55f, 0.20f, 0.60f, {0.0f, -0.98f, 0.0f}, 1.8f);
         const float floor_guard = cal->bmin.y + 0.0085f;
         lp_c.pos.y = std::max(lp_c.pos.y, floor_guard);
         lp_b.pos.y = std::max(lp_b.pos.y, floor_guard);
-        record_lig(m_af, std::string("LigPlantareLongum") + suf, "TA2:1906", "Ligamentum plantare longum",
+        record_lig(sl, std::string("LigPlantareLongum") + suf, "TA2:1906", "Ligamentum plantare longum",
                    cal->mesh->name, cub->mesh->name, lp_c, lp_b, 10.0f, 9.5f, 2.6f, 0.5f, {0.0f, -1.0f, 0.0f},
                    320.0f, 950.0f, 0.030f, 0.14f, LigamentRegionMask::AnkleFoot, BoneMaterialKind::FibrousLigament,
                    0u, false, false);
       }
     }
-    if (!m_af.indices.empty()) { finalize_mesh_normals(m_af); res.meshes.push_back(std::move(m_af)); }
+
+    if (!sl.mesh.indices.empty()) finalize_mesh_normals(sl.mesh);
+  }, 1u);
+
+  struct RegionMeta { LigamentRegionMask mask; const char* fma; const char* name; float hu; };
+  static constexpr std::array<RegionMeta, 6> kRegions{{
+      {LigamentRegionMask::Shoulder,     "FMA:25990", "Ligaments_ShoulderGirdle", 74.0f},
+      {LigamentRegionMask::ElbowForearm, "FMA:38888", "Ligaments_ElbowForearm",   72.0f},
+      {LigamentRegionMask::SpineThorax,  "FMA:13426", "Ligaments_SpineAxial",     72.0f},
+      {LigamentRegionMask::PelvisHip,    "FMA:43025", "Ligaments_PelvisHip",      78.0f},
+      {LigamentRegionMask::KneeLeg,      "FMA:44590", "Ligaments_KneeLowerLeg",   78.0f},
+      {LigamentRegionMask::AnkleFoot,    "FMA:44080", "Ligaments_AnkleFoot",      74.0f},
+  }};
+  for (size_t r = 0u; r < 6u; ++r) {
+    if (!has_region(opts.regions, kRegions[r].mask)) continue;
+    auto reg_m = make_region_mesh(kRegions[r].fma, kRegions[r].name, BoneMaterialKind::FibrousLigament, kRegions[r].hu);
+    for (size_t s = 0u; s < 2u; ++s) {
+      auto& sl = slots[r * 2u + s];
+      append_slot_mesh(reg_m, sl.mesh);
+      for (auto& st : sl.states) res.states.push_back(std::move(st));
+      res.total_ligaments_built += sl.built;
+      res.injured_count += sl.injured;
+      res.intact_count += sl.intact;
+    }
+    if (!reg_m.indices.empty()) res.meshes.push_back(std::move(reg_m));
   }
 
   return res;

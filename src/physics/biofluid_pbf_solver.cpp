@@ -118,6 +118,16 @@ inline V3 spiky_grad(const V3& rv, float r, float h, float c) noexcept {
   if (r <= 1e-7f || r >= h) return {0.0f, 0.0f, 0.0f};
   const float d = h - r; return rv * ((c * d * d) / r);
 }
+inline float akinci_cohesion_w(float r, float h) noexcept {
+  const float u = r / std::max(h, 1e-6f);
+  if (u <= 0.0f || u >= 1.0f) return 0.0f;
+  const float q = (1.0f - u) * u, q3 = q * q * q;
+  return (u > 0.5f) ? q3 : (2.0f * q3 - (1.0f / 64.0f));
+}
+inline float eff_wetting_cos_theta(const BioFluidRheology& r, float w) noexcept {
+  const float cw = clamp01(w);
+  return clampf(std::cos(clampf(r.contact_angle_deg, 5.0f, 165.0f) * kDeg2Rad) * (0.45f + 0.85f * cw) - 0.25f * (1.0f - cw), -0.85f, 0.96f);
+}
 inline float cap_pin_h(const BioFluidRheology& r, float w) noexcept {
   const float sth = std::sin(clampf(r.contact_angle_deg, 5.0f, 165.0f) * kDeg2Rad);
   return 0.000036f * (0.60f + 0.90f * sth) * (0.45f + 0.75f * clamp01(w)) *
@@ -700,17 +710,18 @@ void BioFluidSolver::step_pbf_particles(float dt) {
     run_parallel_range(0u, n, [&](size_t b, size_t e) {
       for (size_t i = b; i < e; ++i) {
         const auto& pi = particles_[i]; const auto& r_i = get_rheology(pi.species_id);
-        const float ir0 = 1.0f / std::max(100.0f, r_i.rest_density_kg_m3);
+        const float rho0 = std::max(100.0f, r_i.rest_density_kg_m3), ir0 = 1.0f / rho0;
         const V3 pos_i = to_v3(pbf_pred_pos_[i]);
         V3 dp{0.0f, 0.0f, 0.0f};
         for_each_nb(i, pos_i, [&](uint32_t j, const V3& diff, float r2, float r) {
           const float rat = poly6_w(r2, h2, poly6_c) / w_dq;
           const float sc = -config_.scorr_k * (rat * rat) * (rat * rat);
           dp = dp + spiky_grad(diff, r, h, spiky_c) * (particles_[j].mass_kg * ir0 * (pbf_lambda_[i] + pbf_lambda_[j] + sc));
-          if (do_coh && particles_[j].species_id == pi.species_id && r > pi.radius_m * 1.15f) {
-            const float u = r * inv_h;
-            dp = dp - diff * ((r_i.surface_tension_n_m * dt * dt / std::max(pi.mass_kg, 1e-9f)) *
-                              (1.0f - u) * (1.0f - u) * u * 0.015f / r);
+          if (do_coh && particles_[j].species_id == pi.species_id) {
+            const float kij = (2.0f * rho0) / std::max(100.0f, pi.density_kg_m3 + particles_[j].density_kg_m3);
+            const float c_mag = clampf((r_i.surface_tension_n_m * dt * dt / std::max(pi.mass_kg, 1e-9f)) *
+                                       kij * akinci_cohesion_w(r, h) * 1.15f, -0.15f * max_corr, 0.15f * max_corr);
+            dp = dp - diff * (c_mag / r);
           }
         });
         const float dl = len3(dp);
@@ -755,7 +766,6 @@ void BioFluidSolver::step_pbf_particles(float dt) {
 }
 
 void BioFluidSolver::resolve_particle_collisions(float dt) {
-  (void)dt;
   const size_t n = particles_.size();
   if (n == 0u) return;
   std::vector<ParticleSurfaceHit> hits(n);
@@ -803,7 +813,8 @@ void BioFluidSolver::resolve_particle_collisions(float dt) {
     if (hits[i].hit) {
       const auto& h = hits[i]; const auto& mesh = surfaces_[h.surface_idx];
       auto& field = surface_fields_[h.surface_idx]; const auto& rheo = get_rheology(p.species_id);
-      const float hcap = cap_ret_h(rheo, mesh.wettability_01);
+      const float adh_fac = clampf(0.5f * (1.0f + eff_wetting_cos_theta(rheo, mesh.wettability_01)), 0.12f, 1.0f);
+      const float hcap = cap_ret_h(rheo, mesh.wettability_01) * (0.76f + 0.34f * adh_fac);
       const uint32_t tv[3] = {mesh.indices[h.tri_idx * 3u], mesh.indices[h.tri_idx * 3u + 1u], mesh.indices[h.tri_idx * 3u + 2u]};
       float cap[3]{}, tot_cap = 0.0f, add_v[3]{};
       for (int k = 0; k < 3; ++k) { cap[k] = std::max(0.0f, hcap * field.vertex_area_m2[tv[k]] - field.volume_m3[tv[k]]); tot_cap += cap[k]; }
@@ -818,7 +829,13 @@ void BioFluidSolver::resolve_particle_collisions(float dt) {
       const V3 pd = (dot3(to_v3(p.position) - h.closest_pt, h.normal) >= 0.0f) ? h.normal : neg3(h.normal);
       p.position = to_a3(h.closest_pt + pd * (p.radius_m * 1.02f));
       V3 v = to_v3(p.velocity); const float vn = dot3(v, pd); if (vn < 0.0f) v = v - pd * vn;
-      p.velocity = to_a3(v * clampf(0.88f / (1.0f + rheo.viscosity_zero_pa_s * 2.0f), 0.35f, 0.92f));
+      // Furmidge-Kawasaki contact-angle hysteresis pinning on beaded/sliding skin droplets.
+      const float vt = len3(v);
+      const float dv_hyst = (rheo.surface_tension_n_m * kPi * p.radius_m * 0.22f * (1.0f - 0.50f * adh_fac) /
+                             std::max(p.mass_kg, 1e-9f)) * dt;
+      const float damp = clampf(0.88f / (1.0f + rheo.viscosity_zero_pa_s * 2.0f), 0.35f, 0.92f);
+      p.velocity = (vt > dv_hyst && vt > 1e-6f) ? to_a3(v * (((vt - dv_hyst) / vt) * damp))
+                                                : std::array<float, 3>{0.0f, 0.0f, 0.0f};
     }
     if (config_.enable_floor && p.active && (p.position[1] - p.radius_m) <= config_.floor_y_m && p.velocity[1] <= 0.0f) {
       absorb_into_puddle(p.position, p.volume_m3, p.species_id);
@@ -842,11 +859,15 @@ void BioFluidSolver::step_surface_films(float dt) {
       for (size_t v = b; v < e; ++v) {
         if (field.volume_m3[v] <= 1e-15f) { field.rivulet_velocity[v] = {0.0f, 0.0f, 0.0f}; continue; }
         const auto& rheo = get_rheology(field.species_id[v]);
-        const float h_i = field.thickness_m[v], h_pin = cap_pin_h(rheo, mesh.wettability_01);
-        const float h_mob = std::max(0.0f, h_i - h_pin);
-        if (h_mob <= 1e-9f) { field.rivulet_velocity[v] = {0.0f, 0.0f, 0.0f}; continue; }
         const V3 pv = to_v3(mesh.positions[v]), nrm = to_v3(mesh.normals[v]);
         const float g_tan = len3(grav - nrm * dot3(grav, nrm));
+        const float slope_sin = clamp01(g_tan / std::max(g_mag, 0.1f));
+        const float cos_th = eff_wetting_cos_theta(rheo, mesh.wettability_01);
+        const float h_i = field.thickness_m[v], h_pin_base = cap_pin_h(rheo, mesh.wettability_01);
+        // Slope- and wetting-angle-dependent contact-angle hysteresis depinning threshold.
+        const float h_pin = h_pin_base * (1.0f + 0.55f * (1.0f - slope_sin) * clamp01(0.65f - 0.45f * cos_th));
+        const float h_mob = std::max(0.0f, h_i - h_pin);
+        if (h_mob <= 1e-9f) { field.rivulet_velocity[v] = {0.0f, 0.0f, 0.0f}; continue; }
         const float h_crest = h_mob * (1.0f + 0.75f * std::sin(clampf(rheo.contact_angle_deg, 5.0f, 165.0f) * kDeg2Rad));
         float mu = std::max(1e-5f, rheo.viscosity_zero_pa_s);
         for (int k = 0; k < 2; ++k)
@@ -859,8 +880,10 @@ void BioFluidSolver::step_surface_films(float dt) {
         for (uint32_t sl = eb; sl < ee; ++sl) {
           const uint32_t nb = ac.adj_neighbors[sl]; const float el = ac.adj_edge_len[sl];
           const float gd = std::max(0.0f, dot3(grav, (to_v3(mesh.positions[nb]) - pv) * (1.0f / el)));
+          // Pre-wetted downhill tracks lower contact-angle hysteresis -> coherent coalescing rivulets.
+          const float wet_track = (gd > 0.0f) ? (1.0f + 0.18f * clamp01(field.thickness_m[nb] / std::max(h_pin_base, 1e-5f))) : 1.0f;
           const bool lat = (gd > 0.0f) || (g_tan <= 0.5f) || (h_i > 3.0f * h_pin);
-          const float d = gd + (lat ? (g_mag * std::max(0.0f, h_i - field.thickness_m[nb]) / std::max(el, 1e-4f) * lvl_sc) : 0.0f);
+          const float d = gd * wet_track + (lat ? (g_mag * std::max(0.0f, h_i - field.thickness_m[nb]) / std::max(el, 1e-4f) * lvl_sc) : 0.0f);
           drives[sl - eb] = d; max_d = std::max(max_d, d);
         }
         if (max_d <= 1e-6f) { field.rivulet_velocity[v] = {0.0f, 0.0f, 0.0f}; continue; }
@@ -1069,20 +1092,29 @@ void BioFluidSolver::step_contact_probes(float dt) {
       }
       if (touched.empty()) continue;
       touch = true;
-      const float ws = std::max(0.05f, mesh.wettability_01), inv_w = 1.0f / std::max(wsum, 1e-6f), ip = (1.0f / ws) + (1.0f / wp);
+      const float ws = clampf(mesh.wettability_01 + 0.35f * mesh.porosity_01, 0.05f, 1.35f);
+      const float inv_w = 1.0f / std::max(wsum, 1e-6f), ip = (1.0f / ws) + (1.0f / wp);
+      const float v_wipe = len3(to_v3(probe.velocity));
       for (const auto& tv : touched) {
-        const float dp = (fld.thickness_m[tv.vi] / ws) - (probe.carried_volume_m3 / (std::max(a_cap, 1e-8f) * wp));
+        const float h_probe = probe.carried_volume_m3 / std::max(a_cap, 1e-8f);
+        const float dp = (fld.thickness_m[tv.vi] / ws) - (h_probe / wp);
         const uint32_t sp = (dp > 0.0f) ? fld.species_id[tv.vi] : probe.species_id;
         if (std::fabs(dp) <= 1e-9f || sp == 0u) continue;
-        const float kx = 22.0f / (1.0f + 2.2f * std::sqrt(std::max(get_rheology(sp).viscosity_zero_pa_s, 0.001f)));
+        const auto& rheo = get_rheology(sp);
+        const float h_gap = std::max(0.00015f, 0.5f * (fld.thickness_m[tv.vi] + h_probe));
+        const float mu_eff = evaluate_carreau_yasuda_viscosity(rheo, v_wipe / h_gap);
+        const float visc_drag = clamp01(std::log10(1.0f + mu_eff * 15.0f));
+        const float kx = 24.0f / (1.0f + 2.0f * std::sqrt(std::max(mu_eff, 0.001f)));
         const float rv = kx * tv.w * dt * (std::fabs(dp) / ip) * std::min(fld.vertex_area_m2[tv.vi], a_cap);
         if (dp > 0.0f && fld.volume_m3[tv.vi] > 0.0f) {
-          const float dv = std::min(rv, 0.45f * fld.volume_m3[tv.vi]);
+          const float part_up = clampf(0.42f + 0.14f * (wp / (ws + wp)) - 0.10f * visc_drag, 0.22f, 0.54f);
+          const float dv = std::min(rv, part_up * fld.volume_m3[tv.vi]);
           add_surf_vol(fld, tv.vi, -dv, sp);
           if (probe.species_id == 0u || dv >= probe.carried_volume_m3 * 0.5f) probe.species_id = sp;
           probe.carried_volume_m3 += dv; bsp = sp;
         } else if (dp < 0.0f && probe.carried_volume_m3 > 0.0f) {
-          const float dv = std::min(rv, 0.45f * probe.carried_volume_m3 * (tv.w * inv_w));
+          const float part_dn = clampf(0.40f + 0.16f * (ws / (ws + wp)) - 0.10f * visc_drag, 0.22f, 0.56f);
+          const float dv = std::min(rv, part_dn * probe.carried_volume_m3 * (tv.w * inv_w));
           probe.carried_volume_m3 = std::max(0.0f, probe.carried_volume_m3 - dv);
           add_surf_vol(fld, tv.vi, dv, probe.species_id);
           if (probe.carried_volume_m3 <= 1e-15f) probe.species_id = 0u;
@@ -1248,13 +1280,23 @@ void BioFluidSolver::step_filaments(float dt) {
     const size_t nn = f.nodes.size();
     const float rho = std::max(100.0f, rheo.rest_density_kg_m3), cap_t = std::max(0.01f, rheo.surface_tension_n_m) / std::max(f.mid_radius_m, 0.0002f);
     const float sag = clampf((rho * g_mag * L * L) / std::max(1.0f, 8.0f * cap_t + 20.0f * rho * g_mag * L), 0.0f, 0.22f * L);
-    const float r_end = std::max(f.mid_radius_m * 1.65f, f.initial_mid_radius_m * 0.85f), rel = 1.0f - std::exp(-dt * 28.0f);
+    const float r_end = std::max(f.mid_radius_m * 1.65f, f.initial_mid_radius_m * 0.85f);
+    const float rel = 1.0f - std::exp(-dt * clampf(24.0f / (1.0f + 0.6f * tau), 12.0f, 32.0f));
+    const float boas_amp = 0.06f * clamp01((stretch - 2.2f) / 6.0f);
+    const float max_step = std::max(0.004f, 4.5f * dt), inv_dt = 1.0f / std::max(dt, 1e-6f);
     f.nodes[0] = f.anchor_a_pos; f.nodes[nn - 1u] = f.anchor_b_pos; f.node_radii_m[0] = f.node_radii_m[nn - 1u] = r_end;
     for (size_t k = 1u; k + 1u < nn; ++k) {
       const float s = static_cast<float>(k) / static_cast<float>(nn - 1u), u = 2.0f * s - 1.0f;
-      const V3 prev = to_v3(f.nodes[k]), next = prev + (pa + (pb - pa) * s + g_hat * (4.0f * s * (1.0f - s) * sag) - prev) * rel;
-      f.node_velocities[k] = to_a3((next - prev) * (1.0f / std::max(dt, 1e-6f)));
-      f.nodes[k] = to_a3(next); f.node_radii_m[k] = f.mid_radius_m + (r_end - f.mid_radius_m) * (u * u) * (u * u);
+      const V3 prev = to_v3(f.nodes[k]), tgt = pa + (pb - pa) * s + g_hat * (4.0f * s * (1.0f - s) * sag);
+      V3 step_v = (tgt - prev) * rel;
+      const float sl = len3(step_v);
+      if (sl > max_step) step_v = step_v * (max_step / sl);
+      const V3 next = prev + step_v;
+      f.node_velocities[k] = to_a3(step_v * inv_dt);
+      f.nodes[k] = to_a3(next);
+      // Hyperbolic waist necking with bounded beads-on-a-string modulation (midpoint stays thinnest).
+      const float boas = 1.0f + boas_amp * (u * u) * std::sin(kPi * 3.0f * s) * std::sin(kPi * 3.0f * s);
+      f.node_radii_m[k] = std::min(r_end, (f.mid_radius_m + (r_end - f.mid_radius_m) * (u * u) * (u * u)) * boas);
     }
   }
 }

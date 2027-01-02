@@ -503,13 +503,623 @@ function applySurgerySelection(procId) {
   }
 }
 
+// =========================================================================
+// INTERACTIVE SOFT-TISSUE INCISION, LANGER-LINE & HEMOSTASIS ENGINE (v42)
+// Mirrors C++20 soft_tissue_incision.h & wound_hemostasis.h in live WebGL2!
+// =========================================================================
+const SOFT_CUT_REGIONS = [
+  { id: "forearm",        name: "Forearm (Volar)",     partPref: "Skin_IntegumentLimbs", fallbackBone: "Radius",
+    rstl: "Oblique-circumferential along volar forearm", tensionNm: 26.0, kappa: 2.35, elevM: -0.22,
+    epiMm: 0.11, papMm: 0.34, retMm: 1.05, fatMm: 3.30, sFasMm: 0.45, dFasMm: 0.75,
+    anchorFrac: [0.80, 0.56, 0.58], outDir: [0.30, 0.05, 0.95], langerDir: [0.86, 0.51, 0.0], camDist: 0.52 },
+  { id: "upper_arm",      name: "Upper Arm (Lateral)", partPref: "Skin_IntegumentLimbs", fallbackBone: "Humerus",
+    rstl: "Transverse-oblique across deltoid/brachium",  tensionNm: 29.0, kappa: 2.45, elevM: -0.05,
+    epiMm: 0.10, papMm: 0.36, retMm: 1.20, fatMm: 4.40, sFasMm: 0.50, dFasMm: 0.85,
+    anchorFrac: [0.84, 0.73, 0.50], outDir: [0.92, 0.08, 0.38], langerDir: [0.0, 0.45, 0.89], camDist: 0.58 },
+  { id: "anterior_thigh", name: "Anterior Thigh",      partPref: "Skin_IntegumentLimbs", fallbackBone: "Femur",
+    rstl: "Oblique-transverse across quadriceps",        tensionNm: 34.0, kappa: 2.65, elevM: -0.58,
+    epiMm: 0.12, papMm: 0.40, retMm: 1.45, fatMm: 5.40, sFasMm: 0.55, dFasMm: 1.05,
+    anchorFrac: [0.64, 0.36, 0.64], outDir: [0.18, 0.04, 0.98], langerDir: [0.94, 0.34, 0.0], camDist: 0.64 },
+  { id: "abdomen",        name: "Abdomen (Anterior)",  partPref: "Skin_IntegumentTorso", fallbackBone: "Pelvis",
+    rstl: "Transverse arcuate RSTL across rectus",       tensionNm: 31.0, kappa: 2.80, elevM: -0.25,
+    epiMm: 0.10, papMm: 0.38, retMm: 1.38, fatMm: 6.20, sFasMm: 0.60, dFasMm: 0.90,
+    anchorFrac: [0.56, 0.34, 0.76], outDir: [0.14, 0.02, 0.99], langerDir: [0.98, 0.18, 0.0], camDist: 0.66 },
+  { id: "chest",          name: "Chest (Pectoral)",    partPref: "Skin_IntegumentTorso", fallbackBone: "Sternum",
+    rstl: "Horizontal-arcuate along sternocostal fold",  tensionNm: 36.0, kappa: 2.95, elevM: 0.04,
+    epiMm: 0.11, papMm: 0.38, retMm: 1.42, fatMm: 4.10, sFasMm: 0.48, dFasMm: 0.80,
+    anchorFrac: [0.62, 0.72, 0.78], outDir: [0.22, 0.10, 0.97], langerDir: [0.97, 0.24, 0.0], camDist: 0.64 },
+  { id: "lower_leg",      name: "Lower Leg (Pretibial)", partPref: "Skin_IntegumentLimbs", fallbackBone: "Tibia",
+    rstl: "Steep oblique-longitudinal over shin",        tensionNm: 33.0, kappa: 2.50, elevM: -0.92,
+    epiMm: 0.13, papMm: 0.35, retMm: 1.15, fatMm: 2.60, sFasMm: 0.42, dFasMm: 0.85,
+    anchorFrac: [0.60, 0.17, 0.62], outDir: [0.16, 0.02, 0.98], langerDir: [0.52, 0.85, 0.0], camDist: 0.56 },
+  { id: "neck",           name: "Neck (Anterolateral)", partPref: "Skin_HeadFace",       fallbackBone: "Head",
+    rstl: "Horizontal transverse cervical skin creases", tensionNm: 22.0, kappa: 2.20, elevM: 0.20,
+    epiMm: 0.08, papMm: 0.28, retMm: 0.88, fatMm: 2.40, sFasMm: 0.38, dFasMm: 0.55,
+    anchorFrac: [0.60, 0.14, 0.68], outDir: [0.42, -0.05, 0.90], langerDir: [0.92, 0.10, -0.36], camDist: 0.48 },
+  { id: "face",           name: "Face (Cheek / Zygoma)", partPref: "Skin_HeadFace",      fallbackBone: "Head",
+    rstl: "Nasolabial & zygomatic mimetic RSTL",         tensionNm: 18.0, kappa: 2.05, elevM: 0.32,
+    epiMm: 0.07, papMm: 0.26, retMm: 0.82, fatMm: 2.90, sFasMm: 0.40, dFasMm: 0.45,
+    anchorFrac: [0.64, 0.46, 0.78], outDir: [0.46, 0.04, 0.88], langerDir: [0.58, -0.78, 0.22], camDist: 0.45 },
+];
+
+const SOFT_CUT_DEPTH_PRESETS = [
+  { label: "0.2 mm", sub: "Scratch",   depthMm: 0.2,  col: "#f5d0a9" },
+  { label: "1.2 mm", sub: "Dermis",    depthMm: 1.2,  col: "#f08080" },
+  { label: "3.8 mm", sub: "SubQ Fat",  depthMm: 3.8,  col: "#f0c850" },
+  { label: "6.2 mm", sub: "Fascia",    depthMm: 6.2,  col: "#dbe4ee" },
+  { label: "10 mm",  sub: "Muscle",    depthMm: 10.0, col: "#c93b3b" },
+];
+
+function createDefaultSoftCutHemo() {
+  return {
+    elapsedS: 0.0,
+    cardiacPhase: 0.0,
+    pulse01: 0.22,
+    flowMlS: 0.0,
+    bloodLossMl: 0.0,
+    vasoconstriction01: 0.0,
+    plateletPlug01: 0.0,
+    fibrinMesh01: 0.0,
+    clotStrength01: 0.0,
+    scabDryness01: 0.0,
+    erythema01: 0.12,
+    stage: "Intact Skin",
+    stageCol: "#94a3b8",
+    hrBpm: 70.0,
+    mapMmHg: 88.7,
+    rebleeding: false,
+  };
+}
+
+function ensureSoftCutState() {
+  if (!state.softCut) {
+    state.softCut = {
+      subTab: "cut",        // "cut" | "orif"
+      active: false,
+      pickMode: false,
+      region: "forearm",
+      sideRight: true,
+      depthMm: 3.8,         // 0.2 .. 10.0 mm
+      lengthMm: 44.0,       // 14 .. 90 mm
+      angleDeg: 55.0,       // 0 (parallel to Langer) .. 90 (perpendicular)
+      bevelDeg: 0.0,        // -35 .. +35 deg
+      irregularity: 0.08,   // 0 (clean scalpel) .. 1 (blunt laceration)
+      tamponadeMmHg: 0.0,   // 0 .. 120 mmHg manual direct pressure
+      sutured: false,
+      paused: false,
+      customHit: null,      // { local, normal, partName, jid }
+      lastCutWorld: null,
+      lastCutNormal: null,
+      hemo: createDefaultSoftCutHemo(),
+    };
+  }
+  return state.softCut;
+}
+
+function cutEvalStratigraphy(regionId, ageYears) {
+  const reg = SOFT_CUT_REGIONS.find(r => r.id === regionId) || SOFT_CUT_REGIONS[0];
+  const ageT = Math.max(0, Math.min(1, ((ageYears || 28) - 20) / 70));
+  const dermAge = 1.0 - 0.24 * ageT;
+  const epi = reg.epiMm * (1.0 - 0.12 * ageT);
+  const pap = reg.papMm * dermAge;
+  const ret = reg.retMm * dermAge;
+  const fat = reg.fatMm * (0.95 + 0.10 * Math.sin(ageT * Math.PI));
+  const sFas = reg.sFasMm;
+  const dFas = reg.dFasMm;
+  const mus = 14.0;
+  const epiEnd = epi;
+  const papEnd = epiEnd + pap;
+  const dermEnd = papEnd + ret;
+  const fatEnd = dermEnd + fat;
+  const sFasEnd = fatEnd + sFas;
+  const dFasEnd = sFasEnd + dFas;
+  const musEnd = dFasEnd + mus;
+  return {
+    reg, epi, pap, ret, fat, sFas, dFas, mus,
+    epiEnd, papEnd, dermEnd, fatEnd, sFasEnd, dFasEnd, musEnd,
+  };
+}
+
+function cutEvalLangerMetrics(sc) {
+  const st = cutEvalStratigraphy(sc.region, state.ageYears);
+  const ageT = Math.max(0, Math.min(1, ((state.ageYears || 28) - 18) / 77));
+  const elastin = 0.98 - 0.44 * ageT;
+  const rad = (sc.angleDeg * Math.PI) / 180.0;
+  const sin2 = Math.sin(rad) * Math.sin(rad);
+  const aniso = 1.0 + st.reg.kappa * sin2;
+  const depthFactor = Math.min(1.0, Math.max(0.0, (sc.depthMm - st.epiEnd) / 4.2));
+  const closure = sc.sutured ? 0.94 : 0.0;
+  const lenFactor = Math.sqrt(Math.max(0.25, sc.lengthMm / 45.0));
+  const openGapeMm = sc.depthMm <= st.epiEnd
+    ? 0.14
+    : (0.45 + 1.85 * depthFactor * (st.reg.tensionNm / 28.0) * aniso * elastin * lenFactor);
+  const gapeMm = Math.max(0.12, openGapeMm * (1.0 - 0.93 * closure));
+  const bevelRad = (Math.abs(sc.bevelDeg) * Math.PI) / 180.0;
+  const undermineMm = Math.min(8.5, sc.depthMm * Math.tan(bevelRad) * 0.65);
+
+  const capFloorMm = Math.max(st.epiEnd, 0.22);
+  const exposed = ["Epidermis"];
+  if (sc.depthMm > capFloorMm) exposed.push("Papillary Dermis");
+  if (sc.depthMm > st.papEnd) exposed.push("Reticular Dermis");
+  if (sc.depthMm > st.dermEnd) exposed.push("Subcutaneous Adipose");
+  if (sc.depthMm > st.fatEnd) exposed.push("Superficial Fascia");
+  if (sc.depthMm > st.sFasEnd) exposed.push("Deep Fascia");
+  if (sc.depthMm > st.dFasEnd) exposed.push("Skeletal Muscle");
+
+  const lenScale = Math.max(0.4, sc.lengthMm / 40.0);
+  const capillaries = sc.depthMm > capFloorMm ? Math.max(2, Math.round(12 * lenScale * Math.min(1.4, sc.depthMm / 1.5))) : 0;
+  const venules = sc.depthMm > st.dermEnd ? Math.max(1, Math.round(4 * lenScale * Math.min(1.5, (sc.depthMm - st.dermEnd) / 2.2))) : 0;
+  const arterioles = sc.depthMm > st.fatEnd ? Math.max(1, Math.round(2 * lenScale * (sc.depthMm > st.dFasEnd ? 1.7 : 1.0))) : 0;
+
+  const risk = sc.angleDeg <= 22 ? { label: "Parallel to RSTL (Low Gape)", col: "#34d399" }
+             : sc.angleDeg <= 58 ? { label: "Oblique to RSTL (Moderate Gape)", col: "#fbbf24" }
+                                 : { label: "Cross-Langer (Wide Tension Gape)", col: "#f87171" };
+  return {
+    strat: st, elastin, aniso, openGapeMm, gapeMm, undermineMm, exposed,
+    deepestLayer: exposed[exposed.length - 1],
+    capillaries, venules, arterioles, risk,
+  };
+}
+
+function cutEvalArterialPulse(phi) {
+  const p = ((phi % 1.0) + 1.0) % 1.0;
+  const sys = Math.exp(-Math.pow((p - 0.16) / 0.075, 2.0));
+  const dic = 0.34 * Math.exp(-Math.pow((p - 0.39) / 0.070, 2.0));
+  const notch = -0.14 * Math.exp(-Math.pow((p - 0.34) / 0.028, 2.0));
+  const runoff = 0.24 * Math.exp(-p * 2.2);
+  return Math.max(0.0, Math.min(1.0, 0.78 * sys + dic + notch + runoff));
+}
+
+function stepSoftCutHemostasis(sc, dtS) {
+  const h = sc.hemo;
+  const met = cutEvalLangerMetrics(sc);
+  const dt = Math.max(0.0, Math.min(2.0, dtS));
+  const totalVessels = met.capillaries + met.venules + met.arterioles;
+
+  if (!sc.active) {
+    h.flowMlS = 0.0;
+    h.stage = "Intact Skin";
+    h.stageCol = "#94a3b8";
+    return h;
+  }
+
+  // Baroreceptor compensation (mirroring WoundHemostasisSolver past 10% TBV)
+  const tbv = state.sexMorph > 0.5 ? 5200.0 : 4500.0;
+  const lossFrac = Math.min(0.45, h.bloodLossMl / tbv);
+  const hrDelta = lossFrac > 0.05 ? (lossFrac - 0.05) * 195.0 : 0.0;
+  const mapDelta = lossFrac > 0.10 ? -(lossFrac - 0.10) * 145.0 : 0.0;
+  h.hrBpm = Math.min(155.0, 70.0 + hrDelta + (sc.depthMm >= 5.0 && h.flowMlS > 0.05 ? 9.0 : 0.0));
+  h.mapMmHg = Math.max(46.0, 88.7 + mapDelta);
+  const sbp = h.mapMmHg + 28.0;
+  const dbp = Math.max(36.0, h.mapMmHg - 15.0);
+
+  h.cardiacPhase = (h.cardiacPhase + dt * (h.hrBpm / 60.0)) % 1.0;
+  h.pulse01 = cutEvalArterialPulse(h.cardiacPhase);
+  h.elapsedS += dt;
+
+  // Avascular epidermal scratch (<= 0.2 mm) -> zero bleeding, mild inflammatory erythema only
+  if (totalVessels === 0) {
+    h.flowMlS = 0.0;
+    h.vasoconstriction01 = 0.0;
+    h.plateletPlug01 = 0.0;
+    h.fibrinMesh01 = 0.0;
+    h.clotStrength01 = 0.0;
+    h.scabDryness01 = Math.min(1.0, h.elapsedS / 240.0);
+    h.erythema01 = Math.min(0.45, 0.14 + 0.30 * (1.0 - Math.exp(-h.elapsedS / 45.0)));
+    h.stage = sc.sutured ? "Sutured Closed" : "Avascular Epidermal Scratch";
+    h.stageCol = "#f5d0a9";
+    return h;
+  }
+
+  // Hydrostatic gravity head & direct manual pressure tamponade
+  const hydroMmHg = -met.strat.reg.elevM * 76.0;
+  const compMmHg = sc.tamponadeMmHg + (sc.sutured ? 55.0 : 0.0);
+  const pCap = Math.max(0.0, 24.0 + hydroMmHg * 0.45 - compMmHg * 0.95);
+  const pVen = Math.max(0.0, 13.0 + hydroMmHg * 0.85 - compMmHg * 1.15);
+  const pArtInst = dbp + (sbp - dbp) * h.pulse01;
+  const pArt = Math.max(0.0, pArtInst * 0.72 + hydroMmHg - compMmHg * 0.92);
+
+  // Tamponade slows washout and accelerates primary/secondary coagulation stabilization
+  const tampBoost = 1.0 + Math.min(2.6, compMmHg / 28.0);
+  const shearWashout = met.arterioles > 0 ? Math.max(0.0, Math.min(0.82, (pArt - 24.0) / 72.0)) : 0.0;
+
+  // 4-phase hemostasis cascade ODEs
+  const vcTarget = sc.sutured ? 0.85 : 0.72;
+  h.vasoconstriction01 += (vcTarget - h.vasoconstriction01) * (1.0 - Math.exp(-dt / 18.0));
+  const plRate = (0.0115 * tampBoost) * (1.0 - 0.65 * shearWashout);
+  h.plateletPlug01 = Math.min(1.0, h.plateletPlug01 + plRate * dt);
+  if (h.plateletPlug01 > 0.16) {
+    const fibRate = (0.0058 * tampBoost) * h.plateletPlug01 * (1.0 - 0.72 * shearWashout);
+    h.fibrinMesh01 = Math.min(1.0, h.fibrinMesh01 + fibRate * dt);
+  }
+  const occlusion = Math.min(1.0, 0.22 * h.vasoconstriction01 + 0.42 * h.plateletPlug01 + 0.62 * h.fibrinMesh01 + (sc.sutured ? 0.55 : 0.0));
+  h.clotStrength01 = Math.min(1.0, 0.30 * h.plateletPlug01 + 0.70 * h.fibrinMesh01);
+
+  // Hagen-Poiseuille vessel flow (r^4 scaling with vasoconstriction + fibrin lumen narrowing)
+  const rCapFac = Math.pow(Math.max(0.0, 1.0 - occlusion * 1.15), 4.0);
+  const rVenFac = Math.pow(Math.max(0.0, 1.0 - occlusion * 1.05), 4.0);
+  const rArtFac = Math.pow(Math.max(0.0, 1.0 - occlusion * (0.94 - 0.18 * shearWashout)), 4.0);
+
+  const qCap = met.capillaries * 0.00055 * (pCap / 24.0) * rCapFac;
+  const qVen = met.venules * 0.0095 * (pVen / 14.0) * rVenFac;
+  const qArt = met.arterioles * 0.052 * (pArt / 62.0) * rArtFac;
+  const rawFlow = sc.sutured ? ((qCap + qVen + qArt) * 0.04) : (qCap + qVen + qArt);
+
+  h.flowMlS = (rawFlow < 0.0004) ? 0.0 : rawFlow;
+  h.bloodLossMl += h.flowMlS * dt;
+  if (h.flowMlS <= 0.0006) {
+    h.rebleeding = false;
+    h.scabDryness01 = Math.min(1.0, h.scabDryness01 + dt / 260.0);
+  } else {
+    h.scabDryness01 = Math.max(0.0, h.scabDryness01 - dt * 0.04);
+  }
+  h.erythema01 = Math.min(0.85, 0.22 + 0.55 * (1.0 - Math.exp(-h.elapsedS / 70.0)));
+
+  if (sc.sutured) {
+    h.stage = h.flowMlS > 0.002 ? "Sutured (Trace Ooze)" : "Sutured Closed";
+    h.stageCol = "#38bdf8";
+  } else if (sc.tamponadeMmHg >= 25.0 && h.flowMlS < 0.004) {
+    h.stage = "Tamponade Controlled";
+    h.stageCol = "#34d399";
+  } else if (h.rebleeding && h.flowMlS > 0.002) {
+    h.stage = "Rebleeding (Clot Disrupted)";
+    h.stageCol = "#ef4444";
+  } else if (h.flowMlS <= 0.0004 && h.scabDryness01 > 0.28) {
+    h.stage = "Scab Maturing";
+    h.stageCol = "#d97706";
+  } else if (h.flowMlS <= 0.0004) {
+    h.stage = "Hemostasis Achieved";
+    h.stageCol = "#34d399";
+  } else if (h.fibrinMesh01 > 0.35) {
+    h.stage = "Fibrin Clotting";
+    h.stageCol = "#fb923c";
+  } else if (h.plateletPlug01 > 0.25) {
+    h.stage = "Platelet Plug";
+    h.stageCol = "#f59e0b";
+  } else if (h.vasoconstriction01 > 0.22) {
+    h.stage = "Vasoconstriction";
+    h.stageCol = "#f87171";
+  } else {
+    h.stage = met.arterioles > 0 ? "Active Arterial Bleeding" : "Active Bleeding";
+    h.stageCol = "#ef4444";
+  }
+  return h;
+}
+
+function disruptSoftCutClot(sc) {
+  if (!sc || !sc.active || sc.sutured) return;
+  const h = sc.hemo;
+  const resist = 0.25 + 0.65 * h.clotStrength01;
+  if (0.82 > resist) {
+    h.plateletPlug01 *= 0.28;
+    h.fibrinMesh01 *= 0.22;
+    h.clotStrength01 *= 0.25;
+    h.scabDryness01 = 0.0;
+    h.rebleeding = true;
+    stepSoftCutHemostasis(sc, 0.05);
+  }
+}
+
+function resetSoftCutState(keepRegion = true) {
+  const sc = ensureSoftCutState();
+  const prevReg = sc.region;
+  const prevSide = sc.sideRight;
+  sc.active = false;
+  sc.pickMode = false;
+  sc.sutured = false;
+  sc.tamponadeMmHg = 0.0;
+  sc.customHit = null;
+  sc.lastCutWorld = null;
+  sc.lastCutNormal = null;
+  sc.hemo = createDefaultSoftCutHemo();
+  if (keepRegion) { sc.region = prevReg; sc.sideRight = prevSide; }
+  disposeSurgeryCache();
+}
+
+function sFindNearestVertexInfo(solid, targetPos) {
+  const pos = solid.posF, nv = pos.length / 3;
+  let bestD2 = 1e9, bestIdx = 0;
+  const stride = nv > 9000 ? 2 : 1;
+  for (let i = 0; i < nv; i += stride) {
+    const dx = pos[i*3] - targetPos[0], dy = pos[i*3+1] - targetPos[1], dz = pos[i*3+2] - targetPos[2];
+    const d2 = dx*dx + dy*dy + dz*dz;
+    if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+  }
+  return {
+    idx: bestIdx,
+    pos: [pos[bestIdx*3], pos[bestIdx*3+1], pos[bestIdx*3+2]],
+    jid: solid.jid.length > bestIdx ? solid.jid[bestIdx] : 0,
+  };
+}
+
+function buildSoftTissueCutGeometry(m, sc, builders) {
+  if (!m || !sc || !sc.active) return;
+  const parts = m.parts || [];
+  const findPt = (nm) => parts.find(p => p.name === nm) || null;
+  const met = cutEvalLangerMetrics(sc);
+  const reg = met.strat.reg;
+  const sgnLat = sc.sideRight ? -1.0 : 1.0;
+
+  let hostPt = null;
+  if (sc.customHit && sc.customHit.partName) hostPt = findPt(sc.customHit.partName);
+  if (!hostPt) hostPt = findPt(reg.partPref);
+  if (!hostPt) hostPt = findPt("Skin_IntegumentTorso") || findPt("Skin_IntegumentLimbs") || findPt("Skin_HeadFace");
+  if (!hostPt && reg.fallbackBone) hostPt = findPt(reg.fallbackBone + (sc.sideRight ? "_R" : "_L")) || findPt(reg.fallbackBone);
+  if (!hostPt && parts.length > 0) hostPt = parts[0];
+  if (!hostPt) return;
+
+  const sol = extractPartSolid(m, hostPt);
+  if (!sol || sol.posF.length < 9) return;
+  const bb = sArrBBox(sol.posF);
+  const mp = sMakeMorphMapper(sol);
+
+  let anchorP, surfN, cutJid = mp.jid;
+  if (sc.customHit && sc.customHit.local) {
+    const nv = sFindNearestVertexInfo(sol, sc.customHit.local);
+    anchorP = nv.pos;
+    cutJid = nv.jid;
+    const outG = v3Norm(sV3Sub(anchorP, bb.ctr));
+    const pr = sProbeSurface(sol, sV3Sub(anchorP, sV3Mul(outG, 0.018)), outG, 0.020);
+    if (pr.hit) { anchorP = pr.nearP; surfN = pr.nearN; }
+    else surfN = sc.customHit.normal ? v3Norm(sc.customHit.normal) : outG;
+  } else {
+    const fx = reg.anchorFrac[0];
+    const xPos = sc.sideRight ? (bb.mx[0] - fx * bb.span[0]) : (bb.mn[0] + fx * bb.span[0]);
+    const yPos = bb.mn[1] + reg.anchorFrac[1] * bb.span[1];
+    const zPos = bb.mn[2] + reg.anchorFrac[2] * bb.span[2];
+    const outDir = v3Norm([reg.outDir[0] * sgnLat, reg.outDir[1], reg.outDir[2]]);
+    const pr = sProbeSurface(sol, [xPos, yPos, zPos - outDir[2] * 0.025], outDir, 0.024);
+    anchorP = pr.hit ? pr.nearP : [xPos, yPos, zPos];
+    surfN = pr.hit ? pr.nearN : outDir;
+    const nv = sFindNearestVertexInfo(sol, anchorP);
+    cutJid = nv.jid;
+  }
+
+  sc.lastCutWorld = anchorP.slice();
+  sc.lastCutNormal = surfN.slice();
+  const cutMapper = { toM: mp.toM, toA: mp.toA, jid: cutJid };
+
+  // Build local Langer tangent projected onto tangent plane, then rotate by sc.angleDeg
+  const rawLanger = [reg.langerDir[0] * sgnLat, reg.langerDir[1], reg.langerDir[2]];
+  let tLang = sV3Sub(rawLanger, sV3Mul(surfN, sV3Dot(rawLanger, surfN)));
+  if (sV3Len(tLang) < 1e-4) tLang = sOrthoBasis(surfN)[0];
+  else tLang = v3Norm(tLang);
+  const bLang = v3Norm(sV3Cross(surfN, tLang));
+  const angR = (sc.angleDeg * Math.PI) / 180.0;
+  const tCut = v3Norm(sV3Add(sV3Mul(tLang, Math.cos(angR)), sV3Mul(bLang, Math.sin(angR))));
+  const bCut = v3Norm(sV3Cross(surfN, tCut));
+
+  const nSt = 22;
+  const halfLenM = (sc.lengthMm * 0.5) * 0.001;
+  const halfGapeM = (met.gapeMm * 0.5) * 0.001;
+  const depthM = sc.depthMm * 0.001;
+  const liftBase = 0.00055; // Subtle proud offset so wound lips & strata render cleanly over host skin
+
+  // Sample curved skin centerline along the incision
+  const stations = [];
+  for (let i = 0; i <= nSt; ++i) {
+    const u = i / nSt;
+    const s = (u * 2.0 - 1.0) * halfLenM;
+    const jag = sc.irregularity * 0.00095 * Math.sin(u * Math.PI) * (Math.sin(u * 29.0) * 0.65 + Math.cos(u * 53.0) * 0.35);
+    const guess = sV3Add(sV3Add(anchorP, sV3Mul(tCut, s)), sV3Mul(bCut, jag));
+    const pr = sProbeSurface(sol, sV3Sub(guess, sV3Mul(surfN, 0.016)), surfN, 0.018);
+    const pSurf = pr.hit ? pr.nearP : guess;
+    const nSurf = pr.hit ? v3Norm(sV3Add(sV3Mul(pr.nearN, 0.70), sV3Mul(surfN, 0.30))) : surfN;
+    const taper = Math.pow(Math.sin(u * Math.PI), 0.68);
+    const gape = halfGapeM * taper;
+    const dLoc = depthM * taper;
+    stations.push({ u, pSurf, nSurf, taper, gape, dLoc });
+  }
+
+  // Helper to add a closed ribbon strip along stations
+  const addWoundStrip = (matId, offB0, offN0, offB1, offN1, ao0, ao1) => {
+    const bld = new SurgMeshBuilder(cutMapper, matId);
+    const base = bld.posF.length / 3;
+    for (let i = 0; i <= nSt; ++i) {
+      const st = stations[i];
+      const p0 = sV3Add(sV3Add(st.pSurf, sV3Mul(bCut, offB0(st))), sV3Mul(st.nSurf, offN0(st)));
+      const p1 = sV3Add(sV3Add(st.pSurf, sV3Mul(bCut, offB1(st))), sV3Mul(st.nSurf, offN1(st)));
+      bld.addV(p0, st.nSurf, ao0);
+      bld.addV(p1, st.nSurf, ao1);
+    }
+    for (let i = 0; i < nSt; ++i) {
+      const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
+      // Right-handed (surfN, tCut, bCut): cross(+tCut, +bCut) = +surfN strictly outward!
+      bld.tri(a, d, b); bld.tri(a, c, d);
+    }
+    builders.push(bld);
+  };
+
+  // 1. Everted epidermal retracted margins (HumanSkin matId=41) on left & right lips
+  const lipW = Math.max(0.0014, halfGapeM * 0.75);
+  const lipLift = (sc.sutured ? 0.00055 : 0.00095) * Math.min(1.0, sc.depthMm / 2.5 + 0.35);
+  addWoundStrip(41, st => -(st.gape + lipW), st => liftBase * 0.6, st => -st.gape, st => liftBase + lipLift * st.taper, 0.90, 0.96);
+  addWoundStrip(41, st => st.gape, st => liftBase + lipLift * st.taper, st => st.gape + lipW, st => liftBase * 0.6, 0.96, 0.90);
+
+  // 2. Progressive anatomical tissue strata inside the open cavity (Epidermal scratch -> Dermis -> SubQ Fat -> Fascia -> Muscle)
+  const strat = met.strat;
+  const maxVisDepth = Math.min(0.0038, depthM * 0.42 + 0.0004);
+  if (sc.depthMm <= Math.max(strat.epiEnd, 0.22)) {
+    // Superficial avascular epidermal scratch furrow (pale rose papillary shimmer)
+    addWoundStrip(44, st => -st.gape, st => liftBase + 0.00025, st => st.gape, st => liftBase + 0.00025, 0.78, 0.78);
+  } else {
+    // Outer rose-pink vascular dermis walls (matId=44)
+    addWoundStrip(44, st => -st.gape, st => liftBase + lipLift * st.taper * 0.85,
+                  st => -st.gape * 0.74, st => liftBase - maxVisDepth * 0.28 * st.taper, 0.86, 0.72);
+    addWoundStrip(44, st => st.gape * 0.74, st => liftBase - maxVisDepth * 0.28 * st.taper,
+                  st => st.gape, st => liftBase + lipLift * st.taper * 0.85, 0.72, 0.86);
+
+    if (sc.depthMm > strat.dermEnd && !sc.sutured) {
+      // Golden lobular Subcutaneous Adipose walls & 3D fat pearls (matId=40)
+      addWoundStrip(40, st => -st.gape * 0.74, st => liftBase - maxVisDepth * 0.28 * st.taper,
+                    st => -st.gape * 0.44, st => liftBase - maxVisDepth * 0.60 * st.taper, 0.85, 0.74);
+      addWoundStrip(40, st => st.gape * 0.44, st => liftBase - maxVisDepth * 0.60 * st.taper,
+                    st => st.gape * 0.74, st => liftBase - maxVisDepth * 0.28 * st.taper, 0.74, 0.85);
+      const bFat = new SurgMeshBuilder(cutMapper, 40);
+      for (let i = 3; i < nSt - 2; i += 2) {
+        const st = stations[i];
+        const rLob = Math.max(0.00045, Math.min(0.0014, st.gape * 0.28));
+        for (const sideS of [-1, 1]) {
+          const pLob = sV3Add(sV3Add(st.pSurf, sV3Mul(bCut, sideS * st.gape * 0.58)),
+                              sV3Mul(st.nSurf, liftBase - maxVisDepth * 0.34 * st.taper));
+          bFat.addSphere(pLob, rLob, 6, 10, 0.90);
+        }
+      }
+      builders.push(bFat);
+    }
+
+    if (sc.depthMm > strat.fatEnd && !sc.sutured) {
+      // Silvery-ivory aponeurotic Deep Fascia band (matId=38)
+      addWoundStrip(38, st => -st.gape * 0.44, st => liftBase - maxVisDepth * 0.60 * st.taper,
+                    st => -st.gape * 0.26, st => liftBase - maxVisDepth * 0.78 * st.taper, 0.88, 0.80);
+      addWoundStrip(38, st => st.gape * 0.26, st => liftBase - maxVisDepth * 0.78 * st.taper,
+                    st => st.gape * 0.44, st => liftBase - maxVisDepth * 0.60 * st.taper, 0.80, 0.88);
+    }
+
+    // Wound cavity floor: muscle belly (matId=36) if deep, fascia (38), adipose (40), or dermis (44)
+    const bedMat = sc.depthMm > strat.dFasEnd ? 36 : (sc.depthMm > strat.fatEnd ? 38 : (sc.depthMm > strat.dermEnd ? 40 : 44));
+    const bedFrac = sc.depthMm > strat.fatEnd ? 0.26 : (sc.depthMm > strat.dermEnd ? 0.44 : 0.74);
+    addWoundStrip(bedMat, st => -st.gape * bedFrac, st => liftBase - maxVisDepth * 0.82 * st.taper,
+                  st => st.gape * bedFrac, st => liftBase - maxVisDepth * 0.82 * st.taper, 0.62, 0.62);
+
+    // 3. Dynamic Hemorrhagic Blood Meniscus & Gravity Trickle (arterial matId=101 -> dark coagulum matId=100)
+    const h = sc.hemo;
+    const isFreshBright = (met.arterioles > 0 && h.fibrinMesh01 < 0.45 && !sc.sutured);
+    const bloodMat = isFreshBright ? 101 : 100;
+    const hasBlood = (met.capillaries + met.venules + met.arterioles) > 0 && (!sc.sutured || h.flowMlS > 0.002);
+    if (hasBlood) {
+      const fillFrac = sc.sutured ? 0.16 : Math.min(0.84, 0.34 + 0.46 * Math.min(1.0, h.bloodLossMl / 1.5 + 0.35));
+      addWoundStrip(bloodMat, st => -st.gape * fillFrac, st => liftBase - maxVisDepth * 0.16 * st.taper,
+                    st => st.gape * fillFrac, st => liftBase - maxVisDepth * 0.16 * st.taper, 0.72, 0.72);
+      // Gravity-driven skin blood trickle when actively bleeding past dermis
+      if (!sc.sutured && (h.flowMlS > 0.002 || h.bloodLossMl > 0.15) && sc.depthMm >= 1.2) {
+        const bDrop = new SurgMeshBuilder(cutMapper, bloodMat);
+        const gravDir = v3Norm(sV3Sub([0, -1, 0], sV3Mul(surfN, -surfN[1])));
+        const trickleLen = Math.min(0.055, 0.010 + h.bloodLossMl * 0.006 + (met.arterioles > 0 ? 0.014 : 0.0));
+        const trPts = [], trRads = [];
+        for (let k = 0; k <= 7; ++k) {
+          const tf = k / 7;
+          const gp = sV3Add(anchorP, sV3Mul(gravDir, tf * trickleLen));
+          const prG = sProbeSurface(sol, sV3Sub(gp, sV3Mul(surfN, 0.016)), surfN, 0.018);
+          const q = prG.hit ? sV3Add(prG.nearP, sV3Mul(prG.nearN, 0.00055)) : sV3Add(gp, sV3Mul(surfN, 0.00055));
+          trPts.push(q);
+          trRads.push(0.00095 * (1.0 - 0.55 * tf) + (k === 7 ? 0.00045 : 0.0));
+        }
+        bDrop.addSweptTube(trPts, trRads, 8, true, 0.85);
+        builders.push(bDrop);
+      }
+    }
+  }
+
+  // 4. Interrupted 4-0 Prolene Surgical Sutures (royal-blue anodized suture matId=29) when sutured === true
+  if (sc.sutured) {
+    const bSut = new SurgMeshBuilder(cutMapper, 29);
+    const nStitches = Math.max(3, Math.min(10, Math.round(sc.lengthMm / 8.5)));
+    const stitchSpan = Math.max(0.0028, halfGapeM * 2.2 + 0.0022);
+    for (let k = 1; k <= nStitches; ++k) {
+      const idx = Math.max(1, Math.min(nSt - 1, Math.round((k / (nStitches + 1)) * nSt)));
+      const st = stations[idx];
+      const pL = sV3Add(sV3Add(st.pSurf, sV3Mul(bCut, -stitchSpan)), sV3Mul(st.nSurf, liftBase + 0.00035));
+      const pM = sV3Add(st.pSurf, sV3Mul(st.nSurf, liftBase + 0.00145));
+      const pR = sV3Add(sV3Add(st.pSurf, sV3Mul(bCut, stitchSpan)), sV3Mul(st.nSurf, liftBase + 0.00035));
+      bSut.addSweptTube([pL, pM, pR], [0.00024, 0.00028, 0.00024], 8, true, 0.94);
+      // Lateral surgeon's knot bead
+      bSut.addSphere(sV3Add(pR, sV3Mul(st.nSurf, 0.00035)), 0.00052, 6, 8, 0.96);
+    }
+    builders.push(bSut);
+  }
+}
+
+function focusCameraOnSoftCut(sc) {
+  if (!sc || !sc.lastCutWorld || !state.lastModel) return;
+  const wp = transformPt(state.lastModel, sc.lastCutWorld);
+  state.targetPanX = wp[0];
+  state.targetPanY = wp[1];
+  state.targetPanZ = wp[2];
+  const reg = SOFT_CUT_REGIONS.find(r => r.id === sc.region) || SOFT_CUT_REGIONS[0];
+  state.targetDist = reg.camDist || 0.56;
+  if (sc.lastCutNormal) {
+    const ny = Math.atan2(sc.lastCutNormal[0], sc.lastCutNormal[2]);
+    if (isFinite(ny)) state.targetYaw = ny;
+    state.targetPitch = Math.max(-0.45, Math.min(0.55, Math.asin(Math.max(-0.7, Math.min(0.7, sc.lastCutNormal[1]))) * 0.55 + 0.08));
+  }
+}
+
+function bindSoftCutViewportPicker() {
+  if (typeof window === "undefined" || window._bsSoftCutPickerBound || typeof canvas === "undefined" || !canvas) return;
+  window._bsSoftCutPickerBound = true;
+  let downX = 0, downY = 0;
+  canvas.addEventListener("pointerdown", e => { downX = e.clientX; downY = e.clientY; });
+  canvas.addEventListener("pointerup", e => {
+    const sc = state.softCut;
+    if (!sc || !sc.pickMode || e.button !== 0) return;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+    if (typeof pickMeshPoint3D !== "function") return;
+    const hit = pickMeshPoint3D(e.clientX, e.clientY);
+    if (!hit || !hit.local) return;
+    sc.customHit = {
+      local: hit.local.slice(),
+      normal: null,
+      partName: hit.part ? hit.part.name : null,
+      jid: 0,
+    };
+    sc.active = true;
+    sc.pickMode = false;
+    sc.hemo = createDefaultSoftCutHemo();
+    stepSoftCutHemostasis(sc, 0.05);
+    disposeSurgeryCache();
+    renderSurgeryTab();
+  });
+}
+
+function refreshSoftCutTelemetryDom() {
+  const sc = state.softCut;
+  if (!sc || !sc.active || state.activeTab !== "surgery" || sc.subTab !== "cut") return;
+  const h = sc.hemo;
+  const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  const setBar = (id, pct) => { const el = document.getElementById(id); if (el) el.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`; };
+  const stageEl = document.getElementById("cut-tel-stage");
+  if (stageEl) {
+    stageEl.textContent = h.stage;
+    stageEl.style.color = h.stageCol;
+    stageEl.style.borderColor = h.stageCol + "77";
+  }
+  setTxt("cut-tel-flow", `${h.flowMlS.toFixed(3)} mL/s (${(h.flowMlS * 60.0).toFixed(1)} mL/m)`);
+  setTxt("cut-tel-loss", `${h.bloodLossMl.toFixed(2)} mL`);
+  setTxt("cut-tel-time", `${Math.floor(h.elapsedS)} s`);
+  setTxt("cut-tel-vitals", `HR ${Math.round(h.hrBpm)} bpm | MAP ${Math.round(h.mapMmHg)} mmHg`);
+  setBar("cut-bar-pulse", h.pulse01 * 100);
+  setBar("cut-bar-vc", h.vasoconstriction01 * 100);
+  setBar("cut-bar-pl", h.plateletPlug01 * 100);
+  setBar("cut-bar-fib", h.fibrinMesh01 * 100);
+  setBar("cut-bar-scab", h.scabDryness01 * 100);
+}
+
+function ensureSoftCutTelemetryTimer() {
+  if (typeof window === "undefined" || window._bsSoftCutTimer) return;
+  window._bsSoftCutTimer = window.setInterval(() => {
+    const sc = state.softCut;
+    if (!sc || !sc.active || sc.paused) return;
+    const prevTier = (sc.hemo.fibrinMesh01 >= 0.45 ? 2 : (sc.hemo.bloodLossMl > 0.2 ? 1 : 0));
+    stepSoftCutHemostasis(sc, 0.10);
+    const nextTier = (sc.hemo.fibrinMesh01 >= 0.45 ? 2 : (sc.hemo.bloodLossMl > 0.2 ? 1 : 0));
+    if (nextTier !== prevTier) disposeSurgeryCache();
+    refreshSoftCutTelemetryDom();
+  }, 100);
+}
+
 function getActiveSurgeryCache(m) {
   const proc = state.surgProc;
-  if (!m || proc === 0) {
+  const scCut = state.softCut;
+  const cutActive = Boolean(scCut && scCut.active);
+  if (!m || (proc === 0 && !cutActive)) {
     if (state.surgeryCache) disposeSurgeryCache();
     return null;
   }
-  const cacheKey = `${m.key}|${proc}|${state.surgHardware?1:0}|${state.surgRight?1:0}`;
+  const cutKey = cutActive
+    ? `|cut:${scCut.region}:${scCut.sideRight?1:0}:${scCut.depthMm.toFixed(1)}:${Math.round(scCut.lengthMm)}:${Math.round(scCut.angleDeg)}:${Math.round(scCut.bevelDeg)}:${Math.round(scCut.irregularity*20)}:${scCut.sutured?1:0}:${scCut.hemo.fibrinMesh01>=0.45?2:(scCut.hemo.bloodLossMl>0.2?1:0)}:${scCut.customHit?scCut.customHit.local.map(v=>v.toFixed(3)).join(","):""}`
+    : "";
+  const cacheKey = `${m.key}|${proc}|${state.surgHardware?1:0}|${state.surgRight?1:0}${cutKey}`;
   if (state.surgeryCache && state.surgeryCache.key === cacheKey) return state.surgeryCache;
   disposeSurgeryCache();
 
@@ -1091,7 +1701,12 @@ function getActiveSurgeryCache(m) {
     }
   }
 
-  // Pack all resected bone solids + surgical hardware builders into one skinned GPU VAO
+  // Append live 3D multi-layer soft-tissue incision / hemostasis / suture geometry when active
+  if (cutActive) {
+    buildSoftTissueCutGeometry(m, scCut, builders);
+  }
+
+  // Pack all resected bone solids + surgical hardware & incision builders into one skinned GPU VAO
   let totV = 0, totI = 0;
   for (const cs of clippedSolids) { totV += cs.posF.length / 3; totI += cs.idx.length; }
   for (const b of builders) { totV += b.posF.length / 3; totI += b.idx.length; }
@@ -1176,9 +1791,318 @@ function getActiveSurgeryCache(m) {
   return sc;
 }
 
+function renderSoftCutInspectorHtml(m, sc) {
+  const met = cutEvalLangerMetrics(sc);
+  const st = met.strat;
+  const h = sc.hemo;
+  const regOpts = SOFT_CUT_REGIONS.map(r =>
+    `<option value="${r.id}" ${r.id === sc.region ? "selected" : ""}>${r.name}</option>`
+  ).join("");
+  const depthBtns = SOFT_CUT_DEPTH_PRESETS.map(p => {
+    const active = Math.abs(sc.depthMm - p.depthMm) < 0.25;
+    return `<button class="cut-dp-btn" data-dmm="${p.depthMm}" style="flex:1;padding:4px 2px;font-size:9.5px;border-radius:5px;border:1px solid ${active ? p.col : "var(--border)"};background:${active ? "rgba(255,255,255,0.12)" : "var(--card)"};color:var(--text);cursor:pointer;line-height:1.2">
+      <div style="font-weight:700;color:${p.col}">${p.label}</div><div style="font-size:8.6px;color:var(--muted)">${p.sub}</div>
+    </button>`;
+  }).join("");
+
+  // Stratigraphy cross-section bar scaled 0..10.5 mm
+  const barMax = 10.5;
+  const pct = (mm) => Math.max(2, Math.min(100, (mm / barMax) * 100));
+  const bladePct = Math.max(1, Math.min(99, (sc.depthMm / barMax) * 100));
+  const wEpi = pct(st.epiEnd);
+  const wDerm = pct(st.dermEnd) - wEpi;
+  const wFat = pct(st.fatEnd) - pct(st.dermEnd);
+  const wFas = pct(st.dFasEnd) - pct(st.fatEnd);
+  const wMus = Math.max(4, 100 - pct(st.dFasEnd));
+
+  // Inline SVG Langer-line orientation compass
+  const angR = (sc.angleDeg * Math.PI) / 180.0;
+  const dx = Math.cos(angR) * 20, dy = Math.sin(angR) * 20;
+  const tampOn = sc.tamponadeMmHg >= 25;
+
+  return `
+    <div class="sec" style="border-color:${sc.active ? "#f8717166" : "var(--border)"};background:rgba(16,22,34,0.88)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <h3 style="margin:0">Skin &amp; Soft-Tissue Incision</h3>
+        <span id="cut-tel-stage" style="font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:4px;border:1px solid ${h.stageCol}77;color:${h.stageCol};background:rgba(0,0,0,0.28)">${h.stage}</span>
+      </div>
+      <div style="display:flex;gap:5px;margin-bottom:6px">
+        <button id="btn-cut-create" style="flex:1.2;padding:5px 6px;font-size:10.5px;font-weight:700;border-radius:6px;border:1px solid #f87171;background:${sc.active?"rgba(239,68,68,0.24)":"rgba(239,68,68,0.16)"};color:#fee2e2;cursor:pointer">${sc.active ? "Update / Re-Cut" : "Create Realistic Cut"}</button>
+        <button id="btn-cut-pick" style="flex:1;padding:5px 6px;font-size:10px;border-radius:6px;border:1px solid ${sc.pickMode?"#38bdf8":"var(--border)"};background:${sc.pickMode?"rgba(56,189,248,0.24)":"var(--card)"};color:var(--text);cursor:pointer">${sc.pickMode ? "Click Skin Now..." : "Click 3D Skin"}</button>
+      </div>
+      <div style="display:flex;gap:5px;margin-bottom:7px">
+        <select id="sel-cut-region" style="flex:1.4;padding:4px 6px;border-radius:5px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:11px">${regOpts}</select>
+        <button id="btn-cut-side" style="padding:4px 7px;font-size:10px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer">${sc.sideRight ? "Right" : "Left"}</button>
+        <button id="btn-cut-skin" style="padding:4px 7px;font-size:10px;border-radius:5px;border:1px solid ${state.showSkin?"#34d399":"var(--border)"};background:${state.showSkin?"rgba(52,211,153,0.18)":"var(--card)"};color:var(--text);cursor:pointer">Skin</button>
+        <button id="btn-cut-focus" style="padding:4px 7px;font-size:10px;border-radius:5px;border:1px solid var(--accent);background:rgba(82,183,255,0.14);color:#dff2ff;cursor:pointer" ${sc.active?"":"disabled"}>Focus</button>
+      </div>
+      <label style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px">
+        <span>Incision Depth (0.2 mm Scratch &rarr; 10 mm Muscle)</span>
+        <b id="cut-lbl-depth" style="color:#fda4af">${sc.depthMm.toFixed(1)} mm</b>
+      </label>
+      <input id="rng-cut-depth" type="range" min="0.2" max="10.0" step="0.1" value="${sc.depthMm}" style="width:100%;margin-bottom:5px"/>
+      <div style="display:flex;gap:4px;margin-bottom:7px">${depthBtns}</div>
+      <div style="position:relative;height:14px;border-radius:4px;overflow:hidden;display:flex;border:1px solid rgba(255,255,255,0.18);margin-bottom:4px" title="Tissue stratigraphy cross-section (0..10.5 mm)">
+        <div style="width:${wEpi}%;background:#e9c39b" title="Epidermis"></div>
+        <div style="width:${wDerm}%;background:#e07a7a" title="Dermis"></div>
+        <div style="width:${wFat}%;background:#e6be4c" title="Subcutaneous Fat"></div>
+        <div style="width:${wFas}%;background:#cfd8e3" title="Fascia"></div>
+        <div style="width:${wMus}%;background:#9e2a2b" title="Skeletal Muscle"></div>
+        <div id="cut-blade-mark" style="position:absolute;top:0;bottom:0;left:${bladePct}%;width:2px;background:#ffffff;box-shadow:0 0 6px #ff3b3b"></div>
+      </div>
+      <div style="font-size:9.8px;color:#cbd5e1;margin-bottom:2px">Deepest Stratum: <b id="cut-lbl-stratum" style="color:#fff">${met.deepestLayer}</b> (<span id="cut-lbl-lcnt">${met.exposed.length}</span> layers exposed)</div>
+      <div style="font-size:9.4px;color:var(--muted)">Transected Vessels: <b id="cut-lbl-cap" style="color:#fda4af">${met.capillaries}</b> cap &middot; <b id="cut-lbl-ven" style="color:#a5b4fc">${met.venules}</b> ven &middot; <b id="cut-lbl-art" style="color:#f87171">${met.arterioles}</b> art</div>
+    </div>
+
+    <div class="sec" style="background:rgba(14,20,32,0.82)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+        <div style="flex:1">
+          <div style="font-size:10.5px;font-weight:700;color:#e2e8f0">Langer-Line (RSTL) Biomechanics</div>
+          <div style="font-size:9.4px;color:var(--muted);margin-top:1px">${st.reg.rstl}</div>
+          <div id="cut-lbl-risk" style="font-size:9.8px;font-weight:600;color:${met.risk.col};margin-top:2px">${met.risk.label}</div>
+        </div>
+        <svg width="50" height="50" viewBox="-26 -26 52 52" style="flex-shrink:0;background:rgba(0,0,0,0.28);border-radius:6px;border:1px solid rgba(255,255,255,0.1)">
+          <line x1="-22" y1="-12" x2="22" y2="-12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 2"/>
+          <line x1="-22" y1="0" x2="22" y2="0" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="3 2"/>
+          <line x1="-22" y1="12" x2="22" y2="12" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 2"/>
+          <line id="cut-svg-blade" x1="${(-dx).toFixed(1)}" y1="${(-dy).toFixed(1)}" x2="${dx.toFixed(1)}" y2="${dy.toFixed(1)}" stroke="#f87171" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="0" cy="0" r="2.2" fill="#fff"/>
+        </svg>
+      </div>
+      <label style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:2px">
+        <span>Angle vs Langer Line (0&deg; Parallel &rarr; 90&deg; Perp)</span><b id="cut-lbl-angle">${Math.round(sc.angleDeg)}&deg;</b>
+      </label>
+      <input id="rng-cut-angle" type="range" min="0" max="90" step="1" value="${sc.angleDeg}" style="width:100%;margin-bottom:5px"/>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:5px">
+        <div>
+          <label style="display:flex;justify-content:space-between;font-size:10px"><span>Length</span><b id="cut-lbl-len">${Math.round(sc.lengthMm)} mm</b></label>
+          <input id="rng-cut-len" type="range" min="14" max="90" step="2" value="${sc.lengthMm}" style="width:100%"/>
+        </div>
+        <div>
+          <label style="display:flex;justify-content:space-between;font-size:10px"><span>Irregularity</span><b id="cut-lbl-irreg">${Math.round(sc.irregularity*100)}%</b></label>
+          <input id="rng-cut-irreg" type="range" min="0" max="1" step="0.05" value="${sc.irregularity}" style="width:100%"/>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:10px;color:var(--muted)">
+        <div>Peak Gape: <b id="cut-lbl-gape" style="color:#fff">${met.gapeMm.toFixed(2)} mm</b></div>
+        <div>Anisotropy: <b id="cut-lbl-aniso" style="color:#38bdf8">${met.aniso.toFixed(2)}x</b></div>
+        <div>RSTL Tension: <b style="color:#e2e8f0">${st.reg.tensionNm.toFixed(0)} N/m</b></div>
+        <div>Elastin Recoil: <b style="color:#a7f3d0">${Math.round(met.elastin*100)}%</b></div>
+      </div>
+    </div>
+
+    <div class="sec" style="background:rgba(16,18,28,0.88)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+        <span style="font-size:10.5px;font-weight:700;color:#fca5a5">Live Hemostasis &amp; Tamponade Telemetry</span>
+        <span id="cut-tel-time" style="font-size:10px;color:var(--muted)">${Math.floor(h.elapsedS)} s</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:3px;font-size:10.5px;margin-bottom:5px">
+        <span style="color:var(--muted)">Bleeding Flow:</span><b id="cut-tel-flow" style="color:#f87171">${h.flowMlS.toFixed(3)} mL/s (${(h.flowMlS*60).toFixed(1)} mL/m)</b>
+        <span style="color:var(--muted)">Cumulative Blood Loss:</span><b id="cut-tel-loss" style="color:#fde68a">${h.bloodLossMl.toFixed(2)} mL</b>
+        <span style="color:var(--muted)">Hemodynamics:</span><b id="cut-tel-vitals" style="color:#bae6fd">HR ${Math.round(h.hrBpm)} bpm | MAP ${Math.round(h.mapMmHg)} mmHg</b>
+      </div>
+      <div style="margin-bottom:6px">
+        <div style="display:flex;justify-content:space-between;font-size:9.3px;color:var(--muted)"><span>Arterial Wiggers Pulse</span><span>Cascade (VC / Platelet / Fibrin / Scab)</span></div>
+        <div style="height:5px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden;margin:2px 0 4px">
+          <div id="cut-bar-pulse" style="height:100%;width:${Math.round(h.pulse01*100)}%;background:linear-gradient(90deg,#991b1b,#ef4444);transition:width 0.08s linear"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px">
+          <div style="height:5px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden" title="Vasoconstriction"><div id="cut-bar-vc" style="height:100%;width:${Math.round(h.vasoconstriction01*100)}%;background:#f87171"></div></div>
+          <div style="height:5px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden" title="Platelet Plug"><div id="cut-bar-pl" style="height:100%;width:${Math.round(h.plateletPlug01*100)}%;background:#fbbf24"></div></div>
+          <div style="height:5px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden" title="Fibrin Polymerization"><div id="cut-bar-fib" style="height:100%;width:${Math.round(h.fibrinMesh01*100)}%;background:#fb923c"></div></div>
+          <div style="height:5px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden" title="Scab Maturation"><div id="cut-bar-scab" style="height:100%;width:${Math.round(h.scabDryness01*100)}%;background:#34d399"></div></div>
+        </div>
+      </div>
+      <label style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:2px">
+        <span>Manual Pressure / Tamponade</span><b id="cut-lbl-tamp" style="color:${tampOn?"#34d399":"#e2e8f0"}">${Math.round(sc.tamponadeMmHg)} mmHg</b>
+      </label>
+      <input id="rng-cut-tamp" type="range" min="0" max="120" step="5" value="${sc.tamponadeMmHg}" style="width:100%;margin-bottom:6px"/>
+      <div style="display:flex;gap:5px;margin-bottom:5px">
+        <button id="btn-cut-tamp" style="flex:1.2;padding:5px;font-size:10px;border-radius:5px;border:1px solid ${tampOn?"#34d399":"var(--border)"};background:${tampOn?"rgba(52,211,153,0.22)":"var(--card)"};color:var(--text);cursor:pointer">${tampOn ? "Release Pressure" : "Hold Pressure (65 mmHg)"}</button>
+        <button id="btn-cut-ff" style="flex:0.7;padding:5px;font-size:10px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer" ${sc.active?"":"disabled"}>+60 s</button>
+        <button id="btn-cut-wipe" style="flex:0.9;padding:5px;font-size:10px;border-radius:5px;border:1px solid #f8717166;background:rgba(239,68,68,0.12);color:#fecaca;cursor:pointer" ${sc.active&&!sc.sutured?"":"disabled"}>Disrupt Clot</button>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button id="btn-cut-suture" style="flex:1.2;padding:6px;font-size:10.5px;font-weight:700;border-radius:6px;border:1px solid ${sc.sutured?"#38bdf8":"#60a5fa88"};background:${sc.sutured?"rgba(56,189,248,0.26)":"rgba(59,130,246,0.14)"};color:#e0f2fe;cursor:pointer" ${sc.active?"":"disabled"}>${sc.sutured ? "Remove Sutures" : "Close with 4-0 Sutures"}</button>
+        <button id="btn-cut-reset" style="flex:0.9;padding:6px;font-size:10.5px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer">Reset / Heal</button>
+      </div>
+    </div>`;
+}
+
+function wireSoftCutControls(el, m, sc) {
+  const activateCut = () => {
+    sc.active = true;
+    sc.sutured = false;
+    sc.hemo = createDefaultSoftCutHemo();
+    if (!state.showSkin) {
+      state.showSkin = true;
+      const bSkin = document.getElementById("btn-skin");
+      if (bSkin) bSkin.classList.add("active");
+    }
+    stepSoftCutHemostasis(sc, 0.05);
+    disposeSurgeryCache();
+    getActiveSurgeryCache(m);
+    focusCameraOnSoftCut(sc);
+    renderSurgeryTab();
+  };
+  const bCreate = el.querySelector("#btn-cut-create");
+  if (bCreate) bCreate.addEventListener("click", activateCut);
+  const bPick = el.querySelector("#btn-cut-pick");
+  if (bPick) bPick.addEventListener("click", () => {
+    sc.pickMode = !sc.pickMode;
+    if (sc.pickMode && !state.showSkin) {
+      state.showSkin = true;
+      const bSkin = document.getElementById("btn-skin");
+      if (bSkin) bSkin.classList.add("active");
+    }
+    renderSurgeryTab();
+  });
+  const sReg = el.querySelector("#sel-cut-region");
+  if (sReg) sReg.addEventListener("change", e => {
+    sc.region = e.target.value;
+    sc.customHit = null;
+    disposeSurgeryCache();
+    if (sc.active) { getActiveSurgeryCache(m); focusCameraOnSoftCut(sc); }
+    renderSurgeryTab();
+  });
+  const bSide = el.querySelector("#btn-cut-side");
+  if (bSide) bSide.addEventListener("click", () => {
+    sc.sideRight = !sc.sideRight;
+    sc.customHit = null;
+    disposeSurgeryCache();
+    if (sc.active) { getActiveSurgeryCache(m); focusCameraOnSoftCut(sc); }
+    renderSurgeryTab();
+  });
+  const bSkin = el.querySelector("#btn-cut-skin");
+  if (bSkin) bSkin.addEventListener("click", () => {
+    state.showSkin = !state.showSkin;
+    const hdrSkin = document.getElementById("btn-skin");
+    if (hdrSkin) hdrSkin.classList.toggle("active", state.showSkin);
+    renderSurgeryTab();
+  });
+  const bFoc = el.querySelector("#btn-cut-focus");
+  if (bFoc) bFoc.addEventListener("click", () => { getActiveSurgeryCache(m); focusCameraOnSoftCut(sc); });
+
+  const syncSliderReadouts = () => {
+    const met2 = cutEvalLangerMetrics(sc);
+    const setT = (id, v) => { const n = el.querySelector("#" + id); if (n) n.textContent = v; };
+    setT("cut-lbl-depth", `${sc.depthMm.toFixed(1)} mm`);
+    setT("cut-lbl-stratum", met2.deepestLayer);
+    setT("cut-lbl-lcnt", String(met2.exposed.length));
+    setT("cut-lbl-cap", String(met2.capillaries));
+    setT("cut-lbl-ven", String(met2.venules));
+    setT("cut-lbl-art", String(met2.arterioles));
+    setT("cut-lbl-angle", `${Math.round(sc.angleDeg)} deg`);
+    setT("cut-lbl-len", `${Math.round(sc.lengthMm)} mm`);
+    setT("cut-lbl-irreg", `${Math.round(sc.irregularity * 100)}%`);
+    setT("cut-lbl-gape", `${met2.gapeMm.toFixed(2)} mm`);
+    setT("cut-lbl-aniso", `${met2.aniso.toFixed(2)}x`);
+    setT("cut-lbl-tamp", `${Math.round(sc.tamponadeMmHg)} mmHg`);
+    const rk = el.querySelector("#cut-lbl-risk");
+    if (rk) { rk.textContent = met2.risk.label; rk.style.color = met2.risk.col; }
+    const bm = el.querySelector("#cut-blade-mark");
+    if (bm) bm.style.left = `${Math.max(1, Math.min(99, (sc.depthMm / 10.5) * 100))}%`;
+    const svgB = el.querySelector("#cut-svg-blade");
+    if (svgB) {
+      const ar = (sc.angleDeg * Math.PI) / 180.0;
+      const sx = (Math.cos(ar) * 20).toFixed(1), sy = (Math.sin(ar) * 20).toFixed(1);
+      svgB.setAttribute("x1", String(-parseFloat(sx))); svgB.setAttribute("y1", String(-parseFloat(sy)));
+      svgB.setAttribute("x2", sx); svgB.setAttribute("y2", sy);
+    }
+    refreshSoftCutTelemetryDom();
+  };
+
+  const rDepth = el.querySelector("#rng-cut-depth");
+  if (rDepth) {
+    rDepth.addEventListener("input", e => {
+      sc.depthMm = parseFloat(e.target.value);
+      if (sc.active) stepSoftCutHemostasis(sc, 0.02);
+      disposeSurgeryCache();
+      syncSliderReadouts();
+    });
+    rDepth.addEventListener("change", () => renderSurgeryTab());
+  }
+  el.querySelectorAll(".cut-dp-btn").forEach(btn => btn.addEventListener("click", () => {
+    sc.depthMm = parseFloat(btn.dataset.dmm);
+    if (!sc.active) { activateCut(); return; }
+    stepSoftCutHemostasis(sc, 0.02);
+    disposeSurgeryCache();
+    renderSurgeryTab();
+  }));
+  const rAng = el.querySelector("#rng-cut-angle");
+  if (rAng) {
+    rAng.addEventListener("input", e => {
+      sc.angleDeg = parseFloat(e.target.value);
+      disposeSurgeryCache();
+      syncSliderReadouts();
+    });
+    rAng.addEventListener("change", () => renderSurgeryTab());
+  }
+  const rLen = el.querySelector("#rng-cut-len");
+  if (rLen) {
+    rLen.addEventListener("input", e => {
+      sc.lengthMm = parseFloat(e.target.value);
+      disposeSurgeryCache();
+      syncSliderReadouts();
+    });
+    rLen.addEventListener("change", () => renderSurgeryTab());
+  }
+  const rIrr = el.querySelector("#rng-cut-irreg");
+  if (rIrr) {
+    rIrr.addEventListener("input", e => {
+      sc.irregularity = parseFloat(e.target.value);
+      disposeSurgeryCache();
+      syncSliderReadouts();
+    });
+    rIrr.addEventListener("change", () => renderSurgeryTab());
+  }
+  const rTamp = el.querySelector("#rng-cut-tamp");
+  if (rTamp) {
+    rTamp.addEventListener("input", e => {
+      sc.tamponadeMmHg = parseFloat(e.target.value);
+      if (sc.active) stepSoftCutHemostasis(sc, 0.02);
+      syncSliderReadouts();
+    });
+    rTamp.addEventListener("change", () => renderSurgeryTab());
+  }
+  const bTamp = el.querySelector("#btn-cut-tamp");
+  if (bTamp) bTamp.addEventListener("click", () => {
+    sc.tamponadeMmHg = (sc.tamponadeMmHg >= 25.0) ? 0.0 : 65.0;
+    if (sc.active) stepSoftCutHemostasis(sc, 0.05);
+    renderSurgeryTab();
+  });
+  const bFf = el.querySelector("#btn-cut-ff");
+  if (bFf) bFf.addEventListener("click", () => {
+    for (let k = 0; k < 60; ++k) stepSoftCutHemostasis(sc, 1.0);
+    disposeSurgeryCache();
+    renderSurgeryTab();
+  });
+  const bWipe = el.querySelector("#btn-cut-wipe");
+  if (bWipe) bWipe.addEventListener("click", () => {
+    disruptSoftCutClot(sc);
+    disposeSurgeryCache();
+    renderSurgeryTab();
+  });
+  const bSut = el.querySelector("#btn-cut-suture");
+  if (bSut) bSut.addEventListener("click", () => {
+    sc.sutured = !sc.sutured;
+    stepSoftCutHemostasis(sc, 0.05);
+    disposeSurgeryCache();
+    renderSurgeryTab();
+  });
+  const bReset = el.querySelector("#btn-cut-reset");
+  if (bReset) bReset.addEventListener("click", () => {
+    resetSoftCutState(true);
+    renderSurgeryTab();
+  });
+}
+
 function renderSurgeryTab() {
   const el = document.getElementById("tab-surgery");
   if (!el) return;
+  const scCut = ensureSoftCutState();
+  bindSoftCutViewportPicker();
+  ensureSoftCutTelemetryTimer();
   const m = state.activeMesh || state.meshCache.get(state.currentMeshKey);
   const sc = getActiveSurgeryCache(m);
   const cat = SURGERY_CATALOG.find(c => c.id === state.surgProc) || SURGERY_CATALOG[0];
@@ -1198,7 +2122,13 @@ function renderSurgeryTab() {
       </div>`).join("");
   }
 
-  el.innerHTML = `
+  const modeBar = `
+    <div style="display:flex;gap:5px;margin-bottom:7px">
+      <button id="btn-surg-sub-cut" style="flex:1;padding:5px 6px;font-size:10.5px;font-weight:700;border-radius:6px;border:1px solid ${scCut.subTab==="cut"?"#f87171":"var(--border)"};background:${scCut.subTab==="cut"?"rgba(239,68,68,0.20)":"var(--card)"};color:var(--text);cursor:pointer">Cut &amp; Hemostasis${scCut.active?" (Live)":""}</button>
+      <button id="btn-surg-sub-orif" style="flex:1;padding:5px 6px;font-size:10.5px;font-weight:700;border-radius:6px;border:1px solid ${scCut.subTab==="orif"?"#38bdf8":"var(--border)"};background:${scCut.subTab==="orif"?"rgba(56,189,248,0.20)":"var(--card)"};color:var(--text);cursor:pointer">Bone ORIF (11)</button>
+    </div>`;
+
+  const orifHtml = `
     <div class="sec">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
         <h3 style="margin:0">Bone Surgery &amp; ORIF</h3>
@@ -1244,7 +2174,20 @@ function renderSurgeryTab() {
       ${compHtml || `<div style="font-size:11px;color:var(--muted)">${state.surgHardware ? "Select matching surgical target view." : "Pure bone resection / osteotomy mode (hardware removed)."}</div>`}
     </div>` : ""}`;
 
-  el.querySelector("#sel-surg-proc").addEventListener("change", e => {
+  el.innerHTML = modeBar + (scCut.subTab === "cut" ? renderSoftCutInspectorHtml(m, scCut) : orifHtml);
+
+  const subCutBtn = el.querySelector("#btn-surg-sub-cut");
+  if (subCutBtn) subCutBtn.addEventListener("click", () => { scCut.subTab = "cut"; renderSurgeryTab(); });
+  const subOrifBtn = el.querySelector("#btn-surg-sub-orif");
+  if (subOrifBtn) subOrifBtn.addEventListener("click", () => { scCut.subTab = "orif"; renderSurgeryTab(); });
+
+  if (scCut.subTab === "cut") {
+    wireSoftCutControls(el, m, scCut);
+    return;
+  }
+
+  const procSel = el.querySelector("#sel-surg-proc");
+  if (procSel) procSel.addEventListener("change", e => {
     state.surgProc = parseInt(e.target.value, 10);
     applySurgerySelection(state.surgProc);
     const selC = SURGERY_CATALOG.find(c => c.id === state.surgProc);

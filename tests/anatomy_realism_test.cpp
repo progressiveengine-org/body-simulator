@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "anatomy/anatomy_realism_validator.h"
@@ -18,6 +19,10 @@
 #include "anatomy/skin_system.h"
 #include "core/body_params.h"
 #include "core/human_genotype.h"
+#include "physiology/skin_physiology.h"
+#include "render/hannah_skin_detail.h"
+#include "render/micro_displacement.h"
+#include "render/procedural_skin_maps.h"
 
 namespace {
 
@@ -46,7 +51,13 @@ inline float smoothstep01(float e0, float e1, float x) noexcept {
 }  // namespace
 
 int main() {
-  std::printf("=== Body Simulator SOTA Anatomical Realism Validator & Adversarial Defect Gate ===\n");
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+  const char* kEditionTag = "FULL";
+#else
+  const char* kEditionTag = "CENSORED";
+#endif
+  std::printf("=== Body Simulator SOTA Anatomical Realism Validator & Adversarial Defect Gate (%s) ===\n",
+              kEditionTag);
 
   std::string ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
   if (!std::filesystem::exists(ssm_path)) ssm_path = "../vault_staging/openskeleton/bs_osteology_ssm.bin";
@@ -78,11 +89,11 @@ int main() {
       fhopt.override_facs = true;
       (void)bs::anatomy::parse_facial_expression_preset("neutral", fhopt.facs);
     }
-    (void)bs::anatomy::attach_face_head_to_skeleton(sk, bg, gt, fhopt);
+    const auto fh_res = bs::anatomy::attach_face_head_to_skeleton(sk, bg, gt, fhopt);
 
     bs::anatomy::ExtremityBuildOptions eopt{};
     (void)bs::anatomy::attach_extremities_to_skeleton(sk, bg, eopt);
-    return std::pair{std::move(sk), bg};
+    return std::tuple{std::move(sk), bg, fh_res};
   };
 
   // 1. Positive Realism Verification across Hero Cast + Geriatric Adult (MUST PASS 100%!)
@@ -96,9 +107,10 @@ int main() {
 
   bs::anatomy::ProceduralSkeleton sk_hannah_clean{};
   bs::BodyGenome bg_hannah{};
+  bs::anatomy::FaceHeadBuildResult fh_hannah_clean{};
 
   for (const auto& [preset, label] : kSubjects) {
-    auto [sk, bg] = build_full_subject(preset, true);
+    auto [sk, bg, fh_res] = build_full_subject(preset, true);
     bs::anatomy::AnatomyRealismOptions ropt{};
     ropt.emit_console_report = true;
     ropt.context_label = label;
@@ -109,6 +121,7 @@ int main() {
     if (preset == bs::CharacterGenotypePreset::HannahMoeller) {
       sk_hannah_clean = std::move(sk);
       bg_hannah = bg;
+      fh_hannah_clean = fh_res;
     }
   }
 
@@ -366,8 +379,157 @@ int main() {
     }
   }
 
+  // 3. Bare 22y Female Torso Micro-Displacement & NAC Elevation/UV Gate (FULL vs CENSORED Editions)
+  {
+    const bs::HumanGenotype gt_h22 = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::HannahMoeller);
+    auto sk_bare_md = sk_hannah_clean;
+    const float hs_h = std::clamp(static_cast<float>(bg_hannah.height_m) / 1.74f, 0.72f, 1.32f);
+
+    const auto* tor_pre = find_part(sk_bare_md, "Skin_IntegumentTorso");
+    expect(tor_pre != nullptr, "Bare 22y Hannah Skin_IntegumentTorso must exist before micro-displacement");
+    size_t nv_pre = 0u;
+    size_t nt_pre = 0u;
+    float pre_max_z_l = -1e9f;
+    float pre_max_z_r = -1e9f;
+    if (tor_pre) {
+      nv_pre = tor_pre->positions.size() / 3u;
+      nt_pre = tor_pre->indices.size() / 3u;
+      for (size_t i = 0u; i < nv_pre; ++i) {
+        const float px = tor_pre->positions[i * 3u + 0u];
+        const float py = tor_pre->positions[i * 3u + 1u];
+        const float pz = tor_pre->positions[i * 3u + 2u];
+        if (py > 1.14f * hs_h && py < 1.32f * hs_h && std::fabs(px) > 0.040f * hs_h && std::fabs(px) < 0.155f * hs_h) {
+          if (px > 0.0f) pre_max_z_l = std::max(pre_max_z_l, pz);
+          else pre_max_z_r = std::max(pre_max_z_r, pz);
+        }
+      }
+    }
+
+    const auto skin_phys = bs::physiology::evaluate_skin_physiology(bg_hannah, {});
+    const auto smp = bs::render::build_procedural_skin_map_params(
+        bg_hannah, gt_h22, skin_phys, fh_hannah_clean, 256, 128);
+    const auto maps = bs::render::synthesize_procedural_skin_maps(smp);
+
+    bs::render::MicroDisplacementOptions md_opt{};
+    md_opt.subdivide_head_4x = false;
+    md_opt.age_years = static_cast<float>(bg_hannah.age_years);
+    const auto md_rep = bs::render::apply_head_micro_displacement(sk_bare_md, maps, md_opt);
+    expect(md_rep.executed, "apply_head_micro_displacement must execute cleanly on bare 22y female subject");
+
+    const auto* tor_post = find_part(sk_bare_md, "Skin_IntegumentTorso");
+    expect(tor_post != nullptr, "Bare 22y Hannah Skin_IntegumentTorso must exist after micro-displacement");
+    size_t nv_post = 0u;
+    size_t nt_post = 0u;
+    size_t nac_uv_l = 0u;
+    size_t nac_uv_r = 0u;
+    size_t valid_uv_cnt = 0u;
+    size_t non_finite_cnt = 0u;
+    float post_max_z_l = -1e9f;
+    float post_max_z_r = -1e9f;
+    float tip_max_z_l = -1e9f;
+    float tip_max_z_r = -1e9f;
+    double rim_sum_z_l = 0.0, rim_sum_z_r = 0.0;
+    size_t rim_cnt_l = 0u, rim_cnt_r = 0u;
+
+    if (tor_post) {
+      nv_post = tor_post->positions.size() / 3u;
+      nt_post = tor_post->indices.size() / 3u;
+      expect(tor_post->normals.size() == nv_post * 3u && tor_post->vertex_uv.size() == nv_post * 2u,
+             "Post micro-displacement torso must carry 1:1 normals and vertex UVs");
+      for (size_t i = 0u; i < nv_post; ++i) {
+        const float px = tor_post->positions[i * 3u + 0u];
+        const float py = tor_post->positions[i * 3u + 1u];
+        const float pz = tor_post->positions[i * 3u + 2u];
+        if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) {
+          ++non_finite_cnt;
+          continue;
+        }
+        if (i * 3u + 2u < tor_post->normals.size()) {
+          if (!std::isfinite(tor_post->normals[i * 3u + 0u]) ||
+              !std::isfinite(tor_post->normals[i * 3u + 1u]) ||
+              !std::isfinite(tor_post->normals[i * 3u + 2u])) {
+            ++non_finite_cnt;
+          }
+        }
+        if (py > 1.14f * hs_h && py < 1.32f * hs_h && std::fabs(px) > 0.040f * hs_h && std::fabs(px) < 0.155f * hs_h) {
+          if (px > 0.0f) post_max_z_l = std::max(post_max_z_l, pz);
+          else post_max_z_r = std::max(post_max_z_r, pz);
+        }
+        if (i * 2u + 1u < tor_post->vertex_uv.size()) {
+          const float u = tor_post->vertex_uv[i * 2u + 0u];
+          const float v = tor_post->vertex_uv[i * 2u + 1u];
+          if (std::isfinite(u) && std::isfinite(v) && u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) {
+            ++valid_uv_cnt;
+            if (bs::render::hannah_skin_detail::is_nac_uv(u, v)) {
+              const float xm = ((u - bs::render::hannah_skin_detail::kNacUvCenterU) /
+                                bs::render::hannah_skin_detail::kNacUvHalf) *
+                               bs::render::hannah_skin_detail::kNacPatchRadiusMm;
+              const float ym = ((v - bs::render::hannah_skin_detail::kNacUvCenterV) /
+                                bs::render::hannah_skin_detail::kNacUvHalf) *
+                               bs::render::hannah_skin_detail::kNacPatchRadiusMm;
+              const float r_mm = std::hypot(xm, ym);
+              if (px > 0.0f) {
+                ++nac_uv_l;
+                if (r_mm <= 4.5f) tip_max_z_l = std::max(tip_max_z_l, pz);
+                else if (r_mm >= 20.0f && r_mm <= 28.0f) { rim_sum_z_l += pz; ++rim_cnt_l; }
+              } else {
+                ++nac_uv_r;
+                if (r_mm <= 4.5f) tip_max_z_r = std::max(tip_max_z_r, pz);
+                else if (r_mm >= 20.0f && r_mm <= 28.0f) { rim_sum_z_r += pz; ++rim_cnt_r; }
+              }
+            }
+          } else {
+            ++non_finite_cnt;
+          }
+        }
+      }
+    }
+
+    const float elev_l_mm = (post_max_z_l - pre_max_z_l) * 1000.0f;
+    const float elev_r_mm = (post_max_z_r - pre_max_z_r) * 1000.0f;
+    const float tip_rel_l_mm = (rim_cnt_l > 0u && tip_max_z_l > -1e5f)
+                                   ? (tip_max_z_l - static_cast<float>(rim_sum_z_l / static_cast<double>(rim_cnt_l))) * 1000.0f
+                                   : 0.0f;
+    const float tip_rel_r_mm = (rim_cnt_r > 0u && tip_max_z_r > -1e5f)
+                                   ? (tip_max_z_r - static_cast<float>(rim_sum_z_r / static_cast<double>(rim_cnt_r))) * 1000.0f
+                                   : 0.0f;
+
+    std::printf("[MICRO-DISP %s] Torso verts=%zu->%zu tris=%zu->%zu | validUV=%zu nacUV(L/R)=%zu/%zu | "
+                "apexElev(L/R)=%+.2f/%+.2fmm tipRelief=%+.2f/%+.2fmm bad=%zu\n",
+                kEditionTag, nv_pre, nv_post, nt_pre, nt_post, valid_uv_cnt, nac_uv_l, nac_uv_r,
+                elev_l_mm, elev_r_mm, tip_rel_l_mm, tip_rel_r_mm, non_finite_cnt);
+
+    expect(non_finite_cnt == 0u && valid_uv_cnt == nv_post,
+           "Post micro-displacement torso must have 100% finite positions, normals, and [0..1] UVs");
+
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+    expect(nv_post > nv_pre && nt_post > nt_pre,
+           "FULL edition micro-displacement must locally subdivide bare 22y female NAC geometry");
+    expect(nac_uv_l >= 24u && nac_uv_r >= 24u,
+           "FULL edition micro-displacement must populate bilateral NAC UV islands on bare 22y female torso");
+    expect(elev_l_mm >= 1.8f && elev_l_mm <= 12.0f && elev_r_mm >= 1.8f && elev_r_mm <= 12.0f,
+           "FULL edition bare 22y female NAC must add non-zero realistic anterior elevation (1.8..12.0 mm)");
+    expect(tip_rel_l_mm >= 1.5f && tip_rel_r_mm >= 1.5f,
+           "FULL edition bare 22y female NAC papilla tip must project cleanly above peripheral areolar rim");
+#else
+    expect(nac_uv_l == 0u && nac_uv_r == 0u && nt_post == nt_pre &&
+               std::fabs(elev_l_mm) < 0.05f && std::fabs(elev_r_mm) < 0.05f,
+           "CENSORED edition micro-displacement must leave zero NAC UVs, zero NAC subdivision tris, and zero NAC elevation");
+#endif
+
+    bs::anatomy::AnatomyRealismOptions ropt_md{};
+    ropt_md.context_label = "Hannah22yBarePostMicroDisp";
+    ropt_md.emit_console_report = true;
+    const auto rep_md = bs::anatomy::audit_anatomy_realism(sk_bare_md, bg_hannah, ropt_md);
+    std::printf("[REALISM POST-MICRO-DISP %s] valid=%d score=%.1f/100 errs=%zu\n",
+                kEditionTag, static_cast<int>(rep_md.valid_realism), rep_md.realism_score_0_100, rep_md.error_count);
+    expect(rep_md.valid_realism && rep_md.realism_score_0_100 >= 85.0f,
+           "Post micro-displacement bare 22y Hannah MUST pass all anatomical realism invariants cleanly");
+  }
+
   if (g_failures == 0) {
-    std::printf("[PASS] All SOTA anatomical realism positive & adversarial defect gates PASSED!\n");
+    std::printf("[PASS] All SOTA anatomical realism positive & adversarial defect gates PASSED (%s)!\n",
+                kEditionTag);
     return 0;
   }
   std::fprintf(stderr, "[SUMMARY] %d failure(s)\n", g_failures);
